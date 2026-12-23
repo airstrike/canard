@@ -40,10 +40,8 @@
       <a class="github" href="https://github.com/airstrike/canard" aria-label="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg></a>
     </div>
     <div class="opening">
-      <h1>A native desktop app for Zulip</h1>
-      <div class="intro">
-        <p>If you use Discord, you’ll recognize the layout.</p>
-        <p>Written in Rust and built with iced.</p>
+      <div class="headline">
+        <h1>A native desktop app for Zulip</h1>
         <div class="get">
           <div class="split">
             <a class="go go-macos" href="/download/macos"><svg aria-hidden="true"><use href="#macos"/></svg>Download for macOS</a>
@@ -51,18 +49,55 @@
             <a class="go go-linux-x86_64" href="/download/linux-x86_64"><svg aria-hidden="true"><use href="#linux"/></svg>Download for Linux</a>
             <a class="go go-linux-aarch64" href="/download/linux-aarch64"><svg aria-hidden="true"><use href="#linux"/></svg>Download for Linux</a>
             <details name="download">
-              <summary><span class="plain">Download</span><span class="other">Choose another download</span><svg aria-hidden="true"><use href="#chevron"/></svg></summary>
+              <summary>
+                <span class="plain">Download</span>
+                <span class="other">Choose another download</span>
+                <svg aria-hidden="true"><use href="#chevron"/></svg>
+              </summary>
               <ul class="list">
-                <li><a href="/download/macos"><svg aria-hidden="true"><use href="#macos"/></svg><b>macOS</b> <span>Apple silicon</span></a></li>
-                <li><a href="/download/windows"><svg aria-hidden="true"><use href="#windows"/></svg><b>Windows</b> <span>64-bit Intel or AMD · Unsigned ZIP</span></a></li>
-                <li><a href="/download/linux-x86_64"><svg aria-hidden="true"><use href="#linux"/></svg><b>Linux</b> <span>64-bit Intel or AMD · AppImage</span></a><a class="quiet" href="/download/linux-x86_64-tar" aria-label="Download as tar.gz, 64-bit Intel or AMD">Download as tar.gz</a></li>
-                <li><a href="/download/linux-aarch64"><svg aria-hidden="true"><use href="#linux"/></svg><b>Linux</b> <span>64-bit ARM · AppImage</span></a><a class="quiet" href="/download/linux-aarch64-tar" aria-label="Download as tar.gz, 64-bit ARM">Download as tar.gz</a></li>
-                <li><a class="all" href="https://github.com/airstrike/canard/releases">All releases on GitHub</a></li>
+                <li>
+                  <a href="/download/macos">
+                    <svg aria-hidden="true"><use href="#macos"/></svg>
+                    <b>macOS</b>
+                    <span>Apple silicon</span>
+                  </a>
+                </li>
+                <li>
+                  <a href="/download/windows">
+                    <svg aria-hidden="true"><use href="#windows"/></svg>
+                    <b>Windows</b>
+                    <span>64-bit Intel or AMD · Unsigned ZIP</span>
+                  </a>
+                </li>
+                <li>
+                  <a href="/download/linux-x86_64">
+                    <svg aria-hidden="true"><use href="#linux"/></svg>
+                    <b>Linux</b>
+                    <span>64-bit Intel or AMD · AppImage</span>
+                  </a>
+                  <a class="quiet" href="/download/linux-x86_64-tar"
+                     aria-label="Download as tar.gz, 64-bit Intel or AMD">Download as tar.gz</a>
+                </li>
+                <li>
+                  <a href="/download/linux-aarch64">
+                    <svg aria-hidden="true"><use href="#linux"/></svg>
+                    <b>Linux</b>
+                    <span>64-bit ARM · AppImage</span>
+                  </a>
+                  <a class="quiet" href="/download/linux-aarch64-tar"
+                     aria-label="Download as tar.gz, 64-bit ARM">Download as tar.gz</a>
+                </li>
+                <li>
+                  <a class="all" href="https://github.com/airstrike/canard/releases">All releases on GitHub</a>
+                </li>
               </ul>
             </details>
           </div>
-          <p class="note">You need a Mac with Apple silicon.</p>
         </div>
+      </div>
+      <div class="intro">
+        <p>If you use Discord, you’ll recognize the layout.</p>
+        <p>Written in Rust and built with iced.</p>
         <div class="badges">
           <a class="badge badge-iced" href="https://iced.rs"><svg viewBox="66 52 125 125" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="m182.62 65.747-28.136 28.606-6.13-6.0291 28.136-28.606 6.13 6.0291zm-26.344 0.218-42.204 42.909-6.13-6.029 42.204-42.909 6.13 6.0291zm-61.648 23.913c5.3254-5.3831 10.65-10.765 21.569-21.867l6.13 6.0291c-10.927 11.11-16.258 16.498-21.587 21.885-4.4007 4.4488-8.8009 8.8968-16.359 16.573l31.977 8.358 25.968-26.402 6.13 6.0292-25.968 26.402 8.907 31.908 42.138-42.087 6.076 6.083-49.109 49.05-45.837-12.628-13.394-45.646 1.7714-1.801c10.928-11.111 16.258-16.499 21.588-21.886zm28.419 70.99-8.846-31.689-31.831-8.32 9.1945 31.335 31.482 8.674zm47.734-56.517 7.122-7.1221-6.08-6.0797-7.147 7.1474-30.171 30.674 6.13 6.029 30.146-30.649z"/></svg><span>built with <b>iced</b></span></a>
           <a class="badge badge-icedcn" href="https://icedcn.airstrike.fyi"><svg viewBox="-6 -7 132 134" aria-hidden="true"><path fill="#fefefe" stroke="#fefefe" stroke-width="3" stroke-linejoin="round" d="M70.9-2.89 122.09 33.67V97.34L49.1 122.89-2.09 86.33V22.66Z"/><path fill="#141414" d="M43.29 54.71 91.39 17.27 117.59 35.98V94.15L49.82 117.87 43.29 113.21Z"/><circle cx="51.12" cy="23.66" r="6" fill="#141414"/><circle cx="84.33" cy="77.38" r="6" fill="#fefefe"/></svg><span>built with <b>icedcn</b></span></a>
@@ -188,7 +223,6 @@
             </ul>
           </details>
         </div>
-        <p class="note">You need a Mac with Apple silicon.</p>
       </div>
     </section>
 
