@@ -1,6 +1,7 @@
 //! The communities as a whole.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::LazyLock;
 
 use super::talk::Talk;
 use super::{allotment, tidepool};
@@ -67,8 +68,14 @@ impl Community {
     }
 }
 
-/// The files seeded messages link to.
+/// The files seeded messages link to. They are drawn once: each test starts a
+/// server, and drawing them took most of its time.
 fn files() -> HashMap<String, Vec<u8>> {
+    static FILES: LazyLock<HashMap<String, Vec<u8>>> = LazyLock::new(draw_files);
+    FILES.clone()
+}
+
+fn draw_files() -> HashMap<String, Vec<u8>> {
     let mut files = HashMap::new();
     for (name, seed, width, height) in [
         ("harbour.png", 5, 1200, 750),
