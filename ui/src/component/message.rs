@@ -7,6 +7,8 @@ use std::borrow::Cow;
 use std::iter;
 use std::rc::Rc;
 
+use iced::mouse;
+use iced::widget::mouse_area;
 use icedcn::theme::container::Style;
 use icedcn::widget::popover::{Align, Side};
 use icedcn::widget::text::Wrapping;
@@ -122,7 +124,7 @@ pub struct Post<'a, Message> {
     pictures: Option<Element<'a, Message>>,
     links: Option<Element<'a, Message>>,
     author: Option<Author<'a, Message>>,
-    reply: Option<reply::Quote<'a>>,
+    reply: Option<(reply::Quote<'a>, Option<Message>)>,
     reactions: Vec<Element<'a, Message>>,
     actions: Option<Toolbar<'a, Message>>,
     picker: Option<(emoji::Picker<'a, Message>, Message)>,
@@ -155,9 +157,10 @@ impl<'a, Message> Post<'a, Message> {
         self
     }
 
-    /// Quote the message that this one replies to above it.
-    pub fn reply(mut self, quote: reply::Quote<'a>) -> Self {
-        self.reply = Some(quote);
+    /// Quote the message that this one replies to above it. A press on the
+    /// quote publishes `on_press`, where it leads anywhere.
+    pub fn reply(mut self, quote: reply::Quote<'a>, on_press: Option<Message>) -> Self {
+        self.reply = Some((quote, on_press));
         self
     }
 
@@ -237,7 +240,8 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
         let content = row![gutter, column(content).width(Fill)]
             .align_y(Top)
             .width(Fill);
-        let post = column(self.reply.map(quoted).into_iter().chain([content.into()])).width(Fill);
+        let quote = self.reply.map(|(quote, on_press)| quoted(quote, on_press));
+        let post = column(quote.into_iter().chain([content.into()])).width(Fill);
         let post = container(post)
             .width(Fill)
             .padding(padding::vertical(2).right(48));
@@ -278,9 +282,20 @@ pub(super) fn with_actions<'a, Message: Clone + 'static>(
 }
 
 /// A quote, joined to the avatar below it.
-fn quoted<'a, Message: 'a>(quote: reply::Quote<'a>) -> View<'a, Message> {
+fn quoted<'a, Message: Clone + 'static>(
+    quote: reply::Quote<'a>,
+    on_press: Option<Message>,
+) -> View<'a, Message> {
     const HEIGHT: f32 = 22.0;
 
+    let quote: Element<'a, Message> = quote.into();
+    let quote = match on_press {
+        Some(on_press) => mouse_area(quote)
+            .on_press(on_press)
+            .interaction(mouse::Interaction::Pointer)
+            .boxed(),
+        None => quote,
+    };
     let middle = theme::GUTTER_INSET + theme::AVATAR / 2.0 - 1.0;
     row![
         connector::above(middle, (theme::GUTTER - 4.0, HEIGHT)).boxed(),
@@ -439,19 +454,34 @@ mod tests {
         let first = left(post(body()).author(author("Ada", avatar(), "9:41 AM")));
         assert_eq!(first, theme::GUTTER);
         assert_eq!(first, left(post(body())));
-        assert_eq!(first, left(post(body()).mention(true).reply(said("Hi"))));
+        assert_eq!(
+            first,
+            left(post(body()).mention(true).reply(said("Hi"), None))
+        );
     }
 
     #[test]
     fn a_quote_sits_above_the_text_and_lines_up_with_it() {
         let post = post(body())
             .author(author("Ada", avatar(), "9:41 AM"))
-            .reply(said("Hi"));
+            .reply(said("Hi"), None);
         let mut ui = simulator(Element::from(post));
         let mut bounds = |words: &str| -> Rectangle { ui.find(words).unwrap().bounds() };
         assert_eq!(bounds("Bo").x, bounds("Hello").x);
         assert!(bounds("Bo").y < bounds("Ada").y);
         assert!(bounds("Ada").y < bounds("Hello").y);
+    }
+
+    #[test]
+    fn a_press_on_a_quote_leads_to_what_it_quotes() {
+        let post = post(body())
+            .author(author("Ada", avatar(), "9:41 AM"))
+            .reply(said("Hi"), Some("led"));
+        let mut ui = simulator(Element::from(post));
+        for words in ["Hi", "Bo", "Hello"] {
+            let _ = ui.click(words).unwrap();
+        }
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["led", "led"]);
     }
 
     #[test]

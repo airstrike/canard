@@ -9,6 +9,7 @@ use std::sync::Arc;
 use canard_client::api::message::Page;
 use canard_client::error::Error;
 use canard_client::event_queue::reaction;
+use canard_client::link::Goal;
 use canard_client::{Client, api};
 use canard_model::message;
 use canard_model::reaction::Reaction;
@@ -135,6 +136,19 @@ impl History {
         let passage = self.passage.iter().flat_map(|it| &it.messages);
         let mut known = self.messages.values().flatten().chain(passage);
         known.find(|it| it.id == id)
+    }
+
+    /// The message that another one answers, if it is known. Canard did not
+    /// always write where it is. Then it is the last one with the same words.
+    pub fn answered(&self, answer: &message::Message) -> Option<&message::Message> {
+        let quote = content::Quote::parse(&answer.content)?;
+        if let Some(link) = quote.link {
+            return self.message(Goal::parse(&self.server, link)?.message()?);
+        }
+        let known = self.messages(&Base::of(answer)?).iter().rev();
+        // One that is on its way has no number yet.
+        let mut earlier = known.filter(|it| answer.id == 0 || it.id < answer.id);
+        earlier.find(|it| quote.is_of(it))
     }
 
     /// Read what a message says.

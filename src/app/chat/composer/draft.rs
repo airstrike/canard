@@ -1,18 +1,54 @@
 //! What is being written in one place.
 
+use canard_model::message;
 use serde::{Deserialize, Serialize};
 use ui::content::text_editor;
 
 use super::attachment::{Attachment, Upload};
 use crate::app::chat::content;
 use crate::app::relocation::Relocation;
+use crate::org::Org;
 
 /// The message that a draft answers.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Reply {
     pub message_id: i64,
     pub sender: String,
+    /// Several people can have the same name.
+    #[serde(default)]
+    pub sender_id: Option<i64>,
+    /// Where the message is.
+    #[serde(default)]
+    pub link: Option<String>,
     pub content: String,
+}
+
+impl Reply {
+    /// Answer a `message` of an organization.
+    pub fn to(message: &message::Message, org: &Org) -> Self {
+        let sender = org.name_of(message.sender_id);
+        Self {
+            message_id: message.id,
+            sender: sender.unwrap_or(&message.sender_full_name).to_owned(),
+            sender_id: Some(message.sender_id),
+            link: org.address_of(message),
+            content: message.content.clone(),
+        }
+    }
+
+    /// What Zulip puts before a message that is quoted, and the quote.
+    fn quote(&self) -> String {
+        let quoted = content::quote(&self.content);
+        let sender = match self.sender_id {
+            Some(id) => format!("{}|{id}", self.sender),
+            None => self.sender.clone(),
+        };
+        let said = match &self.link {
+            Some(link) => format!("[said]({link})"),
+            None => "said".to_owned(),
+        };
+        format!("@_**{sender}** {said}:\n{quoted}\n")
+    }
 }
 
 /// What is being written in one place.
@@ -38,10 +74,7 @@ impl Draft {
 
     /// What to send: the quote of what it answers, the pictures and the text.
     pub fn content(&self) -> String {
-        let quote = self.reply.as_ref().map(|reply| {
-            let quoted = content::quote(&reply.content);
-            format!("@_**{}** said:\n{quoted}\n", reply.sender)
-        });
+        let quote = self.reply.as_ref().map(Reply::quote);
         let links: Vec<String> = self
             .attachments
             .iter()

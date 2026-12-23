@@ -1,6 +1,8 @@
 //! One message of the conversation, with what can be done to it.
 
+use canard_client::link::Goal;
 use canard_model::message;
+use canard_model::user::User;
 use ui::component::anchor::Reach;
 use ui::component::message::{Failure, Stage};
 use ui::component::{self, avatar, context, embed, reply, text};
@@ -82,6 +84,8 @@ pub struct Post<'a> {
     pub continues: bool,
     /// Whether someone was just led to it.
     pub is_marked: bool,
+    /// The message that it answers, where that is known.
+    pub answered: Option<&'a message::Message>,
     pub reactions: &'a reactions::State,
 }
 
@@ -94,6 +98,7 @@ impl<'a> Post<'a> {
             open,
             continues,
             is_marked,
+            answered,
             reactions,
             outgoing,
             is_writing,
@@ -130,7 +135,13 @@ impl<'a> Post<'a> {
             component::message::post(body).author(author)
         };
         let post = match quoted {
-            Some(reply) => post.reply(quote(reply, org, look)),
+            Some(reply) => {
+                let server = org.client.base_url();
+                let link = reply.link.clone();
+                let link = link.filter(|link| Goal::parse(server, link).is_some());
+                let link = link.or_else(|| org.address_of(answered?));
+                post.reply(quote(reply, answered, org, look), link.map(Message::Link))
+            }
             None => post,
         };
         let is_mention = org
@@ -173,11 +184,7 @@ impl<'a> Post<'a> {
             actions.action(
                 icon::reply(),
                 "Reply",
-                Message::Reply(Reply {
-                    message_id: message.id,
-                    sender: name.clone(),
-                    content: message.content.clone(),
-                }),
+                Message::Reply(Reply::to(message, org)),
             )
         };
         let previews = self.content.map(|parsed| {
@@ -261,14 +268,64 @@ fn requested<'a>(user_id: i64, portrait: Element<'a, Message>) -> Element<'a, Me
         .boxed()
 }
 
-fn quote<'a>(reply: content::Reply, org: &'a org::Org, look: Look<'_>) -> reply::Quote<'a> {
-    let user = org.users.iter().find(|user| user.full_name == reply.sender);
-    let quote = reply::quote(reply.sender, reply.preview, look.theme);
+/// Whose words a message answers. A name alone does not tell where several
+/// people have it.
+fn author<'a>(
+    reply: &content::Reply,
+    answered: Option<&message::Message>,
+    org: &'a org::Org,
+) -> Option<&'a User> {
+    if let Some(id) = reply.sender_id.or(answered.map(|it| it.sender_id)) {
+        return org.person(id);
+    }
+    let known = org.users.iter().chain(&org.others);
+    let mut named = known.filter(|user| user.full_name == reply.sender);
+    named.next().filter(|_| named.next().is_none())
+}
+
+/// What a message answers.
+fn quote<'a>(
+    reply: content::Reply,
+    answered: Option<&message::Message>,
+    org: &'a org::Org,
+    look: Look<'_>,
+) -> reply::Quote<'a> {
+    let user = author(&reply, answered, org);
+    let sender = user.map_or(reply.sender, |user| user.full_name.clone());
+    let quote = reply::quote(sender, reply.preview, look.theme);
     match user {
         Some(user) => {
             let picture = app::avatar::picture(&org.avatar_cache, user.id);
             quote.person(user.id, look.names.tone(user.id, Some(user)), picture)
         }
         None => quote,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture;
+    use crate::org::emoji::catalog::Standard;
+
+    /// Whom a message is taken to answer, where two people are called Ada
+    /// Novak.
+    fn answers(line: &str, answered: Option<&message::Message>) -> Option<i64> {
+        let mut org = fixture::org();
+        org.users.push(fixture::user(70, "Ada Novak"));
+        let content = format!("{line}\n```quote\nahoy\n```\nYes");
+        let reply = content::Reply::parse(&content, &Standard::default()).unwrap();
+        author(&reply, answered, &org).map(|user| user.id)
+    }
+
+    #[test]
+    fn people_of_the_same_name_are_told_apart_in_a_reply() {
+        assert_eq!(answers("@_**Ada Novak|70** said:", None), Some(70));
+        assert_eq!(answers("@_**Ada Novak|1** said:", None), Some(1));
+        assert_eq!(answers("@_**Ada Novak** said:", None), None);
+        let known = fixture::message(5, 70, "", fixture::NOW, "ahoy");
+        assert_eq!(answers("@_**Ada Novak** said:", Some(&known)), Some(70));
+        assert_eq!(answers("@_**Imke Brandt** said:", None), Some(2));
+        assert_eq!(answers("@_**Imke Brandt|999** said:", None), None);
     }
 }

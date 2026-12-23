@@ -144,6 +144,7 @@ async fn what_is_written_is_there_after_the_restart() {
         message_id: 1,
         sender: "Ada".into(),
         content: "When?".into(),
+        ..Default::default()
     };
     let _ = main.chat.composer.answer(place.clone(), reply, Pane::Main);
     // New words for a message elsewhere, and others that nobody changed.

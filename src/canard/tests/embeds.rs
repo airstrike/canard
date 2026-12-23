@@ -278,6 +278,7 @@ async fn escape_closes_the_question_and_then_cancels_the_answer() {
         message_id: id,
         sender: "Wren".into(),
         content: page.to_string(),
+        ..Default::default()
     });
     settle(&mut canard, chat(answer)).await;
     remove(&mut canard, keyboard::Modifiers::empty()).await;

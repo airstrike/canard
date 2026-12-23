@@ -478,17 +478,12 @@ fn post<'a>(
         Base::Channel(id) => Place::topic(id, &message.topic),
         Base::Direct(people) => Place::Direct(people),
     };
-    let server = org.client.base_url();
-    let (is_archived, can_write, address) = match &place {
-        Place::Direct(people) => {
-            let can_write = org.refusal(people).is_none();
-            (false, can_write, link::direct(server, people, id))
-        }
+    let address = org.address_of(message)?;
+    let (is_archived, can_write) = match &place {
+        Place::Direct(people) => (false, org.refusal(people).is_none()),
         Place::Channel(stream_id) | Place::Topic(Topic { stream_id, .. }) => {
             let stream = org.streams.iter().find(|stream| stream.id == *stream_id)?;
-            let topic = &message.topic;
-            let address = link::message(server, *stream_id, &stream.name, topic, id);
-            (stream.is_archived, !stream.is_closed, address)
+            (stream.is_archived, !stream.is_closed)
         }
     };
     let own = org.self_user.as_ref().map(|user| user.id);
@@ -542,14 +537,7 @@ fn post<'a>(
         let pick = react(reactions::Message::TogglePicker(id));
         answers.push(menu::item(icon::smile_plus, "Add Reaction", pick));
         if can_write {
-            let reply = composer::Reply {
-                message_id: id,
-                sender: org
-                    .name_of(message.sender_id)
-                    .unwrap_or(&message.sender_full_name)
-                    .to_owned(),
-                content: message.content.clone(),
-            };
+            let reply = composer::Reply::to(message, org);
             let reply = Message::Chat(pane, chat::Message::StartReply(reply));
             answers.push(menu::item(icon::reply, "Reply", reply));
         }

@@ -9,6 +9,7 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 use canard_client::upload;
+use canard_model::message;
 use regex::Regex;
 use ui::component::reply::Piece;
 use ui::content::markdown;
@@ -52,9 +53,11 @@ pub struct Picture {
 }
 
 /// The quote that a message starts with.
-struct Quote<'a> {
+pub(super) struct Quote<'a> {
     /// Whom the line above it names, as in a mention.
     sender: Option<&'a str>,
+    /// Where that line leads.
+    pub link: Option<&'a str>,
     words: &'a str,
     /// The message below the quote.
     rest: &'a str,
@@ -63,12 +66,16 @@ struct Quote<'a> {
 impl<'a> Quote<'a> {
     /// Take the quote from the start of a message, if one is there. A quote
     /// further down belongs to the text.
-    fn parse(content: &'a str) -> Option<Self> {
+    pub fn parse(content: &'a str) -> Option<Self> {
         let (first, below) = content.split_once('\n')?;
-        let sender = first
+        let named = first
             .strip_prefix("@_**")
-            .and_then(|name| name.split_once("**"))
-            .map(|(name, _)| name);
+            .and_then(|name| name.split_once("**"));
+        let sender = named.map(|(name, _)| name);
+        let link = named
+            .and_then(|(_, said)| said.split_once("]("))
+            .and_then(|(_, link)| link.split_once(')'))
+            .map(|(link, _)| link);
         let (opening, inside) = match sender {
             Some(_) => below.split_once('\n')?,
             None => (first, below),
@@ -80,6 +87,7 @@ impl<'a> Quote<'a> {
                 let rest = &inside[length + line.len()..];
                 return Some(Self {
                     sender,
+                    link,
                     words: inside[..length].trim_end_matches('\n'),
                     rest: rest.strip_prefix('\n').unwrap_or(rest),
                 });
@@ -87,6 +95,15 @@ impl<'a> Quote<'a> {
             length += line.len();
         }
         None
+    }
+
+    /// Whether it may be this message that is quoted.
+    pub fn is_of(&self, message: &message::Message) -> bool {
+        let is_sender = self.sender.map(Named::parse).is_some_and(|sender| {
+            let is_named = message.sender_full_name == sender.name;
+            sender.id.map_or(is_named, |id| id == message.sender_id)
+        });
+        is_sender && message.content.trim_end_matches('\n') == self.words
     }
 }
 
@@ -162,6 +179,10 @@ impl<'a> Named<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Reply {
     pub sender: String,
+    /// It is only there where the message has it.
+    pub sender_id: Option<i64>,
+    /// Where the message is that it answers.
+    pub link: Option<String>,
     /// The start of what they said, on one line and without markup.
     pub preview: Vec<Piece>,
 }
@@ -170,9 +191,11 @@ impl Reply {
     /// Take it from the start of a message, if one is there.
     pub fn parse(content: &str, emoji: &Standard) -> Option<Self> {
         let quote = Quote::parse(content)?;
-        let sender = quote.sender.map(|sender| Named::parse(sender).name);
+        let sender = quote.sender.map(Named::parse);
         Some(Self {
-            sender: sender.unwrap_or("Quoted").to_owned(),
+            sender: sender.as_ref().map_or("Quoted", |it| it.name).to_owned(),
+            sender_id: sender.and_then(|it| it.id),
+            link: quote.link.map(str::to_owned),
             preview: shorten(pieces(quote.words, emoji)),
         })
     }
@@ -613,7 +636,9 @@ mod tests {
         let content = "@_**Alice** [said](https://example.com/#narrow/stream/1/topic/test/near/100):\n```quote\nHello world\n```\n\nMy reply here";
         let result = Reply::parse(content, &Standard::default());
         assert!(result.is_some());
-        let Reply { sender, preview } = result.unwrap();
+        let Reply {
+            sender, preview, ..
+        } = result.unwrap();
         assert_eq!(sender, "Alice");
         assert_eq!(read(preview), "Hello world");
     }
@@ -632,7 +657,9 @@ mod tests {
         );
         let result = Reply::parse(&content, &Standard::default());
         assert!(result.is_some());
-        let Reply { sender, preview } = result.unwrap();
+        let Reply {
+            sender, preview, ..
+        } = result.unwrap();
         assert_eq!(sender, "Bob");
         assert_eq!(read(preview), format!("{}...", "a".repeat(80)));
     }
@@ -650,7 +677,9 @@ mod tests {
         let content = "```quote\nSome quoted text\n```\n\nActual message body";
         let result = Reply::parse(content, &Standard::default());
         assert!(result.is_some());
-        let Reply { sender, preview } = result.unwrap();
+        let Reply {
+            sender, preview, ..
+        } = result.unwrap();
         assert_eq!(sender, "Quoted");
         assert_eq!(read(preview), "Some quoted text");
     }
@@ -687,8 +716,10 @@ mod tests {
             "@_**Ada Lovelace|7** [said](https://example.com/link):\n```quote\nHello\n```\n\nReply";
         let result = Reply::parse(content, &Standard::default());
         assert!(result.is_some());
-        let Reply { sender, .. } = result.unwrap();
-        assert_eq!(sender, "Ada Lovelace"); // ID suffix stripped
+        let reply = result.unwrap();
+        assert_eq!(reply.sender, "Ada Lovelace"); // ID suffix stripped
+        assert_eq!(reply.sender_id, Some(7));
+        assert_eq!(reply.link.as_deref(), Some("https://example.com/link"));
     }
 
     #[test]
@@ -696,7 +727,9 @@ mod tests {
         let content = "@_**Bob|999** \n```quote\nSome text\n```\n\nBody";
         let result = Reply::parse(content, &Standard::default());
         assert!(result.is_some());
-        let Reply { sender, preview } = result.unwrap();
+        let Reply {
+            sender, preview, ..
+        } = result.unwrap();
         assert_eq!(sender, "Bob");
         assert_eq!(read(preview), "Some text");
     }

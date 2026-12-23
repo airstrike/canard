@@ -92,6 +92,7 @@ fn reply(message: &canard_model::message::Message) -> chat::Message {
         message_id: message.id,
         sender: "Odalys".into(),
         content: message.content.clone(),
+        ..Default::default()
     })
 }
 

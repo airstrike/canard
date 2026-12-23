@@ -1348,6 +1348,7 @@ mod tests {
     mod notices;
     mod profiles;
     mod reconnects;
+    mod replies;
     mod searches;
     mod sending;
     mod shortcuts;
@@ -2599,6 +2600,7 @@ mod tests {
             message_id: 8,
             sender: "Imke Brandt".into(),
             content: "hello".into(),
+            ..Default::default()
         })));
         let _ = main.update(chat(chat::Message::SelectTopic("night shift".into())));
         save("narrowed", &main, WINDOW, None);

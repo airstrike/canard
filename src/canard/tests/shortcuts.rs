@@ -254,6 +254,7 @@ fn answer() -> chat::Message {
         message_id: 1,
         sender: "Ines".into(),
         content: "ahoy".into(),
+        ..Default::default()
     })
 }
 

@@ -64,6 +64,14 @@ pub enum Goal {
 }
 
 impl Goal {
+    /// The message that it leads to, if it is one.
+    pub fn message(&self) -> Option<i64> {
+        match self {
+            Self::Topic { message, .. } | Self::Direct { message, .. } => *message,
+            Self::Channel(_) | Self::Person(_) => None,
+        }
+    }
+
     /// Read a `link` that was written on `server`. `None` if it leads
     /// elsewhere, or to a page that only the web app has.
     pub fn parse(server: &str, link: &str) -> Option<Self> {

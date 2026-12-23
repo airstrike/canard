@@ -1571,6 +1571,7 @@ fn transcript<'a>(
             open,
             continues: continues && !is_new_day,
             is_marked: state.marked() == Some(message.id),
+            answered: state.history.answered(message),
             reactions: &state.reactions,
         };
         let mut post = post.view(org, look).map(Message::from).boxed();
@@ -1773,6 +1774,7 @@ mod tests {
             message_id: 1,
             sender: "Imke".into(),
             content: "A leak".into(),
+            ..Default::default()
         })
     }
 
@@ -2505,6 +2507,7 @@ mod tests {
             message_id: 2,
             sender: "Teo".into(),
             content: "Soup".into(),
+            ..Default::default()
         });
         settle(&mut chat, &client, other).await;
         settle(&mut chat, &client, typed("second")).await;
@@ -2564,6 +2567,7 @@ mod tests {
             message_id: 2,
             sender: "Imke".into(),
             content: "Lunch?".into(),
+            ..Default::default()
         })
     }
 
@@ -3109,6 +3113,7 @@ mod tests {
                 message_id: 8,
                 sender: "Imke Brandt".into(),
                 content: "hello".into(),
+                ..Default::default()
             }),
         );
         let mut ui = shown(&org);

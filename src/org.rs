@@ -17,10 +17,11 @@ use std::collections::HashMap;
 use canard_client::Client;
 use canard_client::event_queue;
 use canard_client::event_queue::rights::Rights;
-use canard_client::link::Goal;
+use canard_client::link::{self, Goal};
 use canard_client::presence;
 use canard_model::folder;
 use canard_model::group;
+use canard_model::message;
 use canard_model::people::People;
 use canard_model::profile;
 use canard_model::status;
@@ -268,6 +269,17 @@ impl Org {
     /// The name of a person, if the server told who they are.
     pub fn name_of(&self, id: i64) -> Option<&str> {
         self.person(id).map(|user| user.full_name.as_str())
+    }
+
+    /// Where a message is, for a link. `None` if its channel is not known.
+    pub fn address_of(&self, message: &message::Message) -> Option<String> {
+        let server = self.client.base_url();
+        let Some(stream_id) = message.stream_id else {
+            return Some(link::direct(server, &message.conversation()?, message.id));
+        };
+        let stream = self.streams.iter().find(|stream| stream.id == stream_id)?;
+        let (channel, topic) = (&stream.name, &message.topic);
+        Some(link::message(server, stream_id, channel, topic, message.id))
     }
 
     /// Take in something of the emoji that was loaded.
