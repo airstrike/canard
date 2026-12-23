@@ -48,15 +48,22 @@ async function latest(origin, context) {
   let files = kept?.files ?? {};
   let fresh = FRESH_AFTER_FAILURE;
   try {
-    // Nothing about the visitor is in this request.
-    const answer = await fetch(`https://api.github.com/repos/${REPOSITORY}/releases/latest`, {
-      headers: { "Accept": "application/vnd.github+json", "User-Agent": "canard.airstrike.fyi" },
+    // This leads to the page of the release, which has the version in its
+    // address. GitHub's API says more, but limits how often an address may ask,
+    // and many sites at Cloudflare share theirs. Nothing about the visitor is
+    // in this request.
+    const answer = await fetch(`${RELEASES}/latest`, {
+      method: "HEAD",
+      redirect: "manual",
+      headers: { "User-Agent": "canard.airstrike.fyi" },
       signal: AbortSignal.timeout(5000),
     });
-    if (answer.ok) {
-      files = pick(await answer.json());
+    const page = answer.headers.get("Location") ?? "";
+    const version = page.startsWith(`${RELEASES}/tag/v`) && page.slice(`${RELEASES}/tag/v`.length);
+    if (version && /^\d+\.\d+\.\d+$/.test(version)) {
+      files = name(version);
       fresh = FRESH;
-    } else if (answer.status === 404) {
+    } else if (page === RELEASES) {
       // There is no release, or no longer one.
       files = {};
     }
@@ -71,15 +78,8 @@ async function latest(origin, context) {
   return files;
 }
 
-// Only files of this repository, with the version of their release in the name.
-function pick(release) {
-  const addresses = release.assets.map((asset) => String(asset.browser_download_url));
-  const files = {};
-  for (const [choice, end] of Object.entries(CHOICES)) {
-    const start = `${RELEASES}/download/`;
-    const name = new RegExp(`^v(\\d+\\.\\d+\\.\\d+)/Canard-\\1-${end.replaceAll(".", "\\.")}$`);
-    const found = addresses.find((it) => it.startsWith(start) && name.test(it.slice(start.length)));
-    if (found) files[choice] = found;
-  }
-  return files;
+// Every release has all of these files.
+function name(version) {
+  const start = `${RELEASES}/download/v${version}/Canard-${version}-`;
+  return Object.fromEntries(Object.entries(CHOICES).map(([choice, end]) => [choice, start + end]));
 }
