@@ -26,13 +26,16 @@ pub(super) struct Sample(markdown::Content);
 impl Default for Sample {
     fn default() -> Self {
         Self(markdown::parse(
-            "```rust\n\
-            // Counts the ducks that are awake.\n\
-            pub fn awake(pond: &Pond) -> usize {\n    \
-                let name = \"mallard\";\n    \
-                pond.ducks(name).filter(|duck| duck.hour < 22).count()\n\
-            }\n\
-            ```",
+            r#"```rust
+impl Pond {
+    // Counts the ducks that are awake.
+    pub fn awake(&self, hour: u8) -> usize {
+        let name: String = "mallard".into();
+        println!("{name} is up at {hour}");
+        self.ducks(name).filter(|duck| duck.hour < 22).count()
+    }
+}
+```"#,
         ))
     }
 }
