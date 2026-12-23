@@ -172,6 +172,13 @@ pub(crate) fn soft(theme: &Theme) -> Color {
     }
 }
 
+/// The whole circle of a [ring](crate::component::update::arrival), and the part
+/// of it that is done.
+pub(crate) fn ring(theme: &Theme) -> (iced::Color, iced::Color) {
+    let track = theme.muted.foreground.alpha(0.25);
+    (track.into(), theme.success.base.into())
+}
+
 /// [`peer`] deep enough for white text on top.
 pub(crate) fn peer_fill(theme: &Theme, id: i64) -> Color {
     Color {

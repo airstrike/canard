@@ -70,6 +70,7 @@ pub mod toolbar;
 mod tooltip;
 pub mod typing;
 mod unread;
+pub mod update;
 pub mod window;
 
 pub use attachment::{Attachment, attachment};

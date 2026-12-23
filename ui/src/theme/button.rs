@@ -54,6 +54,13 @@ pub fn round(theme: &Theme, status: Status) -> Style {
     surface(theme.neutral.foreground.alpha(strength), ink, 100.0)
 }
 
+/// Something new that is there to be had.
+pub fn offer(theme: &Theme, status: Status) -> Style {
+    let ink = theme.success.base;
+    let strength = if is_lit(status) { 0.28 } else { 0.18 };
+    surface(ink.alpha(strength), ink, 100.0)
+}
+
 /// A round button on a colored band.
 pub fn veiled(_theme: &Theme, status: Status) -> Style {
     let strength = if is_lit(status) { 0.55 } else { 0.35 };

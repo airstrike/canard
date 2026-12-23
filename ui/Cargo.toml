@@ -10,6 +10,7 @@ testing = ["dep:iced_test"]
 
 [dependencies]
 iced = { version = "0.15.0-dev", features = [
+    "canvas",
     "tokio",
     "sipper",
     "markdown",
