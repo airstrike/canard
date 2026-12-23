@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On macOS, you now choose when to download a new version. Click the icon beside the settings button once to download the new version and restart Canard. You can see how much you’ve downloaded in the ring around the icon.
 - The setting for automatic downloads is now called “Notify me about new versions”.
+- You can now use gradients with any built-in theme. They’re on by default. For flat colors, turn off “Gradient” in Appearance.
+- In Paper Light, you now see code in quieter colors with warm grays instead of purple.
 
 ### Fixed
 
