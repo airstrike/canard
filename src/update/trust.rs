@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+#[cfg(target_os = "macos")]
 use velopack::bundle::BundleZip;
 
 /// Why a download is not to be used.
@@ -62,7 +63,7 @@ pub fn check(_: &Path, _: &str, _: &Path, _: &Path) -> Result<(), Error> {
 }
 
 /// Velopack writes every file to where its name says, even out of the folder.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 fn check_names(bundle: &BundleZip<'_>) -> Result<(), Error> {
     let names = bundle.get_file_names()?;
     match names.into_iter().find(|name| !stays_inside(name)) {
