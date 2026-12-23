@@ -58,8 +58,13 @@ pub(super) fn phrase<'a, Message: 'a>(
 }
 
 fn words<'a, Message>(content: &str, size: f32, weight: Weight, tone: Tone) -> Mixed<'a, Message> {
+    Mixed::new(spans(content, size), size, weight, tone)
+}
+
+/// The parts of a text of this size, with its emoji in their own font.
+pub(super) fn spans(content: &str, size: f32) -> Vec<Span<'static, Uri>> {
     let line = LineHeight::Absolute(Pixels(size * theme::LEADING));
-    let parts = emoji::runs(content)
+    emoji::runs(content)
         .into_iter()
         .map(|run| match run {
             Run::Words(words) => Span::new(words.to_owned()),
@@ -69,8 +74,7 @@ fn words<'a, Message>(content: &str, size: f32, weight: Weight, tone: Tone) -> M
                 .size(emoji::Size::Text.pixels())
                 .line_height(line),
         })
-        .collect();
-    Mixed::new(parts, size, weight, tone)
+        .collect()
 }
 
 impl<'a, Message> Mixed<'a, Message> {

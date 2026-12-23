@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 
 use canard_client::upload;
 use regex::Regex;
+use ui::component::reply::Piece;
 use ui::content::markdown;
 use ui::{Element, Theme};
 
@@ -102,19 +103,29 @@ pub fn quote(content: &str) -> String {
     format!("{fence}quote\n{content}\n{fence}")
 }
 
-/// Truncate and flatten a quote preview to ~80 chars.
-fn truncate_preview(text: &str) -> String {
-    let flat = text.replace('\n', " ");
-    if flat.len() > 80 {
-        let end = flat
-            .char_indices()
-            .nth(80)
-            .map(|(i, _)| i)
-            .unwrap_or(flat.len());
-        format!("{}...", &flat[..end])
-    } else {
-        flat
+/// Keep as much of a text as fits above a reply.
+fn shorten(pieces: Vec<Piece>) -> Vec<Piece> {
+    const MOST: usize = 80;
+
+    let mut left = MOST;
+    let mut kept = Vec::new();
+    for piece in pieces {
+        let (Piece::Words(words) | Piece::Link(words)) = &piece;
+        let length = words.chars().count();
+        if length <= left {
+            left -= length;
+            kept.push(piece);
+            continue;
+        }
+        let start = |words: String| words.chars().take(left).collect();
+        kept.push(match piece {
+            Piece::Words(words) => Piece::Words(start(words)),
+            Piece::Link(words) => Piece::Link(start(words)),
+        });
+        kept.push(Piece::Words("...".to_owned()));
+        break;
     }
+    kept
 }
 
 /// Someone who is named in a message, as in `Ada Lovelace|7`. The number is
@@ -151,8 +162,8 @@ impl<'a> Named<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Reply {
     pub sender: String,
-    /// The start of what they said, on one line.
-    pub preview: String,
+    /// The start of what they said, on one line and without markup.
+    pub preview: Vec<Piece>,
 }
 
 impl Reply {
@@ -162,7 +173,7 @@ impl Reply {
         let sender = quote.sender.map(|sender| Named::parse(sender).name);
         Some(Self {
             sender: sender.unwrap_or("Quoted").to_owned(),
-            preview: truncate_preview(&spell(quote.words, emoji)),
+            preview: shorten(pieces(quote.words, emoji)),
         })
     }
 }
@@ -252,17 +263,44 @@ pub fn split(content: &str, server: &str) -> (String, Vec<Picture>) {
 
 /// The words of a message on one line, without markup.
 pub fn snippet(content: &str, emoji: &Standard) -> String {
+    let words = pieces(content, emoji).into_iter().map(|piece| match piece {
+        Piece::Words(words) | Piece::Link(words) => words,
+    });
+    words.collect()
+}
+
+/// The same, with the links apart from the other words.
+fn pieces(content: &str, emoji: &Standard) -> Vec<Piece> {
+    // Around a link. No font has a letter for them.
+    const START: char = '\u{E000}';
+    const END: char = '\u{E001}';
     static NAMED_RE: LazyLock<Regex> =
         LazyLock::new(|| pattern(r"!?\[([^\]]*)\]\([^)]*\)|<(https?:[^>]*)>"));
     // A fence, the start of a quote, heading or list item, or marks around
     // words.
     static MARK_RE: LazyLock<Regex> =
         LazyLock::new(|| pattern(r"(?m)^[\s>]*(?:```|~~~).*$|^\s*(?:>|#+|[-*])\s+|~~|[*`]"));
-    let content = prepare(&conceal(content), emoji);
-    let content = NAMED_RE.replace_all(&content, "$1$2");
+    let content = prepare(&conceal(content), emoji).replace([START, END], "");
+    let content = NAMED_RE.replace_all(&content, |found: &regex::Captures<'_>| {
+        let words = found.get(1).or(found.get(2)).map_or("", |it| it.as_str());
+        if words.trim().is_empty() {
+            return String::new();
+        }
+        format!("{START}{}{END}", words.trim())
+    });
     let content = MARK_RE.replace_all(&content, "");
     let words: Vec<&str> = content.split_whitespace().collect();
-    words.join(" ")
+    let mut pieces = Vec::new();
+    for part in words.join(" ").split_inclusive([START, END]) {
+        let piece = match part.strip_suffix(END) {
+            Some(words) => Piece::Link(words.to_owned()),
+            None => Piece::Words(part.trim_end_matches(START).to_owned()),
+        };
+        if !matches!(&piece, Piece::Words(words) | Piece::Link(words) if words.is_empty()) {
+            pieces.push(piece);
+        }
+    }
+    pieces
 }
 
 /// The [`snippet`] of a message, or the name of its first picture where it has
@@ -439,6 +477,44 @@ mod tests {
 
     const SERVER: &str = "https://harbor.example";
 
+    fn read(preview: Vec<Piece>) -> String {
+        let words = preview.into_iter().map(|piece| match piece {
+            Piece::Words(words) | Piece::Link(words) => words,
+        });
+        words.collect()
+    }
+
+    #[test]
+    fn a_reply_has_the_words_of_a_link_in_place_of_its_markup() {
+        let preview = |words: &str| {
+            let content = format!("@_**Ada|7** said:\n```quote\n{words}\n```\nYes");
+            let reply = Reply::parse(&content, &Standard::default());
+            reply.unwrap().preview
+        };
+        let words = |words: &str| Piece::Words(words.into());
+        let link = |words: &str| Piece::Link(words.into());
+        assert_eq!(preview("[iced](https://docs.iced.rs)"), [link("iced")]);
+        assert_eq!(
+            preview("See **both**: https://a.example/b, [the *plan*](https://b.example) - now"),
+            [
+                words("See both: "),
+                link("https://a.example/b"),
+                words(", "),
+                link("the plan"),
+                words(" - now")
+            ]
+        );
+        // The address is not among what is counted.
+        let address = "long/".repeat(40);
+        let content = format!("[here](https://a.example/{address}) it is");
+        assert_eq!(preview(&content), [link("here"), words(" it is")]);
+        let content = format!("Go: https://a.example/{address}");
+        let shown = preview(&content);
+        assert_eq!(shown.len(), 3);
+        assert_eq!(shown[2], words("..."));
+        assert_eq!(read(shown).chars().count(), 83);
+    }
+
     #[test]
     fn a_snippet_leaves_out_what_a_spoiler_hides() {
         for (content, read) in [
@@ -466,7 +542,7 @@ mod tests {
         }
         let quote = "```quote\nLook :eyes:\n```\nYes";
         let Reply { preview, .. } = Reply::parse(quote, &Standard::default()).unwrap();
-        assert_eq!(preview, "Look \u{1F440}");
+        assert_eq!(read(preview), "Look \u{1F440}");
     }
 
     /// The text and the names of the pictures of a message.
@@ -539,7 +615,7 @@ mod tests {
         assert!(result.is_some());
         let Reply { sender, preview } = result.unwrap();
         assert_eq!(sender, "Alice");
-        assert_eq!(preview, "Hello world");
+        assert_eq!(read(preview), "Hello world");
     }
 
     #[test]
@@ -558,8 +634,7 @@ mod tests {
         assert!(result.is_some());
         let Reply { sender, preview } = result.unwrap();
         assert_eq!(sender, "Bob");
-        assert!(preview.len() <= 84); // 80 chars + "..."
-        assert!(preview.ends_with("..."));
+        assert_eq!(read(preview), format!("{}...", "a".repeat(80)));
     }
 
     #[test]
@@ -577,7 +652,7 @@ mod tests {
         assert!(result.is_some());
         let Reply { sender, preview } = result.unwrap();
         assert_eq!(sender, "Quoted");
-        assert_eq!(preview, "Some quoted text");
+        assert_eq!(read(preview), "Some quoted text");
     }
 
     #[test]
@@ -603,7 +678,7 @@ mod tests {
         let result = Reply::parse(content, &Standard::default());
         assert!(result.is_some());
         let Reply { preview, .. } = result.unwrap();
-        assert_eq!(preview, "Line one Line two Line three");
+        assert_eq!(read(preview), "Line one Line two Line three");
     }
 
     #[test]
@@ -623,7 +698,7 @@ mod tests {
         assert!(result.is_some());
         let Reply { sender, preview } = result.unwrap();
         assert_eq!(sender, "Bob");
-        assert_eq!(preview, "Some text");
+        assert_eq!(read(preview), "Some text");
     }
 
     #[test]

@@ -350,6 +350,12 @@ mod tests {
         super::super::avatar(7, "Ada Lovelace").into()
     }
 
+    /// A quote of what Bo wrote.
+    fn said<'a>(words: &str) -> reply::Quote<'a> {
+        let words = reply::Piece::Words(words.into());
+        reply::quote("Bo", [words], &crate::testing::theme())
+    }
+
     #[test]
     fn the_actions_under_the_pointer_leave_escape_to_the_window() {
         use crate::testing;
@@ -433,17 +439,14 @@ mod tests {
         let first = left(post(body()).author(author("Ada", avatar(), "9:41 AM")));
         assert_eq!(first, theme::GUTTER);
         assert_eq!(first, left(post(body())));
-        assert_eq!(
-            first,
-            left(post(body()).mention(true).reply(reply::quote("Bo", "Hi")))
-        );
+        assert_eq!(first, left(post(body()).mention(true).reply(said("Hi"))));
     }
 
     #[test]
     fn a_quote_sits_above_the_text_and_lines_up_with_it() {
         let post = post(body())
             .author(author("Ada", avatar(), "9:41 AM"))
-            .reply(reply::quote("Bo", "Hi"));
+            .reply(said("Hi"));
         let mut ui = simulator(Element::from(post));
         let mut bounds = |words: &str| -> Rectangle { ui.find(words).unwrap().bounds() };
         assert_eq!(bounds("Bo").x, bounds("Hello").x);

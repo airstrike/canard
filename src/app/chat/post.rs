@@ -130,7 +130,7 @@ impl<'a> Post<'a> {
             component::message::post(body).author(author)
         };
         let post = match quoted {
-            Some(reply) => post.reply(quote(reply, org, look.names)),
+            Some(reply) => post.reply(quote(reply, org, look)),
             None => post,
         };
         let is_mention = org
@@ -261,13 +261,13 @@ fn requested<'a>(user_id: i64, portrait: Element<'a, Message>) -> Element<'a, Me
         .boxed()
 }
 
-fn quote<'a>(reply: content::Reply, org: &'a org::Org, names: name::Style) -> reply::Quote<'a> {
+fn quote<'a>(reply: content::Reply, org: &'a org::Org, look: Look<'_>) -> reply::Quote<'a> {
     let user = org.users.iter().find(|user| user.full_name == reply.sender);
-    let quote = reply::quote(reply.sender, reply.preview);
+    let quote = reply::quote(reply.sender, reply.preview, look.theme);
     match user {
         Some(user) => {
             let picture = app::avatar::picture(&org.avatar_cache, user.id);
-            quote.person(user.id, names.tone(user.id, Some(user)), picture)
+            quote.person(user.id, look.names.tone(user.id, Some(user)), picture)
         }
         None => quote,
     }
