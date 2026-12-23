@@ -18,8 +18,10 @@ async fn a_press_on_a_reply_leads_to_what_it_answers() {
     visit(&mut canard, DESIGN).await;
     let org = &canard.orgs[0];
     let answered = org.app.as_ref().unwrap().chat.message(id).unwrap();
-    let mut draft = composer::Draft::default();
-    draft.reply = Some(composer::Reply::to(answered, org));
+    let draft = composer::Draft {
+        reply: Some(composer::Reply::to(answered, org)),
+        ..composer::Draft::default()
+    };
     let quote = draft.content();
     assert!(quote.starts_with("@_**Wren Halloway|8** [said](http"));
     // An earlier Canard only wrote a name.
