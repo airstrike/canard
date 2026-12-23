@@ -16,11 +16,13 @@ A native desktop client for Zulip by Andy Terra.
 - Press <kbd>Cmd</kbd> <kbd>K</kbd> to jump to a channel or a person.
 - Pick your own colors and choose a separate theme for code.
 
-## Status
+## Download
 
-No public builds yet. Coming soon for macOS.
+[Download Canard](https://canard.airstrike.fyi) for macOS, Windows or Linux.
 
-You can build Canard from source today.
+On macOS, you need a Mac with Apple silicon.
+
+You can also [get the latest release on GitHub](https://github.com/airstrike/canard/releases/latest) or build Canard from source.
 
 ## Build and run
 
