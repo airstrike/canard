@@ -63,9 +63,8 @@ pub fn details<'a, Message: Clone + 'static>(
             .padding(padding::left(24).right(16))
             .width(Fill)
             .center_y(64),
-        divider::panel(),
         container(lists)
-            .padding(padding::all(16).left(24))
+            .padding(padding::all(16).left(24).top(0))
             .width(Fill)
             .height(HEIGHT),
     ]
