@@ -195,10 +195,13 @@ impl<'a> Post<'a> {
         let links = links(previews.unwrap_or_default(), message.id, can_go);
         let post = post.found(is_marked).links(links);
         if open.is_archived() {
-            let post = post.reactions(reactions::counts(message, own, &org.emoji));
+            let show = |message_id, emoji| {
+                Message::Reactions(reactions::Message::Show { message_id, emoji })
+            };
+            let post = post.reactions(reactions::counts(message, org, look.theme, show));
             return with_menu(post.into(), message, pane);
         }
-        let chips = reactions::chips(message, own, &org.emoji).into_iter();
+        let chips = reactions::chips(message, org, look.theme).into_iter();
         let post = post
             .reactions(
                 chips

@@ -11,7 +11,7 @@ use super::catalog::Standard;
 use crate::{cache, directory, picture, storage};
 
 /// The largest side of a picture in memory: twice what is shown.
-const LARGEST: u32 = 64;
+const LARGEST: u32 = 96;
 
 /// The names, and where they came from. A server gives another address once
 /// they change.

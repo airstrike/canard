@@ -3,10 +3,15 @@
 use std::path::PathBuf;
 
 use canard_client::api;
+use canard_client::event_queue::Event;
+use canard_client::event_queue::reaction::Op;
 use canard_model::emoji::{Emoji, Kind};
+use canard_model::reaction::Reaction;
 use ui::content::image::Handle;
+use ui::runtime::keyboard::Modifiers;
+use ui::runtime::keyboard::key::Named;
 
-use super::harbor::{harbor, look, visit};
+use super::harbor::{harbor, look, settle, visit};
 use super::*;
 
 const DESIGN: i64 = 3;
@@ -25,6 +30,204 @@ fn drawing(width: u32, height: u32) -> Handle {
         })
     });
     Handle::from_rgba(width, height, pixels.collect::<Vec<_>>())
+}
+
+fn emoji(name: &str, code: &str, kind: Kind) -> Emoji {
+    Emoji {
+        name: name.into(),
+        code: code.into(),
+        kind,
+    }
+}
+
+fn tada() -> Emoji {
+    emoji("tada", "1f389", Kind::Unicode)
+}
+
+fn lantern() -> Emoji {
+    emoji("lantern", "1", Kind::Custom)
+}
+
+/// Hear that someone reacted, or took that back.
+fn react(canard: &mut Canard, message_id: i64, emoji: &Emoji, user_id: i64, op: Op) {
+    let reaction = Reaction {
+        emoji_name: emoji.name.clone(),
+        emoji_code: emoji.code.clone(),
+        kind: emoji.kind,
+        user_id,
+    };
+    let _ = canard.orgs[0].handle_event(Event::Reaction {
+        message_id,
+        reaction,
+        op,
+    });
+}
+
+/// The people of the first organization, by name.
+fn people(canard: &Canard) -> Vec<(i64, String)> {
+    let users = canard.orgs[0].users.iter();
+    users.map(|it| (it.id, it.full_name.clone())).collect()
+}
+
+/// A message that five people and someone unknown gave a tada, and two of them
+/// a lantern.
+async fn celebrated() -> (fake::Server, Canard, i64) {
+    let (server, mut canard) = harbor().await;
+    let client = canard.orgs[0].client.clone();
+    let sent = api::message::send(&client, DESIGN, "", "The lamp is lit").await;
+    let id = sent.unwrap();
+    visit(&mut canard, DESIGN).await;
+    let people = people(&canard);
+    for (user, _) in &people[..5] {
+        react(&mut canard, id, &tada(), *user, Op::Add);
+    }
+    react(&mut canard, id, &tada(), 999_999, Op::Add);
+    for (user, _) in &people[5..7] {
+        react(&mut canard, id, &lantern(), *user, Op::Add);
+    }
+    (server, canard, id)
+}
+
+fn show(message_id: i64, emoji: Emoji) -> Message {
+    let show = chat::reactions::Message::Show { message_id, emoji };
+    app(app::Message::Chat(chat::Message::Reactions(show)))
+}
+
+fn is_listed(canard: &Canard) -> bool {
+    canard.orgs[0].app.as_ref().unwrap().reacted().is_some()
+}
+
+/// The names of these people that are in sight in the dialog. All names are
+/// behind it as well, so a row counts by its place.
+fn listed(canard: &Canard, names: &[(i64, String)]) -> Vec<i64> {
+    let mut frames = testing::Frames::new(WINDOW);
+    let title = frames.find(canard.view(), "Reactions").unwrap();
+    let mut is_row = |name: &str| {
+        let row = frames.find(canard.view(), name);
+        row.is_some_and(|it| it.y > title.y && (title.x + 100.0..title.x + 200.0).contains(&it.x))
+    };
+    let names = names.iter().filter(|(_, name)| is_row(name));
+    names.map(|(id, _)| *id).collect()
+}
+
+#[tokio::test]
+async fn the_dialog_lists_who_chose_each_emoji_and_follows_what_changes() {
+    let (_server, mut canard, id) = celebrated().await;
+    let names = people(&canard);
+    let ids = |range: std::ops::Range<usize>| -> Vec<i64> {
+        names[range].iter().map(|(id, _)| *id).collect()
+    };
+    settle(&mut canard, show(id, tada())).await;
+    assert_eq!(listed(&canard, &names[..7]), ids(0..5));
+    let unknown = (0, "Unknown User".to_owned());
+    assert_eq!(listed(&canard, &[unknown]), [0]);
+
+    let select = |emoji| app(app::Message::Reacted(app::reacted::Message::Select(emoji)));
+    settle(&mut canard, select(lantern())).await;
+    assert_eq!(listed(&canard, &names[..7]), ids(5..7));
+    react(&mut canard, id, &lantern(), names[2].0, Op::Add);
+    assert_eq!(listed(&canard, &names[..7]).len(), 3);
+    // Once all take it back, the first of the others is open.
+    for index in [2, 5, 6] {
+        react(&mut canard, id, &lantern(), names[index].0, Op::Remove);
+    }
+    assert_eq!(listed(&canard, &names[..7]), ids(0..5));
+
+    let _ = canard.orgs[0].handle_event(Event::DeleteMessage {
+        message_ids: vec![id],
+    });
+    assert!(!is_listed(&canard));
+    let mut ui = testing::view(canard.view(), WINDOW);
+    assert!(ui.find("Reactions").is_err());
+}
+
+#[tokio::test]
+async fn the_dialog_goes_with_the_last_reaction() {
+    let (_server, mut canard, id) = celebrated().await;
+    let people = people(&canard);
+    settle(&mut canard, show(id, tada())).await;
+    let known = people[..7].iter().map(|(user, _)| *user);
+    for user in known.chain([999_999]) {
+        for emoji in [tada(), lantern()] {
+            assert!(is_listed(&canard));
+            react(&mut canard, id, &emoji, user, Op::Remove);
+            if user == 999_999 {
+                break;
+            }
+        }
+    }
+    assert!(!is_listed(&canard));
+    // One that comes later does not bring it back.
+    react(&mut canard, id, &tada(), people[0].0, Op::Add);
+    assert!(!is_listed(&canard));
+}
+
+#[tokio::test]
+async fn someone_in_the_dialog_opens_their_card_and_escape_closes_one_at_a_time() {
+    let (_server, mut canard, id) = celebrated().await;
+    let (user, name) = people(&canard)[0].clone();
+    settle(&mut canard, show(id, tada())).await;
+    let mut frames = testing::Frames::new(WINDOW);
+    let row = frames.find(canard.view(), &name).unwrap();
+    let click = testing::left_click();
+    let pressed = frames.send_at(canard.view(), click, row.center());
+    for message in pressed {
+        let _ = canard.update(message);
+    }
+    let card = |canard: &Canard| {
+        let app = canard.orgs[0].app.as_ref().unwrap();
+        app.card.as_ref().map(app::profile::Card::id)
+    };
+    assert_eq!(card(&canard), Some(user));
+    let shown = frames.find(canard.view(), &name).unwrap();
+    assert!(shown.x > row.x + row.width, "{shown:?} beside {row:?}");
+
+    let escape = || testing::press_named(Modifiers::empty(), Named::Escape);
+    for (is_open, is_listed_after) in [(true, true), (false, false)] {
+        assert_eq!(card(&canard).is_some(), is_open);
+        for message in frames.send(canard.view(), [escape()]) {
+            let _ = canard.update(message);
+        }
+        assert_eq!(is_listed(&canard), is_listed_after);
+        assert_eq!(card(&canard), None);
+    }
+}
+
+/// Draw the card over a reaction to few and to many, and the dialog: `PREVIEW`
+/// and `THEME` as below.
+#[tokio::test]
+#[ignore = "draws pictures"]
+async fn previews_of_who_reacted() {
+    let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
+    let theme = std::env::var("THEME").unwrap_or_else(|_| "dark".into());
+    let (_server, mut canard, id) = celebrated().await;
+    let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(theme.clone()));
+    canard
+        .appearance
+        .update(appearance::Message::Choose(choice));
+    canard.orgs[0].emoji.draw("1", drawing(96, 60));
+    let size = (1000.0, 700.0);
+    look(&mut canard, size).await;
+    let format = image::ColorType::Rgba8;
+    let save = |name: &str, shown: testing::Picture| {
+        let path = folder.join(format!("{name}-{theme}.png"));
+        image::save_buffer(path, &shown.pixels, shown.width, shown.height, format).unwrap();
+    };
+    for (name, count) in [("many", "6"), ("few", "2")] {
+        let chip = testing::Frames::new(size)
+            .find(canard.view(), count)
+            .unwrap();
+        let at = (chip.center_x(), chip.center_y());
+        let shown = testing::picture_rested(canard.view(), size, at, &canard.theme(), 2.0);
+        save(name, shown);
+    }
+    settle(&mut canard, show(id, tada())).await;
+    look(&mut canard, size).await;
+    let shown = testing::picture(canard.view(), size, None, &canard.theme(), 2.0);
+    save("dialog", shown);
+    let low = (600.0, 360.0);
+    let shown = testing::picture(canard.view(), low, None, &canard.theme(), 2.0);
+    save("low", shown);
 }
 
 /// Draw the chips and a reply: `PREVIEW=/some/folder THEME=dark cargo test

@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use canard_client::preview::Preview;
 use canard_client::{Client, api, event_queue};
+use canard_model::emoji::Emoji;
 use canard_model::message;
 use canard_model::reaction::Reaction;
 use canard_model::stream::Stream;
@@ -20,11 +21,10 @@ use ui::{Action, Element, Widget};
 
 use self::cards::{Cards, Post};
 use crate::app::chat::content::links::{self, Link};
-use crate::app::chat::{Place, content, reactions, time};
+use crate::app::chat::{Look, Place, content, reactions, time};
 use crate::app::context::Target;
 use crate::app::delivery::{Failure, Letter, To};
 use crate::app::gallery::{self, Gallery, Source};
-use crate::app::name;
 use crate::app::relocation::{self, Relocation};
 use crate::app::stream::layouts::{Layout, View};
 use crate::app::stream::{self, Listing};
@@ -76,6 +76,11 @@ pub enum Message {
         stream_id: i64,
         view: Option<View>,
     },
+    /// Show everyone who reacted to a message, this emoji first.
+    Reactions {
+        message_id: i64,
+        emoji: Emoji,
+    },
     /// Open a menu.
     Context(Target),
 }
@@ -98,6 +103,8 @@ pub enum Instruction {
     },
     /// Show a channel in another way, or as the organization does.
     Arrange { stream_id: i64, view: Option<View> },
+    /// Show everyone who reacted to a message, this emoji first.
+    Reactions { message_id: i64, emoji: Emoji },
     /// Open a menu.
     Context(Target),
 }
@@ -400,6 +407,9 @@ impl State {
             }
             Message::Reload => Action::instruction(Instruction::Reload),
             Message::Pictures(msg) => Action::instruction(Instruction::Pictures(msg)),
+            Message::Reactions { message_id, emoji } => {
+                Action::instruction(Instruction::Reactions { message_id, emoji })
+            }
             Message::Context(target) => Action::instruction(Instruction::Context(target)),
             Message::Loaded(_) | Message::Published { .. } | Message::Arrange { .. } => {
                 Action::none()
@@ -470,13 +480,12 @@ impl State {
     }
 }
 
-/// The posts of a forum at the time `now`.
+/// The posts of a forum.
 pub fn view<'a>(
     state: &'a State,
     list: List<'a>,
     org: &'a org::Org,
-    names: name::Style,
-    now: i64,
+    look: Look<'_>,
 ) -> Element<'a, Message> {
     let stream = list.stream;
     let draft = state.drafts.get(&stream.id);
@@ -515,7 +524,7 @@ pub fn view<'a>(
         None => finder,
     };
     let layout = list.layout;
-    let cards = cards(state, list, title, org, names, now);
+    let cards = cards(state, list, title, org, look);
     let others = [
         (View::Chat, forum::Layout::Chat),
         (View::Posts(Layout::List), forum::Layout::List),
@@ -549,8 +558,7 @@ fn cards<'a>(
     list: List<'a>,
     title: &str,
     org: &'a org::Org,
-    names: name::Style,
-    now: i64,
+    look: Look<'_>,
 ) -> Posts<'a> {
     let stream = list.stream;
     let topics = match list.topics {
@@ -589,7 +597,7 @@ fn cards<'a>(
     // The newest post known to be old, after which all are.
     let first_old = topics
         .iter()
-        .position(|topic| activity(topic).is_some_and(|time| now.saturating_sub(time) > OLD));
+        .position(|topic| activity(topic).is_some_and(|time| look.now.saturating_sub(time) > OLD));
     let mut cards = Vec::new();
     let count = topics.len();
     let shown = topics.into_iter().take(state.shown).enumerate();
@@ -599,10 +607,10 @@ fn cards<'a>(
                 if first_old == Some(index) {
                     cards.push(forum::older());
                 }
-                let ago = activity(topic).map(|time| time::ago(time, now));
-                card(state, list, topic, ago, org, names)
+                let ago = activity(topic).map(|time| time::ago(time, look.now));
+                card(state, list, topic, ago, org, look)
             }
-            Layout::Gallery => cover(state, list, topic, org, names, now),
+            Layout::Gallery => cover(state, list, topic, org, look),
         };
         let card = attached(card, list, topic);
         cards.push(if index + 1 == state.shown && index + 1 < count {
@@ -667,14 +675,17 @@ fn linked<'a>(gallery: &'a Gallery, first: &message::Message) -> Vec<&'a Preview
     previews.iter().filter(|it| !is_refused(it)).collect()
 }
 
+fn show_reactions(message_id: i64, emoji: Emoji) -> Message {
+    Message::Reactions { message_id, emoji }
+}
+
 /// A post of a gallery.
 fn cover<'a>(
     state: &'a State,
     list: List<'a>,
     topic: &'a Topic,
     org: &'a org::Org,
-    names: name::Style,
-    now: i64,
+    look: Look<'_>,
 ) -> Element<'a, Message> {
     let stream_id = list.stream.id;
     let open = Message::Open(topic.name.clone());
@@ -692,7 +703,6 @@ fn cover<'a>(
         }
         Some(Post::Loading) | None => return cover.into(),
     };
-    let own = org.self_user.as_ref().map(|user| user.id);
     let user = org.person(first.sender_id);
     let name = user.map_or(&first.sender_full_name, |user| &user.full_name);
     let server = &org.account.server_url;
@@ -702,12 +712,14 @@ fn cover<'a>(
     let has_gif = uploads.iter().any(|picture| picture.path.is_gif());
     let has_video = content::has_video(&first.content, server)
         || linked(list.gallery, first).iter().any(|it| it.is_video);
-    let reaction = reactions::counts(first, own, &org.emoji).into_iter().next();
+    let reaction = reactions::counts(first, org, look.theme, show_reactions)
+        .into_iter()
+        .next();
     let cover = cover
         .author(
             name,
-            names.tone(first.sender_id, user),
-            time::ago(first.timestamp, now),
+            look.names.tone(first.sender_id, user),
+            time::ago(first.timestamp, look.now),
         )
         .moving(has_gif, has_video)
         .reaction(reaction);
@@ -735,7 +747,7 @@ fn card<'a>(
     topic: &'a Topic,
     ago: Option<String>,
     org: &'a org::Org,
-    names: name::Style,
+    look: Look<'_>,
 ) -> Element<'a, Message> {
     let tally = org.tally(&Place::topic(list.stream.id, &topic.name));
     let card = forum::card(
@@ -754,7 +766,6 @@ fn card<'a>(
     .open(list.open == Some(&*topic.name));
     let card = match state.cards.post(list.stream.id, &topic.name) {
         Some(Post::Ready(Some(first))) => {
-            let own = org.self_user.as_ref().map(|user| user.id);
             let user = org.person(first.sender_id);
             let name = user.map_or(&first.sender_full_name, |user| &user.full_name);
             let server = &org.account.server_url;
@@ -764,10 +775,10 @@ fn card<'a>(
                 .first()
                 .and_then(|picture| list.gallery.card(picture, forum::PICTURE))
                 .map(|picture| picture.map(Message::Pictures).boxed());
-            card.preview(name, names.tone(first.sender_id, user), words)
+            card.preview(name, look.names.tone(first.sender_id, user), words)
                 .picture(picture)
                 // They only tell: a press opens the post like the rest of its card.
-                .reactions(reactions::counts(first, own, &org.emoji))
+                .reactions(reactions::counts(first, org, look.theme, show_reactions))
         }
         Some(Post::Failed | Post::Ready(None)) => card.missing(),
         Some(Post::Loading) | None => card,
@@ -778,6 +789,7 @@ fn card<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::name;
     use crate::fixture;
     use ui::content::text_editor::Edit;
     use ui::testing;
@@ -816,7 +828,14 @@ mod tests {
                 gallery: &gallery,
                 open: None,
             };
-            let list = view(&forum, list, &org, name::Style::Plain, fixture::NOW);
+            let look = Look {
+                theme: &testing::theme(),
+                names: name::Style::Plain,
+                now: fixture::NOW,
+                several: false,
+                previews: true,
+            };
+            let list = view(&forum, list, &org, look);
             let mut ui = testing::view(list, (900.0, 700.0));
             ui.click("Post").unwrap();
             ui.into_messages()

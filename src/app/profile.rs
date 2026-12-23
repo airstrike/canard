@@ -17,6 +17,9 @@ use super::direct::portrait;
 use super::name;
 use crate::org::Org;
 
+/// The name of someone the server told nothing of.
+pub const UNKNOWN: &str = "Unknown User";
+
 /// Who is told of on the card over the window, and what is written to them
 /// there.
 pub struct Card {
@@ -155,7 +158,7 @@ fn start<'a, Message>(
 ) -> (component::profile::Profile<'a, Message>, Option<&'a User>) {
     // In the conversation with oneself there is nobody else.
     let people = People::new([org.me(), id]);
-    let name = org.name_of(id).unwrap_or("Unknown User");
+    let name = org.name_of(id).unwrap_or(UNKNOWN);
     let mut profile = component::profile(id, portrait(org, &people), name);
     let user = org.person(id);
     if let Some(user) = user {

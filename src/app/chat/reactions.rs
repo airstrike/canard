@@ -8,12 +8,13 @@ use canard_model::reaction::Reaction;
 use ui::component::emoji::{Choice, Section};
 use ui::component::{self, Toolbar, reaction, toolbar};
 use ui::runtime::Task;
-use ui::{Action, Element, icon};
+use ui::{Action, Element, Theme, icon};
 
 use super::place::Pane;
 use super::{Favorites, emoji};
-use crate::org;
+use crate::app::profile;
 use crate::org::emoji::catalog::{self, Entry};
+use crate::org::{self, Org};
 
 /// What happens to the reactions of a message.
 #[derive(Debug, Clone)]
@@ -32,12 +33,16 @@ pub enum Message {
     Search(String),
     /// The pointer is over an emoji of the picker, or over none.
     Hover(Option<usize>),
+    /// Show everyone who reacted to a message, this emoji first.
+    Show { message_id: i64, emoji: Emoji },
 }
 
 /// What the parent has to do.
 pub enum Instruction {
     /// What the cache holds of the reactions changed.
     Persist,
+    /// Show everyone who reacted to a message, this emoji first.
+    Show { message_id: i64, emoji: Emoji },
 }
 
 /// The picker, and what was searched for in it.
@@ -123,6 +128,9 @@ impl State {
             Message::ClosePicker => {
                 self.close();
                 Action::none()
+            }
+            Message::Show { message_id, emoji } => {
+                Action::instruction(Instruction::Show { message_id, emoji })
             }
         }
     }
@@ -277,41 +285,69 @@ pub fn toggle(message: &message::Message, emoji: Emoji, own: Option<i64>) -> Mes
 /// if there are any.
 pub fn chips<'a>(
     message: &message::Message,
-    own: Option<i64>,
-    emoji: &org::emoji::State,
+    org: &'a Org,
+    theme: &Theme,
 ) -> Vec<Element<'a, Message>> {
+    let own = org.self_user.as_ref().map(|user| user.id);
     let tallies = emoji::tally(&message.reactions, own);
     let add = (!tallies.is_empty()).then(|| {
         reaction::add()
             .on_press(Message::TogglePicker(message.id))
             .into()
     });
+    let show = |message_id, emoji| Message::Show { message_id, emoji };
     tallies
         .into_iter()
         .map(|tally| {
             let toggle = toggle(message, tally.emoji.clone(), own);
-            chip(&tally, emoji).on_press(toggle).into()
+            chip(message, &tally, org, theme, show)
+                .on_press(toggle)
+                .into()
         })
         .chain(add)
         .collect()
 }
 
-/// The chips where nothing can be changed. They only tell.
+/// The chips where nothing can be changed. They only tell, and `show` everyone
+/// who reacted.
 pub fn counts<'a, M: Clone + 'static>(
     message: &message::Message,
-    own: Option<i64>,
-    emoji: &org::emoji::State,
+    org: &'a Org,
+    theme: &Theme,
+    show: impl Fn(i64, Emoji) -> M,
 ) -> Vec<Element<'a, M>> {
+    let own = org.self_user.as_ref().map(|user| user.id);
     let tallies = emoji::tally(&message.reactions, own);
-    let chips = tallies.iter().map(|tally| chip(tally, emoji).into());
+    let chips = tallies.iter();
+    let chips = chips.map(|tally| chip(message, tally, org, theme, &show).into());
     chips.collect()
 }
 
 fn chip<'a, M: Clone + 'static>(
+    message: &message::Message,
     tally: &emoji::Tally,
-    emoji: &org::emoji::State,
+    org: &'a Org,
+    theme: &Theme,
+    show: impl Fn(i64, Emoji) -> M,
 ) -> reaction::Chip<'a, M> {
-    reaction::chip(emoji.symbol(&tally.emoji), tally.count).own(tally.own)
+    let symbol = org.emoji.symbol(&tally.emoji);
+    let people = people(message, &tally.emoji);
+    let names = people.map(|id| org.name_of(id).unwrap_or(profile::UNKNOWN));
+    let who = reaction::who(
+        symbol.clone(),
+        &tally.emoji.name,
+        names.collect(),
+        show(message.id, tally.emoji.clone()),
+        theme,
+    );
+    reaction::chip(symbol, tally.count).own(tally.own).who(who)
+}
+
+/// Who reacted to a message with this emoji, in the order they did.
+pub fn people(message: &message::Message, emoji: &Emoji) -> impl Iterator<Item = i64> {
+    let reactions = message.reactions.iter();
+    let same = reactions.filter(|it| it.emoji().is_same(emoji));
+    same.map(|it| it.user_id)
 }
 
 /// Apply a reaction that was added to or taken from a message.
@@ -424,6 +460,9 @@ mod tests {
             kind: Kind::Custom,
             user_id: 2,
         }];
+        let mut org = fixture::org();
+        org.emoji = drawn();
+        let theme = ui::testing::theme();
         let mut state = State::default();
         let join = toggle(&message, duck(), Some(1));
         let _ = state.update(join, Some(&client()), Pane::Main);
@@ -431,7 +470,7 @@ mod tests {
         assert!(offered.contains(&duck()));
         for bar in [
             state.quick(&message, Some(1), &emoji, |it| it).into(),
-            component::row(chips(&message, Some(1), &emoji)).into(),
+            component::row(chips(&message, &org, &theme)).into(),
         ] {
             let mut ui = ui::testing::view(bar, (400.0, 60.0));
             let words = ui::testing::words(&mut ui);

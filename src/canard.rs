@@ -1088,13 +1088,7 @@ impl Canard {
                 id: org.id,
                 msg: org::Message::App(message),
             };
-            let look = app::chat::Look {
-                theme: self.appearance.theme(),
-                names: self.appearance.names,
-                now: self.now,
-                several: self.orgs.len() > 1,
-                previews: !self.appearance.hides_previews,
-            };
+            let look = self.manner();
             let sidebar = if is_home {
                 let sidebar = home::sidebar(&self.home, &self.orgs);
                 sidebar.map(Message::Home).boxed()
@@ -1126,11 +1120,22 @@ impl Canard {
         let content = self.with_trouble(content.unwrap_or_else(connecting));
         // It comes last, so that it lies over all others.
         let content = self.with_dialogs(content);
-        let frame = self.with_card(
-            window::frame(title, icon, self.update_button(), content),
-            org,
-        );
+        let frame = window::frame(title, icon, self.update_button(), content);
+        // The list of reactions has the card on top of itself.
+        let has_reactions = org.app.as_ref().is_some_and(|it| it.reacted().is_some());
+        let frame = self.with_card(frame, org, !has_reactions);
         self.with_menu(frame, org)
+    }
+
+    /// What decides how messages are drawn.
+    fn manner(&self) -> app::chat::Look<'_> {
+        app::chat::Look {
+            theme: self.appearance.theme(),
+            names: self.appearance.names,
+            now: self.now,
+            several: self.orgs.len() > 1,
+            previews: !self.appearance.hides_previews,
+        }
     }
 
     /// Lay what is asked over the window. Among the direct messages that can
@@ -1151,7 +1156,7 @@ impl Canard {
             Some((org.id, asked))
         });
         let Some((id, asked)) = asked else {
-            return modal::ask(base, None::<fn() -> _>, Message::Tick);
+            return self.with_reactions(base, open);
         };
         let route = move |message| Message::Org {
             id,
@@ -1161,6 +1166,27 @@ impl Canard {
         };
         let view = move || dialog::view(asked).map(route).boxed();
         modal::ask(base, Some(view), route(dialog::Message::Dismiss))
+    }
+
+    /// Lay everyone who reacted to a message over the window, and on top of that
+    /// the card of whom was pressed there.
+    fn with_reactions<'a>(
+        &'a self,
+        base: Element<'a, Message>,
+        org: &'a org::Org,
+    ) -> Element<'a, Message> {
+        let route = move |message| Message::Org {
+            id: org.id,
+            msg: org::Message::App(app::Message::Reacted(message)),
+        };
+        let reacted = org.app.as_ref().and_then(app::App::reacted);
+        let view = reacted.map(|(reacted, message)| {
+            move || {
+                let view = app::reacted::view(reacted, message, org, self.manner());
+                self.with_card(view.map(route).boxed(), org, true)
+            }
+        });
+        modal::ask(base, view, route(app::reacted::Message::Close))
     }
 
     /// Lay what asks where to go over the window, or the list of shortcuts.
@@ -1184,16 +1210,18 @@ impl Canard {
     }
 
     /// Lay the card of a person over the window, beside where they were pressed.
+    /// It `is_here` unless something else has it.
     fn with_card<'a>(
         &'a self,
         frame: Element<'a, Message>,
         org: &'a org::Org,
+        is_here: bool,
     ) -> Element<'a, Message> {
         let route = move |message| Message::Org {
             id: org.id,
             msg: org::Message::App(app::Message::Profile(message)),
         };
-        let card = org.app.as_ref().and_then(|app| {
+        let card = org.app.as_ref().filter(|_| is_here).and_then(|app| {
             let id = app.card.as_ref()?.id();
             let (reach, card) = app::profile::card(app, org, &self.mutual(org, id), self.now)?;
             Some((reach, card.map(route).boxed()))

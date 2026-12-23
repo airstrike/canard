@@ -14,6 +14,7 @@ pub mod members;
 pub mod menu;
 pub mod name;
 pub mod profile;
+pub mod reacted;
 pub(crate) mod relocation;
 mod saved;
 pub mod search;
@@ -29,6 +30,7 @@ use std::time::Instant;
 
 use canard_client::api::search::Scope;
 use canard_client::{Client, event_queue, upload};
+use canard_model::message;
 use canard_model::people::People;
 use canard_model::stream::Stream;
 use canard_model::topic::Visibility;
@@ -38,6 +40,7 @@ use ui::{Action, Element, Widget};
 
 use self::chat::content;
 use self::gallery::Gallery;
+use self::reacted::Reacted;
 use self::relocation::{Relocation, Topic};
 use crate::appearance;
 use crate::notification;
@@ -64,6 +67,8 @@ pub enum Message {
     Context(context::Message),
     /// The card of a person.
     Profile(profile::Message),
+    /// The dialog with everyone who reacted to a message.
+    Reacted(reacted::Message),
     Typing(typing::Message),
     /// Close the members, or a search, on top of the conversation.
     LeaveMembers,
@@ -142,6 +147,8 @@ pub struct App {
     pub profile: members::State,
     /// Whose card is open over the window.
     pub card: Option<profile::Card>,
+    /// Whose reactions are listed over the window.
+    reacted: Option<Reacted>,
     /// The channel that is open below a direct conversation.
     below: Option<chat::Spot>,
     /// How wide the topic beside a channel was made.
@@ -197,6 +204,7 @@ impl App {
             typing: typing::State::default(),
             profile: members::State::default(),
             card: None,
+            reacted: None,
             below: None,
             beside: None,
             restored: None,
@@ -248,6 +256,7 @@ impl App {
             self.profile.leave();
             self.search.put_away();
             self.card = None;
+            self.reacted = None;
         }
         if self.chat.pane() == chat::Pane::Beside {
             // The thread takes the place of what was found.
@@ -258,6 +267,7 @@ impl App {
         if channel.and_then(|id| self.forum.draft(id)).is_none() {
             self.threads.leave();
         }
+        self.keep_reacted();
         action
     }
 
@@ -324,6 +334,23 @@ impl App {
             },
             Message::Context(msg) => self.command(msg, client),
             Message::Profile(msg) => self.tell(msg, client),
+            Message::Reacted(msg) => match msg {
+                reacted::Message::Select(emoji) => {
+                    if let Some(reacted) = &mut self.reacted {
+                        reacted.emoji = emoji;
+                    }
+                    Action::none()
+                }
+                reacted::Message::Seen(id) => Action::instruction(Instruction::AvatarRequest(id)),
+                reacted::Message::Profile { id, reach } => {
+                    self.tell(profile::Message::Open { id, reach }, client)
+                }
+                reacted::Message::Close => {
+                    self.card = None;
+                    self.reacted = None;
+                    Action::none()
+                }
+            },
             Message::Escape => {
                 let over = window::Room::Over;
                 if self.search.is_shown(over)
@@ -451,6 +478,10 @@ impl App {
                             return action.with_instruction(Instruction::Persist);
                         }
                         return action;
+                    }
+                    (Some(forum::Instruction::Reactions { message_id, emoji }), _) => {
+                        self.reacted = Some(Reacted { message_id, emoji });
+                        Task::none()
                     }
                     (Some(forum::Instruction::Context(target)), _) => {
                         self.context.open(target);
@@ -606,6 +637,9 @@ impl App {
                 let opened = self.tell(profile::Message::Open { id, reach }, client);
                 out = Action::task(Task::batch([out.task, opened.task]));
             }
+            Some(chat::Instruction::Reactions { message_id, emoji }) => {
+                self.reacted = Some(Reacted { message_id, emoji });
+            }
             Some(chat::Instruction::Follow(link)) => {
                 out = out.with_instruction(Instruction::Follow(link));
             }
@@ -637,6 +671,9 @@ impl App {
             }
             profile::Message::Escape => {
                 self.card = None;
+                if self.reacted.is_some() {
+                    return Action::none();
+                }
                 Action::task(component::composer::focus(self.chat.pane().text()))
             }
             profile::Message::Write(words) => {
@@ -652,6 +689,7 @@ impl App {
                     return Action::none();
                 };
                 self.card = None;
+                self.reacted = None;
                 let people = People::new(self.chat.me.into_iter().chain([id]));
                 let place = chat::Place::Direct(people.clone());
                 let opened = self.open(place.into(), Some(client));
@@ -660,6 +698,7 @@ impl App {
             }
             profile::Message::Context(msg) => {
                 self.card = None;
+                self.reacted = None;
                 self.command(msg, client)
             }
         }
@@ -966,6 +1005,7 @@ impl App {
     pub fn is_covered(&self) -> bool {
         self.context.is_open()
             || self.card.is_some()
+            || self.reacted().is_some()
             || self.context.dialog().is_some()
             || self.gallery.is_open()
             || self.settings.is_open()
@@ -974,10 +1014,33 @@ impl App {
             || self.chat.reactions.is_open()
     }
 
+    /// The message whose reactions are listed, while it has any.
+    pub fn reacted(&self) -> Option<(&Reacted, &message::Message)> {
+        let reacted = self.reacted.as_ref()?;
+        let id = reacted.message_id;
+        let message = self.chat.message(id);
+        let message = message.or_else(|| self.forum.cards.message(id))?;
+        (!message.reactions.is_empty()).then_some((reacted, message))
+    }
+
+    /// Follow what became of the reactions that are listed.
+    fn keep_reacted(&mut self) {
+        let open = self.reacted().and_then(|(it, message)| it.open(message));
+        match (open, &mut self.reacted) {
+            (Some(emoji), Some(reacted)) => reacted.emoji = emoji,
+            (None, Some(_)) => {
+                self.card = None;
+                self.reacted = None;
+            }
+            (_, None) => {}
+        }
+    }
+
     /// Close what lies over the window.
     pub fn uncover(&mut self) {
         self.context.close();
         self.card = None;
+        self.reacted = None;
         self.gallery.close();
         self.settings.close();
         let _ = self.threads.update(thread::Message::List(false));
@@ -1003,6 +1066,17 @@ impl App {
     /// parent [`crate::org::Org`]; this method sees only the events that
     /// affect UI state owned by `App`. The person is in these `channels`.
     pub fn handle_event(
+        &mut self,
+        event: event_queue::Event,
+        client: &Client,
+        channels: &[i64],
+    ) -> Task<Message> {
+        let task = self.receive(event, client, channels);
+        self.keep_reacted();
+        task
+    }
+
+    fn receive(
         &mut self,
         event: event_queue::Event,
         client: &Client,
@@ -1303,7 +1377,7 @@ pub fn conversation<'a>(
                 .boxed()
         },
         move || match list {
-            Some(list) => forum::view(&app.forum, list, org, look.names, look.now)
+            Some(list) => forum::view(&app.forum, list, org, look)
                 .map(Message::Forum)
                 .boxed(),
             None => chat::view(

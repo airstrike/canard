@@ -101,6 +101,15 @@ impl Cards {
         self.posts.get(&(stream_id, topic.to_owned()))
     }
 
+    /// The message with this id, if a card shows it.
+    pub fn message(&self, id: i64) -> Option<&message::Message> {
+        let mut starts = self.posts.values().filter_map(|post| match post {
+            Post::Ready(first) => first.as_deref(),
+            Post::Loading | Post::Failed => None,
+        });
+        starts.find(|message| message.id == id)
+    }
+
     /// When a topic had its newest known message.
     pub fn activity(&self, stream_id: i64, topic: &str) -> Option<i64> {
         self.latest(stream_id, topic).map(|newest| newest.timestamp)

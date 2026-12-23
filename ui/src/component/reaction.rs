@@ -1,5 +1,6 @@
 //! The reactions below a message.
 
+mod details;
 mod who;
 
 use icedcn::Weight;
@@ -9,6 +10,7 @@ use super::emoji::Symbol;
 use super::{Tone, glyph, row, text};
 use crate::{Center, Element, icon, padding, theme};
 
+pub use details::{Tab, details, person};
 pub use who::{Who, who};
 
 const HEIGHT: f32 = 26.0;

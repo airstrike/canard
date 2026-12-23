@@ -5,7 +5,7 @@ mod absence;
 pub mod composer;
 pub mod content;
 mod direct;
-mod emoji;
+pub mod emoji;
 pub mod favorites;
 mod feed;
 mod history;
@@ -27,6 +27,7 @@ use std::time::Duration;
 use canard_client::api::message::Page;
 use canard_client::error::Error;
 use canard_client::{Client, api, event_queue};
+use canard_model::emoji::Emoji;
 use canard_model::message;
 use canard_model::people::People;
 use canard_model::reaction::Reaction;
@@ -204,6 +205,8 @@ pub enum Instruction {
     ShowThreads,
     /// Tell of a person beside where they were pressed.
     Profile { id: i64, reach: Reach },
+    /// Show everyone who reacted to a message, this emoji first.
+    Reactions { message_id: i64, emoji: Emoji },
     /// Go where a link leads.
     Follow(markdown::Uri),
     /// Mark this place as read.
@@ -654,9 +657,12 @@ impl State {
             }
             Message::Reactions(msg) => {
                 let action = self.reactions.update(msg, client, pane);
-                let instruction = action
-                    .instruction
-                    .map(|reactions::Instruction::Persist| Instruction::Persist);
+                let instruction = action.instruction.map(|instruction| match instruction {
+                    reactions::Instruction::Persist => Instruction::Persist,
+                    reactions::Instruction::Show { message_id, emoji } => {
+                        Instruction::Reactions { message_id, emoji }
+                    }
+                });
                 return Action {
                     instruction,
                     task: action.task.map(Message::Reactions),
