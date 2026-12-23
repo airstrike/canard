@@ -680,7 +680,12 @@ impl Scheme {
         self.window.len() > 1
     }
 
-    /// The color of a conversation, where there is no gradient.
+    /// Whether that is a gradient of several colors, not of shades of one.
+    pub(crate) fn is_colorful(&self) -> bool {
+        self.is_gradient() && self.direction == Direction::Aslant
+    }
+
+    /// The color of a conversation, at the top where there is a gradient.
     pub(crate) fn page(&self) -> Color {
         self.veils.page.over(self.window[0])
     }

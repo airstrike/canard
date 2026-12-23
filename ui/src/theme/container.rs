@@ -147,12 +147,13 @@ fn colored(color: Color, theme: &Theme) -> Style {
 }
 
 /// The colors of a theme in the tile that shows it: its ground, and its accent
-/// across the lower right corner. A gradient tells enough on its own.
+/// across the lower right corner. A gradient of several colors tells enough on
+/// its own.
 pub(crate) fn swatch(scheme: &Scheme) -> impl Fn(&Theme) -> Style + 'static {
     /// An accent that is closer to the ground than this is hard to see.
     const APART: f32 = 1.8;
 
-    let (fill, ink) = if scheme.is_gradient() {
+    let (fill, ink) = if scheme.is_colorful() {
         let ink = match scheme.mode {
             Mode::Light => Color::BLACK,
             Mode::Dark => Color::WHITE,
