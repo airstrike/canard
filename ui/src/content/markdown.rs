@@ -418,7 +418,7 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer {
         let lines = column(lines.iter().map(|line| {
             let spans = line.spans(settings, self.theme(), self.highlighter());
             let mut spans = spans.to_vec();
-            color_calls(&mut spans, self.theme());
+            sort_support(&mut spans, self.theme());
             let spans: Vec<_> = spans.into_iter().map(|it| self.shaded(it)).collect();
             rich_text(spans)
                 .on_link_click(Self::on_link_click)
@@ -498,15 +498,25 @@ fn space(parts: &mut Vec<Span<'static, Uri>>) {
     }
 }
 
-/// Give the methods and functions that come with a language the color of
-/// functions. The highlighter has them in one class with macros.
-fn color_calls(spans: &mut [Span<'static, Uri>], theme: &Theme) {
-    let [support, function] = [Code::Support, Code::Function]
+/// Tell apart what comes with a language, where a theme has a color of its own
+/// for it. The highlighter has its functions and types in one class with macros.
+fn sort_support(spans: &mut [Span<'static, Uri>], theme: &Theme) {
+    let [support, function, kind] = [Code::Support, Code::Function, Code::Type]
         .map(|code| theme::syntax(theme, code).map(iced::Color::from));
-    for at in 1..spans.len() {
-        let is_called = spans[at].text.starts_with('(');
-        let name = &mut spans[at - 1];
-        if is_called && name.color == support && !name.text.ends_with('!') {
+    if support == function {
+        return;
+    }
+    for at in 0..spans.len() {
+        let is_called = spans
+            .get(at + 1)
+            .is_some_and(|next| next.text.starts_with('('));
+        let name = &mut spans[at];
+        if name.color != support || name.text.ends_with('!') {
+            continue;
+        }
+        if name.text.trim_start().starts_with(char::is_uppercase) {
+            name.color = kind;
+        } else if is_called {
             name.color = function;
         }
     }
@@ -641,7 +651,7 @@ mod tests {
     }
 
     #[test]
-    fn a_method_has_the_color_of_functions_and_a_macro_its_own() {
+    fn methods_types_and_macros_of_a_language_have_their_own_colors() {
         let content = parse("```rust\nlet a: String = b.into();\nprintln!(\"e\");\n```");
         let paper = theme::scheme::find("paper-light").unwrap();
         let theme = Theme::from(&paper);
@@ -652,9 +662,10 @@ mod tests {
             .iter()
             .flat_map(|line| line.spans(settings(), &theme, &highlight).to_vec())
             .collect();
-        color_calls(&mut spans, &theme);
+        sort_support(&mut spans, &theme);
         for (word, code) in [
             ("let", Code::Keyword),
+            ("String", Code::Type),
             ("into", Code::Function),
             ("println!", Code::Support),
         ] {
