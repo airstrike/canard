@@ -107,4 +107,4 @@ Canard is an independent project. Not made by Zulip.
 
 ## License
 
-[MIT](LICENSE)
+Canard is experimental software, provided “as is” without warranty of any kind. See the [MIT license](LICENSE).

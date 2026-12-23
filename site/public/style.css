@@ -316,6 +316,9 @@ kbd {
 }
 
 footer { padding-top: 2rem; padding-bottom: 2rem; background: oklch(0.155 0.018 222); border-top: 1px solid rgb(255 255 255 / 0.12); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 2rem; color: var(--muted); font-size: 1rem; }
+.license { min-height: calc(100vh - 5rem); display: grid; align-content: start; gap: 1.5rem; padding-top: clamp(2rem, 6vw, 5rem); }
+.license section { display: grid; gap: 1rem; margin-top: 0.5rem; }
+.license p { max-width: 38rem; overflow-wrap: break-word; }
 .lost { min-height: 60vh; display: grid; align-content: center; gap: 1.5rem; }
 
 /* The small text stands beside the button where there is room, else below it. */
