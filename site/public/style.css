@@ -109,7 +109,7 @@ a { color: var(--accent); }
   .top + main { position: relative; z-index: 1; margin-top: calc(-1 * var(--cover)); box-shadow: 0 -0.75rem 2.5rem -0.5rem rgb(0 0 0 / 0.4); /* Only above it, not at the end of the page. */ clip-path: inset(-4rem 0 0); }
 }
 main, footer { padding-left: var(--edge); padding-right: var(--edge); }
-main { border-top: 1px solid rgb(255 255 255 / 0.22); padding-top: clamp(4rem, 8vw, 7rem); background: linear-gradient(var(--from), var(--to) 60rem); }
+main { border-top: 1px solid rgb(255 255 255 / 0.22); padding-top: clamp(4rem, 8vw, 7rem); padding-bottom: clamp(5rem, 11vw, 9rem); background: linear-gradient(var(--from), var(--to) 60rem); }
 .alone main { border: 0; background: none; }
 .alone .bar { padding: 0 var(--edge); }
 
@@ -274,7 +274,7 @@ kbd {
   color: var(--title); border: 1px solid var(--line); border-radius: 0.35rem; padding: 0.1em 0.45em;
 }
 
-footer { margin-top: clamp(5rem, 11vw, 9rem); padding-top: 1.75rem; padding-bottom: 2.5rem; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 2rem; color: var(--muted); font-size: 1rem; }
+footer { padding-top: 2rem; padding-bottom: 2rem; background: oklch(0.155 0.018 222); border-top: 1px solid rgb(255 255 255 / 0.12); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 2rem; color: var(--muted); font-size: 1rem; }
 .lost { min-height: 60vh; display: grid; align-content: center; gap: 1.5rem; }
 
 @media (max-width: 1080px) {
