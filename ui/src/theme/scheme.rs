@@ -673,6 +673,7 @@ struct Roles {
     comment: Color,
     syntax: [Color; 5],
     support: Option<Color>,
+    receiver: Option<Color>,
 }
 
 /// The places where text sits, opaque, at every point of the gradient.
@@ -808,6 +809,7 @@ impl Scheme {
                 comment: look.comment,
                 syntax: look.syntax,
                 support: look.support,
+                receiver: look.receiver,
             };
         }
 
@@ -868,6 +870,7 @@ impl Scheme {
             code: oklch_alpha(0.52, 0.16, 280.0, if is_dark { 0.09 } else { 0.05 }),
             syntax,
             support: None,
+            receiver: None,
         }
     }
 
@@ -1010,10 +1013,12 @@ impl Scheme {
         design.input = on(ink(lifts.input), page);
 
         let [keywords, functions, types, strings, values] = roles.syntax;
-        let inks = [keywords, functions, types, strings, values, roles.comment];
-        let support = roles.support;
-        self.code
-            .apply(&mut design, inks, support, &grounds.page, self.mode);
+        let inks = code::Inks {
+            parts: [keywords, functions, types, strings, values, roles.comment],
+            support: roles.support,
+            receiver: roles.receiver,
+        };
+        self.code.apply(&mut design, inks, &grounds.page, self.mode);
 
         // A light accent behind light text has to stay faint.
         let selection = (0..=9_u8)

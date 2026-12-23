@@ -230,6 +230,17 @@ impl From<&Published> for Custom {
     }
 }
 
+/// The colors of code that go with a theme.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Inks {
+    /// In the order of [`Part`].
+    pub(super) parts: [Color; 6],
+    /// Macros, which otherwise have the color of functions.
+    pub(super) support: Option<Color>,
+    /// `self`, which otherwise has the color of text.
+    pub(super) receiver: Option<Color>,
+}
+
 /// The colors that code has apart from the theme around it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
@@ -250,21 +261,14 @@ impl Colors {
     };
 
     /// Put them into a design that is ready but for the colors of code: its
-    /// `code` role has those that go with the theme. `usual` are the inks in the
-    /// order of [`Part`], and `page` is what code lies on. `support` is the color
-    /// of macros and the like, which otherwise have the one of functions.
+    /// `code` role has those that go with the theme. `usual` are its inks, and
+    /// `page` is what code lies on.
     ///
     /// The role has more places than it needs, so comments go into its
     /// `tint_text`, and what is wrong into its `ring`. Then it is full, and
-    /// `support` goes into the `ring` of the sidebar, which nothing draws.
-    pub(super) fn apply(
-        &self,
-        design: &mut Design,
-        usual: [Color; 6],
-        support: Option<Color>,
-        page: &[Color],
-        mode: Mode,
-    ) {
+    /// two more go where nothing draws them: macros into the `ring` of the
+    /// sidebar, and `self` into the one of `popover`, clear if it is like text.
+    pub(super) fn apply(&self, design: &mut Design, usual: Inks, page: &[Color], mode: Mode) {
         let mut mode = mode;
         let grounds: Vec<Color> = match self.background {
             Some(background) => {
@@ -290,7 +294,11 @@ impl Colors {
                 page.iter().map(|under| wash.over(*under)).collect()
             }
         };
-        let mut inks = usual;
+        let Inks {
+            parts: mut inks,
+            support,
+            receiver,
+        } = usual;
         for (ink, own) in inks.iter_mut().zip(self.inks) {
             let needed = own.map_or(contrast::TEXT, |_| self.needed);
             *ink = contrast::readable(own.unwrap_or(*ink), &grounds, mode, needed);
@@ -303,6 +311,13 @@ impl Colors {
         design.sidebar.ring = support.map_or(functions, |ink| {
             contrast::readable(ink, &grounds, mode, contrast::TEXT)
         });
+        // It would stand out from the colors of another theme.
+        let is_own = self.background.is_some() || self.inks.iter().any(Option::is_some);
+        design.popover.ring = receiver
+            .filter(|_| !is_own)
+            .map_or(Color::TRANSPARENT, |ink| {
+                contrast::readable(ink, &grounds, mode, contrast::TEXT)
+            });
         design.code.ring =
             contrast::readable(design.destructive.tint_text, &grounds, mode, contrast::TEXT);
     }
@@ -423,6 +438,42 @@ mod tests {
             ] {
                 assert_eq!(syntax(&theme, code), Some(rgb(wanted)), "{code:?}");
             }
+        }
+    }
+
+    #[test]
+    fn only_a_few_themes_have_a_color_for_self() {
+        use crate::theme::receiver;
+
+        let having = [
+            "paper-light",
+            "paper-dark",
+            "icedcn-light",
+            "icedcn-dark",
+            "icedcn-darker",
+        ];
+        for scheme in Family::ALL.into_iter().flat_map(Family::schemes) {
+            for has_gradient in [false, true] {
+                let scheme = scheme.clone().with_gradient(has_gradient);
+                let theme = Theme::from(&scheme);
+                let ink = receiver(&theme);
+                assert_eq!(
+                    ink.is_some(),
+                    having.contains(&&*scheme.id),
+                    "{}",
+                    scheme.id
+                );
+                if let Some(ink) = ink {
+                    let page = scheme.grounds().page;
+                    let code: Vec<Color> =
+                        page.iter().map(|it| theme.code.base.over(*it)).collect();
+                    assert!(contrast::worst(ink, &code) >= contrast::TEXT);
+                }
+            }
+            let mut custom = Custom::default();
+            custom.set(Part::Strings, Some(Tint::new(30.0, 0.7, 0.4)));
+            assert!(receiver(&dressed(scheme, custom)).is_none());
+            assert!(receiver(&dressed(scheme, &PUBLISHED[0])).is_none());
         }
     }
 

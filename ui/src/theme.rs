@@ -20,7 +20,7 @@ mod tint;
 
 pub(crate) use palette::{
     DIM, bar, code_link, lit, lit_mention, mark, markdown, mention, peer, peer_fill, rank,
-    rank_fill, ring, selection, soft, syntax,
+    rank_fill, receiver, ring, selection, soft, syntax,
 };
 pub use scheme::Scheme;
 pub use size::*;

@@ -95,6 +95,7 @@ fn look(seed: Seed) -> Look {
         comment: muted,
         syntax: [link, warning, link.alpha(0.5).over(text), success, danger],
         support: None,
+        receiver: None,
     }
 }
 

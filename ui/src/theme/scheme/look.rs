@@ -33,6 +33,8 @@ pub(in crate::theme) struct Look {
     pub(super) syntax: [Color; 5],
     /// Macros and what else comes with a language, if not as functions.
     pub(super) support: Option<Color>,
+    /// `self`, if not as other text.
+    pub(super) receiver: Option<Color>,
 }
 
 impl Look {

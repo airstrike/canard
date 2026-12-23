@@ -82,6 +82,12 @@ pub(crate) fn syntax(theme: &Theme, code: Code) -> Option<Color> {
     }
 }
 
+/// The color of `self` in code, or `None` for the text color.
+pub(crate) fn receiver(theme: &Theme) -> Option<Color> {
+    let ink = theme.popover.ring;
+    (ink.a > 0.0).then_some(ink)
+}
+
 /// The color of a link that is code, for a theme of [`markdown`]. Code can have
 /// a ground of its own that the color of links is not made for.
 pub(crate) fn code_link(theme: &Theme) -> Color {

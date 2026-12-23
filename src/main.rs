@@ -25,6 +25,7 @@ mod update;
 mod visit;
 
 use canard::Canard;
+use ui::content::markdown;
 use ui::{font, runtime};
 
 fn main() -> runtime::Result {
@@ -32,6 +33,8 @@ fn main() -> runtime::Result {
     tracing_subscriber::fmt()
         .with_env_filter("canard=debug")
         .init();
+
+    markdown::warm_up();
 
     runtime::application(Canard::new, Canard::update, Canard::view)
         .subscription(Canard::subscription)

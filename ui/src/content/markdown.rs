@@ -1,6 +1,7 @@
 //! Markdown with Canard's typography.
 
 mod named;
+mod rust;
 
 use std::ops::Range;
 
@@ -16,18 +17,34 @@ use named::Named;
 use crate::component::emoji::{self, Run};
 use crate::{Element, Fill, Renderer, Shrink, Theme, Widget, font, padding, theme};
 
-pub use markdown::{Content, Uri};
+pub use markdown::Uri;
+
+/// A text that was read, ready to be drawn.
+#[derive(Debug)]
+pub struct Content {
+    parsed: markdown::Content,
+    rust: rust::Blocks,
+}
 
 /// Parse Markdown in which every line ends where its author ended it. In
 /// standard Markdown the next one would continue it.
 pub fn parse(source: &str) -> Content {
-    Content::parse(&with_breaks(source))
+    let parsed = markdown::Content::parse(&prepared(source));
+    let rust = rust::Blocks::read(parsed.items());
+    Content { parsed, rust }
+}
+
+/// Load what reading Rust takes, on a thread of its own. The first message with
+/// some would hold up the app for that long.
+pub fn warm_up() {
+    std::thread::spawn(rust::warm_up);
 }
 
 /// Mark the ends of lines within a paragraph as breaks. A parser finds them,
-/// as those of code, tables and the like have to stay as they are.
-fn with_breaks(source: &str) -> String {
-    use pulldown_cmark::{Event, Options, Parser};
+/// as those of code, tables and the like have to stay as they are. Blocks of
+/// Rust get a name that iced doesn't know, or it would read them as well.
+fn prepared(source: &str) -> String {
+    use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
 
     // The same as iced reads.
     let options = Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
@@ -38,10 +55,21 @@ fn with_breaks(source: &str) -> String {
     let mut written = String::with_capacity(source.len());
     let mut last = 0;
     for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
-        if event == Event::SoftBreak {
-            written.push_str(&source[last..range.start]);
-            written.push('\\');
-            last = range.start;
+        match event {
+            Event::SoftBreak => {
+                written.push_str(&source[last..range.start]);
+                written.push('\\');
+                last = range.start;
+            }
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(name))) if rust::is_named(&name) => {
+                if let Some(at) = source[range.clone()].find(name.as_ref()) {
+                    let start = range.start + at;
+                    written.push_str(&source[last..start]);
+                    written.push_str(rust::NAME);
+                    last = start + name.len();
+                }
+            }
+            _ => {}
         }
     }
     written.push_str(&source[last..]);
@@ -88,11 +116,13 @@ pub fn view<'a, Message: 'static>(
 ) -> Element<'a, Message> {
     let viewer = Viewer {
         theme: theme::markdown(theme),
-        is_large: is_only_emoji(content),
+        is_large: is_only_emoji(&content.parsed),
         mentions,
+        rust: Some(&content.rust),
         is_dim,
     };
-    let items: Element<'a, Uri> = markdown::view_with(content.items(), settings(), &viewer).boxed();
+    let items = content.parsed.items();
+    let items: Element<'a, Uri> = markdown::view_with(items, settings(), &viewer).boxed();
     items.map(on_link).boxed()
 }
 
@@ -106,6 +136,7 @@ pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
         theme: theme::markdown(theme),
         is_large: false,
         mentions: Vec::new(),
+        rust: None,
         is_dim: false,
     };
     let settings = markdown::Settings {
@@ -114,7 +145,7 @@ pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
         text_size: theme::TEXT_BASE.into(),
         ..settings()
     };
-    let content = Content::parse(source);
+    let content = markdown::Content::parse(source);
     let mut parts = Vec::new();
     viewer.gather(settings, content.items(), &mut parts);
     parts
@@ -140,16 +171,18 @@ fn settings() -> markdown::Settings {
 }
 
 /// Holds the theme as Markdown reads it.
-struct Viewer {
+struct Viewer<'a> {
     theme: Theme,
     /// Whether there are no words, so that emoji take their place.
     is_large: bool,
     mentions: Vec<Mention>,
+    /// The code in the text that is drawn from here.
+    rust: Option<&'a rust::Blocks>,
     is_dim: bool,
 }
 
 /// Whether a message is a few emoji and nothing else.
-fn is_only_emoji(content: &Content) -> bool {
+fn is_only_emoji(content: &markdown::Content) -> bool {
     const MOST: usize = 30;
 
     let [markdown::Item::Paragraph(text)] = content.items() else {
@@ -171,9 +204,9 @@ fn is_only_emoji(content: &Content) -> bool {
     (1..=MOST).contains(&found)
 }
 
-impl Viewer {
+impl Viewer<'_> {
     /// The span with less of its own colors, if the text is dim.
-    fn shaded(&self, mut span: Span<'static, Uri>) -> Span<'static, Uri> {
+    fn shaded<'a>(&self, mut span: Span<'a, Uri>) -> Span<'a, Uri> {
         if self.is_dim {
             span.color = span.color.map(|color| color.scale_alpha(theme::DIM));
             span.highlight = span.highlight.map(|highlight| Highlight {
@@ -201,7 +234,7 @@ impl Viewer {
         let (spans, names) = self.spans(settings, text, line);
         let text = |spans| {
             rich_text(spans)
-                .on_link_click(<Self as markdown::Viewer<'a, Uri, Theme, Renderer>>::on_link_click)
+                .on_link_click(|url| url)
                 .letter_spacing(theme::TRACKING)
                 .size(size)
                 .line_height(line)
@@ -362,7 +395,7 @@ impl Viewer {
     }
 }
 
-impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer {
+impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
     fn theme(&self) -> &Theme {
         &self.theme
     }
@@ -411,15 +444,30 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer {
     fn code_block(
         &self,
         settings: markdown::Settings,
-        _language: Option<&'a str>,
-        _code: &'a str,
+        language: Option<&'a str>,
+        code: &'a str,
         lines: &'a [markdown::Text],
     ) -> impl Widget<Uri, Theme, Renderer> + 'a {
-        let lines = column(lines.iter().map(|line| {
-            let spans = line.spans(settings, self.theme(), self.highlighter());
-            let mut spans = spans.to_vec();
-            sort_support(&mut spans, self.theme());
-            let spans: Vec<_> = spans.into_iter().map(|it| self.shaded(it)).collect();
+        let lines: Vec<Vec<Span<'a, Uri>>> =
+            match self.rust.and_then(|blocks| blocks.get(language, code)) {
+                Some(lines) => {
+                    let font = settings.code_block_font;
+                    let draw = |line| rust::spans(code, line, self.theme(), font);
+                    lines.iter().map(draw).collect()
+                }
+                None => {
+                    let draw = |line: &markdown::Text| {
+                        let mut spans = line
+                            .spans(settings, self.theme(), self.highlighter())
+                            .to_vec();
+                        sort_support(&mut spans, self.theme());
+                        spans
+                    };
+                    lines.iter().map(draw).collect()
+                }
+            };
+        let lines = column(lines.into_iter().map(|line| {
+            let spans: Vec<_> = line.into_iter().map(|it| self.shaded(it)).collect();
             rich_text(spans)
                 .on_link_click(Self::on_link_click)
                 .font(settings.code_block_font)
@@ -612,9 +660,10 @@ mod tests {
                     theme: theme::markdown(&theme),
                     is_large: false,
                     mentions: Vec::new(),
+                    rust: None,
                     is_dim,
                 };
-                let [markdown::Item::Paragraph(text), _] = content.items() else {
+                let [markdown::Item::Paragraph(text), _] = content.parsed.items() else {
                     panic!("a paragraph above a block");
                 };
                 let (spans, _) = viewer.spans(settings(), text, viewer.line());
@@ -639,11 +688,11 @@ mod tests {
     }
 
     #[test]
-    fn a_macro_has_another_color_than_the_methods_and_types_of_a_language() {
-        let content = parse("```rust\nlet a: String = b.into();\nprintln!(\"e\");\n```");
+    fn what_comes_with_a_language_has_the_color_of_functions() {
+        let content = parse("```python\nreturn print(len(a))\n```");
         let paper = theme::scheme::find("paper-light").unwrap();
         let theme = Theme::from(&paper);
-        let [markdown::Item::CodeBlock { lines, .. }] = content.items() else {
+        let [markdown::Item::CodeBlock { lines, .. }] = content.parsed.items() else {
             panic!("one block");
         };
         let mut spans: Vec<_> = lines
@@ -652,15 +701,50 @@ mod tests {
             .collect();
         sort_support(&mut spans, &theme);
         for (word, code) in [
-            ("let", Code::Keyword),
-            ("String", Code::Function),
-            ("into", Code::Function),
-            ("println!", Code::Support),
+            ("return", Code::Keyword),
+            ("print", Code::Function),
+            ("len", Code::Function),
         ] {
             let span = spans.iter().find(|it| it.text.trim() == word).expect(word);
             let wanted = theme::syntax(&theme, code).map(iced::Color::from);
             assert_eq!(span.color, wanted, "{word}");
         }
+    }
+
+    #[test]
+    fn code_in_other_languages_is_left_to_iced() {
+        let theme = Theme::from(&theme::scheme::find("paper-light").unwrap());
+        for source in [
+            "```python\n# a\ndef b(c):\n    print(len(c), 'd', 1)\n```",
+            "```js\nconst a = `b`; console.log(a)\n```",
+            "```\nfn a() {}\n```",
+        ] {
+            let spans = |content: &markdown::Content| -> Vec<_> {
+                let [markdown::Item::CodeBlock { lines, .. }] = content.items() else {
+                    panic!("one block");
+                };
+                let lines = lines.iter();
+                lines
+                    .flat_map(|it| it.spans(settings(), &theme, &highlight).to_vec())
+                    .map(|it| (it.text, it.color, it.font))
+                    .collect()
+            };
+            assert_eq!(prepared(source), source);
+            let content = parse(source);
+            let markdown::Item::CodeBlock { language, code, .. } = &content.parsed.items()[0]
+            else {
+                panic!("a block");
+            };
+            assert!(content.rust.get(language.as_deref(), code).is_none());
+            let found = spans(&content.parsed);
+            assert_eq!(found, spans(&markdown::Content::parse(source)));
+        }
+    }
+
+    #[test]
+    fn a_block_of_rust_is_drawn_with_all_its_words() {
+        let source = "a\nb\n\n~~~ rust,ignore\nfn a() {\n\n    b\n}\n~~~\n\nc\nd";
+        assert_eq!(words(source).concat(), "a\nbfn a() {    b}c\nd");
     }
 
     #[test]
@@ -676,13 +760,10 @@ mod tests {
             "one\n",
             "> one\n\ntwo",
         ] {
-            assert_eq!(with_breaks(source), source);
+            assert_eq!(prepared(source), source);
         }
         // A quote and an item keep their lines as well.
-        assert_eq!(with_breaks("> one\n> two"), "> one\\\n> two");
-        assert_eq!(
-            with_breaks("- one\n  two\n- three"),
-            "- one\\\n  two\n- three"
-        );
+        assert_eq!(prepared("> one\n> two"), "> one\\\n> two");
+        assert_eq!(prepared("- one\n  two\n- three"), "- one\\\n  two\n- three");
     }
 }

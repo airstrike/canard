@@ -27,6 +27,7 @@ pub(super) fn light() -> Look {
         comment: rgb(0x737373),
         syntax: [0x7b8188, 0x4e77a7, 0x000000, 0x027334, 0xba6b2f].map(rgb),
         support: None,
+        receiver: Some(rgb(0xfc7785)),
     }
 }
 
@@ -49,6 +50,7 @@ pub(super) fn dark() -> Look {
         comment: rgb(0xa1a1a1),
         syntax: [0xb8bfc6, 0x9ecbff, 0xffffff, 0x85e89d, 0xffab70].map(rgb),
         support: None,
+        receiver: Some(rgb(0xf97583)),
     }
 }
 
