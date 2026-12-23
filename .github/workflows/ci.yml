@@ -4,8 +4,11 @@ name: CI
 # checks on a Mac.
 on:
   pull_request:
+    # No code and no test reads these. A change to anything else runs it all.
+    paths-ignore: &unbuilt ["*.md", "site/**"]
   push:
     branches: [master]
+    paths-ignore: *unbuilt
   workflow_dispatch:
 
 permissions:
