@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The setting for automatic downloads is now called “Notify me about new versions”.
 - You can now use gradients with any built-in theme. They’re on by default. For flat colors, turn off “Gradient” in Appearance.
 - In Paper Light, you now see keywords such as `pub fn` in warm gray instead of purple. Only macros are purple.
+- In Rust code blocks, you can now tell function calls like `HashMap::new` and macros apart from other names by color. In the Paper and icedcn themes, `self` is now red.
 
 ### Fixed
 
