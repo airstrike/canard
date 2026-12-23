@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On macOS, you now choose when to download a new version. Click the icon beside the settings button once to download the new version and restart Canard. You can see how much you’ve downloaded in the ring around the icon.
 - The setting for automatic downloads is now called “Notify me about new versions”.
 - You can now use gradients with any built-in theme. They’re on by default. For flat colors, turn off “Gradient” in Appearance.
-- In Paper Light, you now see code in quieter colors with warm grays instead of purple.
+- In Paper Light, you now see keywords such as `pub fn` in warm gray instead of purple. Only macros are purple.
 
 ### Fixed
 
@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When two people had the same name, you could see the wrong profile picture and name color in the line above a reply.
 - You can now click the line above a reply to go to the original message. Before, nothing happened when you clicked it.
 - You can now dismiss the “New” line in a conversation by pressing Esc or sending a message.
+- In code blocks in every theme, you now see `//` in the same color as the rest of the comment and quotation marks in the same color as the string.
 
 ## [0.1.0] - 2026-12-23
 
