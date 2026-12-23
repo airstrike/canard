@@ -106,7 +106,7 @@ a { color: var(--accent); }
     top: min(1.5rem, 100svh - var(--shown) - var(--below));
   }
   .opening { padding-bottom: clamp(1.75rem, 4vh, 2.5rem); }
-  .top + main { position: relative; z-index: 1; margin-top: calc(-1 * var(--cover)); box-shadow: 0 -0.75rem 2.5rem -0.5rem rgb(0 0 0 / 0.4); }
+  .top + main { position: relative; z-index: 1; margin-top: calc(-1 * var(--cover)); box-shadow: 0 -0.75rem 2.5rem -0.5rem rgb(0 0 0 / 0.4); /* Only above it, not at the end of the page. */ clip-path: inset(-4rem 0 0); }
 }
 main, footer { padding-left: var(--edge); padding-right: var(--edge); }
 main { border-top: 1px solid rgb(255 255 255 / 0.22); padding-top: clamp(4rem, 8vw, 7rem); background: linear-gradient(var(--from), var(--to) 60rem); }
