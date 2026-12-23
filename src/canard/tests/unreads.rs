@@ -63,6 +63,9 @@ async fn a_channel_is_read_once_someone_looks_at_its_end() {
     // The others are as they were, and the line stays.
     assert_eq!(channel(&canard, ENGINEERING), (true, 1));
     assert!(shows(&canard, "NEW"));
+    settle(&mut canard, app(app::Message::Escape)).await;
+    look(&mut canard, WINDOW).await;
+    assert!(!shows(&canard, "NEW"));
 
     // Settings cover what arrives.
     let open = settings::Message::Open;
@@ -70,6 +73,50 @@ async fn a_channel_is_read_once_someone_looks_at_its_end() {
     arrive(&mut canard, LATER, GENERAL, "", "ahoy").await;
     look(&mut canard, WINDOW).await;
     assert_eq!(channel(&canard, GENERAL), (true, 0));
+}
+
+#[tokio::test]
+async fn a_message_of_ones_own_takes_the_line_away() {
+    let (_server, mut canard) = harbor().await;
+    settle(&mut canard, Message::Focused(true)).await;
+    visit(&mut canard, GENERAL).await;
+    look(&mut canard, WINDOW).await;
+    assert!(shows(&canard, "NEW"));
+    let words = text_editor::Edit::Paste(std::sync::Arc::new("On my way".into()));
+    let typed = chat::composer::Message::Typed(text_editor::Action::Edit(words));
+    let sent = chat::composer::Message::Submit(chat::Place::topic(GENERAL, ""));
+    for message in [typed, sent] {
+        settle(&mut canard, chat(chat::Message::Composer(message))).await;
+    }
+    look(&mut canard, WINDOW).await;
+    assert!(shows(&canard, "On my way") && !shows(&canard, "NEW"));
+}
+
+#[tokio::test]
+async fn nothing_moves_when_the_line_goes_from_above_what_is_in_view() {
+    const LOW: (f32, f32) = (1280.0, 520.0);
+
+    let (_server, mut canard) = harbor().await;
+    visit(&mut canard, GENERAL).await;
+    for number in 0..20 {
+        let words = format!("wave {number}");
+        arrive(&mut canard, LATER + number, GENERAL, "", &words).await;
+    }
+    let mut frames = testing::Frames::new(LOW);
+    let _ = frames.show(canard.view(), 0.0, "wave 8");
+    let _ = frames.show(canard.view(), 4.0, "wave 8");
+    let before = frames.show(canard.view(), 0.0, "wave 8");
+    assert!(before.is_some());
+    assert_eq!(frames.show(canard.view(), 0.0, "NEW"), None);
+    let line = |canard: &Canard| {
+        let app = canard.orgs[0].app.as_ref().unwrap();
+        app.chat.reading.line(chat::Pane::Main)
+    };
+    assert!(line(&canard).is_some());
+    settle(&mut canard, app(app::Message::Escape)).await;
+    assert_eq!(line(&canard), None);
+    let _ = frames.show(canard.view(), 0.0, "wave 8");
+    assert_eq!(frames.show(canard.view(), 0.0, "wave 8"), before);
 }
 
 #[tokio::test]

@@ -44,6 +44,12 @@ struct Reading {
     is_held: bool,
     /// Whether its messages are on the screen.
     is_placed: bool,
+    /// The newest message that was unread when the line was dismissed. The
+    /// next line is below it.
+    passed: i64,
+    /// Whether the line was dismissed since the unread messages were last
+    /// looked at.
+    is_dismissed: bool,
 }
 
 /// The open conversations, by the pane they are in.
@@ -118,8 +124,14 @@ impl State {
         if reading.place != place {
             *reading = Reading::new(place);
         }
-        let first = unread.first(&reading.place);
-        reading.is_held &= first.is_some();
+        if reading.is_dismissed {
+            reading.is_dismissed = false;
+            let newest = unread.after(&reading.place, reading.passed).pop();
+            reading.passed = newest.unwrap_or(reading.passed);
+        }
+        reading.is_held &= unread.first(&reading.place).is_some();
+        let new = unread.after(&reading.place, reading.passed);
+        let first = new.first().copied();
         if reading.is_new {
             reading.is_new = false;
             reading.draw(first);
@@ -201,6 +213,7 @@ impl State {
         for reading in self.readings.values_mut() {
             if messages.iter().any(|it| unread.has(&reading.place, it.id)) {
                 reading.is_held = true;
+                reading.passed = 0;
                 reading.line = None;
                 reading.is_done = false;
             }
@@ -227,10 +240,13 @@ impl State {
             .filter(|_| reading.is_placed && !reading.is_done)
     }
 
-    /// Say no more of new messages in a pane.
+    /// Take the line out of a pane. The next one is for messages that are still
+    /// to come.
     pub fn dismiss(&mut self, pane: Pane) {
         if let Some(reading) = self.readings.get_mut(&pane) {
-            reading.is_done = true;
+            reading.line = None;
+            reading.is_done = false;
+            reading.is_dismissed = true;
         }
     }
 }
@@ -245,6 +261,8 @@ impl Reading {
             is_new: true,
             is_held: false,
             is_placed: false,
+            passed: 0,
+            is_dismissed: false,
         }
     }
 
@@ -392,6 +410,42 @@ mod tests {
         desk.go_on();
         desk.arrive();
         assert_eq!(desk.look(true, vec![]), Some(12));
+    }
+
+    #[test]
+    fn a_line_that_was_dismissed_is_back_only_for_later_messages() {
+        for is_read in [true, false] {
+            let mut desk = Desk::new([8, 9, 10]);
+            desk.look(is_read, vec![]);
+            assert_eq!(desk.line(), Some((8, 3)));
+            desk.state.dismiss(PANE);
+            desk.go_on();
+            assert_eq!(desk.look(false, vec![]), None);
+            assert_eq!(desk.line(), None);
+            assert_eq!(desk.state.unseen(PANE), None);
+
+            desk.is_watching = false;
+            desk.arrive();
+            desk.arrive();
+            desk.look(true, vec![]);
+            assert_eq!(desk.line(), Some((11, 2)));
+        }
+    }
+
+    #[test]
+    fn a_message_marked_as_unread_has_a_line_after_one_was_dismissed() {
+        let mut desk = Desk::new([8, 9]);
+        desk.look(true, vec![]);
+        desk.state.dismiss(PANE);
+        desk.go_on();
+        let change = Change::Unread(unread([7, 8]));
+        desk.unread.apply(change.clone());
+        desk.state.hold(&change, &desk.unread);
+        desk.go_on();
+        assert_eq!(desk.line(), Some((7, 2)));
+        desk.state.dismiss(PANE);
+        desk.go_on();
+        assert_eq!(desk.line(), None);
     }
 
     #[test]

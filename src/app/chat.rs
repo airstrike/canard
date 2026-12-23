@@ -869,6 +869,7 @@ impl State {
     /// Send what was written in a pane.
     fn send(&mut self, draft: Draft, to: To, pane: Pane, client: &Client) -> Task<Message> {
         self.history.passage.take_if(|it| it.place.has(&to));
+        self.reading.dismiss(pane);
         let mut letter = Letter::new(to, draft.content());
         // Without that, the server is asked first.
         let known = self.history.newest();
