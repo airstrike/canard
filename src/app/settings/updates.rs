@@ -22,9 +22,9 @@ pub fn mark(state: &update::State) -> Option<Element<'_, update::Message>> {
     Some(match state.progress() {
         Progress::Available { offer, has_failed } => {
             let words = match offer {
-                _ if *has_failed => format!("{FAILED} Click to try again."),
+                _ if *has_failed => format!("{FAILED} Click to retry."),
                 Offer::Package(package) => format!("Update to Canard {}", package.version()),
-                Offer::Page(version) => format!("Canard {version} is available"),
+                Offer::Page(version) => format!("Download Canard {version} from the website"),
             };
             component::update::offer(words, update::Message::Get)
         }
