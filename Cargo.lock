@@ -5342,11 +5342,15 @@ dependencies = [
 name = "ui"
 version = "0.1.0"
 dependencies = [
+ "core-graphics",
  "iced",
  "iced_lucide",
  "iced_test",
  "icedcn",
  "pulldown-cmark",
+ "tokio",
+ "windows",
+ "x11rb",
 ]
 
 [[package]]

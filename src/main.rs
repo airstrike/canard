@@ -15,6 +15,7 @@ mod menubar;
 mod notification;
 mod org;
 mod picture;
+mod placement;
 mod portrait;
 mod session;
 mod shortcut;
@@ -38,7 +39,7 @@ fn main() -> runtime::Result {
         .theme(Canard::theme)
         .fonts(font::FILES)
         .font(font::BODY)
-        .window(runtime::window::settings())
+        .window(runtime::window::settings(placement::State::load().last()))
         .menu(Canard::menu)
         .run()
 }

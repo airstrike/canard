@@ -25,6 +25,7 @@ use crate::menubar;
 use crate::notification;
 use crate::org;
 use crate::picture;
+use crate::placement;
 use crate::session;
 use crate::shortcut;
 use crate::switcher;
@@ -57,6 +58,8 @@ pub struct Canard {
     is_focused: bool,
     appearance: appearance::State,
     visits: visit::Visits,
+    /// Where the window is.
+    placement: placement::State,
     notification: notification::State,
     update: update::State,
     /// The item that looks for updates, in the menu of the app.
@@ -106,6 +109,8 @@ pub enum Message {
     Tick,
     /// The window has the keyboard now, or not any longer.
     Focused(bool),
+    /// The window was moved, or opens or closes.
+    Placement(placement::Message),
     /// What went wrong with the saved accounts was read.
     CloseTrouble,
 }
@@ -149,6 +154,7 @@ impl Canard {
                     is_focused: false,
                     appearance: appearance::State::load(),
                     visits: visit::Visits::load(),
+                    placement: placement::State::load(),
                     notification,
                     update,
                     update_item,
@@ -172,6 +178,7 @@ impl Canard {
             is_focused: false,
             appearance: appearance::State::load(),
             visits: visit::Visits::load(),
+            placement: placement::State::load(),
             notification,
             update,
             update_item,
@@ -1031,6 +1038,7 @@ impl Canard {
                 self.trouble = None;
                 Task::none()
             }
+            Message::Placement(message) => self.placement.update(message).map(Message::Placement),
             Message::Focused(is_focused) => {
                 self.is_focused = is_focused;
                 Task::none()
@@ -1310,6 +1318,12 @@ impl Canard {
             event::listen_url().map(|url| Message::UrlReceived(url.into())),
             device::mode_changes().map(device_mode),
             runtime::window::focus().map(Message::Focused),
+            Subscription::batch([
+                runtime::window::opened().map(placement::Message::Opened),
+                runtime::window::settled().map(|()| placement::Message::Settled),
+                runtime::window::closing().map(placement::Message::Closing),
+            ])
+            .map(Message::Placement),
             menu::settings_shortcut().map(|()| Message::Menu(menubar::Message::Settings)),
             shortcut::listen().map(Message::Shortcut),
             self.update.subscription().map(Message::Update),
@@ -1419,6 +1433,7 @@ mod tests {
             is_focused: false,
             appearance: appearance::State::load(),
             visits: visit::Visits::load(),
+            placement: placement::State::load(),
             notification: notification::State::start().0,
             update: update::State::start().0,
             update_item: menubar::UpdateItem::new().0,

@@ -1,18 +1,44 @@
 //! The window of the app.
 
-pub use iced::window::Id;
-use iced::window::{self, Icon, Settings};
+mod placement;
+
+use std::hash::Hash;
+use std::time::Duration;
+
+use iced::advanced::subscription::{self, EventStream, Hasher, Recipe};
+use iced::futures::stream::{self, BoxStream, StreamExt};
+use iced::window::{self, Icon, Position, Settings};
 use iced::{Event, Size, Subscription, Task, event};
+
+pub use iced::window::{Id, close};
+pub use placement::{Mode, Placement};
 
 /// The logo, for the systems that show it on a window.
 const ICON: &[u8] = include_bytes!("../../assets/logo/window.png");
 
-/// The window the app opens in. On macOS its content reaches the top edge,
-/// below the window's own buttons.
-pub fn settings() -> Settings {
+/// The size of a window that was never open before.
+const SIZE: Size = Size::new(1280.0, 860.0);
+/// The size that a window has at least.
+const LEAST: Size = Size::new(720.0, 480.0);
+
+/// How long a window has to be left alone before it counts as placed.
+const STILL: Duration = Duration::from_millis(150);
+
+/// The window the app opens in: where it was `last`, as far as that can be
+/// reached. [`arrange`] has to follow once it is open, and [`closing`] says
+/// when to [`close`] it. On macOS its content reaches the top edge, below the
+/// window's own buttons.
+pub fn settings(last: Option<Placement>) -> Settings {
+    let last = last.map(|it| it.fitted(LEAST));
+    let position = last.and_then(|it| it.point(it.scale));
+    let is_maximized = last.is_some_and(|it| it.mode == Mode::Maximized);
     let settings = Settings {
-        size: Size::new(1280.0, 860.0),
-        min_size: Some(Size::new(720.0, 480.0)),
+        size: last.map_or(SIZE, |it| it.size.into()),
+        position: position.map_or(Position::Default, Position::Specific),
+        // winit would maximize a window first and move it then.
+        visible: !(cfg!(target_os = "macos") && is_maximized),
+        exit_on_close_request: false,
+        min_size: Some(LEAST),
         icon: icon(),
         ..Settings::default()
     };
@@ -44,6 +70,130 @@ fn icon() -> Option<Icon> {
         return None;
     }
     window::icon::from_file_data(ICON, None).ok()
+}
+
+/// Finish what [`settings`] began for a window that is open now, and whose
+/// points have `scale` pixels.
+pub fn arrange<Message: Send + 'static>(
+    Opened { id, scale }: Opened,
+    last: Option<Placement>,
+) -> Task<Message> {
+    let Some(last) = last.map(|it| it.fitted(LEAST)) else {
+        return Task::none();
+    };
+    // It opened with the scale of another screen, and so in another place.
+    let is_off = placement::unit(scale) != placement::unit(last.scale);
+    let moved = match last.point(scale).filter(|_| is_off) {
+        Some(position) => window::move_to(id, position),
+        None => Task::none(),
+    };
+    let filled = match last.mode {
+        Mode::Normal => Task::none(),
+        Mode::Maximized if cfg!(target_os = "macos") => {
+            window::maximize(id, true).chain(window::set_mode(id, window::Mode::Windowed))
+        }
+        Mode::Maximized => window::maximize(id, true),
+        Mode::FullScreen => window::set_mode(id, window::Mode::Fullscreen),
+    };
+    moved.chain(filled)
+}
+
+/// Find out where the window is. While it is out of view that is nothing.
+pub fn placement() -> Task<Option<Placement>> {
+    window::latest().then(|id| match id {
+        Some(id) => window::is_minimized(id).then(move |is_minimized| {
+            if is_minimized == Some(true) {
+                return Task::done(None);
+            }
+            shown(id)
+        }),
+        None => Task::done(None),
+    })
+}
+
+fn shown(id: Id) -> Task<Option<Placement>> {
+    let mode = window::mode(id).then(move |mode| {
+        window::is_maximized(id).map(move |is_maximized| match mode {
+            window::Mode::Hidden => None,
+            window::Mode::Fullscreen => Some(Mode::FullScreen),
+            window::Mode::Windowed if is_maximized => Some(Mode::Maximized),
+            window::Mode::Windowed => Some(Mode::Normal),
+        })
+    });
+    mode.then(move |mode| {
+        let Some(mode) = mode else {
+            return Task::done(None);
+        };
+        window::scale_factor(id).then(move |scale| {
+            window::size(id).then(move |size| {
+                window::position(id).map(move |position| {
+                    let unit = placement::unit(scale);
+                    let placement = Placement {
+                        position: position.map(|it| (it.x * unit, it.y * unit)),
+                        size: (size.width, size.height),
+                        scale,
+                        mode,
+                    };
+                    Some(placement).filter(Placement::is_sound)
+                })
+            })
+        })
+    })
+}
+
+/// A window that opened.
+#[derive(Debug, Clone, Copy)]
+pub struct Opened {
+    id: Id,
+    /// How many pixels a point has in it.
+    scale: f32,
+}
+
+/// Hear of a window that opened.
+pub fn opened() -> Subscription<Opened> {
+    event::listen_with(|event, _status, id| match event {
+        Event::Window(window::Event::Opened { scale_factor, .. }) => Some(Opened {
+            id,
+            scale: scale_factor,
+        }),
+        _ => None,
+    })
+}
+
+/// Hear that someone wants to close a window.
+pub fn closing() -> Subscription<Id> {
+    window::close_requests()
+}
+
+/// Hear that a window was moved or got another size, once it is still.
+pub fn settled() -> Subscription<()> {
+    subscription::from_recipe(Settled)
+}
+
+struct Settled;
+
+impl Recipe for Settled {
+    type Output = ();
+
+    fn hash(&self, state: &mut Hasher) {
+        std::any::TypeId::of::<Self>().hash(state);
+    }
+
+    fn stream(self: Box<Self>, events: EventStream) -> BoxStream<'static, ()> {
+        let changes = events.filter_map(async |event| match event {
+            subscription::Event::Interaction {
+                event: Event::Window(window::Event::Moved(_) | window::Event::Resized(_)),
+                ..
+            } => Some(()),
+            _ => None,
+        });
+        let settled = stream::unfold(Box::pin(changes), async |mut changes| {
+            changes.next().await?;
+            while let Ok(Some(())) = tokio::time::timeout(STILL, changes.next()).await {}
+            Some(((), changes))
+        });
+        settled.boxed()
+    }
 }
 
 /// Put the window away in the Dock or the task bar.
@@ -83,6 +233,31 @@ pub fn focus() -> Subscription<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iced::Point;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_window_that_moves_on_and_on_is_told_of_once() {
+        let moves = stream::iter(0..20).then(async |step| {
+            tokio::time::sleep(STILL / 2).await;
+            subscription::Event::Interaction {
+                window: Id::unique(),
+                event: Event::Window(window::Event::Moved(Point::new(step as f32, 0.0))),
+                status: event::Status::Ignored,
+            }
+        });
+        let moves = moves.chain(stream::pending()).boxed();
+        let mut settled = Box::new(Settled).stream(moves);
+        assert_eq!(settled.next().await, Some(()));
+        let more = tokio::time::timeout(STILL * 10, settled.next()).await;
+        assert!(more.is_err());
+    }
+
+    #[test]
+    fn a_window_opens_as_ever_where_nothing_is_known() {
+        let settings = settings(None);
+        assert_eq!((settings.size, settings.visible), (SIZE, true));
+        assert!(matches!(settings.position, Position::Default));
+    }
 
     #[test]
     fn the_icon_of_the_window_can_be_read() {
