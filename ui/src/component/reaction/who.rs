@@ -19,7 +19,7 @@ use crate::content::markdown::Uri;
 use crate::{Center, Element, Fill, Shrink, Theme, Widget, font, icon, padding, theme};
 
 /// The widest that the card gets.
-const WIDTH: f32 = 300.0;
+const WIDTH: f32 = 320.0;
 /// Between the card and the chip.
 const GAP: f32 = 6.0;
 /// How long the pointer rests on a chip before the card opens. None opens on
@@ -73,7 +73,7 @@ impl<'a, Message: Clone + 'static> Who<'a, Message> {
             .is_some()
             .then(|| details(self.on_details.clone()).into());
         let others = others.map(|it| Span::new(it).link(Uri::new()).color_maybe(self.link));
-        let mut words = spans(&words, theme::TEXT_BASE);
+        let mut words = spans(&words, theme::TEXT_LABEL);
         words.extend(others);
         let words = rich_text(words)
             .on_link_click(move |_| self.on_details.clone())
@@ -82,7 +82,7 @@ impl<'a, Message: Clone + 'static> Who<'a, Message> {
                 ..font::UI
             })
             .letter_spacing(theme::TRACKING)
-            .size(theme::TEXT_BASE)
+            .size(theme::TEXT_LABEL)
             .line_height(LineHeight::Relative(theme::LEADING))
             .wrapping(Wrapping::WordOrGlyph)
             .boxed();
@@ -94,9 +94,9 @@ impl<'a, Message: Clone + 'static> Who<'a, Message> {
         let top = row(symbol.into_iter().chain([View::from(words)]))
             .spacing(12)
             .align_y(Center);
-        let content = column([View::from(top)].into_iter().chain(details)).spacing(12);
+        let content = column([View::from(top)].into_iter().chain(details)).spacing(8);
         container(content)
-            .padding(12)
+            .padding(16)
             .width(Shrink.max(WIDTH))
             .style(theme::container::floating)
             .into()
@@ -107,16 +107,14 @@ impl<'a, Message: Clone + 'static> Who<'a, Message> {
 fn details<'a, Message: Clone + 'static>(on_press: Message) -> button::Button<'a, Message> {
     let words = text::role(
         "See emoji details",
-        theme::TEXT_BASE,
+        theme::TEXT_LABEL,
         Weight::Medium,
         Tone::Inherit,
     );
-    let chevron = glyph(icon::chevron_right()).size(16.0).tone(Tone::Muted);
-    let content = row![container(words).width(Fill), chevron]
-        .align_y(Center)
-        .width(Fill);
-    button::row(content)
-        .height(34)
+    let chevron = glyph(icon::chevron_right()).size(14.0).tone(Tone::Inherit);
+    let content = row![words, chevron].spacing(4).align_y(Center);
+    button::row(container(content).center_x(Fill))
+        .height(30)
         .padding(padding::horizontal(12))
         .style(theme::button::secondary)
         .on_press(on_press)
