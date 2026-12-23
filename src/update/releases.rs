@@ -14,7 +14,7 @@ use velopack::{VelopackAsset, VelopackAssetFeed};
 
 /// The page with the releases. A build that tries out updates names another
 /// place, which has the same files under the same names.
-const RELEASES: &str = match option_env!("CANARD_RELEASES") {
+pub(super) const RELEASES: &str = match option_env!("CANARD_RELEASES") {
     Some(place) => place,
     None => concat!(env!("CARGO_PKG_REPOSITORY"), "/releases"),
 };
@@ -74,7 +74,7 @@ impl UpdateSource for Releases {
         &self,
         asset: &VelopackAsset,
         file: &Path,
-        _progress: Option<mpsc::Sender<i16>>,
+        progress: Option<mpsc::Sender<i16>>,
     ) -> Result<(), velopack::Error> {
         // Not from the latest release, which can be another one by now.
         let path = format!("download/v{}/{}", asset.Version, asset.FileName);
@@ -82,15 +82,28 @@ impl UpdateSource for Releases {
         Handle::current().block_on(async {
             let mut answer = self.get(&path).await?;
             let mut left = asset.Size;
+            let mut percent = 0;
             while let Some(part) = answer.chunk().await.map_err(failed)? {
                 left = left
                     .checked_sub(part.len() as u64)
                     .ok_or_else(|| invalid("it is longer than the list says"))?;
                 file.write_all(&part)?;
+                let next = percentage(asset.Size - left, asset.Size);
+                if next != percent {
+                    percent = next;
+                    // Nobody may care any more, and the download goes on.
+                    let _ = progress.as_ref().map(|it| it.send(percent));
+                }
             }
             Ok(())
         })
     }
+}
+
+/// How much of `all` is `done`, in whole percents.
+fn percentage(done: u64, all: u64) -> i16 {
+    let percent = done.saturating_mul(100).checked_div(all);
+    percent.map_or(0, |it| it.min(100) as i16)
 }
 
 /// Whether an entry of the list can be used. Velopack makes a path from the
@@ -136,6 +149,14 @@ mod tests {
     #[test]
     fn a_release_as_it_is_packed_can_be_used() {
         assert!(is_sound(&asset(), "Canard"));
+    }
+
+    #[test]
+    fn a_download_is_counted_in_whole_percents() {
+        for (done, all, percent) in [(0, 300, 0), (2, 300, 0), (3, 300, 1), (300, 300, 100)] {
+            assert_eq!(percentage(done, all), percent);
+        }
+        assert_eq!(percentage(5, 0), 0);
     }
 
     #[test]

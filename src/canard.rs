@@ -7,11 +7,11 @@ use canard_client::Secret;
 use canard_client::event_queue;
 use ui::component::switcher::Step;
 use ui::component::{
-    anchor, composer, context, modal, notice, organization, people, shortcuts, window,
+    self, anchor, composer, context, modal, notice, organization, people, shortcuts, window,
 };
 use ui::runtime::{self, Subscription, Task, device, event, menu, time};
 use ui::theme::scheme::Mode;
-use ui::{Element, Theme, Widget, icon};
+use ui::{Element, Theme, Widget};
 
 use crate::app;
 use crate::app::chat::{self, Base};
@@ -1055,12 +1055,7 @@ impl Canard {
         match &self.screen {
             Screen::Auth(auth) => {
                 let auth = auth.view().map(Message::Auth).boxed();
-                window::frame(
-                    "Canard",
-                    None,
-                    self.update_button(),
-                    self.with_trouble(auth),
-                )
+                window::frame("Canard", None, self.with_update(self.with_trouble(auth)))
             }
             Screen::Main => self.main(),
         }
@@ -1087,8 +1082,7 @@ impl Canard {
             return window::frame(
                 "Canard",
                 None,
-                self.update_button(),
-                self.with_dialogs(self.with_trouble(window::bare(rail(), empty))),
+                self.with_dialogs(self.with_update(self.with_trouble(window::bare(rail(), empty)))),
             );
         };
         let content = org.app.as_ref().and_then(|app| {
@@ -1116,7 +1110,10 @@ impl Canard {
         });
         let connecting = || {
             let words = org.account.server_url.as_str();
-            window::bare(rail(), notice::busy("Connecting to Zulip...", words))
+            self.with_update(window::bare(
+                rail(),
+                notice::busy("Connecting to Zulip...", words),
+            ))
         };
         let (title, icon) = if is_home {
             (home::NAME, None)
@@ -1128,7 +1125,7 @@ impl Canard {
         let content = self.with_trouble(content.unwrap_or_else(connecting));
         // It comes last, so that it lies over all others.
         let content = self.with_dialogs(content);
-        let frame = window::frame(title, icon, self.update_button(), content);
+        let frame = window::frame(title, icon, content);
         // The list of reactions has the card on top of itself.
         let has_reactions = org.app.as_ref().is_some_and(|it| it.reacted().is_some());
         let frame = self.with_card(frame, org, !has_reactions);
@@ -1301,15 +1298,11 @@ impl Canard {
         })
     }
 
-    /// Restarts the app into a new version, once there is one.
-    fn update_button(&self) -> Option<Element<'_, Message>> {
-        self.update.ready()?;
-        let restart = Message::Update(update::Message::Restart);
-        Some(window::action(
-            icon::download(),
-            "Restart Canard to update",
-            restart,
-        ))
+    /// Put the mark of a new version over a page without the bar of a person,
+    /// which has it otherwise.
+    fn with_update<'a>(&'a self, content: Element<'a, Message>) -> Element<'a, Message> {
+        let mark = app::settings::updates::mark(&self.update);
+        component::update::corner(mark.map(|it| it.map(Message::Update).boxed()), content)
     }
 
     /// Hear of what happens outside of the widgets.

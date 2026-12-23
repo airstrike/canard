@@ -5,7 +5,7 @@ pub mod account;
 mod appearance;
 mod notifications;
 pub mod previews;
-mod updates;
+pub mod updates;
 
 use std::time::Instant;
 
@@ -280,6 +280,7 @@ pub fn view<'a>(
         |open| if open { Message::Open } else { Message::Close },
         move || window(state, org, user, theme, notification, update),
     );
+    let mark = updates::mark(update).map(|it| it.map(Message::Update).boxed());
     let question = modal::floating(modal::Size::Small, state.is_asking, Message::Stay, || {
         let who = text::small(format!("Signed in as {}", org.account.email));
         modal::form(
@@ -297,7 +298,7 @@ pub fn view<'a>(
         &user.full_name,
         avatar::picture(&org.avatar_cache, user.id),
         members::presence(org, user.id),
-        vec![gear, question],
+        mark.into_iter().chain([gear, question]).collect(),
     )
 }
 

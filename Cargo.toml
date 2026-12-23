@@ -32,6 +32,8 @@ unicode-normalization = "0.1"
 sipper.workspace = true
 # icedcn has it too.
 sha2 = "0.10"
+# Velopack has it too.
+semver = "1"
 # Replaces the app with a new version. `vpk`, which packs the releases, has to
 # have the same version: scripts/release-macos.sh compares them.
 # Its ureq stays at 3.5 in Cargo.lock, as 3.6 has to build AWS-LC. Canard asks

@@ -1,19 +1,23 @@
-//! New versions of the app: they are found and downloaded in the background,
-//! and take its place when the person wants that.
+//! New versions of the app. The app only looks for them. When the person wants
+//! one, it is downloaded and takes the place of the app, or a page is shown to
+//! get it from.
 
 pub mod installation;
 mod releases;
 mod setting;
 mod trust;
+mod website;
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use semver::Version;
 use ui::runtime::{Subscription, Task, time};
 
-use self::installation::{Error, Installation, Obstacle, Offer, Release};
+use self::installation::{Error, Installation, Obstacle, Package, Release};
 use self::releases::Releases;
 use self::setting::Settings;
+use self::website::Website;
 
 /// How long after one look for a new version the next one comes.
 const PAUSE: Duration = Duration::from_secs(4 * 60 * 60);
@@ -35,28 +39,44 @@ pub enum Asker {
     Person,
 }
 
+/// A newer version than the running one.
+#[derive(Debug, Clone)]
+pub enum Offer {
+    /// The app can download it and start again as this one.
+    Package(Package),
+    /// The person has to get it from the website.
+    Page(Version),
+}
+
+impl Offer {
+    /// The version, as in "1.2.0".
+    pub fn version(&self) -> String {
+        match self {
+            Self::Package(package) => package.version().to_owned(),
+            Self::Page(version) => version.to_string(),
+        }
+    }
+}
+
 /// What happens with updates.
 #[derive(Debug, Clone)]
 pub enum Message {
     /// It is known what waits from the last time.
     Waited(Result<Option<Release>, Arc<Error>>),
-    /// See whether there is a new version, and download it.
+    /// See whether there is a new version.
     Look(Asker),
     /// It is known whether there is one.
     Looked(Result<Option<Offer>, Arc<Error>>),
+    /// Get the new version. The app starts again once it is downloaded.
+    Get,
+    /// So many percent of it are there.
+    Arrived(u8),
     /// It was downloaded and checked, or not.
     Downloaded(Result<Release, Arc<Error>>),
-    /// Whether the app is to look by itself.
-    Automatic(bool),
+    /// Whether the app is to look by itself, and say what it finds.
+    Notify(bool),
     /// Start again, as the new version.
     Restart,
-}
-
-/// What did not work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Failure {
-    Look,
-    Download,
 }
 
 /// Why the app did not start again.
@@ -74,13 +94,20 @@ pub enum Progress {
     /// Nothing is known.
     Unknown,
     Looking(Asker),
-    Downloading {
-        version: String,
-        asker: Asker,
-    },
+    /// The look for a new version failed.
+    Failed,
     /// There was no newer version.
     Latest,
-    Failed(Failure),
+    /// It is there for the person to get. They may have tried, and the
+    /// download failed.
+    Available {
+        offer: Offer,
+        has_failed: bool,
+    },
+    Downloading {
+        package: Package,
+        percent: u8,
+    },
     /// It waits for the person to start the app again. If they tried that, it
     /// says why the app still runs.
     Ready {
@@ -93,49 +120,70 @@ pub enum Progress {
     Left,
 }
 
+/// Where new versions come from.
+#[derive(Clone)]
+enum Source {
+    /// The app can replace itself.
+    Installation(Installation),
+    Website(Website),
+}
+
 /// Whether the app can be updated, and how far that is.
 pub struct State {
-    installation: Result<Installation, Obstacle>,
+    source: Result<Source, Obstacle>,
     progress: Progress,
     settings: Settings,
+    /// Whether the person asked for new versions since the app started. Then
+    /// they are told of one even if they are not to be notified.
+    has_asked: bool,
 }
 
 impl State {
-    /// Start with what was downloaded before, or else look for something new.
+    /// Start with what was downloaded before, and look for something new.
     pub fn start() -> (Self, Task<Message>) {
-        let installation = match Releases::new() {
-            Ok(releases) => Installation::find(releases),
-            Err(error) => {
-                tracing::warn!("Nothing can be asked for new versions: {error}");
-                Err(Obstacle::Unmanaged)
+        let source = Self::find().unwrap_or_else(|error| {
+            tracing::warn!("Nothing can be asked for new versions: {error}");
+            Err(Obstacle::Unmanaged)
+        });
+        let mut state = Self::with(source, Settings::load());
+        let task = match &state.source {
+            Ok(Source::Installation(installation)) => {
+                let waiting = installation.clone().waiting();
+                Task::perform(waiting, |it| Message::Waited(it.map_err(Arc::new)))
             }
+            Ok(Source::Website(_)) => state.look_alone(),
+            Err(_) => Task::none(),
         };
-        let state = Self {
-            installation,
-            progress: Progress::Unknown,
-            settings: Settings::load(),
-        };
-        let task = state.with_installation(
-            |it| async move { it.waiting().await.map_err(Arc::new) },
-            Message::Waited,
-        );
         (state, task)
     }
 
-    /// The state of an app that something else installed, or that is installed
-    /// in a place for tests.
-    #[cfg(test)]
-    pub fn of(installation: Result<Installation, Obstacle>) -> Self {
+    /// Velopack only updates the app on macOS.
+    fn find() -> Result<Result<Source, Obstacle>, Error> {
+        Ok(if cfg!(target_os = "macos") {
+            Installation::find(Releases::new()?).map(Source::Installation)
+        } else {
+            Ok(Source::Website(Website::new()?))
+        })
+    }
+
+    fn with(source: Result<Source, Obstacle>, settings: Settings) -> Self {
         Self {
-            installation,
+            source,
             progress: Progress::Unknown,
-            settings: Settings::default(),
+            settings,
+            has_asked: false,
         }
+    }
+
+    /// The state of an app that can't be updated.
+    #[cfg(test)]
+    pub fn stuck(obstacle: Obstacle) -> Self {
+        Self::with(Err(obstacle), Settings::default())
     }
 
     /// Why the app can't be updated, if it can't.
     pub fn obstacle(&self) -> Option<Obstacle> {
-        self.installation.as_ref().err().copied()
+        self.source.as_ref().err().copied()
     }
 
     /// How far an update is.
@@ -151,75 +199,68 @@ impl State {
         }
     }
 
-    /// Whether the app looks for new versions by itself.
-    pub fn is_automatic(&self) -> bool {
-        self.settings.is_automatic
+    /// Whether the app looks for new versions by itself, and says so.
+    pub fn notifies(&self) -> bool {
+        self.settings.notifies
+    }
+
+    /// Whether the person is to see a new version wherever they are in the app.
+    pub fn is_announced(&self) -> bool {
+        self.has_asked || self.notifies()
     }
 
     /// React to a message.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Waited(Ok(Some(release))) => {
-                self.finish(release);
-                Task::none()
-            }
             Message::Waited(result) => {
-                if let Err(error) = result {
-                    tracing::warn!("What was downloaded is not used: {error}");
+                match result {
+                    Ok(Some(release)) => {
+                        tracing::info!("Version {} is ready", release.version());
+                        self.progress = Progress::Ready {
+                            release,
+                            refusal: None,
+                        };
+                    }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!("What was downloaded is not used: {error}"),
                 }
-                if self.is_automatic() {
-                    self.look(Asker::App)
-                } else {
-                    Task::none()
-                }
+                // There may be something newer than that.
+                self.look_alone()
             }
             Message::Look(asker) => self.look(asker),
             Message::Looked(result) => {
-                let Progress::Looking(asker) = self.progress else {
-                    return Task::none();
-                };
-                match result {
-                    Ok(Some(offer)) => {
-                        let version = offer.version().to_owned();
-                        tracing::info!("Version {version} is there");
-                        self.progress = Progress::Downloading { version, asker };
-                        self.with_installation(
-                            |it| async move { it.download(offer).await.map_err(Arc::new) },
-                            Message::Downloaded,
-                        )
-                    }
-                    Ok(None) => {
-                        self.progress = Progress::Latest;
-                        Task::none()
-                    }
-                    Err(error) => {
-                        tracing::warn!("Couldn't look for a new version: {error}");
-                        self.fail(Failure::Look, asker);
-                        Task::none()
-                    }
-                }
+                self.hear(result);
+                Task::none()
             }
-            Message::Downloaded(result) => {
-                let Progress::Downloading { asker, .. } = self.progress else {
-                    return Task::none();
-                };
-                match result {
-                    Ok(release) => self.finish(release),
-                    Err(error) => {
-                        tracing::warn!("Couldn't download the new version: {error}");
-                        self.fail(Failure::Download, asker);
-                    }
+            Message::Get => self.get(),
+            Message::Arrived(now) => {
+                if let Progress::Downloading { percent, .. } = &mut self.progress {
+                    *percent = now;
                 }
                 Task::none()
             }
-            Message::Automatic(is_automatic) => {
-                self.settings.is_automatic = is_automatic;
+            Message::Downloaded(result) => {
+                let Progress::Downloading { package, .. } = &self.progress else {
+                    return Task::none();
+                };
+                self.progress = match result {
+                    // The person wanted both with one press.
+                    Ok(release) => Progress::Leaving(release),
+                    Err(error) => {
+                        tracing::warn!("Couldn't download the new version: {error}");
+                        Progress::Available {
+                            offer: Offer::Package(package.clone()),
+                            has_failed: true,
+                        }
+                    }
+                };
+                Task::none()
+            }
+            Message::Notify(notifies) => {
+                self.settings.notifies = notifies;
                 self.settings.save();
-                if is_automatic {
-                    self.look(Asker::App)
-                } else {
-                    Task::none()
-                }
+                self.has_asked = false;
+                self.look_alone()
             }
             Message::Restart => {
                 if let Some(release) = self.ready() {
@@ -238,7 +279,8 @@ impl State {
     /// Have the new version take the place of the app once that has quit.
     /// Returns whether it has to quit now.
     pub fn replace(&mut self) -> bool {
-        let (Ok(installation), Progress::Leaving(release)) = (&self.installation, &self.progress)
+        let (Ok(Source::Installation(installation)), Progress::Leaving(release)) =
+            (&self.source, &self.progress)
         else {
             return false;
         };
@@ -267,73 +309,137 @@ impl State {
 
     /// Hear when it is time to look again.
     pub fn subscription(&self) -> Subscription<Message> {
-        if self.installation.is_ok() && self.is_automatic() {
+        if self.looks_alone() {
             time::every(PAUSE).map(|_| Message::Look(Asker::App))
         } else {
             Subscription::none()
         }
     }
 
-    /// Look for a new version, unless that is known or under way.
-    fn look(&mut self, asker: Asker) -> Task<Message> {
-        if self.installation.is_err() {
-            return Task::none();
+    /// Whether the app looks without being asked. What someone builds to work
+    /// on it does not.
+    fn looks_alone(&self) -> bool {
+        self.notifies()
+            && match &self.source {
+                Ok(Source::Installation(_)) => true,
+                Ok(Source::Website(website)) => website.is_released,
+                Err(_) => false,
+            }
+    }
+
+    fn look_alone(&mut self) -> Task<Message> {
+        if self.looks_alone() {
+            self.look(Asker::App)
+        } else {
+            Task::none()
         }
+    }
+
+    /// Look for a new version, unless one is on its way. What was found before
+    /// stays in the meantime.
+    fn look(&mut self, asker: Asker) -> Task<Message> {
+        let Ok(source) = &self.source else {
+            return Task::none();
+        };
+        self.has_asked |= asker == Asker::Person;
         match &mut self.progress {
-            Progress::Ready { .. } | Progress::Leaving(_) | Progress::Left => {
+            Progress::Downloading { .. } | Progress::Leaving(_) | Progress::Left => {
                 return Task::none();
             }
-            Progress::Looking(earlier) | Progress::Downloading { asker: earlier, .. } => {
+            Progress::Looking(earlier) => {
                 // Now a person waits for it.
                 if asker == Asker::Person {
                     *earlier = asker;
                 }
                 return Task::none();
             }
-            Progress::Unknown | Progress::Latest | Progress::Failed(_) => {}
+            Progress::Available { .. } | Progress::Ready { .. } => {}
+            Progress::Unknown | Progress::Latest | Progress::Failed => {
+                self.progress = Progress::Looking(asker);
+            }
         }
-        self.progress = Progress::Looking(asker);
-        self.with_installation(
-            |it| async move { it.look().await.map_err(Arc::new) },
-            Message::Looked,
-        )
-    }
-
-    fn finish(&mut self, release: Release) {
-        tracing::info!("Version {} is ready", release.version());
-        self.progress = Progress::Ready {
-            release,
-            refusal: None,
+        let source = source.clone();
+        let look = async move {
+            match source {
+                Source::Installation(it) => Ok(it.look().await?.map(Offer::Package)),
+                Source::Website(it) => Ok(it.look().await?.map(Offer::Page)),
+            }
         };
+        Task::perform(look, |found: Result<_, Error>| {
+            Message::Looked(found.map_err(Arc::new))
+        })
     }
 
-    fn fail(&mut self, failure: Failure, asker: Asker) {
-        self.progress = match asker {
-            Asker::App => Progress::Unknown,
-            Asker::Person => Progress::Failed(failure),
-        };
-    }
-
-    /// Do something with the installed app, if it can be updated.
-    fn with_installation<T, F>(
-        &self,
-        work: impl FnOnce(Installation) -> F,
-        done: impl Fn(T) -> Message + Send + 'static,
-    ) -> Task<Message>
-    where
-        T: Send + 'static,
-        F: Future<Output = T> + Send + 'static,
-    {
-        match &self.installation {
-            Ok(installation) => Task::perform(work(installation.clone()), done),
-            Err(_) => Task::none(),
+    /// Take in what a look for a new version found.
+    fn hear(&mut self, result: Result<Option<Offer>, Arc<Error>>) {
+        if let Err(error) = &result {
+            tracing::warn!("Couldn't look for a new version: {error}");
         }
+        let next = match (&self.progress, result) {
+            (Progress::Looking(_) | Progress::Available { .. }, Ok(Some(offer))) => {
+                tracing::info!("Version {} is there", offer.version());
+                Progress::Available {
+                    offer,
+                    has_failed: false,
+                }
+            }
+            // Only something newer is better than what is downloaded.
+            (Progress::Ready { release, .. }, Ok(Some(offer)))
+                if is_newer(&offer.version(), release.version()) =>
+            {
+                Progress::Available {
+                    offer,
+                    has_failed: false,
+                }
+            }
+            (Progress::Looking(_) | Progress::Available { .. }, Ok(None)) => Progress::Latest,
+            (Progress::Looking(Asker::App), Err(_)) => Progress::Unknown,
+            (Progress::Looking(Asker::Person), Err(_)) => Progress::Failed,
+            _ => return,
+        };
+        self.progress = next;
+    }
+
+    /// Download what is available, or show where to get it.
+    fn get(&mut self) -> Task<Message> {
+        let Progress::Available { offer, .. } = &self.progress else {
+            return Task::none();
+        };
+        match (&self.source, offer) {
+            (Ok(Source::Installation(installation)), Offer::Package(package)) => {
+                let package = package.clone();
+                let download = installation.clone().download(package.clone());
+                self.has_asked = true;
+                self.progress = Progress::Downloading {
+                    package,
+                    percent: 0,
+                };
+                Task::sip(download, Message::Arrived, |it| {
+                    Message::Downloaded(it.map_err(Arc::new))
+                })
+            }
+            (Ok(Source::Website(website)), Offer::Page(_)) => {
+                website.open();
+                Task::none()
+            }
+            _ => Task::none(),
+        }
+    }
+}
+
+/// Whether one version comes after another.
+fn is_newer(version: &str, than: &str) -> bool {
+    match (Version::parse(version), Version::parse(than)) {
+        (Ok(version), Ok(than)) => version > than,
+        _ => false,
     }
 }
 
 #[cfg(test)]
 pub mod tests {
+    use std::cell::Cell;
     use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::Sender;
 
     use ui::testing;
@@ -348,6 +454,8 @@ pub mod tests {
     pub enum Fake {
         Offline,
         Offers(&'static str),
+        /// The same, which counts how often it is downloaded.
+        Counts(&'static str, Arc<AtomicUsize>),
     }
 
     impl UpdateSource for Fake {
@@ -359,12 +467,14 @@ pub mod tests {
         ) -> Result<VelopackAssetFeed, velopack::Error> {
             match self {
                 Self::Offline => Err(velopack::Error::NotSupported("offline".into())),
-                Self::Offers(version) => Ok(VelopackAssetFeed {
+                Self::Offers(version) | Self::Counts(version, _) => Ok(VelopackAssetFeed {
                     Assets: vec![VelopackAsset {
                         PackageId: "Canard".into(),
                         Version: (*version).into(),
                         Type: "Full".into(),
                         FileName: "Canard-full.nupkg".into(),
+                        Size: 6,
+                        SHA1: "9db656b7b5e9b0b72d0dd02679a5ac4546509347".into(),
                         ..VelopackAsset::default()
                     }],
                 }),
@@ -375,8 +485,15 @@ pub mod tests {
             &self,
             _asset: &VelopackAsset,
             file: &Path,
-            _progress: Option<Sender<i16>>,
+            progress: Option<Sender<i16>>,
         ) -> Result<(), velopack::Error> {
+            if let Self::Counts(_, downloads) = self {
+                downloads.fetch_add(1, Ordering::Relaxed);
+            }
+            let progress = progress.unwrap();
+            for percent in [20, 60, 100] {
+                progress.send(percent).unwrap();
+            }
             std::fs::write(file, "no app")?;
             Ok(())
         }
@@ -389,8 +506,35 @@ pub mod tests {
         "/usr/bin/true"
     };
 
+    fn from(installation: Installation) -> State {
+        State::with(Ok(Source::Installation(installation)), Settings::default())
+    }
+
     pub fn installed(source: Fake) -> State {
-        State::of(Ok(Installation::of(source, UPDATER)))
+        from(Installation::of(source, UPDATER))
+    }
+
+    /// The state where nothing but the website has new versions.
+    pub fn abroad() -> State {
+        let website = Website::at("http://127.0.0.1:1", "1.0.0").unwrap();
+        State::with(Ok(Source::Website(website)), Settings::default())
+    }
+
+    /// Have the app find a new version.
+    pub fn offer(state: &mut State) {
+        let offer = match state.source {
+            Ok(Source::Website(_)) => Offer::Page(Version::new(1, 1, 0)),
+            _ => Offer::Package(Package::of("1.1.0")),
+        };
+        let _ = state.look(Asker::App);
+        let _ = state.update(Message::Looked(Ok(Some(offer))));
+    }
+
+    /// Have so many percent of a new version there.
+    pub fn arrive(state: &mut State, percent: u8) {
+        offer(state);
+        let _ = state.update(Message::Get);
+        let _ = state.update(Message::Arrived(percent));
     }
 
     /// Have a new version ready to be used.
@@ -403,6 +547,13 @@ pub mod tests {
         let mut next = vec![message];
         while let Some(message) = next.pop() {
             next.extend(testing::finish(state.update(message)).await);
+        }
+    }
+
+    fn offered(state: &State) -> Option<String> {
+        match state.progress() {
+            Progress::Available { offer, .. } => Some(offer.version()),
+            _ => None,
         }
     }
 
@@ -421,38 +572,118 @@ pub mod tests {
         settle(&mut state, Message::Look(Asker::App)).await;
         assert!(matches!(state.progress(), Progress::Unknown));
         settle(&mut state, Message::Look(Asker::Person)).await;
-        assert!(matches!(state.progress(), Progress::Failed(Failure::Look)));
+        assert!(matches!(state.progress(), Progress::Failed));
 
         // They joined while the app was at it.
         let _ = state.update(Message::Look(Asker::App));
         let _ = state.update(Message::Look(Asker::Person));
         let error = Arc::new(velopack::Error::NotSupported("offline".into()).into());
         let _ = state.update(Message::Looked(Err(error)));
-        assert!(matches!(state.progress(), Progress::Failed(Failure::Look)));
+        assert!(matches!(state.progress(), Progress::Failed));
     }
 
     #[tokio::test]
-    async fn a_download_that_is_no_app_is_refused_and_deleted() {
-        let mut state = installed(Fake::Offers("1.1.0"));
+    async fn nothing_is_downloaded_before_the_person_wants_it() {
+        let downloads = Arc::new(AtomicUsize::new(0));
+        let fake = Fake::Counts("1.1.0", downloads.clone());
+        let mut state = from(Installation::of(fake, UPDATER).trusting());
+        settle(&mut state, Message::Waited(Ok(None))).await;
+        settle(&mut state, Message::Look(Asker::App)).await;
         settle(&mut state, Message::Look(Asker::Person)).await;
-        assert!(state.ready().is_none());
-        let failed = Progress::Failed(Failure::Download);
-        assert_eq!(format!("{:?}", state.progress()), format!("{failed:?}"));
-        let installation = state.installation.clone().unwrap();
+        assert_eq!(offered(&state).as_deref(), Some("1.1.0"));
+        assert_eq!(downloads.load(Ordering::Relaxed), 0);
+
+        // One press is enough for all of it.
+        let messages = testing::finish(state.update(Message::Get)).await;
+        assert_eq!(downloads.load(Ordering::Relaxed), 1);
+        let percents = messages.iter().map_while(|it| match it {
+            Message::Arrived(percent) => Some(*percent),
+            _ => None,
+        });
+        assert_eq!(percents.collect::<Vec<_>>(), [20, 60, 100]);
+        assert_eq!(messages.len(), 4);
+        for message in messages {
+            assert!(!state.is_leaving());
+            let _ = state.update(message);
+        }
+        assert!(state.is_leaving());
+        assert!(state.replace());
+    }
+
+    #[tokio::test]
+    async fn a_download_that_is_no_app_is_deleted_and_can_be_tried_again() {
+        let downloads = Arc::new(AtomicUsize::new(0));
+        let mut state = installed(Fake::Counts("1.1.0", downloads.clone()));
+        settle(&mut state, Message::Look(Asker::App)).await;
+        for attempt in 1..=2 {
+            settle(&mut state, Message::Get).await;
+            assert_eq!(downloads.load(Ordering::Relaxed), attempt);
+            let Progress::Available { has_failed, .. } = state.progress() else {
+                panic!("it is there to be had");
+            };
+            assert!(has_failed);
+        }
+        let Ok(Source::Installation(installation)) = state.source else {
+            panic!("an installed app");
+        };
         assert!(installation.waiting().await.unwrap().is_none());
     }
 
     #[tokio::test]
+    async fn only_something_newer_is_offered_over_what_was_downloaded() {
+        for (version, is_better) in [("1.1.0", false), ("1.2.0", true)] {
+            let mut state = installed(Fake::Offers(version));
+            let waiting = Message::Waited(Ok(Some(Release::of("1.1.0"))));
+            settle(&mut state, waiting).await;
+            assert_eq!(state.ready().is_none(), is_better, "{version}");
+            assert_eq!(offered(&state).is_some(), is_better, "{version}");
+        }
+    }
+
+    #[tokio::test]
     async fn nothing_is_asked_by_itself_when_that_is_off() {
-        let mut state = installed(Fake::Offers("1.0.0"));
-        settle(&mut state, Message::Automatic(false)).await;
-        assert!(!Settings::load().is_automatic);
+        let mut state = installed(Fake::Offers("1.1.0"));
+        settle(&mut state, Message::Notify(false)).await;
+        assert!(!Settings::load().notifies);
         settle(&mut state, Message::Waited(Ok(None))).await;
         assert!(matches!(state.progress(), Progress::Unknown));
+        assert!(!state.is_announced());
         settle(&mut state, Message::Look(Asker::Person)).await;
-        assert!(matches!(state.progress(), Progress::Latest));
-        settle(&mut state, Message::Automatic(true)).await;
-        assert!(Settings::load().is_automatic);
+        assert!(offered(&state).is_some() && state.is_announced());
+        settle(&mut state, Message::Notify(true)).await;
+        assert!(Settings::load().notifies);
+    }
+
+    thread_local! {
+        static SHOWN: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[tokio::test]
+    async fn where_the_app_can_not_replace_itself_a_page_is_shown() {
+        let mut website = website::tests::serve(Some("v1.10.0")).await;
+        website.shows = |_| {
+            SHOWN.set(SHOWN.get() + 1);
+            Ok(())
+        };
+        let source = |website| State::with(Ok(Source::Website(website)), Settings::default());
+        // What someone builds does not look by itself, and does when asked.
+        website.is_released = false;
+        let mut state = source(website.clone());
+        assert_eq!(testing::finish(state.look_alone()).await.len(), 0);
+        settle(&mut state, Message::Look(Asker::Person)).await;
+        assert_eq!(offered(&state).as_deref(), Some("1.10.0"));
+
+        website.is_released = true;
+        let mut state = source(website);
+        let found = testing::finish(state.look_alone()).await;
+        assert_eq!(found.len(), 1);
+        for message in found {
+            settle(&mut state, message).await;
+        }
+        assert_eq!(SHOWN.get(), 0);
+        settle(&mut state, Message::Get).await;
+        assert_eq!(SHOWN.get(), 1);
+        assert_eq!(offered(&state).as_deref(), Some("1.10.0"));
     }
 
     #[test]
@@ -469,7 +700,7 @@ pub mod tests {
     #[test]
     fn a_restart_that_fails_can_be_tried_again() {
         // It is there, and can't be started.
-        let mut state = State::of(Ok(Installation::of(Fake::Offline, "Cargo.toml")));
+        let mut state = from(Installation::of(Fake::Offline, "Cargo.toml"));
         prepare(&mut state);
         let _ = state.update(Message::Restart);
         assert!(!state.replace());
@@ -479,7 +710,7 @@ pub mod tests {
 
     #[test]
     fn an_app_that_can_not_be_updated_asks_for_nothing() {
-        let mut state = State::of(Err(Obstacle::Misplaced));
+        let mut state = State::stuck(Obstacle::Misplaced);
         let _ = state.update(Message::Look(Asker::Person));
         assert!(matches!(state.progress(), Progress::Unknown));
     }

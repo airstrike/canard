@@ -4,8 +4,8 @@ use super::harbor::{harbor, settle, visit};
 use super::views::write;
 use super::*;
 use crate::app::chat::{Pane, Place, composer};
-use crate::update::installation::Obstacle;
-use crate::update::tests::{Fake, installed, prepare};
+use crate::update::installation::{Obstacle, Release};
+use crate::update::tests::{Fake, abroad, arrive, installed, offer, prepare};
 use crate::update::{Asker, Refusal};
 use ui::theme::scheme;
 
@@ -32,22 +32,76 @@ fn about(canard: &mut Canard) {
     press(canard, "About");
 }
 
+/// What a press on the button asks for.
+fn pressed(canard: &Canard) -> Option<update::Message> {
+    let mut ui = testing::view(canard.view(), WINDOW);
+    ui.click(testing::symbol(BUTTON)).unwrap();
+    ui.into_messages().find_map(|message| match message {
+        Message::Update(message) => Some(message),
+        Message::Org {
+            msg: org::Message::App(app::Message::Settings(app::settings::Message::Update(message))),
+            ..
+        } => Some(message),
+        _ => None,
+    })
+}
+
 #[test]
-fn a_new_version_shows_a_button_in_the_title_bar() {
+fn a_new_version_shows_a_button_beside_the_gear() {
     let mut canard = updatable();
     assert!(!has_button(&canard));
+    offer(&mut canard.update);
+    assert!(matches!(pressed(&canard), Some(update::Message::Get)));
+    arrive(&mut canard.update, 35);
+    assert!(has_button(&canard));
+    assert!(pressed(&canard).is_none());
+    canard.update = installed(Fake::Offline);
     prepare(&mut canard.update);
-    // Only macOS has the bar.
-    assert_eq!(has_button(&canard), cfg!(target_os = "macos"));
-    if has_button(&canard) {
+    assert!(matches!(pressed(&canard), Some(update::Message::Restart)));
+
+    // Who does not want to hear of it only does when they ask.
+    let _ = canard.update.update(update::Message::Notify(false));
+    assert!(!has_button(&canard));
+    let look = update::Message::Look(Asker::Person);
+    let _ = canard.update.update(look);
+    assert!(has_button(&canard));
+}
+
+#[test]
+fn a_long_name_and_the_direct_messages_leave_the_button_in_place() {
+    let place = |canard: &Canard| {
         let mut ui = testing::view(canard.view(), WINDOW);
-        ui.click(testing::symbol(BUTTON)).unwrap();
-        let messages: Vec<_> = ui.into_messages().collect();
-        assert!(matches!(
-            messages[..],
-            [Message::Update(update::Message::Restart)]
-        ));
-    }
+        ui.find(testing::symbol(BUTTON)).unwrap().bounds()
+    };
+    let mut canard = updatable();
+    offer(&mut canard.update);
+    let before = place(&canard);
+    let _ = canard.update(Message::Home(home::Message::Enter));
+    assert_eq!(place(&canard), before);
+    let person = canard.orgs[0].self_user.as_mut().unwrap();
+    person.full_name = "Ada Wilhelmina Featherstonehaugh of the Harbor".into();
+    assert_eq!(place(&canard), before);
+}
+
+#[test]
+fn a_new_version_shows_before_anyone_signs_in() {
+    let mut canard = updatable();
+    canard.screen = Screen::Auth(auth::Auth::new());
+    assert!(!has_button(&canard));
+    offer(&mut canard.update);
+    assert!(matches!(pressed(&canard), Some(update::Message::Get)));
+}
+
+#[test]
+fn the_page_about_the_app_offers_what_the_button_does() {
+    let mut canard = updatable();
+    about(&mut canard);
+    offer(&mut canard.update);
+    assert!(shows(&canard, "Download and Restart"));
+    canard.update = abroad();
+    offer(&mut canard.update);
+    assert!(shows(&canard, "Canard 1.1.0 is available."));
+    assert!(shows(&canard, "Download"));
 }
 
 #[test]
@@ -85,13 +139,10 @@ fn the_page_about_the_app_has_only_buttons_that_work() {
             "Move Canard to a folder you own or download the latest version manually.",
         ),
     ] {
-        canard.update = update::State::of(Err(obstacle));
+        canard.update = update::State::stuck(obstacle);
         assert!(shows(&canard, words));
         assert!(!shows(&canard, "Check for Updates"));
-        assert!(!shows(
-            &canard,
-            "Automatically check for and download updates"
-        ));
+        assert!(!shows(&canard, "Notify me about new versions"));
     }
 }
 
@@ -123,10 +174,10 @@ fn text_in(canard: &Canard, place: &Place) -> String {
 }
 
 #[tokio::test]
-async fn what_is_written_is_there_after_the_restart() {
+async fn what_is_written_during_a_download_is_there_after_the_restart() {
     let (_server, mut canard) = harbor().await;
     canard.update = installed(Fake::Offline);
-    prepare(&mut canard.update);
+    arrive(&mut canard.update, 35);
     saved(&mut canard.orgs[0]);
     visit(&mut canard, GENERAL).await;
     let place = Place::topic(GENERAL, "");
@@ -159,7 +210,8 @@ async fn what_is_written_is_there_after_the_restart() {
     let pane = chat_of(&canard).pane();
     write(&mut canard, pane, " and new ones").await;
 
-    let _ = canard.update(restart_now());
+    let release = Release::of("1.1.0");
+    let _ = canard.update(Message::Update(update::Message::Downloaded(Ok(release))));
     assert!(matches!(canard.update.progress(), update::Progress::Left));
 
     let next = restart();
@@ -239,11 +291,23 @@ fn previews() {
             image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
         };
         let mut canard = updatable();
-        prepare(&mut canard.update);
-        save("button", &canard, Some((1180.0, 16.0)));
+        offer(&mut canard.update);
+        save("button", &canard, None);
+        save("hint", &canard, Some((280.0, 828.0)));
         about(&mut canard);
-        save("ready", &canard, None);
-        canard.update = update::State::of(Err(Obstacle::Misplaced));
-        save("misplaced", &canard, None);
+        save("available", &canard, None);
+        canard.update = abroad();
+        offer(&mut canard.update);
+        save("website", &canard, None);
+        let _ = canard.update(settings(settings::Message::Close));
+        for percent in [0, 35, 100] {
+            canard.update = installed(Fake::Offline);
+            arrive(&mut canard.update, percent);
+            save(&format!("ring-{percent}"), &canard, None);
+        }
+        canard.update = installed(Fake::Offline);
+        offer(&mut canard.update);
+        canard.screen = Screen::Auth(auth::Auth::new());
+        save("signed-out", &canard, None);
     }
 }

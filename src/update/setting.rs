@@ -10,13 +10,15 @@ use crate::{directory, storage};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Whether the app looks for new versions by itself, and downloads them.
-    pub is_automatic: bool,
+    /// Whether the app looks for new versions by itself, and says so if there is
+    /// one. Version 0.1.0 also downloaded it, and had another name for this.
+    #[serde(alias = "is_automatic")]
+    pub notifies: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { is_automatic: true }
+        Self { notifies: true }
     }
 }
 
@@ -49,4 +51,18 @@ fn path() -> PathBuf {
     #[cfg(test)]
     let folder = folder.join(format!("{:?}", std::thread::current().id()));
     folder.join("updates.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_turned_off_in_the_first_version_stays_off() {
+        assert!(Settings::load().notifies);
+        storage::write(&path(), br#"{"is_automatic": false}"#).unwrap();
+        assert!(!Settings::load().notifies);
+        Settings { notifies: true }.save();
+        assert!(Settings::load().notifies);
+    }
 }

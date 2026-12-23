@@ -2,14 +2,48 @@
 
 use std::borrow::Cow;
 
-use ui::component::{button, settings};
+use ui::Element;
+use ui::component::{self, button, settings};
 
 use super::{Row, row};
 use crate::update;
 use crate::update::installation::Obstacle;
-use crate::update::{Asker, Failure, Progress, Refusal};
+use crate::update::{Asker, Offer, Progress, Refusal};
 
-const WORDS: &str = "updates version download restart automatic";
+const WORDS: &str = "updates version download restart notify";
+const FAILED: &str = "Couldn\u{2019}t download the update.";
+const LEAVING: &str = "Restarting once your messages and files are sent\u{2026}";
+
+/// The mark of a new version, beside the gear. Without one there is none.
+pub fn mark(state: &update::State) -> Option<Element<'_, update::Message>> {
+    if !state.is_announced() {
+        return None;
+    }
+    Some(match state.progress() {
+        Progress::Available { offer, has_failed } => {
+            let words = match offer {
+                _ if *has_failed => format!("{FAILED} Click to try again."),
+                Offer::Package(package) => format!("Update to Canard {}", package.version()),
+                Offer::Page(version) => format!("Canard {version} is available"),
+            };
+            component::update::offer(words, update::Message::Get)
+        }
+        Progress::Downloading { package, percent } => {
+            let words = format!("Downloading Canard {}", package.version());
+            component::update::arrival(words, *percent)
+        }
+        Progress::Ready { refusal, .. } => {
+            let words = refusal.map_or("Restart Canard to update", refused);
+            component::update::offer(words, update::Message::Restart)
+        }
+        Progress::Leaving(_) => component::update::arrival(LEAVING, 100),
+        Progress::Unknown
+        | Progress::Looking(_)
+        | Progress::Failed
+        | Progress::Latest
+        | Progress::Left => return None,
+    })
+}
 
 /// The rows about updates. Where the app can't be updated, one says what to do
 /// instead.
@@ -20,9 +54,16 @@ pub(super) fn rows(state: &update::State) -> Vec<Row<'_, update::Message>> {
     }
     let updates = updates.description(words(state.progress()));
     let updates = match state.progress() {
-        Progress::Unknown | Progress::Latest | Progress::Failed(_) => {
+        Progress::Unknown | Progress::Latest | Progress::Failed => {
             let look = button::small("Check for Updates");
             updates.control(look.on_press(update::Message::Look(Asker::Person)))
+        }
+        Progress::Available { offer, .. } => {
+            let get = button::small(match offer {
+                Offer::Package(_) => "Download and Restart",
+                Offer::Page(_) => "Download",
+            });
+            updates.control(get.on_press(update::Message::Get))
         }
         Progress::Ready { .. } => {
             let restart = button::small("Restart to Update");
@@ -33,13 +74,9 @@ pub(super) fn rows(state: &update::State) -> Vec<Row<'_, update::Message>> {
         | Progress::Leaving(_)
         | Progress::Left => updates,
     };
-    let automatic = settings::setting("Automatically check for and download updates")
-        .description("Restart Canard to update. You\u{2019}ll keep your drafts.")
-        .control(settings::switch(
-            state.is_automatic(),
-            update::Message::Automatic,
-        ));
-    vec![row(WORDS, updates), row(WORDS, automatic)]
+    let notify = settings::setting("Notify me about new versions")
+        .control(settings::switch(state.notifies(), update::Message::Notify));
+    vec![row(WORDS, updates), row(WORDS, notify)]
 }
 
 /// What to do where the app can't be updated.
@@ -53,17 +90,35 @@ fn advice(obstacle: Obstacle) -> &'static str {
     }
 }
 
+/// Why the app still runs.
+fn refused(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::Drafts => "Couldn\u{2019}t save your drafts. Restart canceled.",
+        Refusal::Launch => "Couldn\u{2019}t restart Canard to update.",
+    }
+}
+
 /// How far an update is.
 fn words(progress: &Progress) -> Cow<'static, str> {
     match progress {
         Progress::Unknown | Progress::Left => "".into(),
         Progress::Looking(_) => "Checking for updates\u{2026}".into(),
-        Progress::Downloading { version, .. } => {
-            format!("Downloading version {version}\u{2026}").into()
-        }
         Progress::Latest => "You\u{2019}re up to date.".into(),
-        Progress::Failed(Failure::Look) => "Couldn\u{2019}t check for updates.".into(),
-        Progress::Failed(Failure::Download) => "Couldn\u{2019}t download the update.".into(),
+        Progress::Failed => "Couldn\u{2019}t check for updates.".into(),
+        Progress::Available {
+            has_failed: true, ..
+        } => FAILED.into(),
+        Progress::Available { offer, .. } => match offer {
+            Offer::Package(package) => format!(
+                "Canard {} is available. You\u{2019}ll keep your drafts.",
+                package.version()
+            ),
+            Offer::Page(version) => format!("Canard {version} is available."),
+        }
+        .into(),
+        Progress::Downloading { package, .. } => {
+            format!("Downloading version {}\u{2026}", package.version()).into()
+        }
         Progress::Ready {
             release,
             refusal: None,
@@ -73,13 +128,9 @@ fn words(progress: &Progress) -> Cow<'static, str> {
         )
         .into(),
         Progress::Ready {
-            refusal: Some(Refusal::Drafts),
+            refusal: Some(refusal),
             ..
-        } => "Couldn\u{2019}t save your drafts. Restart canceled.".into(),
-        Progress::Ready {
-            refusal: Some(Refusal::Launch),
-            ..
-        } => "Couldn\u{2019}t restart Canard to update.".into(),
-        Progress::Leaving(_) => "Restarting once your messages and files are sent\u{2026}".into(),
+        } => refused(*refusal).into(),
+        Progress::Leaving(_) => LEAVING.into(),
     }
 }

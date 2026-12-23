@@ -3,7 +3,7 @@
 
 use iced::widget::image;
 use iced::widget::image::Handle;
-use iced::widget::{Id, Text, mouse_area, opaque};
+use iced::widget::{Id, mouse_area, opaque};
 
 use super::edge::Edge;
 pub use super::grip::Drag;
@@ -12,35 +12,18 @@ use super::layer::floor;
 use super::listener::{Reception, is_escape, listener};
 use super::pane::{Pane, cornered, ground, pane};
 use super::reveal;
-use super::tooltip::{Side, tooltip};
-use super::{Tone, View, button, column, container, divider, glyph, row, scroll_area, text};
+use super::{Tone, View, column, container, divider, row, scroll_area, text};
 use crate::runtime::Task;
-use crate::{Center, Element, Fill, Theme, Widget, layout, padding, theme};
+use crate::{Center, Element, Fill, Widget, layout, padding, theme};
 
 /// Whether the app draws the strip that holds the window's own buttons.
 pub(crate) const HAS_TITLE_BAR: bool = cfg!(target_os = "macos");
 
-/// Something new to be had, at the end of the strip along the top.
-pub fn action<'a, Message: Clone + 'static>(
-    icon: Text<'a, Theme>,
-    words: &'a str,
-    on_press: Message,
-) -> Element<'a, Message> {
-    let icon = glyph(icon).size(16.0).tone(Tone::Success);
-    let button = button::square(icon, ACTION).on_press(on_press);
-    tooltip(button, Side::Left, words)
-}
-
-/// The width and height of an [`action`].
-const ACTION: f32 = 24.0;
-
-/// Put `content` below a strip that names what is open, with an [`action`] at
-/// its end. The strip is only there when the window's own buttons sit on top
-/// of the app.
+/// Put `content` below a strip that names what is open. The strip is only
+/// there when the window's own buttons sit on top of the app.
 pub fn frame<'a, Message: 'a>(
     title: &'a str,
     picture: Option<&'a Handle>,
-    action: Option<Element<'a, Message>>,
     content: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let mut parts: Vec<View<'a, Message>> = Vec::new();
@@ -54,12 +37,7 @@ pub fn frame<'a, Message: 'a>(
             .spacing(6)
             .align_y(Center);
         let name = layout::center_x(name).center_y(theme::TITLE_BAR);
-        let action = action.map(|action| -> Element<'a, Message> {
-            let action = layout::right(action).center_y(theme::TITLE_BAR);
-            action.padding(padding::right(theme::MARGIN)).into()
-        });
-        let strip = layout::stack([Element::from(name)].into_iter().chain(action));
-        parts.push(strip.boxed().into());
+        parts.push(name.into());
     }
     parts.push(container(content).width(Fill).height(Fill).into());
     let window = container(column(parts).width(Fill).height(Fill))

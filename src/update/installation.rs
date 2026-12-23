@@ -1,10 +1,9 @@
 //! The installed app, as something that can be replaced with a new version.
 
-#[cfg(target_os = "macos")]
-use std::path::Path;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
 
+use sipper::{Sipper, sipper};
 use velopack::sources::UpdateSource;
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackAsset};
 
@@ -34,18 +33,31 @@ pub enum Error {
     Velopack(#[from] velopack::Error),
     #[error("the download is not to be used: {0}")]
     Untrusted(#[from] trust::Error),
+    #[error("the request failed: {0:?}")]
+    Request(#[from] reqwest::Error),
+    #[error("the answer makes no sense")]
+    Unexpected,
     #[error("the work was interrupted: {0}")]
     Interrupted(#[from] tokio::task::JoinError),
 }
 
 /// A version that can be downloaded.
 #[derive(Debug, Clone)]
-pub struct Offer(Box<UpdateInfo>);
+pub struct Package(Box<UpdateInfo>);
 
-impl Offer {
+impl Package {
     /// Its version, such as 1.2.3.
     pub fn version(&self) -> &str {
         &self.0.TargetFullRelease.Version
+    }
+
+    /// A package that is nowhere.
+    #[cfg(test)]
+    pub fn of(version: &str) -> Self {
+        Self(Box::new(UpdateInfo {
+            TargetFullRelease: Release::of(version).0,
+            ..UpdateInfo::default()
+        }))
     }
 }
 
@@ -74,7 +86,12 @@ impl Release {
 pub struct Installation {
     manager: UpdateManager,
     paths: Arc<Paths>,
+    trusts: Check,
 }
+
+/// Decides whether a package of a version can take the place of an app, with a
+/// folder to unpack it in.
+type Check = fn(&Path, &str, &Path, &Path) -> Result<(), trust::Error>;
 
 struct Paths {
     /// The app itself, which on macOS is a folder.
@@ -91,6 +108,7 @@ impl Installation {
         Ok(Self {
             manager,
             paths: Arc::new(paths),
+            trusts: trust::check,
         })
     }
 
@@ -119,6 +137,16 @@ impl Installation {
         Self {
             manager: UpdateManager::new(source, None, Some(place)).unwrap(),
             paths: Arc::new(Paths { app, downloads }),
+            trusts: trust::check,
+        }
+    }
+
+    /// The same, which takes anything for an app.
+    #[cfg(test)]
+    pub fn trusting(self) -> Self {
+        Self {
+            trusts: |_, _, _, _| Ok(()),
+            ..self
         }
     }
 
@@ -132,21 +160,35 @@ impl Installation {
     }
 
     /// Ask whether there is a newer version.
-    pub async fn look(self) -> Result<Option<Offer>, Error> {
+    pub async fn look(self) -> Result<Option<Package>, Error> {
         tokio::task::spawn_blocking(move || match self.manager.check_for_updates()? {
-            UpdateCheck::UpdateAvailable(offer) => Ok(Some(Offer(offer))),
+            UpdateCheck::UpdateAvailable(offer) => Ok(Some(Package(offer))),
             UpdateCheck::NoUpdateAvailable | UpdateCheck::RemoteIsEmpty => Ok(None),
         })
         .await?
     }
 
-    /// Download a version, and check that it can be trusted.
-    pub async fn download(self, offer: Offer) -> Result<Release, Error> {
-        tokio::task::spawn_blocking(move || {
-            self.manager.download_updates(&offer.0, None)?;
-            self.check(offer.0.TargetFullRelease)
+    /// Download a version, and check that it can be trusted. Meanwhile this
+    /// tells how many percent are there.
+    pub fn download(self, package: Package) -> impl Sipper<Result<Release, Error>, u8> {
+        sipper(async move |mut output| {
+            let (sender, receiver) = mpsc::channel();
+            let release = tokio::task::spawn_blocking(move || {
+                self.manager.download_updates(&package.0, Some(sender))?;
+                self.check(package.0.TargetFullRelease)
+            });
+            // Velopack counts in a channel that only a thread can wait for.
+            let (relay, mut percents) = tokio::sync::mpsc::unbounded_channel();
+            tokio::task::spawn_blocking(move || {
+                for percent in receiver {
+                    let _ = relay.send(percent.clamp(0, 100) as u8);
+                }
+            });
+            while let Some(percent) = percents.recv().await {
+                output.send(percent).await;
+            }
+            release.await?
         })
-        .await?
     }
 
     /// Have a release take the place of the app and start, as soon as the app
@@ -166,7 +208,7 @@ impl Installation {
         // Two copies of the app may do this at once.
         let folder = format!("check-{}", std::process::id());
         let folder = self.paths.downloads.with_file_name(folder);
-        match trust::check(&package, &asset.Version, &self.paths.app, &folder) {
+        match (self.trusts)(&package, &asset.Version, &self.paths.app, &folder) {
             Ok(()) => Ok(Release(asset)),
             Err(error) => {
                 if let Err(error) = std::fs::remove_file(&package) {
