@@ -366,7 +366,10 @@ mod tests {
     #[test]
     fn code_can_be_read_in_every_mix_of_themes() {
         for scheme in Family::ALL.into_iter().flat_map(Family::schemes) {
-            for scheme in [scheme.clone(), scheme.clone().blended()] {
+            for scheme in [
+                scheme.clone().with_gradient(false),
+                scheme.clone().with_gradient(true),
+            ] {
                 let page = scheme.grounds().page;
                 for published in &PUBLISHED {
                     check(&dressed(&scheme, published), &page, SEEN);

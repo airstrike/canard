@@ -46,7 +46,7 @@ pub(super) fn set(design: &mut Design, window: &[Color], direction: Direction, v
     let first = window.first().copied().unwrap_or(veils.page);
     let last = window.last().copied().unwrap_or(first);
     design.info.base = first;
-    design.info.foreground = middle(window).unwrap_or(first);
+    design.info.foreground = middle(window);
     design.info.border = last;
     design.info.ring = veils.page;
     design.info.tint_text = veils.sidebar;
@@ -54,10 +54,11 @@ pub(super) fn set(design: &mut Design, window: &[Color], direction: Direction, v
     design.info.is_dark = direction == Direction::Aslant;
 }
 
-fn middle(window: &[Color]) -> Option<Color> {
+/// The color halfway through a window.
+pub(super) fn middle(window: &[Color]) -> Color {
     match window {
-        [first, last] => Some(mix(*first, *last, 0.5)),
-        _ => window.get(window.len() / 2).copied(),
+        [first, last] => mix(*first, *last, 0.5),
+        _ => window[window.len() / 2],
     }
 }
 

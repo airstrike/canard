@@ -14,15 +14,29 @@ use crate::storage;
 const VERSION: u32 = 2;
 
 /// What is kept.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Saved {
     pub choice: Choice,
     pub pair: Pair,
     pub custom: scheme::Custom,
     pub names: name::Style,
-    pub blends_classic: bool,
+    pub has_gradient: bool,
     pub code: code::Saved,
     pub hides_previews: bool,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self {
+            choice: Choice::default(),
+            pair: Pair::default(),
+            custom: scheme::Custom::default(),
+            names: name::Style::default(),
+            has_gradient: true,
+            code: code::Saved::default(),
+            hides_previews: false,
+        }
+    }
 }
 
 /// Named fields that may all be missing, so that older and newer versions
@@ -38,7 +52,10 @@ struct File {
     dark: String,
     custom: Option<Custom>,
     colorful_names: bool,
-    classic_gradient: bool,
+    /// Themes have a gradient unless this says otherwise. Another field,
+    /// `classic_gradient`, was always written by the first release, so what it
+    /// says was not chosen by anyone.
+    gradient: Option<bool>,
     /// Nothing for the colors of the theme, `custom`, or the id of a theme for
     /// code.
     code: String,
@@ -212,7 +229,7 @@ pub fn load() -> Saved {
         } else {
             name::Style::Plain
         },
-        blends_classic: file.classic_gradient,
+        has_gradient: file.gradient.unwrap_or(true),
         code: code::Saved {
             choice: match file.code.as_str() {
                 "" => code::Choice::Match,
@@ -256,7 +273,7 @@ pub fn save(saved: &Saved) {
         dark: word(saved.pair.get(Mode::Dark)),
         custom: Some(saved.custom.into()),
         colorful_names: saved.names == name::Style::Colorful,
-        classic_gradient: saved.blends_classic,
+        gradient: Some(saved.has_gradient),
         code: match &saved.code.choice {
             code::Choice::Match => String::new(),
             code::Choice::Custom => "custom".to_owned(),
@@ -357,6 +374,18 @@ mod tests {
         let saved = read(r#"{"theme": "deep-water", "dark": "kelp"}"#);
         assert_eq!(saved.choice, Choice::Fixed(Pick::BuiltIn("canard".into())));
         assert_eq!(word(saved.pair.get(Mode::Dark)), "juniper");
+    }
+
+    #[test]
+    fn themes_have_a_gradient_unless_the_new_field_says_otherwise() {
+        for (text, has_gradient) in [
+            (r#"{"theme": "ash"}"#, true),
+            (r#"{"classic_gradient": false}"#, true),
+            (r#"{"gradient": false}"#, false),
+            (r#"{"gradient": true}"#, true),
+        ] {
+            assert_eq!(read(text).has_gradient, has_gradient, "{text}");
+        }
     }
 
     #[test]

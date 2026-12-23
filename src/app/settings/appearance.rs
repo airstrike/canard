@@ -91,16 +91,14 @@ pub(super) fn rows<'a>(
     } else {
         rows.extend(Family::ALL.into_iter().flat_map(themes));
     }
-    if family == Family::Classic || !query.is_empty() {
-        let gradient = row(
-            "gradient classic themes blend smooth",
-            settings::setting("Gradient").control(settings::switch(
-                state.blends_classic,
-                appearance::Message::Blending,
-            )),
-        );
-        rows.push(gradient.map(super::Message::Appearance));
-    }
+    let gradient = row(
+        "gradient themes blend smooth",
+        settings::setting("Gradient").control(settings::switch(
+            state.has_gradient,
+            appearance::Message::Gradient,
+        )),
+    );
+    rows.push(gradient.map(super::Message::Appearance));
     if family == Family::Canard || !query.is_empty() {
         rows.push(own);
     }
@@ -135,7 +133,7 @@ fn themes<'a>(state: &appearance::State, family: Family) -> [Row<'a, appearance:
         let here = current.filter(|pick| pick.family() == family && **pick != Pick::Custom);
         let tiles = swatches(tiles.collect());
         row(
-            format!("{} {}", group.name(), words(family, &group.schemes)),
+            format!("{} {}", group.name(), words(state, family, &group.schemes)),
             match here {
                 Some(pick) => settings::group_with(heading, customize(state, pick), tiles),
                 None => settings::group(heading, tiles),
@@ -163,12 +161,13 @@ fn customize<'a>(state: &appearance::State, pick: &Pick) -> Element<'a, appearan
 }
 
 /// What a search finds these themes by.
-fn words<'a>(family: Family, schemes: impl IntoIterator<Item = &'a Scheme>) -> String {
-    let names = schemes.into_iter().flat_map(|scheme| {
-        let kind = scheme.is_gradient().then_some("gradient");
-        [Some(scheme.name), kind].into_iter().flatten()
-    });
-    let words: Vec<&str> = std::iter::once(family.name()).chain(names).collect();
+fn words(state: &appearance::State, family: Family, schemes: &[Scheme]) -> String {
+    let kind = state.has_gradient.then_some("gradient");
+    let names = schemes.iter().map(|scheme| scheme.name);
+    let words: Vec<&str> = std::iter::once(family.name())
+        .chain(kind)
+        .chain(names)
+        .collect();
     words.join(" ")
 }
 

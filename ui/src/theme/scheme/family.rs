@@ -101,8 +101,8 @@ impl Family {
         }
     }
 
-    /// The names of the themes, the dark ones first. In each mode those without
-    /// a gradient come before the others, except for the one of the app.
+    /// The names of the themes, the dark ones first. In each mode those with a
+    /// colorful gradient come after the others, except for the one of the app.
     pub fn entries(self) -> [(Mode, Vec<Entry>); 2] {
         Mode::ALL.map(|mode| {
             let entries = match self {
@@ -221,7 +221,7 @@ mod tests {
         }
         let [dark, light] = Family::Canard.groups();
         assert_eq!(dark.schemes[0].id, "canard");
-        // Those with a gradient follow the plain ones.
+        // Those that are described with a gradient follow the others.
         for schemes in [&dark.schemes[1..], &light.schemes] {
             assert!(schemes.is_sorted_by_key(Scheme::is_gradient));
         }

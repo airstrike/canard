@@ -1,6 +1,7 @@
 //! The themes, each a short description that [`Scheme::design`] turns into
-//! every color the app uses. Adding one with a gradient is a line in
-//! [`COLORFUL`], and one with colors from elsewhere is a [`Look`].
+//! every color the app uses. Adding one with a colorful gradient is a line in
+//! [`COLORFUL`], and one with colors from elsewhere is a [`Look`]. All of them
+//! can be shown with a gradient or without.
 
 mod classic;
 mod family;
@@ -114,32 +115,42 @@ impl Entry {
     }
 }
 
-impl Look {
-    /// The colors of a window that gets darker from the top to the bottom, and
-    /// a veil that turns them into the page. In the middle both are close to
-    /// what they are without a gradient, unless the page is about white.
-    fn blend(&self) -> (Vec<Color>, Color) {
-        /// How much of the veil lies on the page.
-        const VEIL: f32 = 0.3;
+/// The colors of a window that gets darker from the top to the bottom, made of
+/// its one color `ground`, and a veil that turns them into the `page`. In the
+/// middle both are close to what they are without a gradient.
+fn blend(ground: Color, page: Color, mode: Mode) -> (Vec<Color>, Color) {
+    /// How much of the veil lies on the page. It is more only where a page is
+    /// too far from the window for that, such as a white one.
+    const VEILS: [f32; 6] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+    /// How far the page may be from its color without a gradient.
+    const NEAR: f32 = 0.025;
+    /// How light the top of a dark window is at least. Steps between darker
+    /// colors than that can't be seen.
+    const DIM: f32 = 0.145;
 
-        // The same step shows more between light colors, and dark names on
-        // them need the ground to stay light.
-        let (up, down) = match self.mode() {
-            Mode::Light => (0.038, 0.004),
-            Mode::Dark => (0.042, 0.042),
-        };
-        let shade = |step: f32| Color {
-            l: (self.sidebar.l + step).clamp(0.0, 1.0),
-            ..self.sidebar
-        };
-        let middle = shade((up - down) / 2.0);
-        let [from, to] = [middle, self.page].map(iced::Color::from);
-        let part = |from: f32, to: f32| (from + (to - from) / VEIL).clamp(0.0, 1.0);
+    // The same step shows more between light colors, and dark names on them
+    // need the ground to stay light.
+    let (up, down) = match mode {
+        Mode::Light => (0.038, 0.004),
+        Mode::Dark => (0.042_f32.max(DIM - ground.l), 0.042),
+    };
+    let shade = |lightness: f32| Color {
+        l: lightness.clamp(0.0, 1.0),
+        ..ground
+    };
+    let ends = [shade(ground.l + up), shade(ground.l - down)];
+    let middle = shade(ends[0].l.midpoint(ends[1].l));
+    let veil = |strength: f32| {
+        let [from, to] = [middle, page].map(iced::Color::from);
+        let part = |from: f32, to: f32| (from + (to - from) / strength).clamp(0.0, 1.0);
         let veil =
             iced::Color::from_rgb(part(from.r, to.r), part(from.g, to.g), part(from.b, to.b));
-        let veil = Color::from_srgb(veil).alpha(VEIL);
-        (vec![shade(up), shade(-down)], veil)
-    }
+        Color::from_srgb(veil).alpha(strength)
+    };
+    let mut veils = VEILS.into_iter().map(veil);
+    let is_near = |veil: &Color| (veil.over(middle).l - page.l).abs() < NEAR;
+    let veil = veils.find(is_near).unwrap_or(page.alpha(0.8));
+    (ends.into(), veil)
 }
 
 /// What a theme of one's own is made of.
@@ -228,7 +239,8 @@ impl Custom {
         static COPIES: LazyLock<Vec<Custom>> = LazyLock::new(|| {
             let built_in = Family::ALL.into_iter().flat_map(Family::schemes);
             built_in
-                .flat_map(|it| [Custom::of(it), Custom::of(&it.clone().blended())])
+                .flat_map(|it| [false, true].map(|is_on| it.clone().with_gradient(is_on)))
+                .map(|it| Custom::of(&it))
                 .collect()
         });
 
@@ -685,21 +697,41 @@ impl Scheme {
         self.look.map_or(self.lifts().ink, |look| look.text)
     }
 
-    /// The same theme with a gradient, if it is a classic one. That is made of
-    /// lighter and darker shades of its own ground, and nothing else changes.
-    pub fn blended(mut self) -> Self {
-        let Some(look) = self.look.as_mut().filter(|_| classic::is_id(&self.id)) else {
+    /// The same theme with a gradient, or without.
+    pub fn with_gradient(self, is_on: bool) -> Self {
+        if is_on { self.blended() } else { self.flat() }
+    }
+
+    /// One that has no gradient gets it from lighter and darker shades of its
+    /// own ground, and nothing else changes.
+    fn blended(mut self) -> Self {
+        if self.is_gradient() {
             return self;
-        };
-        let (window, page) = look.blend();
+        }
+        let (window, page) = blend(self.window[0], self.veils.page, self.mode);
         self.window = window.into();
         self.direction = Direction::Down;
         self.veils.page = page;
         // Boxes let the gradient through.
-        look.card = match self.mode {
-            Mode::Light => Color::WHITE.alpha(0.45),
-            Mode::Dark => look.ink().alpha(0.036),
-        };
+        if let Some(look) = &mut self.look {
+            look.card = match self.mode {
+                Mode::Light => Color::WHITE.alpha(0.45),
+                Mode::Dark => look.ink().alpha(0.036),
+            };
+        }
+        self
+    }
+
+    /// One that has a gradient gets the color of its middle.
+    fn flat(mut self) -> Self {
+        if self.is_gradient() {
+            let ground = backdrop::middle(&self.window);
+            self.veils = Veils {
+                sidebar: Color::TRANSPARENT,
+                page: self.veils.page.over(ground),
+            };
+            self.window = vec![ground].into();
+        }
         self
     }
 

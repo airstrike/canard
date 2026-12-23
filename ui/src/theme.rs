@@ -36,9 +36,14 @@ mod tests {
     /// Every built-in theme, and themes of one's own all around the hues.
     fn schemes() -> Vec<Scheme> {
         let built_in = Family::ALL.into_iter().flat_map(Family::schemes);
-        let mut schemes: Vec<Scheme> = built_in.cloned().collect();
-        let classic = Family::Classic.schemes().cloned();
-        schemes.extend(classic.map(Scheme::blended));
+        let mut schemes: Vec<Scheme> = built_in
+            .flat_map(|it| {
+                [
+                    it.clone().with_gradient(false),
+                    it.clone().with_gradient(true),
+                ]
+            })
+            .collect();
         for mode in [Mode::Light, Mode::Dark] {
             for step in 0..12_u8 {
                 let hue = f32::from(step) * 30.0;
@@ -260,10 +265,12 @@ mod tests {
     }
 
     #[test]
-    fn a_classic_theme_keeps_its_colors_in_a_gradient() {
-        for flat in Family::Classic.schemes() {
-            let blended = flat.clone().blended();
-            assert!(blended.is_gradient() && !flat.is_gradient());
+    fn a_theme_keeps_its_colors_in_a_gradient() {
+        let built_in = Family::ALL.into_iter().flat_map(Family::schemes);
+        for flat in built_in.filter(|it| !it.is_gradient()) {
+            let blended = flat.clone().with_gradient(true);
+            assert!(blended.is_gradient() && blended.clone().with_gradient(true) == blended);
+            assert_eq!(flat.clone().with_gradient(false), *flat);
             let lightness =
                 |colors: &[Color]| -> Vec<f32> { colors.iter().map(|color| color.l).collect() };
             let [ground, page] = [flat, &blended].map(|it| lightness(&it.grounds().page));
@@ -275,10 +282,21 @@ mod tests {
 
             let [before, after] = [flat, &blended].map(Theme::from);
             assert_eq!(before.primary.base, after.primary.base);
-            assert_eq!(before.popover.base, after.popover.base);
+            let rise = (before.popover.base.l - after.popover.base.l).abs();
+            assert!(rise < 0.02, "{}: {rise}", flat.id);
         }
-        for scheme in Family::Canard.schemes() {
-            assert_eq!(scheme.clone().blended(), *scheme);
+    }
+
+    #[test]
+    fn a_colorful_theme_is_there_without_its_gradient() {
+        let built_in = Family::ALL.into_iter().flat_map(Family::schemes);
+        for scheme in built_in.filter(|it| it.is_gradient()) {
+            assert_eq!(scheme.clone().with_gradient(true), *scheme);
+            let flat = scheme.clone().with_gradient(false);
+            assert!(!flat.is_gradient());
+            let grounds = flat.grounds();
+            let apart = (grounds.page[0].l - grounds.sidebar[0].l).abs();
+            assert!(apart > 0.01, "{}: {apart}", scheme.id);
         }
     }
 
@@ -355,7 +373,12 @@ mod tests {
     #[test]
     fn a_theme_can_be_copied_to_go_on_from_it() {
         let built_in = Family::ALL.into_iter().flat_map(Family::schemes);
-        let copies = built_in.flat_map(|it| [it.clone(), it.clone().blended()]);
+        let copies = built_in.flat_map(|it| {
+            [
+                it.clone().with_gradient(false),
+                it.clone().with_gradient(true),
+            ]
+        });
         for scheme in copies {
             let custom = Custom::of(&scheme);
             assert!(custom.is_untouched());

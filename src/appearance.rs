@@ -50,8 +50,8 @@ pub enum Message {
     Customize(Pick),
     /// Give people without a rank a color of their own, or not.
     Names(name::Style),
-    /// Give the classic themes a gradient, or not.
-    Blending(bool),
+    /// Give the built-in themes a gradient, or not.
+    Gradient(bool),
     /// About the colors of code.
     Code(code::Message),
     /// Visit the sites that messages link to for a preview, or not.
@@ -73,8 +73,8 @@ pub struct State {
     pub pair: Pair,
     pub custom: Custom,
     pub names: name::Style,
-    /// Whether the classic themes have a gradient.
-    pub blends_classic: bool,
+    /// Whether the built-in themes have a gradient.
+    pub has_gradient: bool,
     pub code: code::State,
     /// Whether no linked site is visited to show a preview of it.
     pub hides_previews: bool,
@@ -95,7 +95,7 @@ impl State {
             pair: saved.pair,
             custom: saved.custom,
             names: saved.names,
-            blends_classic: saved.blends_classic,
+            has_gradient: saved.has_gradient,
             code: saved.code.into(),
             hides_previews: saved.hides_previews,
             typed: None,
@@ -112,13 +112,19 @@ impl State {
         &self.theme
     }
 
-    /// How a theme looks with what else was chosen.
+    /// How a built-in theme looks with what else was chosen.
     pub fn shown(&self, scheme: Scheme) -> Scheme {
-        if self.blends_classic {
-            scheme.blended()
-        } else {
-            scheme
-        }
+        scheme.with_gradient(self.has_gradient)
+    }
+
+    /// How the theme that was picked looks. One's own has a gradient if it has
+    /// a second color.
+    fn worn(&self, pick: &Pick) -> Option<Scheme> {
+        let scheme = pick.scheme(self.custom)?;
+        Some(match pick {
+            Pick::BuiltIn(_) => self.shown(scheme),
+            Pick::Custom => scheme,
+        })
     }
 
     /// The theme that was picked for how the device is set now.
@@ -203,8 +209,8 @@ impl State {
             }),
             Message::Reset(part) => self.change(|custom| custom.reset(part)),
             Message::Customize(pick) => {
-                if let Some(scheme) = pick.scheme(self.custom) {
-                    let copy = Custom::of(&self.shown(scheme));
+                if let Some(scheme) = self.worn(&pick) {
+                    let copy = Custom::of(&scheme);
                     self.change(|custom| *custom = copy);
                     // It was picked for its mode, whatever that was before.
                     if self.choice == Choice::Device {
@@ -220,7 +226,7 @@ impl State {
                     return;
                 }
             }
-            Message::Blending(is_on) => self.blends_classic = is_on,
+            Message::Gradient(is_on) => self.has_gradient = is_on,
             Message::Previews(are_shown) => self.hides_previews = !are_shown,
         }
         self.start = None;
@@ -230,7 +236,7 @@ impl State {
             pair: self.pair.clone(),
             custom: self.custom,
             names: self.names,
-            blends_classic: self.blends_classic,
+            has_gradient: self.has_gradient,
             code: self.code.saved.clone(),
             hides_previews: self.hides_previews,
         });
@@ -262,12 +268,13 @@ impl State {
 
     fn apply(&mut self) {
         // An id that a later version saved may not be known here.
-        let scheme = self.current().scheme(self.custom);
-        let scheme = scheme.unwrap_or_else(|| match self.choice {
-            Choice::Device => scheme::device(self.device),
-            Choice::Fixed(_) => scheme::DARK,
+        let scheme = self.worn(self.current()).unwrap_or_else(|| {
+            self.shown(match self.choice {
+                Choice::Device => scheme::device(self.device),
+                Choice::Fixed(_) => scheme::DARK,
+            })
         });
-        let scheme = self.shown(scheme).with_code(self.code.colors());
+        let scheme = scheme.with_code(self.code.colors());
         self.theme = Theme::from(&scheme);
     }
 }
@@ -299,20 +306,35 @@ mod tests {
     }
 
     #[test]
-    fn classic_themes_are_flat_until_someone_wants_a_gradient() {
+    fn built_in_themes_have_a_gradient_until_someone_wants_none() {
         let mut state = State::load();
         let look = |state: &State| state.theme().design().clone();
-        state.update(Message::Choose(fixed("classic-nord")));
-        let flat = look(&state);
-        state.update(Message::Blending(true));
-        assert!(look(&state) != flat && look(&State::load()) == look(&state));
-        // The others have what they have.
-        state.update(Message::Choose(fixed("ash")));
-        let ash = look(&state);
-        state.update(Message::Blending(false));
-        assert!(look(&state) == ash);
-        state.update(Message::Choose(fixed("classic-nord")));
-        assert!(look(&state) == flat);
+        for id in [
+            "ash",
+            "paper-light",
+            "canard",
+            "first-light",
+            "classic-nord",
+        ] {
+            let scheme = scheme::find(id).unwrap();
+            state.update(Message::Choose(fixed(id)));
+            assert!(state.shown(scheme.clone()).is_gradient());
+            let blended = look(&state);
+            state.update(Message::Gradient(false));
+            assert!(!state.shown(scheme).is_gradient() && look(&state) != blended);
+            assert!(look(&State::load()) == look(&state));
+            // A copy looks as it does now, and can be replaced.
+            state.update(Message::Customize(built_in(id)));
+            assert!(state.custom.second.is_none() && state.custom.is_untouched());
+            state.update(Message::Gradient(true));
+            state.update(Message::Customize(built_in(id)));
+            assert!(state.custom.second.is_some() && state.custom.is_untouched());
+            // The switch is not about colors of one's own.
+            let own = look(&state);
+            state.update(Message::Gradient(false));
+            assert!(look(&state) == own);
+            state.update(Message::Gradient(true));
+        }
     }
 
     #[test]

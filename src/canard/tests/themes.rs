@@ -69,17 +69,16 @@ fn nothing_moves_when_the_theme_follows_the_device() {
 }
 
 #[test]
-fn the_classic_themes_get_a_gradient_with_one_switch() {
+fn one_switch_on_both_tabs_takes_the_gradient_from_all_themes() {
     let mut canard = wearing("classic-nord");
     open_appearance(&mut canard);
-    let flat = canard.theme();
-    assert!(shows(&canard, "Gradient"));
-    let blend = appearance::Message::Blending(true);
-    let _ = canard.update(settings(settings::Message::Appearance(blend)));
-    assert!(canard.appearance.blends_classic);
-    assert!(canard.theme().design() != flat.design());
+    let blended = canard.theme();
+    assert!(shows(&canard, "Gradient") && canard.appearance.has_gradient);
     press(&mut canard, "Canard");
-    assert!(!shows(&canard, "Gradient"));
+    assert!(shows(&canard, "Gradient"));
+    let gradient = appearance::Message::Gradient(false);
+    let _ = canard.update(settings(settings::Message::Appearance(gradient)));
+    assert!(canard.theme().design() != blended.design());
 }
 
 /// Click the theme or the color with this name.
@@ -230,8 +229,9 @@ fn a_second_color_is_removed_and_added_again() {
 /// Draw the app in every theme, and the page they
 /// are chosen on: `PREVIEW=/some/folder cargo test themes::previews --
 /// --ignored`. `ONLY=paper` draws those whose id starts with that, `WIDTH=720`
-/// in a window as wide, and `HOVER=Ferra` with the pointer on that theme.
-/// `BLEND=1` gives the classic ones their gradient.
+/// in a window as wide, `HEIGHT=1800` in one as high, and `HOVER=Ferra` with the
+/// pointer on that theme. `CHATS=1` leaves out the settings, and `BLEND=0` takes
+/// the gradients away.
 /// `COLOR=ff8800` is the first color of one's own theme, being picked.
 #[test]
 #[ignore = "draws pictures"]
@@ -241,7 +241,8 @@ fn previews() {
     let save = |name: &str, canard: &Canard, scale: u8| {
         let (view, look) = (canard.view(), canard.theme());
         let width = std::env::var("WIDTH").map_or(1200.0, |it| it.parse().unwrap());
-        let size = (width, 860.0);
+        let height = std::env::var("HEIGHT").map_or(860.0, |it| it.parse().unwrap());
+        let size = (width, height);
         let pointer = std::env::var("HOVER").ok().map(|name| {
             let found = testing::view(canard.view(), size).find(Id::from(name));
             let center = found.map(|it| it.bounds().center());
@@ -256,10 +257,10 @@ fn previews() {
     let schemes = Family::ALL.into_iter().flat_map(Family::schemes);
     for scheme in schemes.filter(|it| it.id.starts_with(&only)) {
         let mut canard = wearing(&scheme.id);
-        let is_blended = std::env::var_os("BLEND").is_some();
-        canard
-            .appearance
-            .update(appearance::Message::Blending(is_blended));
+        if let Ok(blend) = std::env::var("BLEND") {
+            let gradient = appearance::Message::Gradient(blend == "1");
+            canard.appearance.update(gradient);
+        }
         if let Ok(color) = std::env::var("COLOR") {
             open_appearance(&mut canard);
             canard
@@ -271,6 +272,9 @@ fn previews() {
             break;
         }
         save(&format!("chat-{}", scheme.id), &canard, 2);
+        if std::env::var_os("CHATS").is_some() {
+            continue;
+        }
         open_appearance(&mut canard);
         save(&format!("appearance-{}", scheme.id), &canard, 2);
         for family in Family::ALL {
