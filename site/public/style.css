@@ -274,7 +274,7 @@ kbd {
   color: var(--title); border: 1px solid var(--line); border-radius: 0.35rem; padding: 0.1em 0.45em;
 }
 
-footer { padding-top: 4rem; padding-bottom: 2.5rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 2rem; color: var(--muted); font-size: 1rem; }
+footer { margin-top: clamp(5rem, 11vw, 9rem); padding-top: 1.75rem; padding-bottom: 2.5rem; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 2rem; color: var(--muted); font-size: 1rem; }
 .lost { min-height: 60vh; display: grid; align-content: center; gap: 1.5rem; }
 
 @media (max-width: 1080px) {
