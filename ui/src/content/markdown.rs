@@ -498,26 +498,14 @@ fn space(parts: &mut Vec<Span<'static, Uri>>) {
     }
 }
 
-/// Tell apart what comes with a language, where a theme has a color of its own
-/// for it. The highlighter has its functions and types in one class with macros.
+/// Give what comes with a language the color of functions, unless it is a macro.
+/// The highlighter has both in one class.
 fn sort_support(spans: &mut [Span<'static, Uri>], theme: &Theme) {
-    let [support, function, kind] = [Code::Support, Code::Function, Code::Type]
+    let [support, function] = [Code::Support, Code::Function]
         .map(|code| theme::syntax(theme, code).map(iced::Color::from));
-    if support == function {
-        return;
-    }
-    for at in 0..spans.len() {
-        let is_called = spans
-            .get(at + 1)
-            .is_some_and(|next| next.text.starts_with('('));
-        let name = &mut spans[at];
-        if name.color != support || name.text.ends_with('!') {
-            continue;
-        }
-        if name.text.trim_start().starts_with(char::is_uppercase) {
-            name.color = kind;
-        } else if is_called {
-            name.color = function;
+    for span in spans {
+        if span.color == support && !span.text.ends_with('!') {
+            span.color = function;
         }
     }
 }
@@ -651,7 +639,7 @@ mod tests {
     }
 
     #[test]
-    fn methods_types_and_macros_of_a_language_have_their_own_colors() {
+    fn a_macro_has_another_color_than_the_methods_and_types_of_a_language() {
         let content = parse("```rust\nlet a: String = b.into();\nprintln!(\"e\");\n```");
         let paper = theme::scheme::find("paper-light").unwrap();
         let theme = Theme::from(&paper);
@@ -665,7 +653,7 @@ mod tests {
         sort_support(&mut spans, &theme);
         for (word, code) in [
             ("let", Code::Keyword),
-            ("String", Code::Type),
+            ("String", Code::Function),
             ("into", Code::Function),
             ("println!", Code::Support),
         ] {
