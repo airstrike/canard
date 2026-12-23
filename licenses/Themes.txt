@@ -11,8 +11,8 @@ Under the Mozilla Public License 2.0:
     License, v. 2.0. If a copy of the MPL was not distributed with this
     file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-    That notice is about the theme of Yorick Peterse. The background, green
-    and red of Paper Light are the same as there.
+    That notice is about the theme of Yorick Peterse. The background, green,
+    red, orange and purple of Paper Light are the same as there.
 
 Under the MIT license, whose text follows the list:
 

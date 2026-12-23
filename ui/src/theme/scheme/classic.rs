@@ -94,6 +94,7 @@ fn look(seed: Seed) -> Look {
         code: sidebar.alpha(0.6),
         comment: muted,
         syntax: [link, warning, link.alpha(0.5).over(text), success, danger],
+        support: None,
     }
 }
 

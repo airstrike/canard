@@ -31,6 +31,8 @@ pub(in crate::theme) struct Look {
     pub(super) comment: Color,
     /// Keywords, functions, types, strings and values.
     pub(super) syntax: [Color; 5],
+    /// Macros and what else comes with a language, if not as functions.
+    pub(super) support: Option<Color>,
 }
 
 impl Look {

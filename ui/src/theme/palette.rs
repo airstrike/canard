@@ -71,7 +71,8 @@ pub(crate) fn syntax(theme: &Theme, code: Code) -> Option<Color> {
     let [keyword, function, kind, string, value] = theme.chart;
     match code {
         Code::Keyword => Some(keyword),
-        Code::Function | Code::Support => Some(function),
+        Code::Function => Some(function),
+        Code::Support => Some(theme.sidebar.ring),
         Code::Type | Code::Path => Some(kind),
         Code::String => Some(string),
         Code::Constant => Some(value),

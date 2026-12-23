@@ -251,11 +251,20 @@ impl Colors {
 
     /// Put them into a design that is ready but for the colors of code: its
     /// `code` role has those that go with the theme. `usual` are the inks in the
-    /// order of [`Part`], and `page` is what code lies on.
+    /// order of [`Part`], and `page` is what code lies on. `support` is the color
+    /// of macros and the like, which otherwise have the one of functions.
     ///
     /// The role has more places than it needs, so comments go into its
-    /// `tint_text`, and what is wrong into its `ring`.
-    pub(super) fn apply(&self, design: &mut Design, usual: [Color; 6], page: &[Color], mode: Mode) {
+    /// `tint_text`, and what is wrong into its `ring`. Then it is full, and
+    /// `support` goes into the `ring` of the sidebar, which nothing draws.
+    pub(super) fn apply(
+        &self,
+        design: &mut Design,
+        usual: [Color; 6],
+        support: Option<Color>,
+        page: &[Color],
+        mode: Mode,
+    ) {
         let mut mode = mode;
         let grounds: Vec<Color> = match self.background {
             Some(background) => {
@@ -289,6 +298,11 @@ impl Colors {
         let [keywords, functions, types, strings, values, comments] = inks;
         design.chart = [keywords, functions, types, strings, values];
         design.code.tint_text = comments;
+        // Whoever chooses a color for functions means these too.
+        let support = support.filter(|_| self.inks[Part::Functions as usize].is_none());
+        design.sidebar.ring = support.map_or(functions, |ink| {
+            contrast::readable(ink, &grounds, mode, contrast::TEXT)
+        });
         design.code.ring =
             contrast::readable(design.destructive.tint_text, &grounds, mode, contrast::TEXT);
     }
@@ -344,7 +358,9 @@ fn rgb(number: u32) -> Color {
 mod tests {
     use super::*;
     use crate::theme::Scheme;
+    use crate::theme::palette::syntax;
     use crate::theme::scheme::{self, Family};
+    use iced::Code;
 
     fn dressed(scheme: &Scheme, colors: impl Into<Colors>) -> Theme {
         Theme::from(&scheme.clone().with_code(colors.into()))
@@ -354,7 +370,8 @@ mod tests {
     fn check(theme: &Theme, page: &[Color], needed: f32) {
         let code = &theme.code;
         let on = |fill: Color| -> Vec<Color> { page.iter().map(|page| fill.over(*page)).collect() };
-        for ink in theme.chart.into_iter().chain([code.tint_text]) {
+        let inks = [code.tint_text, theme.sidebar.ring];
+        for ink in theme.chart.into_iter().chain(inks) {
             assert!(contrast::worst(ink, &on(code.base)) >= needed);
         }
         for ground in [code.base, code.border] {
@@ -387,6 +404,43 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn code_on_paper_has_the_colors_of_paper() {
+        let paper = scheme::find("paper-light").unwrap();
+        for has_gradient in [false, true] {
+            let theme = Theme::from(&paper.clone().with_gradient(has_gradient));
+            for (code, wanted) in [
+                (Code::Keyword, 0x5a5751),
+                (Code::Function, 0x1e5fa8),
+                (Code::Type, 0x2b2620),
+                (Code::String, 0x216609),
+                (Code::Constant, 0xa55000),
+                (Code::Support, 0x5c21a5),
+                (Code::Comment, 0x6a6760),
+            ] {
+                assert_eq!(syntax(&theme, code), Some(rgb(wanted)), "{code:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn macros_have_the_color_of_functions_unless_a_theme_says_otherwise() {
+        let is_same = |theme: &Theme| {
+            let [support, function] = [Code::Support, Code::Function];
+            syntax(theme, support) == syntax(theme, function)
+        };
+        for scheme in Family::ALL.into_iter().flat_map(Family::schemes) {
+            assert_eq!(is_same(&Theme::from(scheme)), scheme.id != "paper-light");
+            for published in &PUBLISHED {
+                assert!(is_same(&dressed(scheme, published)));
+                assert!(is_same(&dressed(scheme, Custom::from(published))));
+            }
+            let mut custom = Custom::default();
+            custom.set(Part::Functions, Some(Tint::new(30.0, 0.7, 0.4)));
+            assert!(is_same(&dressed(scheme, custom)));
         }
     }
 

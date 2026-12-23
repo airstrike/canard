@@ -417,7 +417,9 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer {
     ) -> impl Widget<Uri, Theme, Renderer> + 'a {
         let lines = column(lines.iter().map(|line| {
             let spans = line.spans(settings, self.theme(), self.highlighter());
-            let spans: Vec<_> = spans.iter().cloned().map(|it| self.shaded(it)).collect();
+            let mut spans = spans.to_vec();
+            color_calls(&mut spans, self.theme());
+            let spans: Vec<_> = spans.into_iter().map(|it| self.shaded(it)).collect();
             rich_text(spans)
                 .on_link_click(Self::on_link_click)
                 .font(settings.code_block_font)
@@ -493,6 +495,20 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer {
 fn space(parts: &mut Vec<Span<'static, Uri>>) {
     if parts.last().is_some_and(|part| !part.text.ends_with(' ')) {
         parts.push(Span::new(" "));
+    }
+}
+
+/// Give the methods and functions that come with a language the color of
+/// functions. The highlighter has them in one class with macros.
+fn color_calls(spans: &mut [Span<'static, Uri>], theme: &Theme) {
+    let [support, function] = [Code::Support, Code::Function]
+        .map(|code| theme::syntax(theme, code).map(iced::Color::from));
+    for at in 1..spans.len() {
+        let is_called = spans[at].text.starts_with('(');
+        let name = &mut spans[at - 1];
+        if is_called && name.color == support && !name.text.ends_with('!') {
+            name.color = function;
+        }
     }
 }
 
@@ -621,6 +637,30 @@ mod tests {
                 assert!((dim.a - full.a * theme::DIM).abs() < 0.01, "{name}");
                 assert_eq!((dim.r, dim.g, dim.b), (full.r, full.g, full.b), "{name}");
             }
+        }
+    }
+
+    #[test]
+    fn a_method_has_the_color_of_functions_and_a_macro_its_own() {
+        let content = parse("```rust\nlet a: String = b.into();\nprintln!(\"e\");\n```");
+        let paper = theme::scheme::find("paper-light").unwrap();
+        let theme = Theme::from(&paper);
+        let [markdown::Item::CodeBlock { lines, .. }] = content.items() else {
+            panic!("one block");
+        };
+        let mut spans: Vec<_> = lines
+            .iter()
+            .flat_map(|line| line.spans(settings(), &theme, &highlight).to_vec())
+            .collect();
+        color_calls(&mut spans, &theme);
+        for (word, code) in [
+            ("let", Code::Keyword),
+            ("into", Code::Function),
+            ("println!", Code::Support),
+        ] {
+            let span = spans.iter().find(|it| it.text.trim() == word).expect(word);
+            let wanted = theme::syntax(&theme, code).map(iced::Color::from);
+            assert_eq!(span.color, wanted, "{word}");
         }
     }
 
