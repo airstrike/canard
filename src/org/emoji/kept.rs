@@ -65,7 +65,7 @@ fn prepare(file: File) -> (String, Standard) {
 /// another address.
 pub async fn picture(client: &Client, url: &str) -> Option<image::Handle> {
     let path = folder(client.base_url()).join(cache::filename_for(url));
-    let decode = |bytes: &[u8]| picture::decode(bytes, LARGEST);
+    let decode = |bytes: &[u8]| picture::decode_unpadded(bytes, LARGEST);
     if let Some(kept) = std::fs::read(&path).ok().and_then(|it| decode(&it).ok()) {
         return Some(kept);
     }

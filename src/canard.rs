@@ -1347,6 +1347,7 @@ mod tests {
     mod newcomers;
     mod notices;
     mod profiles;
+    mod reactions;
     mod reconnects;
     mod replies;
     mod searches;

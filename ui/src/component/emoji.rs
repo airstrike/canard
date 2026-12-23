@@ -29,23 +29,45 @@ pub enum Symbol<'a> {
 }
 
 impl<'a> Symbol<'a> {
+    /// The emoji on a chip, where a picture is higher than one of Unicode's
+    /// and has the width of its own shape.
+    pub(super) fn on_chip<Message: 'a>(self) -> View<'a, Message> {
+        const HEIGHT: f32 = 20.0;
+        const WIDEST: f32 = 2.0 * HEIGHT;
+
+        match self {
+            Self::Picture(picture) => {
+                let shape = match &picture {
+                    Handle::Rgba { width, height, .. } => *width as f32 / (*height).max(1) as f32,
+                    _ => 1.0,
+                };
+                drawing(picture, (HEIGHT * shape).min(WIDEST), HEIGHT)
+            }
+            other => other.view(Size::Text),
+        }
+    }
+
     /// The emoji as high as its `size`.
     pub(super) fn view<Message: 'a>(self, size: Size) -> View<'a, Message> {
         match self {
             Self::Characters(characters) => glyph(&characters, size).into(),
-            Self::Picture(picture) => {
-                let picture = Image::<Handle>::new(picture)
-                    .width(size.pixels())
-                    .height(size.pixels())
-                    .content_fit(ContentFit::Contain);
-                picture.boxed().into()
-            }
+            Self::Picture(picture) => drawing(picture, size.pixels(), size.pixels()),
             Self::Name(name) => {
                 let name = format!(":{name}:");
                 text::role(name, theme::TEXT_SMALL, Weight::Medium, Tone::Muted).into()
             }
         }
     }
+}
+
+/// A picture as large as fits, in its own shape.
+fn drawing<'a, Message: 'a>(picture: Handle, width: f32, height: f32) -> View<'a, Message> {
+    Image::<Handle>::new(picture)
+        .width(width)
+        .height(height)
+        .content_fit(ContentFit::Contain)
+        .boxed()
+        .into()
 }
 
 /// Whether the system has a picture for an emoji. One that is too new for it

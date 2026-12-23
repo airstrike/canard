@@ -3,7 +3,7 @@
 use icedcn::Weight;
 
 use super::button::{self, Button};
-use super::emoji::{self, Symbol};
+use super::emoji::Symbol;
 use super::{Tone, glyph, row, text};
 use crate::{Center, Element, icon, padding, theme};
 
@@ -58,7 +58,7 @@ impl<'a, Message: Clone + 'static> Chip<'a, Message> {
             Weight::Semibold,
             tone,
         );
-        let emoji = self.emoji.view(emoji::Size::Text);
+        let emoji = self.emoji.on_chip();
         button::chip(row![emoji, count].spacing(5).align_y(Center))
             .height(HEIGHT)
             .padding(padding::horizontal(7))
@@ -88,6 +88,24 @@ mod tests {
             ui.click("12").unwrap();
             assert_eq!(ui.into_messages().count(), 1);
         }
+    }
+
+    #[test]
+    fn a_picture_on_a_chip_has_the_width_of_its_shape() {
+        use iced::widget::image::Handle;
+
+        // The count starts after the picture.
+        let start = |width: u32, height: u32| {
+            let pixels = vec![255; (width * height * 4) as usize];
+            let picture = Symbol::Picture(Handle::from_rgba(width, height, pixels));
+            let mut ui = simulator(Element::<()>::from(chip(picture, 12)));
+            ui.find("12").unwrap().bounds().x
+        };
+        let square = start(64, 64);
+        assert_eq!(start(64, 40) - square, 12.0);
+        assert_eq!(start(32, 64) - square, -10.0);
+        let widest = start(64, 8) - square;
+        assert_eq!(widest, 20.0, "none is wider than twice its height");
     }
 
     #[test]

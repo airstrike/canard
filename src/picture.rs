@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use ::image::{Pixel, Rgba, RgbaImage};
+use ::image::{DynamicImage, Pixel, Rgba, RgbaImage};
 use reqwest::header::{self, HeaderMap};
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -138,13 +138,49 @@ pub(crate) fn decode(bytes: &[u8], largest: u32) -> Result<image::Handle, Error>
     shrink(bytes, largest).map(handle)
 }
 
+/// The same for a picture that a server made square, without the empty bands
+/// that it put beside a wide or a tall one.
+pub(crate) fn decode_unpadded(bytes: &[u8], largest: u32) -> Result<image::Handle, Error> {
+    let picture = ::image::load_from_memory(bytes)?;
+    let picture = unpad(picture.into_rgba8());
+    Ok(handle(fit(picture.into(), largest)))
+}
+
+/// Cut off the empty bands on two sides of a picture that reaches the other
+/// two. One that is empty all around was drawn so, and stays as it is.
+fn unpad(picture: RgbaImage) -> RgbaImage {
+    /// What is fainter was left there by resizing.
+    const FAINT: u8 = 8;
+
+    let (width, height) = picture.dimensions();
+    let mut drawn = picture
+        .enumerate_pixels()
+        .filter(|(_, _, pixel)| pixel[3] > FAINT)
+        .map(|(x, y, _)| (x, y));
+    let Some((x, y)) = drawn.next() else {
+        return picture;
+    };
+    let (left, top, right, bottom) = drawn
+        .fold((x, y, x, y), |(left, top, right, bottom), (x, y)| {
+            (left.min(x), top.min(y), right.max(x), bottom.max(y))
+        });
+    let (across, down) = (right - left + 1, bottom - top + 1);
+    if across < width && down < height {
+        return picture;
+    }
+    ::image::imageops::crop_imm(&picture, left, top, across, down).to_image()
+}
+
 fn shrink(bytes: &[u8], largest: u32) -> Result<RgbaImage, Error> {
-    let mut picture = ::image::load_from_memory(bytes)?;
+    Ok(fit(::image::load_from_memory(bytes)?, largest))
+}
+
+fn fit(mut picture: DynamicImage, largest: u32) -> RgbaImage {
     if picture.width() > largest || picture.height() > largest {
         let filter = ::image::imageops::FilterType::Lanczos3;
         picture = picture.resize(largest, largest, filter);
     }
-    Ok(picture.into_rgba8())
+    picture.into_rgba8()
 }
 
 fn handle(picture: RgbaImage) -> image::Handle {
@@ -204,6 +240,24 @@ mod tests {
             .write_to(&mut bytes, ::image::ImageFormat::Png)
             .unwrap();
         bytes.into_inner()
+    }
+
+    /// The size of what is left of a square picture that is drawn in this part.
+    fn unpadded(left: u32, top: u32, width: u32, height: u32) -> (u32, u32) {
+        let mut square = RgbaImage::new(64, 64);
+        for (x, y) in (left..left + width).flat_map(|x| (top..top + height).map(move |y| (x, y))) {
+            square.put_pixel(x, y, Rgba([200, 0, 0, 255]));
+        }
+        unpad(square).dimensions()
+    }
+
+    #[test]
+    fn a_picture_loses_the_bands_beside_it_and_no_other_room() {
+        assert_eq!(unpadded(0, 8, 64, 49), (64, 49), "it is wide");
+        assert_eq!(unpadded(20, 0, 24, 64), (24, 64), "it is tall");
+        assert_eq!(unpadded(0, 0, 64, 64), (64, 64), "it fills the square");
+        assert_eq!(unpadded(16, 16, 32, 20), (64, 64), "it is small");
+        assert_eq!(unpadded(0, 0, 0, 0), (64, 64), "it is empty");
     }
 
     /// Ask for a picture that is answered with `head` and `body`. Gives the
