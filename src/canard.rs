@@ -1182,11 +1182,12 @@ impl Canard {
         let reacted = org.app.as_ref().and_then(app::App::reacted);
         let view = reacted.map(|(reacted, message)| {
             move || {
-                let view = app::reacted::view(reacted, message, org, self.manner());
+                let view = app::reacted::view(reacted, message, org);
                 self.with_card(view.map(route).boxed(), org, true)
             }
         });
-        modal::ask(base, view, route(app::reacted::Message::Close))
+        let on_close = route(app::reacted::Message::Close);
+        modal::over(modal::Size::Medium, base, view, on_close)
     }
 
     /// Lay what asks where to go over the window, or the list of shortcuts.

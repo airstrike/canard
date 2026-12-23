@@ -8,7 +8,7 @@ use ui::interaction::sensor;
 use ui::{Element, Widget};
 
 use super::avatar::picture;
-use super::chat::{Look, emoji, reactions};
+use super::chat::{emoji, reactions};
 use super::profile;
 use crate::org::Org;
 
@@ -49,7 +49,6 @@ pub fn view<'a>(
     reacted: &Reacted,
     message: &message::Message,
     org: &'a Org,
-    look: Look<'_>,
 ) -> Element<'a, Message> {
     let open = reacted.open(message);
     let is_open = |emoji: &Emoji| open.as_ref().is_some_and(|it| it.is_same(emoji));
@@ -71,12 +70,12 @@ pub fn view<'a>(
             .key(id)
             .on_show(move |_| Message::Seen(id))
             .boxed();
-        let person = reaction::person(portrait, name, look.names.tone(id, user));
+        let person = reaction::person(portrait, name);
         if user.is_none() {
             return person;
         }
         let person = anchor::pressable(person, move |reach| Message::Profile { id, reach });
         person.row().into()
     });
-    reaction::details(tabs.collect(), people.collect())
+    reaction::details(tabs.collect(), people.collect(), Message::Close)
 }

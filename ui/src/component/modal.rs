@@ -13,6 +13,8 @@ use crate::{Element, Fill, Widget, layout, padding, theme};
 pub enum Size {
     /// A question, as high as its content.
     Small,
+    /// Lists below a header with a way out of its own, from edge to edge.
+    Medium,
     /// A place of its own, which content fills from edge to edge.
     Large,
 }
@@ -29,6 +31,7 @@ pub fn modal<'a, Message: Clone + 'static, T: Into<View<'a, Message>>>(
 ) -> Element<'a, Message> {
     let (width, padding, margin) = match size {
         Size::Small => (440.0, 24, 16.0),
+        Size::Medium => (480.0, 0, 16.0),
         Size::Large => (1080.0, 0, 40.0),
     };
     let dialog = dialog::dialog(
@@ -37,6 +40,7 @@ pub fn modal<'a, Message: Clone + 'static, T: Into<View<'a, Message>>>(
     )
     .open(open)
     .on_open_change(on_open_change)
+    .show_close_button(size != Size::Medium)
     .max_width(width)
     .padding(padding)
     .margin(margin);
@@ -66,12 +70,22 @@ pub fn ask<'a, Message: Clone + 'static>(
     question: Option<impl Fn() -> Element<'a, Message> + 'a>,
     on_close: Message,
 ) -> Element<'a, Message> {
-    let is_asking = question.is_some();
-    let question = floating(Size::Small, is_asking, on_close, move || match &question {
-        Some(question) => question(),
+    over(Size::Small, base, question, on_close)
+}
+
+/// Lay a dialog of this `size` over `base`, if there is `content` for one.
+pub fn over<'a, Message: Clone + 'static>(
+    size: Size,
+    base: Element<'a, Message>,
+    content: Option<impl Fn() -> Element<'a, Message> + 'a>,
+    on_close: Message,
+) -> Element<'a, Message> {
+    let is_open = content.is_some();
+    let dialog = floating(size, is_open, on_close, move || match &content {
+        Some(content) => content(),
         None => layout::space().boxed(),
     });
-    layout::stack![base, question].boxed()
+    layout::stack![base, dialog].boxed()
 }
 
 /// Content for a small modal that asks whether to go on: a title, what will
