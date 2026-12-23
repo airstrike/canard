@@ -5,7 +5,7 @@ A native desktop client for Zulip by Andy Terra.
 [![Built with iced](https://img.shields.io/badge/Built_with-iced-6f9ceb)](https://iced.rs)
 [![icedcn](https://img.shields.io/badge/icedcn-18181b)](https://github.com/airstrike/icedcn)
 
-![The channel list on the left and the “Saturday sail” thread to the right of #general](site/public/img/h-canard@2.webp)
+![The channel list on the left and the “Saturday sail” thread to the right of #general](site/public/img/h-canard-2x.webp)
 
 [canard.airstrike.fyi](https://canard.airstrike.fyi)
 
