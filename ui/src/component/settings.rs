@@ -309,9 +309,9 @@ pub fn nothing<'a, Message: 'a>() -> Element<'a, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced_test::Simulator;
+    use crate::testing;
 
-    fn open<'a>(width: f32) -> Simulator<'a, String, Theme, crate::Renderer> {
+    fn open<'a>(width: f32) -> testing::View<'a, String> {
         let person = Person {
             id: 7,
             name: "Ada Novak",
@@ -331,7 +331,7 @@ mod tests {
             ]
         };
         let window = window(person, "", |query| query, sections, "Account", rows);
-        Simulator::with_size(iced::Settings::default(), (width, 600.0), window)
+        testing::plain(window, (width, 600.0))
     }
 
     #[test]

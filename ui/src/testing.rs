@@ -1,23 +1,26 @@
 //! Rendering without a window, for tests.
 
+mod loan;
+mod view;
+
 use std::time::{Duration, Instant};
 
+use iced::advanced::graphics::text::font_system;
 use iced::advanced::renderer::{self, Headless as _};
 use iced::advanced::widget::Id;
 use iced::advanced::widget::operation::{self, Operation, Outcome};
 use iced::theme::Base as _;
-use iced::{Event, Point, Rectangle, Settings, Size, Task, edit, keyboard, mouse, window};
+use iced::{Event, Font, Point, Rectangle, Size, Task, edit, keyboard, mouse, window};
 use iced_test::futures::futures::StreamExt;
-use iced_test::futures::futures::executor;
 use iced_test::runtime::task;
 use iced_test::runtime::user_interface::{Cache, State, UserInterface};
-use iced_test::{Selector, Simulator, core};
+use iced_test::{Selector, core};
 
 use crate::component::window::HAS_TITLE_BAR;
-use crate::{Element, Renderer, Theme, Widget, font, icon, theme};
+use crate::{Element, Renderer, Theme, font, icon, theme};
 
-/// A view being tested.
-pub type View<'a, Message> = Simulator<'a, Message, Theme, Renderer>;
+use loan::Loan;
+pub use view::View;
 
 /// The height of the strip that only some systems have along the top, for tests
 /// that click at a place below it.
@@ -26,12 +29,27 @@ pub const TITLE_BAR: f32 = if HAS_TITLE_BAR { theme::TITLE_BAR } else { 0.0 };
 /// Lay out `element` in a window of this size, with the app's fonts and
 /// icons.
 pub fn view<'a, Message: 'a>(element: Element<'a, Message>, size: (f32, f32)) -> View<'a, Message> {
-    let settings = Settings {
-        fonts: font::FILES.map(Into::into).into(),
-        font: font::BODY,
-        ..Settings::default()
-    };
-    Simulator::with_size(settings, size, element)
+    load_fonts();
+    View::new(element, size.into(), font::BODY)
+}
+
+/// The same with the font that iced has by itself, for the parts that get no
+/// font from the app.
+#[cfg(test)]
+pub(crate) fn plain<'a, Message: 'a>(
+    element: impl Into<Element<'a, Message>>,
+    size: (f32, f32),
+) -> View<'a, Message> {
+    View::new(element.into(), size.into(), Font::DEFAULT)
+}
+
+/// Load the app's fonts and icons, unless they are there. All renderers share
+/// them.
+fn load_fonts() {
+    let mut system = font_system().write().expect("the fonts are not poisoned");
+    for file in font::FILES {
+        system.load_font(file.into());
+    }
 }
 
 /// The theme that tests draw with where it does not matter.
@@ -204,7 +222,7 @@ pub fn drag<'a, Message: 'a, const N: usize>(
 /// One window through several states of the app, as when it runs: what widgets
 /// remember goes on from each view to the next.
 pub struct Frames {
-    renderer: Renderer,
+    renderer: Loan,
     cache: Cache,
     size: Size,
 }
@@ -212,9 +230,8 @@ pub struct Frames {
 impl Frames {
     /// Start with an empty window of this size.
     pub fn new(size: (f32, f32)) -> Self {
-        let renderer = Renderer::new(renderer::Settings::default(), None);
         Self {
-            renderer: executor::block_on(renderer).expect("a renderer without a window"),
+            renderer: Loan::new(Font::DEFAULT),
             cache: Cache::default(),
             size: size.into(),
         }
@@ -588,7 +605,7 @@ pub fn interaction<'a, Message: 'a>(
 /// A view that had some time to change, with its renderer.
 struct Stage<'a, Message> {
     interface: UserInterface<'a, Message, Theme, Renderer>,
-    renderer: Renderer,
+    renderer: Loan,
     cursor: mouse::Cursor,
     state: State,
 }
@@ -605,6 +622,7 @@ impl<'a, Message: 'a> Stage<'a, Message> {
             cursor,
             ..
         } = &mut self;
+        let renderer = renderer.draw();
         let physical = Size::new(
             (size.0 * scale).round() as u32,
             (size.1 * scale).round() as u32,
@@ -654,15 +672,8 @@ impl<'a, Message: 'a> Stage<'a, Message> {
         time: Duration,
         cache: Cache,
     ) -> Self {
-        // Fonts are shared by all renderers once a simulator has loaded them.
-        drop(view::<()>(crate::layout::space().boxed(), (1.0, 1.0)));
-        let settings = renderer::Settings {
-            font: font::BODY,
-            ..renderer::Settings::default()
-        };
-        let mut renderer =
-            executor::block_on(<Renderer as renderer::Headless>::new(settings, None))
-                .expect("there is a renderer");
+        load_fonts();
+        let mut renderer = Loan::new(font::BODY);
         let mut interface = UserInterface::build(element, Size::from(size), cache, &mut renderer);
         let position = pointer.map(Point::from);
         let cursor = position.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available);

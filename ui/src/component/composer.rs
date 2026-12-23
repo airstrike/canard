@@ -210,11 +210,12 @@ mod tests {
     use iced::keyboard::key::{Code, Named, Physical};
     use iced::keyboard::{self, Key, Location};
     use iced::{Event, Point};
-    use iced_test::Simulator;
     use iced_test::core::clipboard;
-    use iced_test::simulator::{self, simulator};
+    use iced_test::simulator;
 
-    type View<'a> = Simulator<'a, Message, crate::Theme, crate::Renderer>;
+    type View<'a> = crate::testing::View<'a, Message>;
+
+    const WINDOW: (f32, f32) = (1024.0, 768.0);
 
     #[derive(Debug, Clone)]
     enum Message {
@@ -240,12 +241,7 @@ mod tests {
             .into()
     }
 
-    fn press(
-        ui: &mut Simulator<'_, Message, crate::Theme, crate::Renderer>,
-        key: Key,
-        code: Code,
-        modifiers: Modifiers,
-    ) {
+    fn press(ui: &mut View<'_>, key: Key, code: Code, modifiers: Modifiers) {
         press_or_hold(ui, key, code, modifiers, false);
     }
 
@@ -264,8 +260,8 @@ mod tests {
         ]);
     }
 
-    fn focused(content: &Content) -> Simulator<'_, Message, crate::Theme, crate::Renderer> {
-        let mut ui = simulator(view(content));
+    fn focused(content: &Content) -> View<'_> {
+        let mut ui = crate::testing::plain(view(content), WINDOW);
         ui.point_at(Point::new(40.0, 20.0));
         ui.simulate(simulator::click());
         ui.drain().for_each(drop);
@@ -382,7 +378,7 @@ mod tests {
     #[test]
     fn nothing_is_pasted_without_the_focus() {
         let content = Content::new();
-        let mut ui = simulator(view(&content));
+        let mut ui = crate::testing::plain(view(&content), WINDOW);
         crate::testing::paste(&mut ui);
         assert_eq!(ui.into_messages().count(), 0);
     }
@@ -393,7 +389,7 @@ mod tests {
             let content = Content::with_text(&vec!["line"; lines].join("\n"));
             let below =
                 crate::component::column![view(&content), crate::component::text::body("below")];
-            let mut ui = simulator(Element::from(below));
+            let mut ui = crate::testing::plain(below, WINDOW);
             ui.find("below").unwrap().bounds().y
         };
         assert!(height(5) > height(1));

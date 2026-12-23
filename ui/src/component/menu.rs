@@ -412,9 +412,8 @@ mod tests {
     use super::*;
     use crate::component::button;
     use iced::keyboard::key::Named;
-    use iced_test::{Simulator, simulator};
 
-    fn boats<'a>() -> Simulator<'a, &'static str, Theme, crate::Renderer> {
+    fn boats<'a>() -> crate::testing::View<'a, &'static str> {
         let menu = menu(
             |is_open| button::secondary(if is_open { "Close" } else { "Boats" }),
             vec![
@@ -425,7 +424,7 @@ mod tests {
                 vec![item(icon::x, "Sink", "sink").danger()],
             ],
         );
-        simulator(menu)
+        crate::testing::plain(menu, (1024.0, 768.0))
     }
 
     #[test]

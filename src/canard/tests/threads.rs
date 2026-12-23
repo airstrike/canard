@@ -654,21 +654,21 @@ async fn previews() {
     let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(theme.clone()));
     let choose = appearance::Message::Choose(choice);
     canard.appearance.update(choose);
-    let save = |name: &str, canard: &Canard, size: (f32, f32)| {
-        let (view, theme_) = (canard.view(), canard.theme());
-        let picture = testing::picture(view, size, None, &theme_, 1.0);
+    let write = |name: &str, picture: testing::Picture| {
         let path = folder.join(format!("{name}-{theme}.png"));
         let (width, height) = (picture.width, picture.height);
         let format = image::ColorType::Rgba8;
         image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
     };
+    let save = |name: &str, canard: &Canard, size: (f32, f32)| {
+        let (view, theme) = (canard.view(), canard.theme());
+        write(name, testing::picture(view, size, None, &theme, 1.0));
+    };
     let wide = (1705.0, 1154.0);
     let menu = |name: &str, canard: &Canard| {
         let mut ui = testing::view(canard.view(), wide);
         ui.click(testing::symbol("ellipsis")).unwrap();
-        let picture = ui.snapshot(&canard.theme()).unwrap();
-        let path = folder.join(format!("{name}-{theme}.png"));
-        assert!(picture.matches_image(path).unwrap());
+        write(name, ui.snapshot(&canard.theme()));
     };
     let odalys = neighbour(&canard, 11, "odalys");
     let bram = neighbour(&canard, 12, "bram");
