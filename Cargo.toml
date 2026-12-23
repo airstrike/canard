@@ -1,0 +1,118 @@
+[package]
+name = "canard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository = "https://github.com/airstrike/canard"
+
+[features]
+# OpenSSL inside the program, for the Linux packages: distributions differ in
+# which one they have.
+vendored-openssl = ["reqwest/native-tls-vendored"]
+
+[dependencies]
+canard-model.workspace = true
+canard-client.workspace = true
+ui.workspace = true
+base64.workspace = true
+serde.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+directories.workspace = true
+tokio.workspace = true
+open.workspace = true
+jiff.workspace = true
+reqwest.workspace = true
+regex = "1"
+image = { version = "0.25", features = ["gif", "jpeg", "png", "webp"] }
+emojis = "0.9.1"
+unicode-normalization = "0.1"
+sipper.workspace = true
+# icedcn has it too.
+sha2 = "0.10"
+# Replaces the app with a new version. `vpk`, which packs the releases, has to
+# have the same version: scripts/release-macos.sh compares them.
+# Its ureq stays at 3.5 in Cargo.lock, as 3.6 has to build AWS-LC. Canard asks
+# for updates with reqwest, and never uses it.
+velopack = { version = "=1.2.161", features = ["public-utils"] }
+
+# What shows notifications. All of these are in the tree of iced as well.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSDockTile", "NSMenu", "NSMenuItem", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSString"] }
+objc2-user-notifications = "0.3"
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+zbus = "5"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "UI_Notifications",
+    "Win32_Foundation",
+    "Win32_System_Registry",
+] }
+
+# Puts the icon and the version in the program.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+canard-client = { workspace = true, features = ["testing"] }
+fake = { path = "fake" }
+ui = { workspace = true, features = ["testing"] }
+
+[workspace]
+resolver = "3"
+members = ["client", "fake", "model", "ui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+canard-model = { path = "model" }
+canard-client = { path = "client" }
+ui = { path = "ui" }
+
+base64 = "0.22"
+directories = "5"
+getrandom = "0.3"
+jiff = "0.2"
+open = "5"
+reqwest = { version = "0.12", features = ["json", "multipart"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sipper = "0.2"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# icedcn and Canard share one iced and one cosmic-text, both from these forks.
+[patch.crates-io]
+iced = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_core = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_debug = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_futures = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_graphics = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_program = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_renderer = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_runtime = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_selector = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_vello_cpu = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_wgpu = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_widget = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+iced_winit = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+cosmic-text = { git = "https://github.com/airstrike/cosmic-text", branch = "dev" }
+
+# cryoglyph names hecrj/cosmic-text directly.
+[patch."https://github.com/hecrj/cosmic-text.git"]
+cosmic-text = { git = "https://github.com/airstrike/cosmic-text", branch = "dev" }

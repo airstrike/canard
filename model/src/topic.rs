@@ -1,0 +1,104 @@
+//! Topics, and how much a person hears of them.
+
+use serde::{Deserialize, Serialize};
+
+/// A topic within a Zulip stream.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Topic {
+    /// The topic name.
+    pub name: String,
+    /// The message ID of the most recent message in this topic.
+    #[serde(default)]
+    pub max_id: i64,
+}
+
+/// How much a person wants to hear of a topic, whatever they chose for its
+/// channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Visibility {
+    /// As much as of its channel.
+    #[default]
+    Inherit,
+    Muted,
+    /// Heard of in a muted channel.
+    Unmuted,
+    Followed,
+}
+
+impl Visibility {
+    /// Read a `visibility_policy` as Zulip numbers them. One that is not
+    /// known here changes nothing.
+    pub fn from_policy(policy: i64) -> Self {
+        match policy {
+            1 => Self::Muted,
+            2 => Self::Unmuted,
+            3 => Self::Followed,
+            _ => Self::Inherit,
+        }
+    }
+
+    /// The number that Zulip has for it.
+    pub fn policy(self) -> i64 {
+        match self {
+            Self::Inherit => 0,
+            Self::Muted => 1,
+            Self::Unmuted => 2,
+            Self::Followed => 3,
+        }
+    }
+
+    /// Whether a topic is muted, in a channel that is or is not.
+    pub fn is_muted(self, is_channel_muted: bool) -> bool {
+        match self {
+            Self::Inherit => is_channel_muted,
+            Self::Muted => true,
+            Self::Unmuted | Self::Followed => false,
+        }
+    }
+
+    /// What mutes a topic, or lets it be heard of, in a channel that is or is
+    /// not muted.
+    pub fn muting(is_muted: bool, is_channel_muted: bool) -> Self {
+        match (is_muted, is_channel_muted) {
+            (true, false) => Self::Muted,
+            (false, true) => Self::Unmuted,
+            _ => Self::Inherit,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_serialization() {
+        let topic = Topic {
+            name: "design discussion".into(),
+            max_id: 99999,
+        };
+        let json = serde_json::to_string(&topic).unwrap();
+        let deserialized: Topic = serde_json::from_str(&json).unwrap();
+        assert_eq!(topic.name, deserialized.name);
+        assert_eq!(topic.max_id, deserialized.max_id);
+    }
+
+    #[test]
+    fn deserialize_with_missing_optional_fields() {
+        let json = r#"{"name": "some topic"}"#;
+        let topic: Topic = serde_json::from_str(json).unwrap();
+        assert_eq!(topic.name, "some topic");
+        assert_eq!(topic.max_id, 0);
+    }
+
+    #[test]
+    fn a_topic_is_muted_and_heard_of_again_whatever_its_channel_is() {
+        for is_channel_muted in [false, true] {
+            for is_muted in [false, true] {
+                let chosen = Visibility::muting(is_muted, is_channel_muted);
+                assert_eq!(chosen.is_muted(is_channel_muted), is_muted);
+                assert_eq!(Visibility::from_policy(chosen.policy()), chosen);
+            }
+        }
+    }
+}

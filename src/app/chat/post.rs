@@ -1,0 +1,274 @@
+//! One message of the conversation, with what can be done to it.
+
+use canard_model::message;
+use ui::component::anchor::Reach;
+use ui::component::message::{Failure, Stage};
+use ui::component::{self, avatar, context, embed, reply, text};
+use ui::content::markdown;
+use ui::interaction::sensor;
+use ui::{Element, Theme, Widget, icon};
+
+use super::composer::Reply;
+use super::open::Open;
+use super::outbox::{Outgoing, Progress};
+use super::place::Pane;
+use super::{content, reactions, time};
+use crate::app;
+use crate::app::context::{Part, Target};
+use crate::app::gallery::{self, Gallery};
+use crate::app::name;
+use crate::org;
+
+/// What happens on a message.
+#[derive(Debug, Clone)]
+pub enum Message {
+    /// A link in the message was pressed.
+    Link(markdown::Uri),
+    /// Answer the message.
+    Reply(Reply),
+    /// The portrait of this person came into view.
+    Seen(i64),
+    Reactions(reactions::Message),
+    Pictures(gallery::Message),
+    /// Open a menu.
+    Context(Target),
+    /// Someone was pressed, which reaches this far from the pointer.
+    Profile {
+        id: i64,
+        reach: Reach,
+    },
+    /// Remove the previews from a message. Someone who `is_sure` is not asked.
+    Strip {
+        id: i64,
+        is_sure: bool,
+    },
+    /// Send a message again that failed.
+    Retry(u64),
+    /// Put a message that failed back into the composer.
+    Edit(u64),
+    /// Drop a message that failed.
+    Discard(u64),
+}
+
+/// What decides how the messages are drawn, besides what they say.
+#[derive(Clone, Copy)]
+pub struct Look<'a> {
+    pub theme: &'a Theme,
+    pub names: name::Style,
+    /// The time now.
+    pub now: i64,
+    /// Whether there are several organizations, so that a direct conversation
+    /// says which one it is in.
+    pub several: bool,
+    /// Whether linked sites are visited for a preview.
+    pub previews: bool,
+}
+
+/// A message, and what is known around it.
+pub struct Post<'a> {
+    pub message: &'a message::Message,
+    /// The conversation it is in.
+    pub pane: Pane,
+    /// Its parsed content, once there is any.
+    pub content: Option<&'a content::Content>,
+    /// How far it got, while it is not in the conversation yet.
+    pub outgoing: Option<&'a Outgoing>,
+    /// Whether something else is being written there.
+    pub is_writing: bool,
+    pub gallery: &'a Gallery,
+    /// What it is in.
+    pub open: Open<'a>,
+    /// Whether it goes on under the heading of the message before it.
+    pub continues: bool,
+    /// Whether someone was just led to it.
+    pub is_marked: bool,
+    pub reactions: &'a reactions::State,
+}
+
+impl<'a> Post<'a> {
+    /// Draw the message.
+    pub fn view(self, org: &'a org::Org, look: Look<'_>) -> Element<'a, Message> {
+        let Self {
+            message,
+            pane,
+            open,
+            continues,
+            is_marked,
+            reactions,
+            outgoing,
+            is_writing,
+            ..
+        } = self;
+        let sender = org.person(message.sender_id);
+        let name = sender.map_or(&message.sender_full_name, |user| &user.full_name);
+        let quoted = content::Reply::parse(&message.content, &org.emoji.catalog.standard);
+
+        // The whole text is dimmer on its way.
+        let is_dim = outgoing.is_some_and(|it| matches!(it.progress, Progress::Sending));
+        let body = match self.content {
+            Some(parsed) => parsed.view(org, look.theme, is_dim, Message::Link),
+            None => text::body(&message.content).into(),
+        };
+        let post = if continues && quoted.is_none() {
+            component::message::post(body)
+        } else {
+            let portrait = avatar(message.sender_id, name)
+                .picture(app::avatar::picture(&org.avatar_cache, message.sender_id));
+            let portrait = requested(message.sender_id, portrait.into());
+            let author = component::message::author(
+                name,
+                portrait,
+                time::moment(message.timestamp, look.now),
+            )
+            .tone(look.names.tone(message.sender_id, sender))
+            .app(sender.is_some_and(|sender| sender.is_bot))
+            .on_press(|reach| Message::Profile {
+                id: message.sender_id,
+                reach,
+            })
+            .on_menu(Message::Context(Target::Person(message.sender_id)));
+            component::message::post(body).author(author)
+        };
+        let post = match quoted {
+            Some(reply) => post.reply(quote(reply, org, look.names)),
+            None => post,
+        };
+        let is_mention = org
+            .self_user
+            .as_ref()
+            .is_some_and(|user| content::mentions(&message.content, user.id, &user.full_name));
+        let pictures = self
+            .content
+            .and_then(|parsed| self.gallery.view(&parsed.pictures))
+            .map(|pictures| pictures.map(Message::Pictures).boxed());
+        let post = post.mention(is_mention).pictures(pictures);
+        if let Some(outgoing) = outgoing {
+            let id = outgoing.id;
+            let stage = match &outgoing.progress {
+                Progress::Arrived(_) => Stage::Arrived,
+                Progress::Sending => Stage::Sending {
+                    is_late: outgoing.is_late(look.now),
+                },
+                Progress::Failed(reason) => Stage::Failed(Failure {
+                    reason: reason.into(),
+                    on_retry: Some(Message::Retry(id)),
+                    on_edit: (!is_writing).then_some(Message::Edit(id)),
+                    on_discard: Message::Discard(id),
+                }),
+            };
+            let menu = Message::Context(Target::Outgoing { id, pane });
+            return context::target(post.stage(stage), menu).into();
+        }
+        let post = match reactions.picker(message.id, pane, &org.emoji, Message::Reactions) {
+            Some(picker) => {
+                post.picker(picker, Message::Reactions(reactions::Message::ClosePicker))
+            }
+            None => post,
+        };
+        let own = org.self_user.as_ref().map(|user| user.id);
+        let actions = reactions.quick(message, own, &org.emoji, Message::Reactions);
+        let actions = if open.is_read_only().is_some() {
+            actions
+        } else {
+            actions.action(
+                icon::reply(),
+                "Reply",
+                Message::Reply(Reply {
+                    message_id: message.id,
+                    sender: name.clone(),
+                    content: message.content.clone(),
+                }),
+            )
+        };
+        let previews = self.content.map(|parsed| {
+            self.gallery
+                .view_links(message.id, &parsed.links, look.previews)
+        });
+        let can_go = !open.is_archived() && app::context::can_edit(org, message, look.now);
+        let links = links(previews.unwrap_or_default(), message.id, can_go);
+        let post = post.found(is_marked).links(links);
+        if open.is_archived() {
+            let post = post.reactions(reactions::counts(message, own, &org.emoji));
+            return with_menu(post.into(), message, pane);
+        }
+        let chips = reactions::chips(message, own, &org.emoji).into_iter();
+        let post = post
+            .reactions(
+                chips
+                    .map(|chip| chip.map(Message::Reactions).boxed())
+                    .collect(),
+            )
+            .actions(actions);
+        with_menu(post.into(), message, pane)
+    }
+}
+
+/// The previews of a message, which its author can remove while the message
+/// `can_go` on without them.
+fn links(previews: gallery::Previews<'_>, id: i64, can_go: bool) -> Option<Element<'_, Message>> {
+    let can_go = can_go && previews.can_go;
+    let is_empty = previews.embeds.is_empty() && previews.scout.is_none();
+    let scout = previews.scout.map(|it| it.map(Message::Pictures).boxed());
+    let shown = previews.embeds.into_iter().map(|preview| {
+        let preview = preview.map(Message::Pictures).boxed();
+        if !can_go {
+            return preview;
+        }
+        embed::with_remove(preview, move |is_sure| Message::Strip { id, is_sure })
+    });
+    (!is_empty).then(|| embed::list(shown.collect(), scout))
+}
+
+/// Give a message its menu, and one to each link, picture and reaction in it.
+fn with_menu<'a>(
+    post: Element<'a, Message>,
+    message: &'a message::Message,
+    pane: Pane,
+) -> Element<'a, Message> {
+    let open = move |part| {
+        let id = message.id;
+        Message::Context(Target::Post { id, pane, part })
+    };
+    context::target(post, open(Part::Whole))
+        .over(move |pressed| {
+            let part = match pressed {
+                Message::Link(address) => Part::Link(address),
+                Message::Pictures(
+                    gallery::Message::Open(path) | gallery::Message::Browse(path),
+                ) => Part::Picture(path),
+                Message::Pictures(gallery::Message::Visit(url)) => Part::Link(url),
+                Message::Reactions(
+                    reactions::Message::Add { emoji, .. }
+                    | reactions::Message::Remove { emoji, .. },
+                ) => {
+                    let mut known = message.reactions.iter();
+                    let is_there = known.any(|it| it.emoji().is_same(&emoji));
+                    return is_there.then(|| open(Part::Reaction(emoji)));
+                }
+                _ => return None,
+            };
+            Some(open(part))
+        })
+        .selected(move |words| open(Part::Selection(words)))
+        .into()
+}
+
+/// Ask for the avatar of this person when `portrait` scrolls into view.
+fn requested<'a>(user_id: i64, portrait: Element<'a, Message>) -> Element<'a, Message> {
+    sensor(portrait)
+        .key(user_id)
+        .on_show(move |_| Message::Seen(user_id))
+        .boxed()
+}
+
+fn quote<'a>(reply: content::Reply, org: &'a org::Org, names: name::Style) -> reply::Quote<'a> {
+    let user = org.users.iter().find(|user| user.full_name == reply.sender);
+    let quote = reply::quote(reply.sender, reply.preview);
+    match user {
+        Some(user) => {
+            let picture = app::avatar::picture(&org.avatar_cache, user.id);
+            quote.person(user.id, names.tone(user.id, Some(user)), picture)
+        }
+        None => quote,
+    }
+}

@@ -1,0 +1,107 @@
+name: Release
+
+# A tag `v*` makes a draft of a release with the packages for Linux and Windows.
+# Add the three files of `scripts/release-macos.sh` for macOS to it (.zip, .nupkg
+# and releases.*.json), then publish it by hand. The app looks for new versions
+# in the latest release, so each release needs them, and before it is published.
+# Started by hand, this only makes the packages, as artifacts of the run.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+# No job uses a cache: what other runs leave behind has no place in a release.
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with the version in Cargo.toml
+        if: github.event_name == 'push'
+        run: |
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml has version $version"
+            exit 1
+          fi
+
+  linux:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # The packages need the glibc of this image (2.35) or a newer one.
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          apt-get -q update
+          DEBIAN_FRONTEND=noninteractive apt-get -q install -y --no-install-recommends \
+            ca-certificates curl gcc libc6-dev make perl pkg-config python3 squashfs-tools
+      - run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "${CARGO_HOME:-$HOME/.cargo}/bin" >>"$GITHUB_PATH"
+      - run: rustup toolchain install --profile minimal
+      - run: scripts/package-linux.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}
+          path: target/release/dist/Canard-*
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install --profile minimal
+      - run: scripts/package-windows.sh
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x86_64
+          path: target/x86_64-pc-windows-msvc/release/dist/Canard-*.zip
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push'
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd packages
+          sha256sum Canard-* | tee SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Canard ${GITHUB_REF_NAME#v}" --notes "" \
+            Canard-* SHA256SUMS.txt

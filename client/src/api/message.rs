@@ -1,0 +1,447 @@
+//! Reading, writing and changing messages.
+
+mod own;
+
+pub use own::{Own, is_unnamed};
+
+use canard_model::message;
+use canard_model::people::People;
+
+use serde::Deserialize;
+
+use crate::zulip;
+use crate::{error, preview, response};
+
+/// Some of the messages that a narrow keeps, oldest first.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Page {
+    #[serde(default)]
+    pub messages: Vec<message::Message>,
+    /// Whether there are none before these.
+    #[serde(default, rename = "found_oldest")]
+    pub has_oldest: bool,
+    /// Whether there are none after these.
+    #[serde(default, rename = "found_newest")]
+    pub has_newest: bool,
+}
+
+/// Which messages are asked for.
+#[derive(Debug, Clone, Copy)]
+pub struct Range<'a> {
+    /// A JSON-encoded array of narrow operators, such as
+    /// `[{"operator": "stream", "operand": 123}]`.
+    pub narrow: &'a str,
+    pub anchor: Anchor,
+    /// How many are asked for before the anchor.
+    pub before: u32,
+    /// How many are asked for after the anchor.
+    pub after: u32,
+}
+
+impl<'a> Range<'a> {
+    /// The newest messages of a narrow, up to `count`.
+    pub fn newest(narrow: &'a str, count: u32) -> Self {
+        Self {
+            narrow,
+            anchor: Anchor::Newest,
+            before: count,
+            after: 0,
+        }
+    }
+
+    /// The oldest messages of a narrow, up to `count`.
+    pub fn oldest(narrow: &'a str, count: u32) -> Self {
+        Self {
+            narrow,
+            anchor: Anchor::Oldest,
+            before: 0,
+            after: count,
+        }
+    }
+}
+
+/// Where the messages are around. The message at that place comes along.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Anchor {
+    Newest,
+    Oldest,
+    /// The message with this id, or where it would be.
+    Message(i64),
+}
+
+impl Anchor {
+    fn to_wire(self) -> String {
+        match self {
+            Self::Newest => "newest".to_owned(),
+            Self::Oldest => "oldest".to_owned(),
+            Self::Message(id) => id.to_string(),
+        }
+    }
+}
+
+/// Fetch messages using a narrow filter.
+pub async fn get(client: &zulip::Client, range: Range<'_>) -> error::Result<Page> {
+    response::read(request(client, range)).await
+}
+
+fn request(client: &zulip::Client, range: Range<'_>) -> reqwest::RequestBuilder {
+    client.get("/api/v1/messages").query(&[
+        ("narrow", range.narrow),
+        ("anchor", &range.anchor.to_wire()),
+        ("num_before", &range.before.to_string()),
+        ("num_after", &range.after.to_string()),
+        ("apply_markdown", "false"),
+        ("allow_empty_topic_name", "true"),
+    ])
+}
+
+/// The narrow that keeps the messages of a channel.
+pub fn channel_narrow(stream_id: i64) -> String {
+    serde_json::json!([{"operator": "stream", "operand": stream_id}]).to_string()
+}
+
+/// The narrow that keeps one topic of a stream, written as this server knows
+/// it. The name of the topic is empty for the general chat.
+pub fn topic_narrow(client: &zulip::Client, stream_id: i64, topic: &str) -> String {
+    serde_json::json!([
+        {"operator": "stream", "operand": stream_id},
+        {"operator": "topic", "operand": client.topic(topic)},
+    ])
+    .to_string()
+}
+
+/// The narrow that keeps a direct conversation, written as this server knows
+/// it.
+pub fn direct_narrow(client: &zulip::Client, people: &People) -> String {
+    /// The first feature level that calls direct messages by this name.
+    const DIRECT: u64 = 177;
+
+    let operator = if client.has(DIRECT) { "dm" } else { "pm-with" };
+    serde_json::json!([{"operator": operator, "operand": people}]).to_string()
+}
+
+/// What this server calls a direct message where it asks for a type.
+pub(crate) fn direct_type(client: &zulip::Client) -> &'static str {
+    /// The first feature level that knows the newer one.
+    const DIRECT: u64 = 174;
+
+    if client.has(DIRECT) {
+        "direct"
+    } else {
+        "private"
+    }
+}
+
+/// The first messages of a topic, up to `count`.
+pub async fn start_of_topic(
+    client: &zulip::Client,
+    stream_id: i64,
+    topic: &str,
+    count: u32,
+) -> error::Result<Page> {
+    let narrow = topic_narrow(client, stream_id, topic);
+    get(client, Range::oldest(&narrow, count)).await
+}
+
+/// The first message of a topic, or `None` when it has none.
+pub async fn first_of_topic(
+    client: &zulip::Client,
+    stream_id: i64,
+    topic: &str,
+) -> error::Result<Option<message::Message>> {
+    let page = start_of_topic(client, stream_id, topic, 1).await?;
+    Ok(page.messages.into_iter().next())
+}
+
+/// Messages by their ids, as they are now. The ones that are gone are left
+/// out.
+pub async fn by_ids(client: &zulip::Client, ids: &[i64]) -> error::Result<Vec<message::Message>> {
+    those(client, ids, "false").await
+}
+
+/// The first feature level that takes a list of messages.
+const LISTS: u64 = 300;
+
+/// When messages were sent, by their ids. An older server is asked for each
+/// message on its own, so that only hears of the first few.
+pub async fn times(client: &zulip::Client, ids: &[i64]) -> error::Result<Vec<(i64, i64)>> {
+    let most = if client.has(LISTS) { 300 } else { 20 };
+    let ids = &ids[..ids.len().min(most)];
+    let messages = by_ids(client, ids).await?.into_iter();
+    Ok(messages.map(|it| (it.id, it.timestamp)).collect())
+}
+
+/// What the server shows of the links in each of these messages. The ones it
+/// does not answer about are left out.
+pub async fn previews(
+    client: &zulip::Client,
+    ids: &[i64],
+) -> error::Result<Vec<(i64, Vec<preview::Preview>)>> {
+    let rendered = those(client, ids, "true").await?;
+    let read = |message: message::Message| {
+        let previews = preview::parse(client.base_url(), &message.content);
+        (message.id, previews)
+    };
+    Ok(rendered.into_iter().map(read).collect())
+}
+
+/// The messages with these ids, with HTML if `is_rendered` is `true`.
+async fn those(
+    client: &zulip::Client,
+    ids: &[i64],
+    is_rendered: &str,
+) -> error::Result<Vec<message::Message>> {
+    #[derive(Deserialize)]
+    struct Content {
+        message: message::Message,
+    }
+
+    if client.has(LISTS) {
+        let request = client.get("/api/v1/messages").query(&[
+            ("message_ids", &*serde_json::json!(ids).to_string()),
+            ("apply_markdown", is_rendered),
+            ("allow_empty_topic_name", "true"),
+        ]);
+        return Ok(response::read::<Page>(request).await?.messages);
+    }
+    let mut messages = Vec::new();
+    for id in ids {
+        let request = client
+            .get(&format!("/api/v1/messages/{id}"))
+            .query(&[("apply_markdown", is_rendered)]);
+        match response::read::<Content>(request).await {
+            Ok(content) => messages.push(content.message),
+            // It may be gone, which says nothing about the others.
+            Err(error::Error::Api { .. }) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(messages)
+}
+
+/// The newest message of a topic, or `None` when it has none.
+pub async fn newest_of_topic(
+    client: &zulip::Client,
+    stream_id: i64,
+    topic: &str,
+) -> error::Result<Option<message::Message>> {
+    let narrow = topic_narrow(client, stream_id, topic);
+    let page = get(client, Range::newest(&narrow, 1)).await?;
+    Ok(page.messages.into_iter().last())
+}
+
+/// Whether a topic has messages up to the one with this id.
+pub async fn has_before(
+    client: &zulip::Client,
+    stream_id: i64,
+    topic: &str,
+    id: i64,
+) -> error::Result<bool> {
+    let narrow = topic_narrow(client, stream_id, topic);
+    let range = Range {
+        narrow: &narrow,
+        anchor: Anchor::Message(id),
+        before: 1,
+        after: 0,
+    };
+    let messages = get(client, range).await?.messages;
+    // The server does not tell upper case from lower case in the name.
+    Ok(messages.iter().any(|it| it.id <= id && it.topic == topic))
+}
+
+/// The newest messages that one person sent, anywhere, up to `count`.
+pub async fn sent_by(
+    client: &zulip::Client,
+    user_id: i64,
+    count: u32,
+) -> error::Result<Vec<message::Message>> {
+    let narrow = serde_json::json!([{"operator": "sender", "operand": user_id}]).to_string();
+    Ok(get(client, Range::newest(&narrow, count)).await?.messages)
+}
+
+/// Everything sent since a Unix timestamp, oldest first. On a very busy
+/// server only the newest few thousand messages.
+pub async fn since(client: &zulip::Client, timestamp: i64) -> error::Result<Vec<message::Message>> {
+    const PAGE: u32 = 1000;
+    const MAX_PAGES: usize = 5;
+
+    let mut messages: Vec<message::Message> = Vec::new();
+    for _ in 0..MAX_PAGES {
+        let anchor = messages
+            .first()
+            .map_or(Anchor::Newest, |oldest| Anchor::Message(oldest.id));
+        let range = Range {
+            anchor,
+            ..Range::newest("[]", PAGE)
+        };
+        let mut page = get(client, range).await?.messages;
+        // The anchor itself comes along.
+        page.retain(|message| messages.first().is_none_or(|oldest| message.id < oldest.id));
+        let is_last = page.len() < PAGE as usize
+            || page
+                .first()
+                .is_none_or(|oldest| oldest.timestamp < timestamp);
+        page.append(&mut messages);
+        messages = page;
+        if is_last {
+            break;
+        }
+    }
+    messages.retain(|message| message.timestamp >= timestamp);
+    Ok(messages)
+}
+
+/// Send a message to a stream with a topic. The name of the topic is empty for
+/// the general chat.
+///
+/// Returns the ID of the newly created message.
+pub async fn send(
+    client: &zulip::Client,
+    stream_id: i64,
+    topic: &str,
+    content: &str,
+) -> error::Result<i64> {
+    let form = [
+        ("type", "stream"),
+        ("to", &stream_id.to_string()),
+        ("topic", client.topic(topic)),
+        ("content", content),
+    ];
+    post(client, &form).await
+}
+
+/// Send a direct message to everyone in a conversation.
+///
+/// Returns the ID of the newly created message.
+pub async fn send_direct(
+    client: &zulip::Client,
+    people: &People,
+    content: &str,
+) -> error::Result<i64> {
+    let form = [
+        ("type", direct_type(client)),
+        ("to", &serde_json::json!(people).to_string()),
+        ("content", content),
+    ];
+    post(client, &form).await
+}
+
+async fn post(client: &zulip::Client, form: &[(&str, &str)]) -> error::Result<i64> {
+    #[derive(Deserialize)]
+    struct Content {
+        id: i64,
+    }
+
+    let request = client.post("/api/v1/messages").form(form);
+    let content: Content = response::read(request).await?;
+    Ok(content.id)
+}
+
+/// The newest message by the signed-in person, or `None` if there is none.
+pub async fn newest_own(client: &zulip::Client) -> error::Result<Option<i64>> {
+    let narrow = own_narrow(client);
+    let page = get(client, Range::newest(&narrow, 1)).await?;
+    Ok(page.messages.last().map(|message| message.id))
+}
+
+/// The messages by the signed-in person that say this and are newer
+/// than the message `after`, wherever they are. They tell whether a message
+/// arrived when the answer to sending it was lost.
+pub async fn find_own(
+    client: &zulip::Client,
+    content: &str,
+    after: i64,
+) -> error::Result<Vec<Own>> {
+    const COUNT: u32 = 100;
+
+    #[derive(Deserialize)]
+    struct Content {
+        messages: Vec<own::Raw>,
+        #[serde(default, rename = "found_newest")]
+        has_newest: bool,
+    }
+
+    let narrow = own_narrow(client);
+    let mut found = Vec::new();
+    let mut last = after;
+    loop {
+        let range = Range {
+            narrow: &narrow,
+            anchor: Anchor::Message(last),
+            before: 0,
+            after: COUNT,
+        };
+        let page: Content = response::read(request(client, range)).await?;
+        let mut newer = page.messages;
+        newer.retain(|it| it.id > last);
+        let newest = newer.iter().map(|it| it.id).max();
+        let same = newer.into_iter();
+        let same = same.filter(|it| it.content.trim() == content.trim());
+        found.extend(same.filter_map(own::Raw::read));
+        match newest {
+            Some(newest) if !page.has_newest => last = newest,
+            _ => return Ok(found),
+        }
+    }
+}
+
+fn own_narrow(client: &zulip::Client) -> String {
+    serde_json::json!([{"operator": "sender", "operand": client.email()}]).to_string()
+}
+
+/// Change the words of a message.
+pub async fn edit(client: &zulip::Client, id: i64, content: &str) -> error::Result<()> {
+    let request = client
+        .patch(&format!("/api/v1/messages/{id}"))
+        .form(&[("content", content)]);
+    response::done(request).await
+}
+
+/// Give a topic another name, by way of one of its messages.
+pub async fn rename_topic(client: &zulip::Client, id: i64, name: &str) -> error::Result<()> {
+    let request = client.patch(&format!("/api/v1/messages/{id}")).form(&[
+        ("topic", client.topic(name)),
+        ("propagate_mode", "change_all"),
+        ("send_notification_to_old_thread", "false"),
+        ("send_notification_to_new_thread", "false"),
+    ]);
+    response::done(request).await
+}
+
+/// Delete a message for everyone.
+pub async fn delete(client: &zulip::Client, id: i64) -> error::Result<()> {
+    let request = client.delete(&format!("/api/v1/messages/{id}"));
+    response::done(request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_topic_with_quotes_and_backslashes_stays_one_operand() {
+        let topic = r#"say "hi" \o/"#;
+        let client = zulip::Client::new("http://127.0.0.1:1", "a@b.example", "none");
+        let narrow = topic_narrow(&client, 3, topic);
+        let narrow: serde_json::Value = serde_json::from_str(&narrow).unwrap();
+        assert_eq!(narrow[0]["operand"], 3);
+        assert_eq!(narrow[1]["operand"], topic);
+    }
+
+    #[test]
+    fn direct_messages_have_the_name_that_the_server_knows() {
+        let client = zulip::Client::new("http://127.0.0.1:1", "a@b.example", "none");
+        for (level, kind, operator) in [
+            (173, "private", "pm-with"),
+            (174, "direct", "pm-with"),
+            (177, "direct", "dm"),
+        ] {
+            client.set_feature_level(level);
+            assert_eq!(direct_type(&client), kind);
+            let narrow = direct_narrow(&client, &People::new([7, 2]));
+            let narrow: serde_json::Value = serde_json::from_str(&narrow).unwrap();
+            assert_eq!(narrow[0]["operator"], operator);
+            assert_eq!(narrow[0]["operand"], serde_json::json!([2, 7]));
+        }
+    }
+}

@@ -1,0 +1,201 @@
+//! Choosing people from a list.
+
+use std::borrow::Cow;
+
+use iced::widget::Id;
+
+use super::{
+    Avatar, Tone, View, button, column, container, entry, glyph, menu, modal, notice, row,
+    scroll_area, text,
+};
+use crate::interaction::sensor;
+use crate::runtime::Task;
+use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
+
+/// The name of the field.
+const FIELD: &str = "find people";
+/// The height of the list.
+const LIST: f32 = 264.0;
+/// The height of a person in it.
+const ROW: f32 = 44.0;
+
+/// Someone to choose.
+pub struct Choice<'a, Message> {
+    pub portrait: Avatar<'a>,
+    pub name: &'a str,
+    /// What sets them apart from others with that name.
+    pub detail: Option<Cow<'a, str>>,
+    pub is_chosen: bool,
+    /// Chooses them, or takes them out again.
+    pub on_toggle: Message,
+    /// Published when they come into view, if that is of interest.
+    pub on_show: Option<Message>,
+}
+
+/// Someone who was chosen.
+pub struct Chosen<'a, Message> {
+    pub name: &'a str,
+    /// What sets them apart from others with that name.
+    pub detail: Option<String>,
+    /// Takes them out again.
+    pub on_remove: Message,
+}
+
+/// The people to choose from, and what goes with them.
+pub struct Picker<'a, Message> {
+    pub title: &'a str,
+    /// How many more can be chosen, or so.
+    pub words: Cow<'a, str>,
+    /// What is typed to find someone.
+    pub query: &'a str,
+    pub on_query: fn(String) -> Message,
+    /// Published with Enter in the field.
+    pub on_enter: Message,
+    pub chosen: Vec<Chosen<'a, Message>>,
+    pub choices: Vec<Choice<'a, Message>>,
+    /// Why it does not go on, if that is so.
+    pub wrong: Option<Cow<'a, str>>,
+    pub action: &'a str,
+    /// Goes on, once someone was chosen.
+    pub on_done: Option<Message>,
+    pub on_cancel: Message,
+}
+
+/// Move the focus to the field.
+pub fn focus<Message: Send + 'static>() -> Task<Message> {
+    iced::widget::operation::focus(Id::new(FIELD))
+}
+
+impl<'a, Message: Clone + 'static> Picker<'a, Message> {
+    fn element(self) -> Element<'a, Message> {
+        let title = column![
+            text::title(self.title),
+            text::body(self.words).style(Tone::Muted)
+        ]
+        .spacing(4);
+        let field = entry::field("Type the name of a person")
+            .id(FIELD)
+            .value(self.query)
+            .on_input(self.on_query)
+            .on_submit(self.on_enter)
+            .width(Fill)
+            .text_size(theme::TEXT_BODY)
+            .padding([10, 12]);
+        let chosen = (!self.chosen.is_empty()).then(|| {
+            let chips = self.chosen.into_iter().map(|chosen| {
+                let name = text::label(chosen.name).style(Tone::Inherit);
+                let detail = chosen.detail.map(|words| text::caption(words).into());
+                let cross = glyph(icon::x()).size(12.0).tone(Tone::Inherit);
+                let label = [View::from(name)].into_iter().chain(detail);
+                let label = row(label.chain([cross.into()]));
+                let chip = button::chip(label.spacing(6).align_y(Center));
+                let chip = chip.style(theme::button::secondary);
+                View::from(chip.on_press(chosen.on_remove))
+            });
+            View::from(row(chips).spacing(6).wrap())
+        });
+        let choices: View<'a, Message> = if self.choices.is_empty() {
+            layout::center_x(text::small("No one found"))
+                .padding(padding::vertical(24))
+                .into()
+        } else {
+            let rows = self.choices.into_iter().map(|it| View::from(it.element()));
+            // The bar of the list has its own place beside the rows.
+            let rows = column(rows).width(Fill).padding(padding::right(10));
+            scroll_area(rows).width(Fill).height(Fill).into()
+        };
+        let list = container(choices).width(Fill).height(LIST);
+        let actions = modal::ways_out(vec![
+            button::cancel("Cancel").on_press(self.on_cancel).into(),
+            button::primary(self.action)
+                .disabled(self.on_done.is_none())
+                .on_press_maybe(self.on_done)
+                .into(),
+        ]);
+        let wrong = self.wrong.map(|words| notice::error(words).into());
+        let parts = [
+            Some(title.into()),
+            Some(field.into()),
+            chosen,
+            Some(list.into()),
+            wrong,
+        ];
+        let parts = parts.into_iter().flatten().chain([actions.into()]);
+        column(parts).spacing(12).width(Fill).into()
+    }
+}
+
+super::element!(Picker);
+
+impl<'a, Message: Clone + 'static> Choice<'a, Message> {
+    fn element(self) -> Element<'a, Message> {
+        let name = text::snug(text::name(self.name).style(Tone::Title));
+        let detail = self.detail.map(|words| text::caption(words).into());
+        let words = row([View::from(name)].into_iter().chain(detail))
+            .spacing(theme::MARGIN)
+            .align_y(Center)
+            .width(Fill);
+        let content = row![
+            self.portrait.size(theme::AVATAR_ROW).on_card(),
+            words,
+            menu::check(self.is_chosen)
+        ]
+        .spacing(12)
+        .align_y(Center)
+        .width(Fill);
+        let row = button::row(content)
+            .height(ROW)
+            .style(theme::button::quiet)
+            .on_press(self.on_toggle);
+        match self.on_show {
+            Some(on_show) => sensor(Element::from(row))
+                .on_show(move |_| on_show.clone())
+                .boxed(),
+            None => row.into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::component::avatar;
+    use iced_test::simulator;
+
+    #[test]
+    fn someone_is_chosen_and_taken_out_again() {
+        let picker = |is_ready: bool| Picker {
+            title: "New Message",
+            words: "Pick someone.".into(),
+            query: "",
+            on_query: |_| "query",
+            on_enter: "enter",
+            chosen: vec![Chosen {
+                name: "Imke",
+                detail: Some("imke@harbor.example".into()),
+                on_remove: "out",
+            }],
+            choices: vec![Choice {
+                portrait: avatar(7, "Ada"),
+                name: "Ada Lovelace",
+                detail: None,
+                is_chosen: false,
+                on_toggle: "in",
+                on_show: None,
+            }],
+            wrong: None,
+            action: "Create DM",
+            on_done: is_ready.then_some("done"),
+            on_cancel: "cancel",
+        };
+        let mut ui = simulator(Element::from(picker(true)));
+        for words in ["Ada Lovelace", "Imke", "Create DM"] {
+            ui.click(words).unwrap();
+        }
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert_eq!(messages, ["in", "out", "done"]);
+        let mut ui = simulator(Element::from(picker(false)));
+        ui.click("Create DM").unwrap();
+        assert_eq!(ui.into_messages().count(), 0);
+    }
+}

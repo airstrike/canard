@@ -1,0 +1,326 @@
+//! What is unread, and how it is read, against a server.
+
+use std::path::PathBuf;
+
+use canard_client::api;
+use canard_client::event_queue::{Event, Signal, unread};
+
+use super::harbor::{harbor, hear, look, settle, signed_in, visit};
+use super::*;
+use crate::app::context;
+
+const GENERAL: i64 = 2;
+const DESIGN: i64 = 3;
+const ENGINEERING: i64 = 4;
+const HELP: i64 = 6;
+const PROJECTS: i64 = 20;
+const ME: &str = "@**Wren Halloway**";
+
+/// The places in these tests are those of the open organization.
+fn tally(canard: &Canard, place: &chat::Place) -> (bool, usize) {
+    let tally = canard.orgs[0].tally(place);
+    (tally.is_unread, tally.mentions)
+}
+
+fn channel(canard: &Canard, id: i64) -> (bool, usize) {
+    tally(canard, &chat::Place::channel(id))
+}
+
+/// Whether the server has the newest message of a topic as read.
+async fn is_read(canard: &Canard, stream_id: i64, topic: &str) -> bool {
+    let client = &canard.orgs[0].client;
+    let newest = api::message::newest_of_topic(client, stream_id, topic).await;
+    let newest = newest.unwrap().unwrap();
+    newest.flags.iter().any(|flag| flag == "read")
+}
+
+/// Have someone else write, and hear of it.
+async fn arrive(canard: &mut Canard, id: i64, stream_id: i64, topic: &str, words: &str) {
+    let mut message = fixture::message(id, 9, topic, canard.now, words);
+    message.stream_id = Some(stream_id);
+    if words.contains(ME) {
+        message.flags = vec!["mentioned".into()];
+    }
+    hear(canard, Signal::Dispatch(Event::Message(message))).await;
+}
+
+/// An id that the server does not have.
+const LATER: i64 = 1_000_000;
+
+#[tokio::test]
+async fn a_channel_is_read_once_someone_looks_at_its_end() {
+    let (_server, mut canard) = harbor().await;
+    assert_eq!(channel(&canard, GENERAL), (true, 1));
+    // The window is not in front.
+    visit(&mut canard, GENERAL).await;
+    look(&mut canard, WINDOW).await;
+    assert_eq!(channel(&canard, GENERAL), (true, 1));
+    assert!(!is_read(&canard, GENERAL, "").await);
+
+    settle(&mut canard, Message::Focused(true)).await;
+    assert_eq!(channel(&canard, GENERAL), (false, 0));
+    assert!(is_read(&canard, GENERAL, "").await);
+    // The others are as they were, and the line stays.
+    assert_eq!(channel(&canard, ENGINEERING), (true, 1));
+    assert!(shows(&canard, "NEW"));
+
+    // Settings cover what arrives.
+    let open = settings::Message::Open;
+    settle(&mut canard, app(app::Message::Settings(open))).await;
+    arrive(&mut canard, LATER, GENERAL, "", "ahoy").await;
+    look(&mut canard, WINDOW).await;
+    assert_eq!(channel(&canard, GENERAL), (true, 0));
+}
+
+#[tokio::test]
+async fn the_posts_of_a_forum_are_read_one_by_one() {
+    const POST: &str = "Gauge reads 4 cm high after the battery swap, only at spring tide";
+
+    let (_server, mut canard) = harbor().await;
+    settle(&mut canard, Message::Focused(true)).await;
+    visit(&mut canard, HELP).await;
+    look(&mut canard, WINDOW).await;
+    let post = chat::Place::topic(HELP, POST);
+    assert!(tally(&canard, &post).0);
+    let open = forum::Message::Open(POST.into());
+    settle(&mut canard, app(app::Message::Forum(open))).await;
+    look(&mut canard, WINDOW).await;
+    assert!(!tally(&canard, &post).0);
+    assert!(is_read(&canard, HELP, POST).await);
+}
+
+#[tokio::test]
+async fn a_message_marked_as_unread_stays_so_until_one_comes_back() {
+    let (_server, mut canard) = harbor().await;
+    settle(&mut canard, Message::Focused(true)).await;
+    visit(&mut canard, GENERAL).await;
+    look(&mut canard, WINDOW).await;
+    assert_eq!(channel(&canard, GENERAL), (false, 0));
+
+    let client = canard.orgs[0].client.clone();
+    let newest = api::message::newest_of_topic(&client, GENERAL, "").await;
+    let id = newest.unwrap().unwrap().id;
+    api::flag::unread_from(&client, GENERAL, "", id)
+        .await
+        .unwrap();
+    let again = unread::Message {
+        id,
+        place: unread::Place::Topic {
+            stream_id: GENERAL,
+            topic: String::new(),
+        },
+        is_mention: true,
+    };
+    let change = unread::Change::Unread(vec![again]);
+    hear(&mut canard, Signal::Dispatch(Event::Unread(change))).await;
+    look(&mut canard, WINDOW).await;
+    settle(&mut canard, Message::Focused(false)).await;
+    settle(&mut canard, Message::Focused(true)).await;
+    assert_eq!(channel(&canard, GENERAL), (true, 1));
+    assert!(!is_read(&canard, GENERAL, "").await);
+
+    visit(&mut canard, DESIGN).await;
+    visit(&mut canard, GENERAL).await;
+    look(&mut canard, WINDOW).await;
+    assert_eq!(channel(&canard, GENERAL), (false, 0));
+    assert!(is_read(&canard, GENERAL, "").await);
+}
+
+#[tokio::test]
+async fn new_messages_out_of_view_have_a_way_there() {
+    let (_server, mut canard) = harbor().await;
+    visit(&mut canard, GENERAL).await;
+    look(&mut canard, WINDOW).await;
+    // More than fits.
+    let first = canard.orgs[0].unread.first(&chat::Place::channel(GENERAL));
+    for number in 0..60 {
+        arrive(&mut canard, LATER + number, GENERAL, "", "ahoy").await;
+    }
+    look(&mut canard, WINDOW).await;
+    let app = canard.orgs[0].app.as_ref().unwrap();
+    let line = app.chat.reading.line(chat::Pane::Main).unwrap();
+    assert_eq!(Some(line.id), first);
+    let words = testing::words(&mut testing::view(canard.view(), WINDOW));
+    // It was in view before they came.
+    assert!(!words.iter().any(|it| it.contains("new messages since")));
+
+    visit(&mut canard, DESIGN).await;
+    visit(&mut canard, GENERAL).await;
+    look(&mut canard, WINDOW).await;
+    let words = testing::words(&mut testing::view(canard.view(), WINDOW));
+    let told = format!("{} new messages since", line.count);
+    assert!(words.iter().any(|it| it.starts_with(&told)), "{words:?}");
+    press(&mut canard, "Mark as Read");
+    assert_eq!(channel(&canard, GENERAL), (false, 0));
+    assert!(!shows(&canard, "Mark as Read"));
+}
+
+#[tokio::test]
+async fn new_messages_that_are_not_loaded_can_be_gone_to() {
+    let (server, client) = fixture::server().await;
+    let ines = Client::new(
+        client.base_url(),
+        "ines@tidepool.test",
+        "fa4e0000000000000000000000000009",
+    );
+    for number in 0..70 {
+        let words = format!("wave {number}");
+        let sent = api::message::send(&ines, GENERAL, "waves", &words).await;
+        sent.unwrap();
+    }
+    let mut canard = signed_in(&client).await;
+    settle(&mut canard, Message::Focused(true)).await;
+    let open = stream::Message::SelectTopic {
+        stream_id: GENERAL,
+        topic: "waves".into(),
+    };
+    settle(&mut canard, app(app::Message::Stream(open))).await;
+    look(&mut canard, WINDOW).await;
+    assert!(shows(&canard, "70 new messages") && !shows(&canard, "NEW"));
+    let jump = canard.update(chat(chat::Message::JumpToNew));
+    for message in testing::finish(jump).await {
+        let _ = canard.update(message);
+    }
+    look(&mut canard, WINDOW).await;
+    assert!(shows(&canard, "NEW") && shows(&canard, "wave 0"));
+    assert!(!shows(&canard, "70 new messages"));
+    drop(server);
+}
+
+#[tokio::test]
+async fn what_was_read_is_told_again_after_a_failure() {
+    let (server, mut canard) = harbor().await;
+    visit(&mut canard, GENERAL).await;
+    look(&mut canard, WINDOW).await;
+    server.set("changes", "once").unwrap();
+    settle(&mut canard, Message::Focused(true)).await;
+    assert_eq!(channel(&canard, GENERAL), (false, 0));
+    assert!(is_read(&canard, GENERAL, "").await);
+}
+
+#[tokio::test]
+async fn everything_is_marked_as_read_after_a_question() {
+    let (_server, mut canard) = harbor().await;
+    choose(&mut canard, "Mark All as Read");
+    let question = "Are you sure you want to mark everything as read? \
+                    That includes your direct messages.";
+    assert!(shows(&canard, question));
+    assert!(canard.orgs[0].total().is_unread);
+    press(&mut canard, "Cancel");
+    assert!(!shows(&canard, question));
+
+    choose(&mut canard, "Mark All as Read");
+    let confirm = context::dialog::Message::Confirm;
+    let confirm = context::Message::Dialog(confirm);
+    settle(&mut canard, app(app::Message::Context(confirm))).await;
+    assert!(!shows(&canard, question));
+    assert!(is_read(&canard, ENGINEERING, "Forecast API").await);
+    // The answer says nothing of what was read. An event does.
+    let read = Signal::Dispatch(Event::Unread(unread::Change::AllRead));
+    hear(&mut canard, read).await;
+    assert_eq!(canard.orgs[0].total(), org::unread::Tally::default());
+}
+
+#[test]
+fn a_collapsed_group_shows_what_is_unread_in_it() {
+    let mut org = fixture::org();
+    org.folders = vec![Folder {
+        id: 1,
+        name: "Harbor office".into(),
+        order: 1,
+        is_archived: false,
+    }];
+    for stream in &mut org.streams[2..4] {
+        stream.folder_id = Some(1);
+    }
+    let mut canard = canard(vec![org]);
+    canard.orgs[0].collapse_groups();
+    assert!(!shows(&canard, "general") && !shows(&canard, "night crew"));
+    let mut message = fixture::message(500, 2, "", fixture::NOW, "ahoy");
+    message.stream_id = Some(3);
+    let _ = canard.orgs[0].handle_event(Event::Message(message));
+    assert!(shows(&canard, "general") && !shows(&canard, "night crew"));
+}
+
+/// Draw what is unread.
+#[tokio::test]
+#[ignore = "draws pictures"]
+async fn previews() {
+    let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
+    let theme = std::env::var("THEME").unwrap_or_else(|_| "dark".into());
+    let (_server, mut canard) = harbor().await;
+    let mut other = fixture::org();
+    other.id = org::Id(1);
+    other.info.name = "Quarry Lane".into();
+    let mut message = fixture::message(500, 2, "", fixture::NOW, "ahoy");
+    message.flags = vec!["mentioned".into()];
+    let _ = other.handle_event(Event::Message(message));
+    let mut third = fixture::org();
+    third.id = org::Id(2);
+    third.info.name = "Mill Quay".into();
+    let message = fixture::message(500, 2, "", fixture::NOW, "ahoy");
+    let _ = third.handle_event(Event::Message(message));
+    canard.orgs.extend([other, third]);
+    let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(theme.clone()));
+    canard
+        .appearance
+        .update(appearance::Message::Choose(choice));
+    let draw = |name: &str, canard: &Canard, size, pointer| {
+        for scale in [1_u8, 2] {
+            let (view, look) = (canard.view(), canard.theme());
+            let picture = testing::picture(view, size, pointer, &look, f32::from(scale));
+            let path = folder.join(format!("{name}-{theme}@{scale}x.png"));
+            let (width, height) = (picture.width, picture.height);
+            let format = image::ColorType::Rgba8;
+            image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
+        }
+    };
+    let save = |name: &str, canard: &Canard, size| draw(name, canard, size, None);
+    let size = (1280.0, 900.0);
+    let low = (1280.0, 520.0);
+    visit(&mut canard, GENERAL).await;
+    look(&mut canard, size).await;
+    save("line", &canard, size);
+    visit(&mut canard, HELP).await;
+    look(&mut canard, size).await;
+    save("forum", &canard, size);
+    for (id, words) in [(LATER - 2, "Lovely."), (LATER - 1, ME)] {
+        arrive(&mut canard, id, PROJECTS, "Bay in four seasons", words).await;
+    }
+    visit(&mut canard, PROJECTS).await;
+    look(&mut canard, size).await;
+    save("gallery", &canard, size);
+    for number in 0..12 {
+        arrive(&mut canard, LATER + number, GENERAL, "", "Tide is turning.").await;
+    }
+    visit(&mut canard, GENERAL).await;
+    look(&mut canard, low).await;
+    save("bar", &canard, low);
+    draw("bar-hover", &canard, low, Some((640.0, 96.0)));
+    draw("read-hover", &canard, low, Some((960.0, 96.0)));
+    let _ = canard.update(chat(chat::Message::Strayed(true)));
+    save("pill", &canard, low);
+    save("pill-narrow", &canard, (720.0, 520.0));
+    choose(&mut canard, "Mark All as Read");
+    save("ask", &canard, low);
+}
+
+#[tokio::test]
+async fn a_muted_organization_has_counts_and_no_other_marks() {
+    let (_server, mut canard) = harbor().await;
+    let everyone = canard.orgs[0].personal();
+    assert_eq!(channel(&canard, GENERAL), (true, 1));
+    canard.orgs[0].hearing.local.is_muted = true;
+    assert_eq!(channel(&canard, GENERAL), (false, 1));
+    assert!(!canard.orgs[0].total().is_unread);
+    assert_eq!(canard.orgs[0].personal(), everyone);
+
+    arrive(&mut canard, LATER, DESIGN, "colors", ME).await;
+    assert_eq!(canard.orgs[0].personal(), everyone + 1);
+    // Everyone is mentioned here, which is no more than what was muted.
+    let mut message = fixture::message(LATER + 1, 9, "colors", canard.now, "@**all**");
+    message.stream_id = Some(DESIGN);
+    message.flags = vec!["stream_wildcard_mentioned".into()];
+    hear(&mut canard, Signal::Dispatch(Event::Message(message))).await;
+    assert_eq!(canard.orgs[0].personal(), everyone + 1);
+}

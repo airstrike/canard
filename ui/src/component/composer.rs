@@ -1,0 +1,432 @@
+//! The box a message is written in.
+
+use std::borrow::Cow;
+
+use iced::advanced::text::parser::PlainText;
+use iced::keyboard::Modifiers;
+use iced::widget::text::LineHeight;
+use iced::widget::{Id, text_editor};
+use iced::{Event, edit};
+
+pub use text_editor::{Action, Binding, Content, KeyPress};
+
+use super::listener::{Reception, is_held_enter, listener};
+use super::{Destination, View, column, container, divider, notice, reply, row};
+use crate::runtime::Task;
+use crate::{Element, Fill, Shrink, Theme, Widget, font, padding, theme};
+
+type Keys<'a, Message> = Box<dyn Fn(KeyPress) -> Option<Binding<Message>> + 'a>;
+
+/// An editor that grows with its text, up to a limit, in a box that also
+/// holds what will be sent along with the text.
+pub struct Composer<'a, Message> {
+    name: &'static str,
+    content: &'a Content,
+    placeholder: Cow<'a, str>,
+    on_action: Option<Box<dyn Fn(Action) -> Message + 'a>>,
+    keys: Option<Keys<'a, Message>>,
+    on_paste: Option<Message>,
+    reply: Option<reply::Draft<'a, Message>>,
+    destination: Option<Destination<'a, Message>>,
+    attachments: Vec<Element<'a, Message>>,
+    error: Option<&'a str>,
+}
+
+/// Edit `content`. The `name` tells composers apart that are open at once.
+pub fn composer<'a, Message>(name: &'static str, content: &'a Content) -> Composer<'a, Message> {
+    Composer {
+        name,
+        content,
+        placeholder: Cow::Borrowed(""),
+        on_action: None,
+        keys: None,
+        on_paste: None,
+        reply: None,
+        destination: None,
+        attachments: Vec::new(),
+        error: None,
+    }
+}
+
+/// Move the focus to the text of the composer with this name.
+pub fn focus<Message: Send + 'static>(name: &'static str) -> Task<Message> {
+    iced::widget::operation::focus(Id::new(name))
+}
+
+/// How many lines fit before the text scrolls.
+const MAX_LINES: f32 = 10.0;
+/// Space above and below the text, so one line makes the height of the dock.
+const PADDING: f32 = (theme::DOCK - theme::LINE) / 2.0 - 1.0;
+
+/// Whether these make a letter a shortcut. macOS tells of it as if it were
+/// typed. With Alt it is a character of its own on many keyboards.
+pub(super) fn is_shortcut(modifiers: Modifiers) -> bool {
+    modifiers.command() && !modifiers.alt()
+}
+
+/// Several lines of text at the size of a message, for a box to surround.
+pub(super) fn editor<'a, Message: Clone>(
+    content: &'a Content,
+) -> text_editor::TextEditor<'a, PlainText, Message, Theme> {
+    text_editor(content)
+        .font(font::BODY)
+        .letter_spacing(theme::TRACKING)
+        .size(theme::TEXT_BODY)
+        .line_height(LineHeight::Absolute(theme::LINE.into()))
+        .style(theme::text_editor::message)
+}
+
+impl<'a, Message> Composer<'a, Message> {
+    /// Set the words shown while there is no text.
+    pub fn placeholder(mut self, placeholder: impl Into<Cow<'a, str>>) -> Self {
+        self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Set the message published with each edit, to be applied with
+    /// [`Content::perform`]. Without one the composer is disabled.
+    pub fn on_action(mut self, on_action: impl Fn(Action) -> Message + 'a) -> Self {
+        self.on_action = Some(Box::new(on_action));
+        self
+    }
+
+    /// Decide what each key does. Return [`Binding::from_key_press`] for the
+    /// usual behavior and `None` to swallow the key.
+    pub fn key_binding(mut self, keys: impl Fn(KeyPress) -> Option<Binding<Message>> + 'a) -> Self {
+        self.keys = Some(Box::new(keys));
+        self
+    }
+
+    /// Set the message published when something is pasted here, by key or from
+    /// the menu bar. Text is pasted anyway, so this is for all else.
+    pub fn on_paste(mut self, on_paste: Message) -> Self {
+        self.on_paste = Some(on_paste);
+        self
+    }
+
+    /// Say whom the text replies to.
+    pub fn reply(mut self, draft: reply::Draft<'a, Message>) -> Self {
+        self.reply = Some(draft);
+        self
+    }
+
+    /// Say where the text goes, if that is not plain from the conversation.
+    pub fn destination(mut self, destination: Option<Destination<'a, Message>>) -> Self {
+        self.destination = destination;
+        self
+    }
+
+    /// Show what will be sent along with the text.
+    pub fn attachments(mut self, attachments: Vec<Element<'a, Message>>) -> Self {
+        self.attachments = attachments;
+        self
+    }
+}
+
+impl<'a, Message> Composer<'a, Message> {
+    /// Say what went wrong with the text.
+    pub fn error(mut self, error: Option<&'a str>) -> Self {
+        self.error = error;
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'static> Composer<'a, Message> {
+    fn element(self) -> Element<'a, Message> {
+        let mut editor = editor(self.content)
+            .id(self.name)
+            .placeholder(self.placeholder)
+            .padding(padding::vertical(PADDING).horizontal(16))
+            .height(Shrink.max(MAX_LINES * theme::LINE + 2.0 * PADDING));
+        if let Some(on_action) = self.on_action {
+            editor = editor.on_action(on_action);
+        }
+        let keys = self
+            .keys
+            .unwrap_or_else(|| Box::new(Binding::from_key_press));
+        let on_paste = self.on_paste.clone();
+        let editor = editor.key_binding(move |key_press| {
+            let modifiers = key_press.modifiers;
+            match keys(key_press) {
+                Some(Binding::Insert(_)) if is_shortcut(modifiers) => None,
+                Some(Binding::Paste) => Some(match &on_paste {
+                    Some(on_paste) => {
+                        Binding::Sequence(vec![Binding::Custom(on_paste.clone()), Binding::Paste])
+                    }
+                    None => Binding::Paste,
+                }),
+                other => other,
+            }
+        });
+        // The menu bar of macOS has the key for pasting, and sends an event
+        // in its place that the editor asks nobody about.
+        let on_paste = self.on_paste;
+        let editor = listener(editor.boxed(), move |event, reception| {
+            let is_paste = matches!(event, Event::Edit(edit::Command::Paste));
+            on_paste
+                .clone()
+                .filter(|_| is_paste && reception == Reception::Taken)
+        });
+        // One press of Enter is one message.
+        let editor = editor.skip(is_held_enter);
+
+        let mut parts: Vec<View<'a, Message>> = Vec::new();
+        if let Some(draft) = self.reply {
+            parts.extend([draft.into(), divider::card().into()]);
+        }
+        if let Some(error) = self.error {
+            let error =
+                container(notice::error(error)).padding(padding::vertical(8).horizontal(16));
+            parts.extend([error.into(), divider::card().into()]);
+        }
+        if let Some(destination) = self.destination {
+            parts.extend([destination.into(), divider::card().into()]);
+        }
+        if !self.attachments.is_empty() {
+            let attachments = row(self.attachments).spacing(12).wrap();
+            parts.extend([
+                container(attachments).padding(16).into(),
+                divider::card().into(),
+            ]);
+        }
+        parts.push(editor.boxed().into());
+        // The outline takes a pixel on each side.
+        let card = container(column(parts).width(Fill))
+            .padding(1)
+            .width(Fill)
+            .style(theme::container::card);
+        container(card)
+            .padding(padding::all(theme::MARGIN).top(0))
+            .width(Fill)
+            .into()
+    }
+}
+
+super::element!(Composer);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::keyboard::key::{Code, Named, Physical};
+    use iced::keyboard::{self, Key, Location};
+    use iced::{Event, Point};
+    use iced_test::Simulator;
+    use iced_test::core::clipboard;
+    use iced_test::simulator::{self, simulator};
+
+    type View<'a> = Simulator<'a, Message, crate::Theme, crate::Renderer>;
+
+    #[derive(Debug, Clone)]
+    enum Message {
+        Edit(Action),
+        Submit,
+        PasteImage,
+    }
+
+    fn view(content: &Content) -> Element<'_, Message> {
+        composer("message", content)
+            .placeholder("Message #general")
+            .on_action(Message::Edit)
+            .key_binding(|key_press| {
+                let modifiers = key_press.modifiers;
+                match Binding::from_key_press(key_press) {
+                    Some(Binding::Enter) if !modifiers.shift() => {
+                        Some(Binding::Custom(Message::Submit))
+                    }
+                    other => other,
+                }
+            })
+            .on_paste(Message::PasteImage)
+            .into()
+    }
+
+    fn press(
+        ui: &mut Simulator<'_, Message, crate::Theme, crate::Renderer>,
+        key: Key,
+        code: Code,
+        modifiers: Modifiers,
+    ) {
+        press_or_hold(ui, key, code, modifiers, false);
+    }
+
+    fn press_or_hold(ui: &mut View<'_>, key: Key, code: Code, modifiers: Modifiers, repeat: bool) {
+        ui.simulate([
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)),
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: key.clone(),
+                modified_key: key,
+                physical_key: Physical::Code(code),
+                location: Location::Standard,
+                modifiers,
+                repeat,
+                text: None,
+            }),
+        ]);
+    }
+
+    fn focused(content: &Content) -> Simulator<'_, Message, crate::Theme, crate::Renderer> {
+        let mut ui = simulator(view(content));
+        ui.point_at(Point::new(40.0, 20.0));
+        ui.simulate(simulator::click());
+        ui.drain().for_each(drop);
+        ui
+    }
+
+    #[test]
+    fn enter_submits_through_the_custom_binding() {
+        let content = Content::with_text("hello");
+        let mut ui = focused(&content);
+        press(
+            &mut ui,
+            Key::Named(Named::Enter),
+            Code::Enter,
+            Modifiers::empty(),
+        );
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(matches!(messages[..], [Message::Submit]), "{messages:?}");
+    }
+
+    #[test]
+    fn the_letter_of_a_shortcut_is_not_typed() {
+        assert!(is_shortcut(Modifiers::COMMAND));
+        assert!(!is_shortcut(Modifiers::COMMAND | Modifiers::ALT));
+        assert!(!is_shortcut(Modifiers::SHIFT));
+        let content = Content::new();
+        let mut ui = focused(&content);
+        ui.simulate([crate::testing::press(Modifiers::COMMAND, 'k')]);
+        let is_edit = |message| matches!(message, Message::Edit(action) if action.is_edit());
+        assert!(!ui.into_messages().any(is_edit));
+    }
+
+    #[test]
+    fn enter_that_is_held_submits_once() {
+        let content = Content::with_text("hello");
+        let mut ui = focused(&content);
+        for is_held in [false, true, true] {
+            let enter = Key::Named(Named::Enter);
+            press_or_hold(&mut ui, enter, Code::Enter, Modifiers::empty(), is_held);
+        }
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(matches!(messages[..], [Message::Submit]), "{messages:?}");
+
+        // Lines and letters go on as long as their keys are held.
+        let mut ui = focused(&content);
+        let enter = Key::Named(Named::Enter);
+        press_or_hold(&mut ui, enter, Code::Enter, Modifiers::SHIFT, true);
+        assert!(matches!(
+            ui.into_messages().collect::<Vec<_>>()[..],
+            [Message::Edit(Action::Edit(text_editor::Edit::Enter))]
+        ));
+    }
+
+    #[test]
+    fn shift_enter_inserts_a_line_break() {
+        let mut content = Content::with_text("hello");
+        let messages: Vec<_> = {
+            let mut ui = focused(&content);
+            press(
+                &mut ui,
+                Key::Named(Named::Enter),
+                Code::Enter,
+                Modifiers::SHIFT,
+            );
+            ui.into_messages().collect()
+        };
+        assert!(!messages.is_empty());
+        for message in messages {
+            let Message::Edit(action) = message else {
+                panic!("expected an edit, got {message:?}");
+            };
+            content.perform(action);
+        }
+        assert_eq!(content.line_count(), 2);
+    }
+
+    fn from_menu(ui: &mut View<'_>) {
+        crate::testing::paste(ui);
+    }
+
+    #[test]
+    fn paste_also_asks_for_an_image() {
+        let content = Content::new();
+        let copied = || {
+            let text = clipboard::Content::Text("words".into());
+            Event::Clipboard(clipboard::Event::Read(Ok(text.into())))
+        };
+        let pasted = |paste: fn(&mut View<'_>)| {
+            let mut ui = focused(&content);
+            paste(&mut ui);
+            ui.simulate([copied()]);
+            ui.into_messages().collect::<Vec<_>>()
+        };
+        let by_key = pasted(|ui| {
+            press(
+                ui,
+                Key::Character("v".into()),
+                Code::KeyV,
+                Modifiers::COMMAND,
+            );
+        });
+        let from_the_menu = pasted(from_menu);
+        for messages in [by_key, from_the_menu] {
+            assert!(
+                matches!(
+                    messages[..],
+                    [Message::PasteImage, Message::Edit(Action::Edit(_))]
+                ),
+                "{messages:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_is_pasted_without_the_focus() {
+        let content = Content::new();
+        let mut ui = simulator(view(&content));
+        crate::testing::paste(&mut ui);
+        assert_eq!(ui.into_messages().count(), 0);
+    }
+
+    #[test]
+    fn the_height_follows_the_text_up_to_a_limit() {
+        let height = |lines: usize| {
+            let content = Content::with_text(&vec!["line"; lines].join("\n"));
+            let below =
+                crate::component::column![view(&content), crate::component::text::body("below")];
+            let mut ui = simulator(Element::from(below));
+            ui.find("below").unwrap().bounds().y
+        };
+        assert!(height(5) > height(1));
+        assert!(height(40) > height(5));
+        assert_eq!(height(40), height(60));
+    }
+
+    #[test]
+    fn the_selection_and_the_cursor_end_where_the_letters_do() {
+        const SIZE: (f32, f32) = (1100.0, 56.0);
+
+        // Letters without the tracking would be 12 pixels wider in all.
+        let mut content = Content::with_text(&"m".repeat(80));
+        content.perform(Action::Move(text_editor::Motion::DocumentEnd));
+        let theme = crate::testing::theme();
+        // The column furthest to the right that a drawing changes.
+        let end = |before: &crate::testing::Picture, after: &crate::testing::Picture| {
+            let pixels = before.pixels.chunks(4).zip(after.pixels.chunks(4));
+            let changed = pixels.enumerate().filter(|(_, (old, new))| old != new);
+            let columns = changed.map(|(index, _)| index % before.width as usize);
+            columns.max().expect("something is drawn")
+        };
+        let resting =
+            |content: &Content| crate::testing::picture(view(content), SIZE, None, &theme, 1.0);
+        let focused = |content: &Content| {
+            crate::testing::picture_focused(view(content), SIZE, (40.0, 28.0), &theme)
+        };
+        let empty = Content::with_text(" ");
+        let letters = resting(&content);
+        let last = end(&resting(&empty), &letters);
+        let cursor = end(&letters, &focused(&content));
+        content.perform(Action::SelectAll);
+        let selection = end(&letters, &focused(&content));
+        assert!(cursor.abs_diff(last) <= 3 && selection.abs_diff(last) <= 3);
+    }
+}

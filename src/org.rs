@@ -1,0 +1,1132 @@
+//! UI-side representation of a connected Zulip organization.
+//!
+//! Composes [`canard_model::org::Org`] as identity info (url/name/icon_url)
+//! with UI-only fields (decoded icon handle, event-queue client, running `App`)
+//! plus realm-scoped state (users, self, presence, avatar cache).
+
+pub mod direct;
+pub mod emoji;
+pub mod hearing;
+pub mod kept;
+pub mod muting;
+pub mod seen;
+pub mod unread;
+
+use std::collections::HashMap;
+
+use canard_client::Client;
+use canard_client::event_queue;
+use canard_client::event_queue::rights::Rights;
+use canard_client::link::Goal;
+use canard_client::presence;
+use canard_model::folder;
+use canard_model::group;
+use canard_model::people::People;
+use canard_model::profile;
+use canard_model::status;
+use canard_model::stream;
+use canard_model::topic::Visibility;
+use canard_model::user;
+use ui::Element;
+use ui::component::anchor::Reach;
+use ui::component::{context, organization};
+use ui::content::image;
+use ui::runtime::{Task, task};
+
+use crate::app;
+use crate::app::avatar;
+use crate::app::chat::{Base, Place};
+use crate::app::relocation::{Relocation, Topic};
+use crate::app::stream::joined::Author;
+use crate::app::stream::layouts::Layouts;
+use crate::cache;
+use crate::picture;
+use crate::portrait;
+use crate::session;
+
+/// Messages emitted by an [`Org`]'s own async work.
+///
+/// The parent (`canard::Canard`) wraps this via `canard::Message::Org`. The
+/// `Org` itself is oblivious to the parent's message shape.
+#[derive(Debug, Clone)]
+pub enum Message {
+    /// There is another picture of the organization, or else the kept one
+    /// stays.
+    IconLoaded(Option<image::Handle>),
+    /// Avatar fetch task completed (handle on success, `None` on failure).
+    AvatarLoaded {
+        user_id: i64,
+        handle: Option<image::Handle>,
+    },
+    /// The server answered what was to be muted, or heard of.
+    Muted(muting::Answer),
+    /// The server answered what is to be notified of.
+    Chosen(hearing::Answer),
+    /// The server was told of what was read, or is to be.
+    Unread(unread::Message),
+    /// The server took in what was seen, or not.
+    Seen(seen::Message),
+    /// Something of the emoji was loaded.
+    Emoji(emoji::Message),
+    /// The server said when the newest direct messages were sent.
+    Dated(direct::Times),
+    /// A message from the running `App`.
+    App(app::Message),
+}
+
+/// Which organization a message is for. It stays the same while others come
+/// and go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Id(pub u64);
+
+/// A connected Zulip organization (UI-side).
+pub struct Org {
+    pub id: Id,
+    /// Identity info (url/name/icon_url). `url` is set from the account at
+    /// construction; `name` + `icon_url` are populated from the register
+    /// response on connect.
+    pub info: canard_model::org::Org,
+    /// Decoded realm icon handle (separate because decoding is async).
+    pub icon: Option<image::Handle>,
+    /// A newer icon that is on its way. Dropping this cancels it.
+    icon_load: Option<task::Handle>,
+    pub account: session::Account,
+    pub client: Client,
+    /// Keeps the event queue going for as long as the org is there.
+    pub queue: Option<task::Handle>,
+    /// `None` while the event queue is still connecting.
+    pub app: Option<app::App>,
+    /// The authenticated user. `None` until the register response arrives.
+    pub self_user: Option<user::User>,
+    /// All users in the realm. Empty until the register response arrives.
+    pub users: Vec<user::User>,
+    /// Those who left, and programs of the server itself. They are in
+    /// conversations, but not among the members.
+    pub others: Vec<user::User>,
+    /// What people are asked to say about themselves.
+    pub fields: Vec<profile::Field>,
+    /// The direct conversations.
+    pub direct: direct::State,
+    /// Streams this user is subscribed to. Empty until the register response
+    /// arrives. Kept sorted by lowercased name.
+    pub streams: Vec<stream::Stream>,
+    /// Realm-level default topics policy. `None` on older Zulip servers
+    /// (pre-FL 392) or until the register response lands. Used as the
+    /// fallback for streams whose own `topics_policy` is `Inherit` or
+    /// missing.
+    pub realm_topics_policy: Option<stream::topics::Policy>,
+    /// The folders that channels are grouped in.
+    pub folders: Vec<folder::Folder>,
+    /// What people say they are up to, by who that is.
+    pub statuses: HashMap<i64, status::Status>,
+    /// The groups that people can be mentioned by. The register response has
+    /// them.
+    pub groups: Vec<group::Group>,
+    /// What people can react with.
+    pub emoji: emoji::State,
+    /// What the person does not want to hear of.
+    pub muting: muting::State,
+    /// What they want to be notified of.
+    pub hearing: hearing::State,
+    /// What they have not read.
+    pub unread: unread::State,
+    /// What of it they saw since then, one message at a time.
+    seen: seen::State,
+    /// What they may do to messages and topics.
+    pub rights: Rights,
+    /// Presence records keyed by user id.
+    pub presence: HashMap<i64, presence::Status>,
+    /// Whether the event queue is up. The signed-in person counts as online
+    /// while it is, though the server is not told so.
+    pub is_connected: bool,
+    /// Cached avatar image states keyed by user id.
+    pub avatar_cache: HashMap<i64, avatar::State>,
+    /// Cached topic counts per stream id. Loaded from disk at startup so
+    /// the sidebar can pre-categorize streams into Channels (<=1 topic)
+    /// vs Forums (2+ topics) before the prefetch completes. Updated as
+    /// each `TopicsUpdated` instruction bubbles up from `App`.
+    pub topic_counts: HashMap<i64, usize>,
+    /// Where the person was before the restart.
+    pub visited: Option<app::chat::Spot>,
+    /// Whether the server has said which channels there are.
+    is_settled: bool,
+    /// How channels are shown, as it is on disk.
+    layouts: Layouts,
+    /// The newest message that was heard of. `None` before the first
+    /// connection.
+    pub last_heard: Option<i64>,
+}
+
+impl Org {
+    /// Start with what was kept of the account at the last start.
+    pub fn new(id: Id, account: session::Account) -> Self {
+        let client = Client::new(&account.server_url, &account.email, account.api_key.clone());
+
+        let hearing = hearing::State::load(&account);
+        let mut org = Self {
+            id,
+            info: canard_model::org::Org {
+                url: account.server_url.clone(),
+                name: String::new(),
+                icon_url: None,
+            },
+            icon: picture::load(&account.server_url),
+            icon_load: None,
+            account,
+            client,
+            queue: None,
+            app: None,
+            self_user: None,
+            users: Vec::new(),
+            others: Vec::new(),
+            fields: Vec::new(),
+            direct: direct::State::default(),
+            streams: Vec::new(),
+            realm_topics_policy: None,
+            folders: Vec::new(),
+            statuses: HashMap::new(),
+            groups: Vec::new(),
+            emoji: emoji::State::new(Vec::new()),
+            muting: muting::State::default(),
+            hearing,
+            unread: unread::State::default(),
+            seen: seen::State::default(),
+            rights: Rights::default(),
+            presence: HashMap::new(),
+            is_connected: false,
+            avatar_cache: HashMap::new(),
+            topic_counts: HashMap::new(),
+            visited: None,
+            is_settled: false,
+            layouts: Layouts::default(),
+            last_heard: None,
+        };
+        let start = kept::load(kept::UNREAD, &org.account);
+        let start = start.unwrap_or_else(|| unread::fresh::Start::due(app::chat::time::now()));
+        org.unread.fresh.restore(start);
+        // Before it connects, as the app may be closed by then.
+        org.keep_unread();
+        if let Some(cached) = cache::load(&org.account) {
+            org.recall(cached);
+        }
+        if let Some(kept) = kept::load::<Layouts>(kept::CHANNELS, &org.account) {
+            if let Some(app) = &mut org.app {
+                app.streams.layouts.clone_from(&kept);
+            }
+            org.layouts = kept;
+        }
+        // The cache had them before.
+        org.keep_layouts();
+        org
+    }
+
+    /// Go on with another key, after the person signed in again.
+    pub fn renew(&mut self, account: session::Account) {
+        self.client = Client::new(&account.server_url, &account.email, account.api_key.clone());
+        self.account = account;
+        self.is_connected = false;
+    }
+
+    /// Show what was kept at the last start, for as long as the server has not
+    /// answered. The names of topics are not kept, only how many there are.
+    fn recall(&mut self, cached: cache::Org) {
+        let mut app = app::App::restored(&self.account.server_url, cached.app);
+        take_up_unsent(&mut app, &self.account);
+        self.app = Some(app);
+        self.info = cached.info;
+        if let Some(app) = &mut self.app {
+            app.chat.me = Some(cached.self_user.id);
+        }
+        self.self_user = Some(cached.self_user);
+        self.users = cached.users;
+        self.others = cached.others;
+        self.fields = cached.fields;
+        self.direct.restore(cached.conversations);
+        self.streams = cached.streams;
+        self.topic_counts = cached.topic_counts;
+        self.realm_topics_policy = cached.realm_topics_policy;
+        self.folders = cached.folders;
+        self.emoji = emoji::State::new(cached.custom_emoji);
+    }
+
+    /// The name of the organization. Its address stands in for one that is not
+    /// known yet.
+    pub fn name(&self) -> &str {
+        if self.info.name.is_empty() {
+            let url = &self.account.server_url;
+            url.split_once("://").map_or(url.as_str(), |(_, rest)| rest)
+        } else {
+            &self.info.name
+        }
+    }
+
+    /// The channel or the direct conversation that is open.
+    pub fn base(&self) -> Option<&Base> {
+        self.app.as_ref()?.streams.selected.as_ref()
+    }
+
+    /// The name of a person, if the server told who they are.
+    pub fn name_of(&self, id: i64) -> Option<&str> {
+        self.person(id).map(|user| user.full_name.as_str())
+    }
+
+    /// Take in something of the emoji that was loaded.
+    pub fn update_emoji(&mut self, message: emoji::Message) {
+        self.emoji.update(message);
+        self.spell();
+    }
+
+    /// Have the messages read with the names that emoji have here.
+    fn spell(&mut self) {
+        if let Some(app) = &mut self.app {
+            app.chat.spell(&self.emoji.catalog.standard);
+        }
+    }
+
+    /// Go where the person was before the restart, or else to the first
+    /// channel of the sidebar. Someone who opened a place stays there, and a
+    /// direct conversation stays on top of it.
+    pub fn revisit(&mut self) -> Task<Message> {
+        let Some(app) = &mut self.app else {
+            return Task::none();
+        };
+        let find = |id: i64| self.streams.iter().find(|stream| stream.id == id);
+        let wanted = self
+            .visited
+            .clone()
+            .filter(|spot| {
+                let stream = spot.place.stream_id().and_then(find);
+                stream.is_some_and(|stream| !stream.is_archived)
+            })
+            .or_else(|| {
+                let first = app.streams.first(&self.streams, &self.folders);
+                first.map(|id| app::chat::Place::channel(id).into())
+            });
+        if let Some(open) = app.channel_spot().map(|spot| spot.place) {
+            let is_moot = if app.is_restored() && !self.is_settled {
+                wanted.as_ref().is_some_and(|spot| spot.place == open)
+            } else {
+                open.stream_id().is_none_or(|id| find(id).is_some())
+            };
+            if is_moot {
+                return Task::none();
+            }
+        }
+        match wanted {
+            Some(spot) => app.restore(spot, &self.client).map(Message::App),
+            None => {
+                app.close_channel();
+                Task::none()
+            }
+        }
+    }
+
+    /// The channel to open at the next start. While the server has not said which
+    /// channels there are, another one may be open for lack of a better one.
+    pub fn spot(&self) -> Option<app::chat::Spot> {
+        let app = self.app.as_ref()?;
+        app.channel_spot()
+            .filter(|_| self.is_settled || !app.is_restored())
+    }
+
+    /// Transition from "registered but not connected" to "app built, icons fetching".
+    ///
+    /// Populates realm-scoped state from the register response, constructs
+    /// the inner `App` for UI state, and returns a batched Task covering
+    /// realm-icon download + avatar prefetch.
+    pub fn connect(&mut self, initial: event_queue::Initial) -> Task<Message> {
+        self.info.name = initial.realm_name;
+
+        // Resolve self_user — fall back to a fabricated placeholder if the
+        // register response didn't include the authenticated user in
+        // realm_users (rare, but possible).
+        let email = self.client.email().to_string();
+        let self_user_id = initial.self_user_id;
+        let known = self.self_user.take().filter(|user| user.id == self_user_id);
+        self.self_user = Some(
+            initial
+                .realm_users
+                .iter()
+                .find(|u| u.id == self_user_id)
+                .cloned()
+                .or(known)
+                .unwrap_or_else(|| user::User {
+                    id: self_user_id,
+                    email: email.clone(),
+                    full_name: email,
+                    avatar_url: None,
+                    is_bot: false,
+                    is_active: true,
+                    ..user::User::default()
+                }),
+        );
+
+        self.users = initial.realm_users;
+        self.others = initial.others;
+        self.fields = initial.fields;
+        self.direct.rights = initial.direct;
+        self.direct.reset(initial.recent);
+        let dated = self.date_conversations();
+        self.streams = initial.subscriptions;
+        self.streams.sort_by_key(|s| s.name.to_lowercase());
+        self.realm_topics_policy = initial.realm_topics_policy;
+        self.folders = initial.folders;
+        self.groups = initial.groups;
+        self.statuses = initial.statuses;
+        let left = self.leave_foreign();
+        self.muting.reset(initial.topics);
+        self.reset_hearing(initial.settings);
+        let newest = initial.unread.iter().map(|message| message.id).max();
+        self.last_heard = self.last_heard.max(Some(newest.unwrap_or_default()));
+        let sorted = self
+            .sort_unread(initial.unread, initial.is_unread_cut)
+            .map(Message::Unread);
+        let seen = self.see_again().map(Message::Seen);
+        let told = Task::batch([self.tell_now().map(Message::Unread), seen]);
+        self.rights = initial.rights;
+        let emoji = self
+            .emoji
+            .connect(initial.emoji_names_url, initial.custom_emoji, &self.client)
+            .map(Message::Emoji);
+        self.presence = initial
+            .presences
+            .into_iter()
+            .map(|info| (info.user_id, info.status))
+            .collect();
+
+        let icon_url = initial
+            .realm_icon_url
+            .and_then(|url| self.client.resolve(&url).zip(Some(url)));
+        let icon_task = if let Some((address, url)) = icon_url {
+            self.info.icon_url = Some(url);
+            let server = self.account.server_url.clone();
+            let refresh = Task::perform(picture::refresh(server, address.into()), |result| {
+                let picture = result.inspect_err(|error| {
+                    tracing::warn!("The picture of an organization stays as it is: {error}");
+                });
+                Message::IconLoaded(picture.ok().flatten())
+            });
+            let (refresh, load) = refresh.abortable();
+            self.icon_load = Some(load.abort_on_drop());
+            refresh
+        } else {
+            Task::none()
+        };
+
+        // What failed before may work now.
+        for state in self.avatar_cache.values_mut() {
+            if matches!(state, avatar::State::Failed) {
+                *state = avatar::State::Wanted;
+            }
+        }
+        let wanted = self.request_wanted_avatars();
+
+        // Proactively load avatars for active users.
+        let active: Vec<i64> = self
+            .users
+            .iter()
+            .filter(|user| user.is_active && !user.is_bot && user.avatar_url.is_some())
+            .take(100)
+            .map(|user| user.id)
+            .collect();
+        let portraits: Vec<_> = active
+            .into_iter()
+            .map(|id| self.handle_avatar_request(id))
+            .collect();
+
+        // Ensure an App exists even if we had no cache. If a cached App is
+        // already here, keep it — its UI state (scroll, input draft) carries
+        // through a reconnect.
+        let channels = self.streams.iter().map(|stream| stream.id).collect();
+        let app = self.app.get_or_insert_with(|| {
+            let mut app = app::App::new(&self.account.server_url);
+            app.streams.layouts.clone_from(&self.layouts);
+            take_up_unsent(&mut app, &self.account);
+            app
+        });
+        app.chat.me = Some(self_user_id);
+        app.chat.reading.refresh();
+        app.typing.reset(initial.typing);
+        let resumed = app.resume(&self.client, channels).map(Message::App);
+        let revisited = self.revisit();
+        self.is_settled = true;
+        self.spell();
+
+        // Prefetch topic lists for every subscribed stream so the sidebar
+        // can categorize Channels (<=1 topic) vs Forums (2+ topics)
+        // without waiting for a user click. Skip streams whose count is
+        // already cached — they don't need a fresh fetch just to paint.
+        let stream_ids: Vec<i64> = self
+            .streams
+            .iter()
+            .map(|s| s.id)
+            .filter(|id| !self.topic_counts.contains_key(id))
+            .collect();
+        if !stream_ids.is_empty() {
+            tracing::info!(
+                "Prefetching topic lists for {} subscribed streams",
+                stream_ids.len()
+            );
+        }
+        let app = self
+            .app
+            .get_or_insert_with(|| app::App::new(&self.account.server_url));
+        let prefetched = app
+            .prefetch(self_user_id, stream_ids, &self.client)
+            .map(Message::App);
+
+        // Persist the refreshed realm snapshot so the next launch can
+        // paint the sidebar instantly. Topic counts aren't known yet; the
+        // cache will be re-saved as each prefetch task lands (see the
+        // `TopicsUpdated` instruction handler in `canard.rs`).
+        self.persist();
+
+        Task::batch(
+            [
+                left, resumed, revisited, icon_task, wanted, prefetched, emoji, told, dated, sorted,
+            ]
+            .into_iter()
+            .chain(portraits),
+        )
+    }
+
+    /// Whether something that the person wrote is on its way to the server.
+    pub fn is_sending(&self) -> bool {
+        self.app.as_ref().is_some_and(app::App::is_sending)
+    }
+
+    /// Write down what is written and not sent, for the next start.
+    pub fn keep_unsent(&self) -> std::io::Result<()> {
+        match self.app.as_ref().map(app::App::unsent) {
+            Some(unsent) if !unsent.is_empty() => {
+                kept::secure(kept::UNSENT, &self.account, &unsent)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Delete that again, as the app goes on. What was not taken up yet stays.
+    pub fn drop_unsent(&self) {
+        if self.app.is_some() {
+            kept::remove(kept::UNSENT, &self.account);
+        }
+    }
+
+    /// Open the settings, wherever the person is.
+    pub fn open_settings(&mut self) {
+        if let Some(app) = &mut self.app {
+            app.settings.open();
+        }
+    }
+
+    /// Open the page about the app.
+    pub fn open_about(&mut self) {
+        if let Some(app) = &mut self.app {
+            app.settings.open_at(app::settings::Section::About);
+        }
+    }
+
+    /// Leave muted channels out of the sidebar, or show them again.
+    pub fn hide_muted(&mut self, hides_muted: bool) {
+        if let Some(app) = &mut self.app {
+            app.streams.hides_muted = hides_muted;
+        }
+        self.persist();
+    }
+
+    /// Collapse every group of channels that has a heading to open it by.
+    pub fn collapse_groups(&mut self) {
+        let groups = app::stream::group::groups(&self.streams, &self.folders, |_| true);
+        let keys = groups.iter().filter(|group| group.title.is_some());
+        let keys = keys.map(|group| group.key);
+        if let Some(app) = &mut self.app {
+            app.streams.collapsed.extend(keys);
+        }
+        self.persist();
+    }
+
+    /// Write down how channels are shown, if that changed.
+    fn keep_layouts(&mut self) {
+        let shown = self.app.as_ref().map(|app| &app.streams.layouts);
+        if let Some(layouts) = shown.filter(|it| **it != self.layouts) {
+            kept::save(kept::CHANNELS, &self.account, layouts);
+            self.layouts.clone_from(layouts);
+        }
+    }
+
+    /// Write the current realm snapshot (identity, self_user, users,
+    /// streams, topic counts) to disk. No-op if self_user isn't set yet.
+    pub fn persist(&mut self) {
+        self.keep_layouts();
+        let Some(ref self_user) = self.self_user else {
+            return;
+        };
+        cache::save(
+            &self.account,
+            &cache::Org {
+                info: self.info.clone(),
+                self_user: self_user.clone(),
+                users: self.users.clone(),
+                others: self.others.clone(),
+                conversations: self.direct.recent(),
+                fields: self.fields.clone(),
+                streams: self.streams.clone(),
+                topic_counts: self.topic_counts.clone(),
+                realm_topics_policy: self.realm_topics_policy,
+                folders: self.folders.clone(),
+                custom_emoji: self.emoji.custom().to_vec(),
+                app: self.app.as_ref().map(app::App::saved).unwrap_or_default(),
+            },
+        );
+    }
+
+    /// Handle one Signal from this org's event queue.
+    pub fn handle_signal(&mut self, signal: event_queue::Signal) -> Task<Message> {
+        match signal {
+            event_queue::Signal::Connected(initial) => {
+                self.is_connected = true;
+                self.connect(initial)
+            }
+            event_queue::Signal::Disconnected => {
+                self.is_connected = false;
+                Task::none()
+            }
+            event_queue::Signal::Dispatch(event) => self.handle_event(event),
+            _ => Task::none(),
+        }
+    }
+
+    fn change_people(&mut self, change: event_queue::user::Change) {
+        use event_queue::user::Change;
+        match change {
+            Change::Added(added) => {
+                self.users.retain(|user| user.id != added.id);
+                self.users.push(added);
+            }
+            Change::Role { user_id, role } => {
+                let people = self.users.iter_mut().chain(&mut self.self_user);
+                for user in people.filter(|user| user.id == user_id) {
+                    user.role = role;
+                }
+            }
+            Change::Active { user_id, is_active } => {
+                let people = self.users.iter_mut().chain(&mut self.others);
+                for user in people.filter(|user| user.id == user_id) {
+                    user.is_active = is_active;
+                }
+                // Those who left are no members any longer.
+                let is_moved = |user: &mut user::User| user.id == user_id;
+                let (from, to) = if is_active {
+                    (&mut self.others, &mut self.users)
+                } else {
+                    (&mut self.users, &mut self.others)
+                };
+                to.extend(from.extract_if(.., is_moved));
+            }
+            _ => {}
+        }
+    }
+
+    fn change_folders(&mut self, change: event_queue::folder::Change) {
+        use event_queue::folder::Change;
+        match change {
+            Change::Added(added) => {
+                self.folders.retain(|folder| folder.id != added.id);
+                self.folders.push(added);
+            }
+            Change::Updated {
+                id,
+                name,
+                is_archived,
+            } => {
+                if let Some(folder) = self.folders.iter_mut().find(|folder| folder.id == id) {
+                    folder.name = name.unwrap_or_else(|| folder.name.clone());
+                    folder.is_archived = is_archived.unwrap_or(folder.is_archived);
+                }
+            }
+            Change::Reordered(order) => {
+                for (position, id) in (0..).zip(order) {
+                    if let Some(folder) = self.folders.iter_mut().find(|folder| folder.id == id) {
+                        folder.order = position;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Handle a real-time event. Realm-scoped mutations (presence, streams)
+    /// land here; everything else is forwarded to the inner `App`.
+    pub fn handle_event(&mut self, event: event_queue::Event) -> Task<Message> {
+        match event {
+            event_queue::Event::Presence(info) => {
+                self.presence.insert(info.user_id, info.status);
+            }
+            event_queue::Event::Status { user_id, change } => {
+                self.statuses.entry(user_id).or_default().update(change);
+                self.statuses.retain(|_, status| !status.is_empty());
+            }
+            event_queue::Event::Topic(preference) => {
+                let place = app::chat::Place::topic(preference.stream_id, &preference.topic);
+                self.hear_mute(&place, preference.visibility);
+            }
+            event_queue::Event::Channel {
+                stream_id,
+                change: event_queue::channel::Change::Muted(is_muted),
+            } => {
+                let value = Visibility::muting(is_muted, false);
+                self.hear_mute(&app::chat::Place::channel(stream_id), value);
+            }
+            event_queue::Event::Channel {
+                stream_id,
+                change: event_queue::channel::Change::Name(name),
+            } => {
+                if let Some(app) = &mut self.app {
+                    app.context.rename_channel(stream_id, &name);
+                }
+                for stream in self.streams.iter_mut().filter(|it| it.id == stream_id) {
+                    stream.name.clone_from(&name);
+                }
+                self.streams.sort_by_key(|s| s.name.to_lowercase());
+                self.persist();
+            }
+            event_queue::Event::Channel {
+                stream_id,
+                change: event_queue::channel::Change::AllMessages(value),
+            } => self.hear_level_of(stream_id, value),
+            event_queue::Event::Setting { name, value } => self.hear_setting(name, value),
+            event_queue::Event::Channel { stream_id, change } => {
+                if let Some(stream) = self.streams.iter_mut().find(|s| s.id == stream_id) {
+                    match change {
+                        event_queue::channel::Change::Folder(id) => stream.folder_id = id,
+                        event_queue::channel::Change::Archived(is) => stream.is_archived = is,
+                        event_queue::channel::Change::Pinned(is) => stream.is_pinned = is,
+                        event_queue::channel::Change::Closed(is) => stream.is_closed = is,
+                        event_queue::channel::Change::MentionsOfAll(value) => {
+                            stream.notifies_mentions_of_all = value;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            event_queue::Event::Unread(change) => {
+                self.seen.hear(&change);
+                self.unread.apply(change.clone());
+                self.keep_unread();
+                if let Some(app) = &mut self.app {
+                    app.chat.reading.hold(&change, &self.unread);
+                }
+            }
+            event_queue::Event::Rights(rights) => self.rights = rights,
+            event_queue::Event::Direct(rights) => self.direct.rights = rights,
+            event_queue::Event::Typing(notice) => {
+                let me = self.me();
+                if let Some(app) = &mut self.app {
+                    let heard = app.typing.hear(notice, me);
+                    return heard.map(app::Message::Typing).map(Message::App);
+                }
+            }
+            event_queue::Event::TypingPolicy(policy) => {
+                if let Some(app) = &mut self.app {
+                    app.typing.policy = policy;
+                }
+            }
+            event_queue::Event::Folder(change) => self.change_folders(change),
+            event_queue::Event::CustomEmoji(custom) => {
+                let changed = self.emoji.change(custom, &self.client);
+                self.persist();
+                return changed.map(Message::Emoji);
+            }
+            event_queue::Event::User(change) => {
+                self.change_people(change);
+                self.persist();
+                return self.request_wanted_avatars();
+            }
+            event_queue::Event::Subscription { op, subscriptions } => match op {
+                event_queue::subscription::Op::Add => {
+                    for sub in subscriptions {
+                        if !self.streams.iter().any(|s| s.id == sub.id) {
+                            self.streams.push(sub);
+                        }
+                    }
+                    self.streams.sort_by_key(|s| s.name.to_lowercase());
+                }
+                event_queue::subscription::Op::Remove => {
+                    let ids: Vec<i64> = subscriptions.iter().map(|s| s.id).collect();
+                    self.streams.retain(|s| !ids.contains(&s.id));
+                    for id in ids {
+                        self.unread.leave(id);
+                    }
+                    self.persist();
+                    return self.revisit();
+                }
+                // What else changes in a channel comes with an event of its own.
+                _ => {}
+            },
+            other => {
+                self.follow_messages(&other);
+                if let (Some(app), event_queue::Event::Message(message)) = (&mut self.app, &other) {
+                    let own = self.self_user.as_ref().map(|user| user.id);
+                    let author = if own == Some(message.sender_id) {
+                        Author::Oneself
+                    } else {
+                        Author::Other
+                    };
+                    let is_changed = app.streams.record(message, author);
+                    if is_changed && author == Author::Oneself {
+                        self.persist();
+                    }
+                }
+                if let Some(app) = &mut self.app {
+                    let changes_topics = Relocation::from_event(&other).is_some();
+                    let channels: Vec<i64> = self.streams.iter().map(|it| it.id).collect();
+                    let task = app.handle_event(other, &self.client, &channels);
+                    let task = task.map(Message::App);
+                    if changes_topics {
+                        self.persist();
+                    }
+                    return task;
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// Keep what is unread right as messages come, move and go.
+    fn follow_messages(&mut self, event: &event_queue::Event) {
+        match event {
+            event_queue::Event::Message(message) => {
+                self.last_heard = self.last_heard.max(Some(message.id));
+                let place = message
+                    .stream_id
+                    .map(|id| app::chat::Place::topic(id, &message.topic));
+                let is_muted = place.is_some_and(|place| self.is_muted(&place));
+                let is_muted = is_muted || self.hearing.local.is_muted;
+                self.unread.receive(message, self.me(), is_muted);
+                if let Some(people) = message.conversation()
+                    && self.direct.receive(people, message.id, message.timestamp)
+                {
+                    self.persist();
+                }
+            }
+            event_queue::Event::DeleteMessage { message_ids } => self.unread.forget(message_ids),
+            event => {
+                if let Some(relocation) = Relocation::from_event(event) {
+                    self.unread.relocate(&relocation);
+                }
+            }
+        }
+    }
+
+    /// Whether this conversation is open, and nothing lies over it.
+    pub fn is_open(&self, place: &event_queue::unread::Place) -> bool {
+        let Some(app) = &self.app else {
+            return false;
+        };
+        let panes = [app::chat::Pane::Main, app::chat::Pane::Beside];
+        let place = app::chat::Place::from(place.clone());
+        !app.settings.is_open()
+            && panes
+                .into_iter()
+                .filter_map(|pane| app.conversation_in(pane))
+                .any(|open| open.holds(&place))
+    }
+
+    /// Have the open channel show its own chat, all of it, or its posts. What it
+    /// has can change with its topics.
+    pub fn settle_channel(&mut self) -> Task<Message> {
+        let Some(app) = &self.app else {
+            return Task::none();
+        };
+        let open = app.streams.channel();
+        let open = open.and_then(|id| self.streams.iter().find(|stream| stream.id == id));
+        let shape = open.map(|stream| app::stream::Shape::of(&app.streams, self, stream));
+        let front = shape.map_or(app::Front::Unknown, app::Front::from);
+        let Some(app) = &mut self.app else {
+            return Task::none();
+        };
+        let settled = app.settle(&front, &self.client);
+        settled.map(Message::App)
+    }
+
+    /// Mark what the person sees as read. They only look at this organization
+    /// if they are `watching`.
+    pub fn look(&mut self, watching: bool) -> Task<Message> {
+        let Some(app) = &self.app else {
+            return Task::none();
+        };
+        let watching = watching && !app.settings.is_open();
+        let open = [app::chat::Pane::Main, app::chat::Pane::Beside]
+            .map(|pane| (pane, app.conversation_in(pane)));
+        let Some(app) = &mut self.app else {
+            return Task::none();
+        };
+        let mut read = Vec::new();
+        let mut seen = Vec::new();
+        for (pane, place) in open {
+            let shown = place
+                .as_ref()
+                .map(|it| app.chat.extent(it))
+                .unwrap_or_default();
+            let last = app
+                .chat
+                .reading
+                .follow(pane, place.clone(), shown, watching, &self.unread);
+            if matches!(place, Some(app::chat::Place::Channel(_))) {
+                // Each topic is only read as far as it was seen.
+                seen.extend(app.chat.reading.seen(pane, shown.last, watching));
+            } else {
+                read.extend(place.zip(last));
+            }
+        }
+        let mut told = vec![self.see(&seen).map(Message::Seen)];
+        for (place, last) in read {
+            told.push(self.read(&place, last).map(Message::Unread));
+        }
+        Task::batch(told)
+    }
+
+    /// What goes where a `link` leads, if that is a place of this organization
+    /// that the person can see.
+    pub fn destination(&self, link: &str) -> Option<app::Message> {
+        let has = |id: i64| self.streams.iter().any(|stream| stream.id == id);
+        let go = |place, message| match message {
+            Some(id) => app::Message::GoTo { place, id },
+            None => app::Message::Visit(place),
+        };
+        match Goal::parse(self.client.base_url(), link)? {
+            Goal::Channel(id) => has(id).then(|| go(Place::channel(id), None)),
+            Goal::Topic {
+                stream_id,
+                name,
+                message,
+            } => {
+                // Its topic can have another name by now.
+                let known = message.zip(self.app.as_ref());
+                let known = known.and_then(|(id, app)| Topic::of(app.chat.message(id)?));
+                let topic = known.unwrap_or(Topic { stream_id, name });
+                has(topic.stream_id)
+                    .then(|| go(Place::topic(topic.stream_id, &topic.name), message))
+            }
+            Goal::Direct { people, message } => {
+                let people = People::new(people.into_iter().chain([self.me()]));
+                let is_known = people.ids().iter().all(|id| self.person(*id).is_some());
+                is_known.then(|| go(Place::Direct(people), message))
+            }
+            Goal::Person(id) => {
+                self.person(id)?;
+                let reach = Reach::WORD;
+                let open = app::profile::Message::Open { id, reach };
+                Some(app::Message::Profile(open))
+            }
+            _ => None,
+        }
+    }
+
+    /// Edit the last message that the person sent to the open place, if there
+    /// is one that they may still edit at the time `now`.
+    pub fn edit_last(&mut self, pane: app::chat::Pane, now: i64) -> Task<Message> {
+        let me = self.me();
+        let Some(app) = &mut self.app else {
+            return Task::none();
+        };
+        let Some(base) = app.streams.selected.clone() else {
+            return Task::none();
+        };
+        let is_archived = |id| self.streams.iter().any(|it| it.id == id && it.is_archived);
+        if base.channel().is_some_and(is_archived) {
+            return Task::none();
+        }
+        let place = app.chat.place_in(pane, &base);
+        let own = app.chat.messages(&base).iter().rev();
+        let last = own
+            .filter(|message| place.shows(message))
+            .find(|message| message.sender_id == me);
+        let Some((id, sent)) = last.map(|it| (it.id, it.timestamp)) else {
+            return Task::none();
+        };
+        if !self.rights.edit.covers(now.saturating_sub(sent)) {
+            return Task::none();
+        }
+        let edited = app.chat.edit(id, pane, &base);
+        edited.map(app::route(pane)).map(Message::App)
+    }
+
+    /// Let others know whether the person types what goes to them.
+    pub fn follow_typing(&mut self) -> Task<Message> {
+        let to = match &self.app {
+            Some(app) if app.typing.is_due() => app.writes_to(self),
+            _ => return Task::none(),
+        };
+        let Some(app) = &mut self.app else {
+            return Task::none();
+        };
+        let told = app.typing.follow(to, &self.client);
+        told.map(app::Message::Typing).map(Message::App)
+    }
+
+    /// Handle a `chat::Instruction::RequestAvatar` bubbled up from the chat
+    /// child: look up the user's URL, insert a cache entry, spawn a fetch.
+    pub fn handle_avatar_request(&mut self, user_id: i64) -> Task<Message> {
+        // Do nothing if already cached.
+        if !matches!(
+            self.avatar_cache.get(&user_id),
+            None | Some(avatar::State::Wanted)
+        ) {
+            return Task::none();
+        }
+        let Some(user) = self.person(user_id) else {
+            self.avatar_cache.insert(user_id, avatar::State::Wanted);
+            return Task::none();
+        };
+        let url = user.avatar_url.as_deref();
+        let Some(url) = url.and_then(|url| self.client.resolve(url)) else {
+            self.avatar_cache.insert(user_id, avatar::State::Failed);
+            return Task::none();
+        };
+        self.avatar_cache.insert(user_id, avatar::State::Loading);
+        Task::perform(
+            portrait::load(self.client.clone(), url.into()),
+            move |handle| Message::AvatarLoaded { user_id, handle },
+        )
+    }
+
+    /// Ask for the avatars that were wanted before it was known whose they are.
+    fn request_wanted_avatars(&mut self) -> Task<Message> {
+        let wanted: Vec<i64> = self
+            .avatar_cache
+            .iter()
+            .filter(|(_, state)| matches!(state, avatar::State::Wanted))
+            .map(|(user_id, _)| *user_id)
+            .collect();
+        let requests = wanted.into_iter().map(|id| self.handle_avatar_request(id));
+        Task::batch(requests.collect::<Vec<_>>())
+    }
+
+    /// Record the result of an avatar fetch in the cache.
+    pub fn record_avatar(&mut self, user_id: i64, handle: Option<image::Handle>) {
+        let state = match handle {
+            Some(h) => avatar::State::Loaded(h),
+            None => avatar::State::Failed,
+        };
+        self.avatar_cache.insert(user_id, state);
+    }
+
+    /// Take another picture, if there is one.
+    pub fn set_icon(&mut self, handle: Option<image::Handle>) {
+        if handle.is_some() {
+            self.icon = handle;
+        }
+    }
+}
+
+/// The tiles of the organizations. One of them can be `active`.
+pub fn tiles<'a, Message: Clone + 'static>(
+    orgs: &'a [Org],
+    active: Option<usize>,
+    on_select: impl Fn(usize) -> Message,
+    on_menu: impl Fn(usize) -> Message,
+) -> impl Iterator<Item = Element<'a, Message>> {
+    orgs.iter().enumerate().map(move |(index, org)| {
+        let total = org.total();
+        let tile = organization::tile(org.name())
+            .picture(org.icon.as_ref())
+            .active(Some(index) == active)
+            .unread(total.is_unread)
+            .mentions(total.mentions)
+            .on_press(on_select(index));
+        context::target(tile, on_menu(index)).into()
+    })
+}
+
+/// Go on with what was written before the app started again. From then on it is
+/// only in memory, as anything that is written.
+fn take_up_unsent(app: &mut app::App, account: &session::Account) {
+    if let Some(unsent) = kept::load(kept::UNSENT, account) {
+        app.take_up(unsent);
+        kept::remove(kept::UNSENT, account);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture;
+    use event_queue::user::Change;
+
+    #[test]
+    fn a_new_role_shows_at_once_and_after_a_restart() {
+        let mut org = fixture::org();
+        let role = user::Role::Administrator;
+        let _ = org.handle_event(event_queue::Event::User(Change::Role { user_id: 1, role }));
+        assert_eq!(org.self_user.as_ref().unwrap().role, role);
+        assert_eq!(org.users[0].role, role);
+        assert_eq!(org.users[1].role, user::Role::Member);
+        let restarted = Org::new(Id(0), fixture::account());
+        assert_eq!(restarted.users[0].role, role);
+    }
+
+    #[test]
+    fn an_avatar_is_asked_for_again_once_its_person_is_known() {
+        let mut org = fixture::org();
+        let ada = org.users[0].clone();
+        let newcomer = |id| user::User {
+            id,
+            avatar_url: Some("http://127.0.0.1:1/avatar.png".into()),
+            ..ada.clone()
+        };
+        let is_loading =
+            |org: &Org, id| matches!(org.avatar_cache.get(&id), Some(avatar::State::Loading));
+        for id in [90, 91] {
+            let _ = org.handle_avatar_request(id);
+            assert!(!is_loading(&org, id));
+        }
+        // One joins, and the other is there after a reconnect.
+        let joined = event_queue::user::Change::Added(newcomer(90));
+        let _ = org.handle_event(event_queue::Event::User(joined));
+        assert!(is_loading(&org, 90) && !is_loading(&org, 91));
+        let mut initial = event_queue::Initial::default();
+        initial.realm_users = vec![ada.clone(), newcomer(91)];
+        initial.self_user_id = ada.id;
+        let _ = org.connect(initial);
+        assert!(is_loading(&org, 91));
+    }
+
+    #[test]
+    fn an_avatar_that_failed_is_asked_for_again_when_the_connection_is_back() {
+        let mut org = fixture::org();
+        let ada = user::User {
+            avatar_url: Some("http://127.0.0.1:1/avatar.png".into()),
+            is_active: false,
+            ..org.users[0].clone()
+        };
+        org.users = vec![ada.clone()];
+        org.record_avatar(ada.id, None);
+        let state = |org: &Org| format!("{:?}", org.avatar_cache.get(&ada.id));
+        let _ = org.handle_avatar_request(ada.id);
+        assert_eq!(state(&org), "Some(Failed)", "not over and over");
+        let mut initial = event_queue::Initial::default();
+        initial.realm_users = vec![ada.clone()];
+        initial.self_user_id = ada.id;
+        let _ = org.connect(initial);
+        assert_eq!(state(&org), "Some(Loading)");
+    }
+
+    #[test]
+    fn someone_who_joins_brings_their_role() {
+        let mut org = fixture::org();
+        let count = org.users.len();
+        let added = user::User {
+            id: 77,
+            full_name: "Pia Lund".into(),
+            role: user::Role::Guest,
+            ..org.users[0].clone()
+        };
+        for _ in 0..2 {
+            let change = Change::Added(added.clone());
+            let _ = org.handle_event(event_queue::Event::User(change));
+        }
+        assert_eq!(org.users.len(), count + 1);
+        assert_eq!(org.users[count].role, user::Role::Guest);
+    }
+}

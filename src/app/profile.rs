@@ -1,0 +1,284 @@
+//! What an organization knows of a person: beside the conversation with them,
+//! and on a card over the window.
+
+use canard_model::people::People;
+use canard_model::profile::{Field, Kind};
+use canard_model::user::{Role, User};
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use ui::component;
+use ui::component::anchor::Reach;
+use ui::{Element, Widget};
+
+use super::App;
+use super::context;
+use super::direct::portrait;
+use super::name;
+use crate::org::Org;
+
+/// Who is told of on the card over the window, and what is written to them
+/// there.
+pub struct Card {
+    id: i64,
+    /// How far what was pressed for it goes on.
+    reach: Reach,
+    words: String,
+}
+
+impl Card {
+    /// The card of the person with this id.
+    pub fn new(id: i64, reach: Reach) -> Self {
+        Self {
+            id,
+            reach,
+            words: String::new(),
+        }
+    }
+
+    /// Who it is about.
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    /// Take in what is written.
+    pub fn write(&mut self, words: String) {
+        self.words = words;
+    }
+
+    /// What was written and to whom, unless there is nothing to send.
+    pub fn letter(&self) -> Option<(i64, &str)> {
+        let words = self.words.trim();
+        (!words.is_empty()).then_some((self.id, words))
+    }
+}
+
+/// What happens on the card.
+#[derive(Debug, Clone)]
+pub enum Message {
+    /// Someone was pressed.
+    Open {
+        id: i64,
+        reach: Reach,
+    },
+    Close,
+    /// Close it, and go on with what is written in the conversation.
+    Escape,
+    /// Something is written to them.
+    Write(String),
+    /// Send that.
+    Send,
+    /// Something was chosen in their menu.
+    Context(context::Message),
+}
+
+/// What is known of a person at the time `now`, to fill the place beside the
+/// conversation. It has nothing that the server does not tell.
+pub fn view<'a, Message: Clone + 'static>(org: &'a Org, id: i64, now: i64) -> Element<'a, Message> {
+    let (profile, user) = start(org, id);
+    let Some(user) = user else {
+        return profile.into();
+    };
+    let role = (!user.is_bot && user.is_active).then(|| role(user.role));
+    let profile = profile
+        .fact("Role", role)
+        .fact("Email", user.delivery_email.as_deref())
+        .fact("Member Since", user.date_joined.as_deref().and_then(joined))
+        .fact("Local Time", local_time(user, now));
+    fields(org, user)
+        .fold(profile, |profile, (field, words)| {
+            profile.fact(field.name.as_str(), Some(words))
+        })
+        .into()
+}
+
+/// The same in short, for the card that is open, with how far it is from the
+/// last press. The person is also in these `other` organizations.
+pub fn card<'a>(
+    app: &'a App,
+    org: &'a Org,
+    other: &[&str],
+    now: i64,
+) -> Option<(Reach, Element<'a, Message>)> {
+    let card = app.card.as_ref()?;
+    let id = card.id;
+    let (profile, user) = start(org, id);
+    let Some(user) = user else {
+        return Some((card.reach, profile.card()));
+    };
+    let (pronouns, fields): (Vec<_>, Vec<_>) =
+        fields(org, user).partition(|(field, _)| field.kind == Kind::Pronouns);
+    let line = user.delivery_email.clone().into_iter();
+    let line = line.chain(pronouns.into_iter().map(|(_, words)| words));
+    let line: Vec<String> = line.collect();
+    let time = local_time(user, now).map(|time| format!("{time} local time"));
+    let is_member = !user.is_bot && user.is_active;
+    let role = is_member.then(|| role(user.role));
+    let groups = org
+        .groups
+        .iter()
+        .filter(|group| !group.is_system && !group.is_deactivated);
+    let groups = groups.filter(|group| group.people.contains(&id));
+    let groups = groups.map(|group| group.name.as_str());
+    let profile = profile
+        .line(line.join(" \u{b7} "))
+        .time(time)
+        .groups(role.into_iter().chain(groups));
+    let profile = fields.into_iter().fold(profile, |profile, (field, words)| {
+        profile.fact(field.name.as_str(), Some(short(words)))
+    });
+    let profile = profile.fact(
+        "Mutual Organizations",
+        (!other.is_empty()).then(|| other.join(", ")),
+    );
+    let items = context::about(app, org, id).unwrap_or_default();
+    let items = items.into_iter().map(|group| {
+        let items = group.into_iter();
+        items.map(|item| item.map(Message::Context)).collect()
+    });
+    let profile = profile.menu(items.collect());
+    let can_write =
+        id != org.me() && user.is_active && org.refusal(&People::new([org.me(), id])).is_none();
+    let profile = if can_write {
+        let hint = format!("Message @{}", user.full_name);
+        profile.field(hint, &card.words, Message::Write, Message::Send)
+    } else {
+        profile
+    };
+    Some((card.reach, profile.card().boxed()))
+}
+
+/// What is told of a person everywhere, and all that is known of them.
+fn start<'a, Message>(
+    org: &'a Org,
+    id: i64,
+) -> (component::profile::Profile<'a, Message>, Option<&'a User>) {
+    // In the conversation with oneself there is nobody else.
+    let people = People::new([org.me(), id]);
+    let name = org.name_of(id).unwrap_or("Unknown User");
+    let mut profile = component::profile(id, portrait(org, &people), name);
+    let user = org.person(id);
+    if let Some(user) = user {
+        profile = profile
+            .app(user.is_bot)
+            .rank(name::rank(user))
+            .fact("Status", (!user.is_active).then_some("Deactivated"));
+    }
+    if let Some(status) = org.statuses.get(&id) {
+        let symbol = status.emoji.as_ref().map(|emoji| org.emoji.symbol(emoji));
+        profile = profile.status(symbol, status.words.as_str());
+    }
+    (profile, user)
+}
+
+/// What the person gave for the fields of the organization.
+fn fields<'a>(org: &'a Org, user: &'a User) -> impl Iterator<Item = (&'a Field, String)> {
+    org.fields.iter().filter_map(|field| {
+        let value = user.profile.get(&field.id)?;
+        Some((field, words(org, field, value)?))
+    })
+}
+
+fn local_time(user: &User, now: i64) -> Option<String> {
+    clock(user.timezone.as_deref()?, now)
+}
+
+/// The start of a long text.
+fn short(words: String) -> String {
+    /// About as many characters as fit in four lines.
+    const MOST: usize = 140;
+
+    let lines: Vec<&str> = words.lines().take(4).collect();
+    let start: String = lines.join("\n").chars().take(MOST).collect();
+    if start.chars().count() == words.chars().count() {
+        return words;
+    }
+    // Up to the end of a word.
+    let end = start.rfind(char::is_whitespace).unwrap_or(start.len());
+    format!("{}\u{2026}", start[..end].trim_end())
+}
+
+fn role(role: Role) -> &'static str {
+    match role {
+        Role::Owner => "Owner",
+        Role::Administrator => "Administrator",
+        Role::Moderator => "Moderator",
+        Role::Guest => "Guest",
+        _ => "Member",
+    }
+}
+
+/// The day of an RFC 3339 time. Older servers leave out the time zone.
+fn joined(time: &str) -> Option<String> {
+    let day = match time.parse::<Timestamp>() {
+        Ok(time) => time.to_zoned(TimeZone::system()).date(),
+        Err(_) => time.get(..10)?.parse().ok()?,
+    };
+    Some(day.strftime("%b %-d, %Y").to_string())
+}
+
+/// The time in a zone, when it is `now` everywhere.
+fn clock(zone: &str, now: i64) -> Option<String> {
+    let zone = TimeZone::get(zone).ok()?;
+    let now = Timestamp::from_second(now).ok()?.to_zoned(zone);
+    Some(now.strftime("%-I:%M %p").to_string())
+}
+
+/// What someone gave for a field, unless it stands for something unknown.
+fn words(org: &Org, field: &Field, value: &str) -> Option<String> {
+    match &field.kind {
+        Kind::Choice(choices) => choices.get(value).cloned(),
+        Kind::Date => {
+            let day: Date = value.parse().ok()?;
+            Some(day.strftime("%B %-d, %Y").to_string())
+        }
+        Kind::People => {
+            let ids: Vec<i64> = serde_json::from_str(value).ok()?;
+            let names: Vec<&str> = ids.iter().filter_map(|id| org.name_of(*id)).collect();
+            (!names.is_empty()).then(|| names.join(", "))
+        }
+        _ => Some(value.to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture;
+
+    #[test]
+    fn a_time_is_that_of_the_person() {
+        let noon = 1_767_268_800;
+        assert_eq!(clock("Asia/Tokyo", noon).as_deref(), Some("9:00 PM"));
+        assert_eq!(clock("Atlantis/Harbor", noon), None);
+    }
+
+    #[test]
+    fn a_day_is_read_with_and_without_a_zone() {
+        for time in ["2016-10-10T12:00:00+00:00", "2016-10-10T12:00:00"] {
+            assert_eq!(joined(time).as_deref(), Some("Oct 10, 2016"));
+        }
+        assert_eq!(joined("some day"), None);
+    }
+
+    #[test]
+    fn values_that_stand_for_something_are_put_in_words() {
+        let org = fixture::org();
+        let field = |kind| Field {
+            id: 1,
+            name: "Field".into(),
+            kind,
+        };
+        let choices = Kind::Choice([("0".to_owned(), "Low".to_owned())].into());
+        let name = org.users[1].full_name.clone();
+        for (kind, value, expected) in [
+            (choices.clone(), "0", Some("Low".into())),
+            (choices, "7", None),
+            (Kind::Date, "1990-04-17", Some("April 17, 1990".into())),
+            (Kind::People, "[2]", Some(name)),
+            (Kind::Text, "they/them", Some("they/them".into())),
+        ] {
+            assert_eq!(words(&org, &field(kind), value), expected);
+        }
+    }
+}

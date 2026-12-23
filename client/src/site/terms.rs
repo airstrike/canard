@@ -1,0 +1,190 @@
+//! What a site says about keeping its answer, and how to ask whether it still
+//! holds.
+
+use std::time::Duration;
+
+use reqwest::Url;
+use reqwest::header::{
+    AGE, CACHE_CONTROL, DATE, ETAG, EXPIRES, HeaderMap, HeaderName, HeaderValue, IF_MODIFIED_SINCE,
+    IF_NONE_MATCH, LAST_MODIFIED, RETRY_AFTER,
+};
+use serde::{Deserialize, Serialize};
+
+/// How an answer may be kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Terms {
+    /// For how long it counts, if the site says so.
+    pub lifetime: Option<Duration>,
+    /// Whether it must not be written to a disk.
+    pub is_fleeting: bool,
+    pub validator: Validator,
+}
+
+impl Terms {
+    pub(super) fn read(url: &Url, headers: &HeaderMap) -> Self {
+        let orders = headers.get_all(CACHE_CONTROL).iter();
+        let orders: Vec<String> = orders
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .map(|order| order.trim().to_ascii_lowercase())
+            .collect();
+        let has = |name: &str| orders.iter().any(|order| order == name);
+        let most = orders.iter().find_map(|order| {
+            let seconds = order.strip_prefix("max-age=")?.trim_matches('"');
+            // A number that is too large is still one.
+            let is_number = !seconds.is_empty() && seconds.bytes().all(|it| it.is_ascii_digit());
+            is_number.then(|| seconds.parse().unwrap_or(u64::from(u32::MAX)))
+        });
+        let lifetime = if has("no-cache") {
+            Some(Duration::ZERO)
+        } else if let Some(most) = most {
+            let age = text(headers, AGE).and_then(|age| age.trim().parse().ok());
+            Some(Duration::from_secs(most.saturating_sub(age.unwrap_or(0))))
+        } else {
+            // One that is no date means that it is over.
+            let expires = headers.contains_key(EXPIRES);
+            expires.then(|| time_to(headers, EXPIRES).unwrap_or_default())
+        };
+        Self {
+            lifetime,
+            is_fleeting: has("no-store"),
+            validator: Validator {
+                url: url.to_string(),
+                etag: text(headers, ETAG).map(str::to_owned),
+                last_modified: text(headers, LAST_MODIFIED).map(str::to_owned),
+            },
+        }
+    }
+}
+
+/// What a site calls the version of an answer that it gave.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Validator {
+    /// Where it was, after all redirects. It means nothing elsewhere.
+    url: String,
+    etag: Option<String>,
+    last_modified: Option<String>,
+}
+
+impl Validator {
+    /// Whether there is nothing to ask with.
+    pub(super) fn is_empty(&self) -> bool {
+        self.etag.is_none() && self.last_modified.is_none()
+    }
+
+    /// Whether it is about what is at this address.
+    pub(super) fn is_of(&self, url: &Url) -> bool {
+        self.url == url.as_str() && !self.is_empty()
+    }
+
+    /// What to add to a request, so that the answer is short if nothing
+    /// changed.
+    pub(super) fn condition(&self, url: &Url) -> HeaderMap {
+        let (name, value) = match (&self.etag, &self.last_modified) {
+            (Some(etag), _) => (IF_NONE_MATCH, etag),
+            (None, Some(since)) => (IF_MODIFIED_SINCE, since),
+            (None, None) => return HeaderMap::new(),
+        };
+        let value = HeaderValue::from_str(value).ok();
+        let value = value.filter(|_| self.is_of(url));
+        value.map(|value| (name, value)).into_iter().collect()
+    }
+}
+
+/// How long a site wants to be left alone.
+pub(super) fn rest(headers: &HeaderMap) -> Option<Duration> {
+    let seconds = text(headers, RETRY_AFTER)?.trim().parse();
+    seconds
+        .ok()
+        .map(Duration::from_secs)
+        .or_else(|| time_to(headers, RETRY_AFTER))
+}
+
+/// How far off the date in a header was when the answer was sent, by the clock
+/// of the site.
+fn time_to(headers: &HeaderMap, name: HeaderName) -> Option<Duration> {
+    let date = |text: &str| httpdate::parse_http_date(text).ok();
+    let sent = text(headers, DATE).and_then(date)?;
+    let then = text(headers, name).and_then(date)?;
+    Some(then.duration_since(sent).unwrap_or_default())
+}
+
+fn text(headers: &HeaderMap, name: HeaderName) -> Option<&str> {
+    headers.get(name)?.to_str().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOUR: Duration = Duration::from_secs(3600);
+
+    fn headers(lines: &[(&str, &str)]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for (name, value) in lines {
+            let name: HeaderName = name.parse().unwrap();
+            headers.append(name, HeaderValue::from_str(value).unwrap());
+        }
+        headers
+    }
+
+    fn url(path: &str) -> Url {
+        Url::parse("https://a.example").unwrap().join(path).unwrap()
+    }
+
+    fn read(lines: &[(&str, &str)]) -> Terms {
+        Terms::read(&url("/"), &headers(lines))
+    }
+
+    #[test]
+    fn a_site_says_for_how_long_its_answer_counts() {
+        let date = ("date", "Tue, 22 Dec 2026 08:00:00 GMT");
+        let later = ("expires", "Tue, 22 Dec 2026 09:00:00 GMT");
+        let order = |value| ("cache-control", value);
+        for (lines, lifetime) in [
+            (vec![], None),
+            (vec![order("public")], None),
+            (vec![order("public, Max-Age=3600")], Some(HOUR)),
+            (vec![order("public"), order("max-age=3600")], Some(HOUR)),
+            (vec![order("max-age=7200"), ("age", "3600")], Some(HOUR)),
+            (vec![order("max-age=soon")], None),
+            (vec![order("max-age=3600, no-cache")], Some(Duration::ZERO)),
+            (vec![date, later], Some(HOUR)),
+            // The other header goes before it.
+            (vec![date, later, order("max-age=0")], Some(Duration::ZERO)),
+            (vec![date, ("expires", "0")], Some(Duration::ZERO)),
+            (vec![later], Some(Duration::ZERO)),
+        ] {
+            assert_eq!(read(&lines).lifetime, lifetime, "{lines:?}");
+        }
+        let endless = read(&[order("max-age=99999999999999999999")]);
+        assert!(endless.lifetime > Some(HOUR * 1000));
+        assert!(read(&[order("private, No-Store")]).is_fleeting);
+        assert!(!read(&[order("private")]).is_fleeting);
+    }
+
+    #[test]
+    fn a_version_is_only_asked_about_where_it_was() {
+        let tag = ("etag", "W/\"one\"");
+        let date = ("last-modified", "Mon, 01 Dec 2025 08:00:00 GMT");
+        let ask = |lines: &[(&str, &str)], path| read(lines).validator.condition(&url(path));
+        let asked = ask(&[tag, date], "/");
+        assert_eq!(asked, headers(&[("if-none-match", tag.1)]));
+        let asked = ask(&[date], "/");
+        assert_eq!(asked, headers(&[("if-modified-since", date.1)]));
+        assert!(ask(&[tag, date], "/b").is_empty());
+        assert!(ask(&[], "/").is_empty());
+    }
+
+    #[test]
+    fn a_site_says_when_to_come_back() {
+        let date = ("date", "Tue, 22 Dec 2026 08:00:00 GMT");
+        let later = ("retry-after", "Tue, 22 Dec 2026 09:00:00 GMT");
+        assert_eq!(rest(&headers(&[("retry-after", "3600")])), Some(HOUR));
+        assert_eq!(rest(&headers(&[date, later])), Some(HOUR));
+        assert_eq!(rest(&headers(&[later])), None);
+        assert_eq!(rest(&headers(&[("retry-after", "soon")])), None);
+        assert_eq!(rest(&headers(&[])), None);
+    }
+}

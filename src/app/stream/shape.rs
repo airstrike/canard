@@ -1,0 +1,293 @@
+//! How a channel opens.
+
+use canard_client::api;
+use canard_model::stream::{Stream, topics};
+
+use super::layouts::{Common, View};
+use super::{State, kind};
+use crate::org;
+
+/// What there is to see of a channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape<'a> {
+    /// It opens to a list of posts, one for each topic.
+    Posts,
+    /// It opens to its own chat.
+    Chat {
+        /// The topic that is this chat. It has no name, but where the channel
+        /// has a single topic and allows no other chat, that is its chat.
+        home: &'a str,
+        /// Whether there can be other topics, which are threads.
+        has_threads: bool,
+    },
+    /// It opens to the messages of all its topics, which are threads.
+    Unrolled {
+        /// The topic for messages without one, where it allows them.
+        unnamed: Option<&'a str>,
+    },
+    /// The topics are still loading.
+    Unknown,
+}
+
+impl<'a> Shape<'a> {
+    /// Work out how `stream` opens: as the person chose, if it can.
+    pub fn of(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
+        let own = state.layouts.chosen(stream.id);
+        match own {
+            Some(View::Posts(_)) if kind::allows_topics(org, stream) => Self::Posts,
+            Some(View::Unrolled) if kind::allows_topics(org, stream) => {
+                Self::unrolled(state, org, stream)
+            }
+            Some(View::Chat) if kind::allows_chat(org, stream) => {
+                match Self::unasked(state, org, stream) {
+                    chat @ Self::Chat { .. } => chat,
+                    Self::Posts | Self::Unrolled { .. } | Self::Unknown => Self::Chat {
+                        home: unnamed(state, stream.id),
+                        has_threads: true,
+                    },
+                }
+            }
+            _ => Self::by_default(state, org, stream),
+        }
+    }
+
+    /// How `stream` opens where nothing was chosen for it.
+    pub fn by_default(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
+        match state.layouts.common {
+            Common::Posts if kind::allows_topics(org, stream) => Self::Posts,
+            Common::Unrolled if kind::allows_topics(org, stream) => {
+                Self::unrolled(state, org, stream)
+            }
+            _ => Self::unasked(state, org, stream),
+        }
+    }
+
+    fn unrolled(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
+        let unnamed = kind::allows_chat(org, stream).then(|| unnamed(state, stream.id));
+        Self::Unrolled { unnamed }
+    }
+
+    /// How `stream` opens where nobody chose anything.
+    ///
+    /// The policy for topics decides whether a channel has a chat of its own.
+    /// A server without policies is an older one. There, a channel opens to
+    /// posts once it has several topics, going by how many it had when it was
+    /// opened.
+    fn unasked(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
+        let chat = |has_threads| Self::Chat {
+            home: "",
+            has_threads,
+        };
+        if kind::particular(stream).is_none() && kind::is_by_topic(state, org, stream) {
+            return Self::Posts;
+        }
+        let policy = kind::effective_policy(stream, org.realm_topics_policy);
+        let allows_chat = match policy {
+            Some(topics::Policy::EmptyTopicOnly) => return chat(false),
+            Some(topics::Policy::DisableEmptyTopic) => false,
+            Some(_) => return chat(true),
+            None => true,
+        };
+        let topics = state.topics.get(&stream.id).map(Vec::as_slice);
+        let only = match topics {
+            Some([only]) => Some(only.name.as_str()),
+            _ => None,
+        };
+        let sole = state.sole(stream.id).or(only);
+        match (sole, topics) {
+            (Some(home), _) if allows_chat || !home.is_empty() => Self::Chat {
+                home,
+                has_threads: true,
+            },
+            (_, Some([])) if allows_chat => chat(true),
+            (_, Some(_)) => Self::Posts,
+            (_, None) if state.failed.contains(&stream.id) => Self::Posts,
+            (_, None) if state.count(org, stream.id) >= 2 => Self::Posts,
+            (_, None) => Self::Unknown,
+        }
+    }
+
+    /// The topic that is the channel's own chat, if it has one.
+    pub fn home(self) -> Option<&'a str> {
+        match self {
+            Self::Chat { home, .. } => Some(home),
+            Self::Posts | Self::Unrolled { .. } | Self::Unknown => None,
+        }
+    }
+
+    /// Whether its topics are called threads here, as they are beside a
+    /// conversation. Otherwise they are posts.
+    pub fn is_threaded(self) -> bool {
+        matches!(self, Self::Chat { .. } | Self::Unrolled { .. })
+    }
+
+    /// What its topics are called here.
+    pub fn word(self, thread: &'static str, post: &'static str) -> &'static str {
+        if self.is_threaded() { thread } else { post }
+    }
+
+    /// Whether the channel can have topics to open one by one.
+    pub fn has_topics(self) -> bool {
+        match self {
+            Self::Posts | Self::Unrolled { .. } => true,
+            Self::Chat { has_threads, .. } => has_threads,
+            Self::Unknown => false,
+        }
+    }
+}
+
+/// The topic for messages without one. Older servers have words for it, which
+/// are its name in their lists.
+fn unnamed(state: &State, stream_id: i64) -> &str {
+    let mut names = state.listing(stream_id).topics().iter();
+    let unnamed = names.find(|topic| api::message::is_unnamed(&topic.name));
+    unnamed.map_or("", |topic| topic.name.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::stream::layouts::{Layout, Layouts};
+    use crate::fixture;
+    use canard_model::topic::Topic;
+
+    fn shape(names: Option<&[&str]>, change: impl Fn(&mut Stream)) -> String {
+        shown(names, change, |_| {})
+    }
+
+    /// The same once the person `chose`.
+    fn shown(
+        names: Option<&[&str]>,
+        change: impl Fn(&mut Stream),
+        chose: impl Fn(&mut Layouts),
+    ) -> String {
+        let mut org = fixture::org();
+        let mut stream = fixture::channel(9, "watercooler", "");
+        change(&mut stream);
+        let mut app = org.app.take().unwrap();
+        app.streams.topics.extend(names.map(|names| {
+            let topics = names.iter().map(|name| Topic {
+                name: (*name).into(),
+                max_id: 1,
+            });
+            (9, topics.collect())
+        }));
+        chose(&mut app.streams.layouts);
+        format!("{:?}", Shape::of(&app.streams, &org, &stream))
+    }
+
+    fn chat(home: &str) -> String {
+        format!("Chat {{ home: {home:?}, has_threads: true }}")
+    }
+
+    fn allows(it: &mut Stream) {
+        it.topics_policy = Some(topics::Policy::AllowEmptyTopic);
+    }
+
+    /// Where news is told, by topic.
+    fn news(it: &mut Stream) {
+        it.is_announcements = true;
+        it.topics_policy = Some(topics::Policy::DisableEmptyTopic);
+    }
+
+    #[test]
+    fn a_channel_that_allows_a_chat_opens_to_it_whatever_its_topics() {
+        for names in [
+            None,
+            Some(&[][..]),
+            Some(&[""]),
+            Some(&["iced"]),
+            Some(&["", "iced", "rust"]),
+            Some(&["iced", "rust"]),
+        ] {
+            assert_eq!(shape(names, allows), chat(""), "{names:?}");
+        }
+    }
+
+    #[test]
+    fn a_channel_that_allows_none_opens_to_its_posts_whatever_its_mark() {
+        for names in [&[][..], &[""], &["iced", "rust"], &["", "iced"]] {
+            assert_eq!(shape(Some(names), news), "Posts", "{names:?}");
+        }
+        assert_eq!(shape(Some(&["iced"]), news), chat("iced"));
+        let forum = |it: &mut Stream| it.topics_policy = Some(topics::Policy::DisableEmptyTopic);
+        assert_eq!(shape(Some(&["iced"]), forum), "Posts");
+        assert_eq!(shape(None, news), "Unknown");
+    }
+
+    const POSTS: View = View::Posts(Layout::List);
+
+    fn all_posts(it: &mut Layouts) {
+        it.common = Common::Posts;
+    }
+
+    #[test]
+    fn a_channel_opens_to_what_was_chosen_for_it() {
+        let names = Some(&["", "iced"][..]);
+        let as_posts = |it: &mut Layouts| it.choose(9, Some(POSTS));
+        let as_chat = |it: &mut Layouts| {
+            it.common = Common::Posts;
+            it.choose(9, Some(View::Chat));
+        };
+        assert_eq!(shown(names, allows, as_posts), "Posts");
+        assert_eq!(shown(None, allows, all_posts), "Posts");
+        assert_eq!(shown(names, allows, as_chat), chat(""));
+        assert_eq!(shown(Some(&["iced"]), news, as_posts), "Posts");
+    }
+
+    #[test]
+    fn no_choice_gives_a_channel_what_it_can_not_have() {
+        let named = |it: &mut Stream| it.topics_policy = Some(topics::Policy::DisableEmptyTopic);
+        let unnamed = |it: &mut Stream| it.topics_policy = Some(topics::Policy::EmptyTopicOnly);
+        let as_chat = |it: &mut Layouts| it.choose(9, Some(View::Chat));
+        let as_posts = |it: &mut Layouts| it.choose(9, Some(POSTS));
+        let names = Some(&["iced", "rust"][..]);
+        assert_eq!(shown(names, named, as_chat), "Posts");
+        let expected = "Chat { home: \"\", has_threads: false }";
+        assert_eq!(shown(names, unnamed, as_posts), expected);
+        assert_eq!(shown(names, unnamed, all_posts), expected);
+    }
+
+    #[test]
+    fn a_channel_is_unrolled_unless_it_has_a_single_conversation() {
+        let unnamed = |it: &mut Stream| it.topics_policy = Some(topics::Policy::EmptyTopicOnly);
+        let names = Some(&["", "iced"][..]);
+        let own = |it: &mut Layouts| it.choose(9, Some(View::Unrolled));
+        let all = |it: &mut Layouts| it.common = Common::Unrolled;
+        for chose in [own as fn(&mut Layouts), all] {
+            assert_eq!(
+                shown(names, allows, chose),
+                "Unrolled { unnamed: Some(\"\") }"
+            );
+            assert_eq!(shown(names, news, chose), "Unrolled { unnamed: None }");
+            assert!(shown(names, unnamed, chose).starts_with("Chat"));
+        }
+    }
+
+    #[test]
+    fn a_chat_on_an_older_server_is_the_topic_that_has_words_for_no_name() {
+        let as_chat = |it: &mut Layouts| it.choose(9, Some(View::Chat));
+        let names = Some(&["iced", "(no topic)"][..]);
+        assert_eq!(shown(names, |_| {}, as_chat), chat("(no topic)"));
+        assert_eq!(shown(Some(&["iced", "rust"]), |_| {}, as_chat), chat(""));
+    }
+
+    #[test]
+    fn a_policy_without_named_topics_never_shows_any() {
+        let unnamed = |it: &mut Stream| it.topics_policy = Some(topics::Policy::EmptyTopicOnly);
+        for names in [None, Some(&["", "old"][..])] {
+            let expected = "Chat { home: \"\", has_threads: false }";
+            assert_eq!(shape(names, unnamed), expected);
+        }
+    }
+
+    #[test]
+    fn without_a_policy_the_topics_that_are_there_decide() {
+        let private = |it: &mut Stream| it.invite_only = true;
+        assert_eq!(shape(None, private), "Unknown");
+        assert_eq!(shape(Some(&[]), private), chat(""));
+        assert_eq!(shape(Some(&[""]), private), chat(""));
+        assert_eq!(shape(Some(&["iced"]), private), chat("iced"));
+        assert_eq!(shape(Some(&["", "iced"]), private), "Posts");
+    }
+}

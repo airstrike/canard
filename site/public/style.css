@@ -1,0 +1,317 @@
+@font-face { font-family: "Hanken Grotesk"; font-weight: 400; font-display: swap; src: url("/fonts/HankenGrotesk-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Hanken Grotesk"; font-weight: 500; font-display: swap; src: url("/fonts/HankenGrotesk-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Hanken Grotesk"; font-weight: 600; font-display: swap; src: url("/fonts/HankenGrotesk-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap; src: url("/fonts/IBMPlexMono-Medium.woff2") format("woff2"); }
+
+/* Registered, so that a change of theme can fade. */
+@property --from { syntax: "<color>"; inherits: true; initial-value: #142d3d; }
+@property --to { syntax: "<color>"; inherits: true; initial-value: #0c1a1f; }
+@property --title { syntax: "<color>"; inherits: true; initial-value: #fff; }
+@property --text { syntax: "<color>"; inherits: true; initial-value: #d0d9dd; }
+@property --muted { syntax: "<color>"; inherits: true; initial-value: #a3b0b6; }
+@property --line { syntax: "<color>"; inherits: true; initial-value: #ffffff24; }
+@property --accent { syntax: "<color>"; inherits: true; initial-value: #8b95ff; }
+@property --duck { syntax: "<color>"; inherits: true; initial-value: #ffb545; }
+@property --shade { syntax: "<color>"; inherits: true; initial-value: #0000008c; }
+
+:root {
+  color-scheme: dark;
+  --from: oklch(0.2954 0.0447 236.07);
+  --to: oklch(0.2019 0.0238 220.34);
+  --title: #fff;
+  --text: oklch(0.89 0.012 225);
+  --muted: oklch(0.78 0.02 225);
+  --line: rgb(255 255 255 / 0.14);
+  --accent: #8b95ff;
+  --duck: #ffb545;
+  --shade: rgb(0 0 0 / 0.55);
+  /* The body measures them, so that a scroll bar counts. */
+  /* Below the picture: the dock at rest, with space around it. */
+  --rest: 1.5rem;
+  --below: calc(1.25rem + 3.75rem + var(--rest));
+  --width: min(80rem, 100cqw - 2.5rem);
+  --edge: calc((100cqw - var(--width)) / 2);
+}
+
+/* The first screen wears the theme that is chosen in it. What follows keeps the
+   colors of its pictures. A script names the theme once its picture is there;
+   without one, the choice itself does. */
+.top {
+  /* As long as the picture takes, in pickers.js. */
+  --swap: 0.3s linear;
+  transition: --from var(--swap), --to var(--swap), --title var(--swap), --text var(--swap), --muted var(--swap), --line var(--swap), --accent var(--swap), --duck var(--swap), --shade var(--swap);
+}
+.top:is([data-theme="dracula"], :not([data-theme]):has(#theme-dracula:checked)) {
+  --from: #282a36; --to: #1f212b; --text: #e6e6e0; --muted: #b9bac5; --accent: #bd93f9;
+}
+.top:is([data-theme="nord"], :not([data-theme]):has(#theme-nord:checked)) {
+  --from: #2e3440; --to: #262b36; --text: #e0e5ee; --muted: #b9c1ce; --accent: #8fbcbb;
+}
+.top:is([data-theme="gruvbox"], :not([data-theme]):has(#theme-gruvbox:checked)) {
+  --from: #282828; --to: #1f1f1e; --title: #fbf1c7; --text: #e6dcb6; --muted: #bfb597; --accent: #83a598;
+}
+.top:is([data-theme="ferra"], :not([data-theme]):has(#theme-ferra:checked)) {
+  --from: #2b292d; --to: #221f23; --title: #ffe4cc; --text: #fecdb2; --muted: #c9aa99; --accent: #d1d1e0;
+}
+.top:is([data-theme="paper"], :not([data-theme]):has(#theme-paper:checked)) {
+  color-scheme: light;
+  --from: #e9e3d2; --to: #f2eede; --title: #15120e; --text: #2b2620; --muted: #5c5340;
+  --line: rgb(43 38 32 / 0.2); --accent: #8f4a10; --duck: #08333d; --shade: rgb(43 38 32 / 0.3);
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+html { background: oklch(0.2019 0.0238 220.34); -webkit-text-size-adjust: 100%; }
+
+body {
+  color: var(--text);
+  font: 400 1.125rem/1.55 "Hanken Grotesk", system-ui, sans-serif;
+  letter-spacing: -0.01em;
+  overflow-x: clip;
+  container-type: inline-size;
+}
+
+h1, h2 { color: var(--title); font-weight: 600; text-wrap: balance; }
+h1 { font-size: clamp(2.5rem, 4.6vw, 4rem); line-height: 1; letter-spacing: -0.035em; max-width: 12em; }
+h2 { font-size: clamp(1.75rem, 3.4vw, 2.75rem); line-height: 1.08; letter-spacing: -0.025em; max-width: 18ch; }
+p { max-width: 34rem; text-wrap: pretty; }
+picture { display: block; }
+img { display: block; width: 100%; height: auto; }
+a { color: var(--accent); }
+.soon { color: var(--title); font-weight: 600; }
+
+/* The title scrolls away. Once it is gone, and the end of the pane is in sight,
+   the picture stands still with its dock while the next pane slides over them, as
+   far as the message fields: over the space below the picture, and 0.082 of the
+   picture's height. That much room follows them in the first pane, and the next
+   pane lies on it. */
+.top {
+  display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh;
+  padding: 0 var(--edge); overflow: clip;
+  background: linear-gradient(var(--from), var(--to)); color: var(--text);
+}
+.demo { display: flex; flex-direction: column; margin-top: auto; padding-top: clamp(1.75rem, 4vh, 2.5rem); padding-bottom: var(--rest); }
+@media (min-width: 640.02px) {
+  :root {
+    --shown: calc(var(--width) * 0.625);
+    --cover: calc(var(--below) + var(--shown) * 0.082);
+  }
+  .top { min-height: calc(100vh + var(--cover)); min-height: calc(100svh + var(--cover)); }
+  .top::after { content: ""; flex: none; height: var(--cover); }
+  /* The space above the picture is a margin here, so that none of the title is
+     left in it: it stands 1.5rem below the edge, or as high as it must. */
+  .demo {
+    position: sticky; padding-top: 0; margin-top: auto;
+    top: min(1.5rem, 100vh - var(--shown) - var(--below));
+    top: min(1.5rem, 100svh - var(--shown) - var(--below));
+  }
+  .opening { padding-bottom: clamp(1.75rem, 4vh, 2.5rem); }
+  .top + main { position: relative; z-index: 1; margin-top: calc(-1 * var(--cover)); box-shadow: 0 -0.75rem 2.5rem -0.5rem rgb(0 0 0 / 0.4); }
+}
+main, footer { padding-left: var(--edge); padding-right: var(--edge); }
+main { border-top: 1px solid rgb(255 255 255 / 0.22); padding-top: clamp(4rem, 8vw, 7rem); background: linear-gradient(var(--from), var(--to) 60rem); }
+.alone main { border: 0; background: none; }
+.alone .bar { padding: 0 var(--edge); }
+
+.bar { display: flex; align-items: center; gap: 1rem; min-height: 5rem; }
+.logo {
+  display: flex; align-items: center; gap: 0.6rem;
+  color: var(--title); font-size: 1.375rem; font-weight: 600; letter-spacing: -0.02em; text-decoration: none;
+  cursor: default; user-select: none; -webkit-user-select: none;
+}
+a.logo { cursor: pointer; }
+.github { margin-left: auto; margin-right: -0.625rem; padding: 0.625rem; color: var(--title); }
+.github svg { display: block; width: 1.5rem; height: 1.5rem; }
+.logo svg { width: 1.75rem; height: 1.75rem; color: var(--duck); }
+.quack { color: var(--duck); font-weight: 600; }
+
+.opening { margin-top: auto; display: flex; justify-content: space-between; align-items: end; gap: 1.5rem 3rem; padding-top: clamp(0.5rem, 3vh, 2.5rem); }
+.intro { display: grid; gap: 0.25rem; line-height: 1.45; }
+
+/* The shape of iced's own badge: two corners round, two nearly square. Each has
+   a ground of its own, so it reads the same in every theme. */
+.badges { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.6rem; }
+.badge {
+  display: flex; align-items: center; gap: 0.55rem; height: 2.5rem; padding: 0 1rem 0 0.7rem;
+  border-radius: 0.8rem 0.2rem; color: #fff; font-size: 1rem; font-weight: 500; text-decoration: none; white-space: nowrap;
+}
+.badge b { font-weight: 600; }
+.badge svg { width: 1.5rem; height: 1.5rem; }
+.badge-iced { background: linear-gradient(100deg, #30f, #1564ff); }
+.badge-icedcn { background: #141414; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28); }
+.badge:focus-visible { border-radius: 0.8rem 0.2rem; }
+/* The pictures lie on each other. What they add up to is always one whole
+   picture, however quickly the choice changes, so nothing shows through. */
+.shots {
+  position: relative; aspect-ratio: 2880 / 1800; isolation: isolate;
+  border-radius: 0.9rem; overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line), 0 1rem 4rem -1rem var(--shade);
+}
+.shots picture {
+  position: absolute; inset: 0; display: none; opacity: 0; visibility: hidden;
+  mix-blend-mode: plus-lighter;
+}
+.shots .ready { display: block; }
+.top:is([data-theme="canard"], :not([data-theme]):has(#theme-canard:checked)) .shot-canard,
+.top:is([data-theme="dracula"], :not([data-theme]):has(#theme-dracula:checked)) .shot-dracula,
+.top:is([data-theme="nord"], :not([data-theme]):has(#theme-nord:checked)) .shot-nord,
+.top:is([data-theme="gruvbox"], :not([data-theme]):has(#theme-gruvbox:checked)) .shot-gruvbox,
+.top:is([data-theme="ferra"], :not([data-theme]):has(#theme-ferra:checked)) .shot-ferra,
+.top:is([data-theme="paper"], :not([data-theme]):has(#theme-paper:checked)) .shot-paper {
+  display: block; opacity: 1; visibility: visible;
+}
+
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+legend { padding: 0; }
+label { position: relative; cursor: pointer; }
+input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+/* What marks a choice, in both pickers. It moves to the next one. */
+.mark {
+  border: 2px solid var(--accent); pointer-events: none;
+  transition: transform 0.3s cubic-bezier(0.3, 0.8, 0.3, 1);
+}
+fieldset:has(:focus-visible) .mark { border-color: var(--title); }
+
+/* The themes, at the lower edge of the window for as long as their place below
+   the picture is out of sight. */
+.dock {
+  --side: 2.75rem; --name: 4.75rem;
+  position: sticky; bottom: var(--rest); z-index: 1; align-self: center; flex: none;
+  display: flex; align-items: center; height: 3.75rem; margin-top: 1.25rem; padding: 0 0.5rem 0 1.25rem;
+  border-radius: 1.875rem; font-size: 1rem; font-weight: 500; white-space: nowrap;
+  background: color-mix(in oklab, var(--from), #fff 9%);
+  box-shadow: 0 0 0 1px var(--line), 0 0.75rem 2rem -0.5rem var(--shade);
+}
+.dock:has(:focus-visible) { outline: 2px solid var(--title); outline-offset: 3px; }
+.dock legend { float: left; margin-right: 0.75rem; color: var(--muted); }
+.swatches { position: relative; display: flex; margin-right: var(--name); }
+.swatches label { width: var(--side); height: var(--side); display: grid; place-items: center; }
+.swatches .mark {
+  position: absolute; inset: 0 auto 0 0; margin: auto; width: 2.75rem; height: 2.125rem; border-radius: 0.6rem;
+  left: calc((var(--side) - 2.75rem) / 2); transform: translateX(calc(var(--at, 0) * var(--side)));
+}
+/* A window of the app: channels, messages and a button in the accent. */
+.swatches i {
+  width: 2.25rem; height: 1.625rem; border-radius: 0.375rem;
+  background:
+    linear-gradient(var(--dot), var(--dot)) 1.625rem 1rem / 0.375rem 0.25rem,
+    linear-gradient(var(--ink), var(--ink)) 1rem 0.375rem / 0.875rem 0.125rem,
+    linear-gradient(var(--ink), var(--ink)) 1rem 0.6875rem / 0.625rem 0.125rem,
+    linear-gradient(var(--channels), var(--channels)) 0 0 / 0.6875rem 100%,
+    var(--page);
+  background-repeat: no-repeat; box-shadow: 0 0 0 1px rgb(128 128 128 / 0.5);
+}
+.swatches span {
+  position: absolute; left: 50%; bottom: calc(100% + 0.75rem); translate: -50% 0; padding: 0.3rem 0.7rem;
+  border-radius: 0.5rem; background: color-mix(in oklab, var(--from), #fff 9%); box-shadow: 0 0 0 1px var(--line);
+  color: var(--title); font-size: 0.9375rem; line-height: 1.4; opacity: 0; pointer-events: none; transition: opacity 0.15s;
+}
+@media (hover: hover) { .swatches label:hover span { opacity: 1; } }
+/* The name of the chosen one stands at the end of the row. */
+.swatches label:has(:checked) span {
+  left: calc((6 - var(--nth)) * var(--side)); bottom: auto; translate: 0; width: var(--name); padding: 0; text-align: center;
+  background: none; box-shadow: none; opacity: 1;
+}
+.swatch-canard { --nth: 0; --channels: #0c1d25; --page: #17323f; --ink: #d0d9dd; --dot: #5865f2; }
+.swatch-dracula { --nth: 1; --channels: #1f212b; --page: #363948; --ink: #f8f8f2; --dot: #bd93f9; }
+.swatch-nord { --nth: 2; --channels: #262b36; --page: #434c5e; --ink: #e5e9f0; --dot: #8fbcbb; }
+.swatch-gruvbox { --nth: 3; --channels: #1d1d1d; --page: #3c3836; --ink: #ebdbb2; --dot: #83a598; }
+.swatch-ferra { --nth: 4; --channels: #221f23; --page: #3e393f; --ink: #fecdb2; --dot: #ffa07a; }
+.swatch-paper { --nth: 5; --channels: #ddd5bd; --page: #f7f3e2; --ink: #5c5340; --dot: #b5651d; }
+.swatches:has(#theme-dracula:checked) { --at: 1; }
+.swatches:has(#theme-nord:checked) { --at: 2; }
+.swatches:has(#theme-gruvbox:checked) { --at: 3; }
+.swatches:has(#theme-ferra:checked) { --at: 4; }
+.swatches:has(#theme-paper:checked) { --at: 5; }
+a:focus-visible { outline: 3px solid var(--title); outline-offset: 3px; border-radius: 0.25rem; }
+.swatch-canard { --swatch: linear-gradient(oklch(0.2954 0.0447 236.07), oklch(0.2019 0.0238 220.34)); }
+.swatch-dracula { --swatch: linear-gradient(135deg, #282a36 50%, #bd93f9 50%); }
+.swatch-nord { --swatch: linear-gradient(135deg, #2e3440 50%, #8fbcbb 50%); }
+.swatch-gruvbox { --swatch: linear-gradient(135deg, #282828 50%, #458588 50%); }
+.swatch-ferra { --swatch: linear-gradient(135deg, #2b292d 50%, #d1d1e0 50%); }
+.swatch-paper { --swatch: linear-gradient(135deg, #f2eede 50%, #b5651d 50%); }
+
+main > section + section { padding-top: clamp(5rem, 11vw, 9.5rem); }
+.words { display: grid; gap: 1.1rem; }
+section img { border-radius: 0.75rem; box-shadow: 0 0 0 1px var(--line); }
+
+/* The choices stand beside the picture that they change. They are all as tall as
+   each other, so that the mark fits any of them. */
+.views { display: grid; grid-template-columns: 19rem minmax(0, 1fr); gap: 2.5rem; align-items: center; }
+.views .lead { margin: 1.1rem 0 1.75rem; }
+.choices { --gap: 0.25rem; position: relative; display: grid; grid-auto-rows: 1fr; gap: var(--gap); margin: 0 -0.25rem 0 -1rem; }
+.choices label { display: grid; align-content: center; padding: 0.6rem 1rem 0.7rem; border-radius: 0.6rem; line-height: 1.4; }
+.choices .mark {
+  grid-area: 1 / 1; border-radius: 0.6rem; background: rgb(255 255 255 / 0.09);
+  transform: translate(calc(var(--x, 0) * (100% + var(--gap))), calc(var(--y, 0) * (100% + var(--gap))));
+}
+.choices label:nth-of-type(1) { grid-area: 1 / 1; }
+.choices:has(#view-unrolled:checked) { --y: 1; }
+.choices:has(#view-list:checked) { --y: 2; }
+.choices:has(#view-gallery:checked) { --y: 3; }
+.choices label b { display: block; color: var(--text); font-weight: 600; }
+.choices span { display: block; color: var(--muted); font-size: 1rem; text-wrap: pretty; }
+.choices label:hover { background: rgb(255 255 255 / 0.05); }
+.choices label:has(:checked) b { color: var(--title); }
+.choices label:has(:checked) span { color: var(--text); }
+.views .shots { aspect-ratio: 940 / 660; border-radius: 0.75rem; }
+.views img { border-radius: 0; box-shadow: none; }
+.views:is([data-view="chat"], :not([data-view]):has(#view-chat:checked)) .shot-chat,
+.views:is([data-view="unrolled"], :not([data-view]):has(#view-unrolled:checked)) .shot-unrolled,
+.views:is([data-view="list"], :not([data-view]):has(#view-list:checked)) .shot-list,
+.views:is([data-view="gallery"], :not([data-view]):has(#view-gallery:checked)) .shot-gallery {
+  display: block; opacity: 1; visibility: visible;
+}
+
+.directs { display: grid; grid-template-columns: 4fr 8fr; gap: 3.5rem; align-items: center; }
+.people { display: grid; grid-template-columns: 18.65rem minmax(0, 1fr); gap: clamp(2rem, 7vw, 6rem); align-items: center; margin-left: calc(100% / 12 * 2); }
+.people picture { filter: drop-shadow(0 1.5rem 2.5rem rgb(0 0 0 / 0.35)); }
+.colors { display: grid; grid-template-columns: 5fr 7fr; gap: 3.5rem; align-items: center; }
+.rest, .thanks { display: grid; gap: 1.1rem; }
+
+kbd {
+  font: 500 0.9em "IBM Plex Mono", ui-monospace, monospace;
+  color: var(--title); border: 1px solid var(--line); border-radius: 0.35rem; padding: 0.1em 0.45em;
+}
+
+footer { margin-top: clamp(5rem, 11vw, 9rem); padding-top: 1.75rem; padding-bottom: 2.5rem; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 2rem; color: var(--muted); font-size: 1rem; }
+.lost { min-height: 60vh; display: grid; align-content: center; gap: 1.5rem; }
+
+@media (max-width: 1080px) {
+  .views { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .choices { grid-template-columns: 1fr 1fr; margin: 0; }
+  .choices:has(#view-unrolled:checked) { --x: 1; --y: 0; }
+  .choices:has(#view-list:checked) { --y: 1; }
+  .choices:has(#view-gallery:checked) { --x: 1; --y: 1; }
+}
+@media (max-width: 860px) {
+  .directs, .colors { grid-template-columns: minmax(0, 1fr); gap: 1.75rem 0; }
+  .opening { flex-direction: column; align-items: start; }
+  .people { margin-left: 0; }
+}
+@media (max-width: 640px) {
+  .shots { aspect-ratio: 1400 / 1760; }
+  .dock { --name: 4.25rem; padding: 0 0.5rem; }
+  .dock legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .people { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  /* One row of names, and the line of the chosen one below it. */
+  .views { gap: 0.75rem; }
+  .views .lead { margin-bottom: 1.1rem; }
+  .choices { grid-template-columns: repeat(4, 1fr); padding-bottom: 3.3rem; }
+  .choices:has(#view-unrolled:checked) { --x: 1; --y: 0; }
+  .choices:has(#view-list:checked) { --x: 2; --y: 0; }
+  .choices:has(#view-gallery:checked) { --x: 3; --y: 0; }
+  .choices label { position: static; padding: 0.6rem 0; text-align: center; }
+  .choices input { position: static; grid-area: 1 / 1; height: 2.75rem; margin: -0.6rem 0; }
+  .choices label b { grid-area: 1 / 1; font-size: 1.0625rem; pointer-events: none; }
+  .choices span { position: absolute; left: 0; right: 0; top: calc(100% - 2.75rem); line-height: 1.35; opacity: 0; pointer-events: none; text-align: left; }
+  .choices label:has(:checked) span { opacity: 1; }
+  .views .shots { aspect-ratio: 430 / 560; }
+  .people .words { order: -1; }
+  .people picture { max-width: 18.65rem; }
+}
+@media (max-width: 370px) { .dock { --side: 2.5rem; --name: 3.9rem; } }
+@media (forced-colors: active) {
+  .swatches i { forced-color-adjust: none; }
+  .mark { border-color: Highlight; }
+}

@@ -1,0 +1,30 @@
+[package]
+name = "ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Headless rendering for the tests of the crates that use `ui`.
+testing = ["dep:iced_test"]
+
+[dependencies]
+iced = { version = "0.15.0-dev", features = [
+    "tokio",
+    "sipper",
+    "markdown",
+    "image",
+    "svg",
+    "advanced",
+    "highlighter",
+] }
+iced_test = { git = "https://github.com/airstrike/iced.git", branch = "dev", optional = true }
+icedcn = { git = "https://github.com/airstrike/icedcn", branch = "master", features = ["markdown", "spinner", "svg"] }
+# The same as iced uses.
+pulldown-cmark = { version = "0.12", default-features = false }
+
+[dev-dependencies]
+iced_test = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
+
+[build-dependencies]
+iced_lucide = { git = "https://github.com/airstrike/iced_lucide" }

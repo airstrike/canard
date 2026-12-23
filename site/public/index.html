@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canard — A native desktop app for Zulip</title>
+<meta name="description" content="Use Zulip on your desktop with a layout like Discord’s. Coming soon for macOS.">
+<link rel="canonical" href="https://canard.airstrike.fyi/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://canard.airstrike.fyi/">
+<meta property="og:title" content="Canard — A native desktop app for Zulip">
+<meta property="og:description" content="Use Zulip on your desktop with a layout like Discord’s. Coming soon for macOS.">
+<meta property="og:image" content="https://canard.airstrike.fyi/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A channel and a thread side by side in Canard">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#142d3d">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/HankenGrotesk-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/HankenGrotesk-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/pickers.js" defer></script>
+<script src="/quack.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="bar">
+      <div class="logo"><svg viewBox="-84 -36 216 216" aria-hidden="true"><path fill="currentColor" d="M-22 -36H76A56 56 0 0 1 132 20V92A56 56 0 0 1 76 148H70C50 134 38 112 38 90A12 12 0 0 1 54 78.6L80 87.4A15 15 0 0 0 93.6 60.9L56 34Q47 27 35 15A47 47 0 0 0 -39 72C-27 96 -28 122 -44 148L-84 172V20A56 56 0 0 1 -22 -36Z"/></svg><span>Canard</span></div>
+      <span class="quack" role="status"></span>
+      <!-- The repository is private for now, so this goes to the profile. -->
+      <a class="github" href="https://github.com/airstrike" aria-label="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg></a>
+    </div>
+    <div class="opening">
+      <h1>A native desktop app for Zulip</h1>
+      <div class="intro">
+        <p>If you use Discord, you’ll recognize the layout.</p>
+        <p>Written in Rust and built with iced.</p>
+        <p class="soon">Coming soon for macOS.</p>
+        <div class="badges">
+          <a class="badge badge-iced" href="https://iced.rs"><svg viewBox="66 52 125 125" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="m182.62 65.747-28.136 28.606-6.13-6.0291 28.136-28.606 6.13 6.0291zm-26.344 0.218-42.204 42.909-6.13-6.029 42.204-42.909 6.13 6.0291zm-61.648 23.913c5.3254-5.3831 10.65-10.765 21.569-21.867l6.13 6.0291c-10.927 11.11-16.258 16.498-21.587 21.885-4.4007 4.4488-8.8009 8.8968-16.359 16.573l31.977 8.358 25.968-26.402 6.13 6.0292-25.968 26.402 8.907 31.908 42.138-42.087 6.076 6.083-49.109 49.05-45.837-12.628-13.394-45.646 1.7714-1.801c10.928-11.111 16.258-16.499 21.588-21.886zm28.419 70.99-8.846-31.689-31.831-8.32 9.1945 31.335 31.482 8.674zm47.734-56.517 7.122-7.1221-6.08-6.0797-7.147 7.1474-30.171 30.674 6.13 6.029 30.146-30.649z"/></svg><span>built with <b>iced</b></span></a>
+          <a class="badge badge-icedcn" href="https://icedcn.airstrike.fyi"><svg viewBox="-6 -7 132 134" aria-hidden="true"><path fill="#fefefe" stroke="#fefefe" stroke-width="3" stroke-linejoin="round" d="M70.9-2.89 122.09 33.67V97.34L49.1 122.89-2.09 86.33V22.66Z"/><path fill="#141414" d="M43.29 54.71 91.39 17.27 117.59 35.98V94.15L49.82 117.87 43.29 113.21Z"/><circle cx="51.12" cy="23.66" r="6" fill="#141414"/><circle cx="84.33" cy="77.38" r="6" fill="#fefefe"/></svg><span>built with <b>icedcn</b></span></a>
+        </div>
+      </div>
+    </div>
+    <div class="demo"><div class="shots">
+      <picture class="shot-canard">
+        <source media="(max-width: 640px)" srcset="/img/p-canard.webp" width="1400" height="1760">
+        <img src="/img/h-canard@2.webp" srcset="/img/h-canard@3.webp 2x" width="2880" height="1800" fetchpriority="high" alt="The channel list on the left and the “Saturday sail” thread to the right of #general">
+      </picture>
+      <picture class="shot-dracula">
+        <source media="(max-width: 640px)" srcset="/img/p-dracula.webp" width="1400" height="1760">
+        <img src="/img/h-dracula@2.webp" srcset="/img/h-dracula@3.webp 2x" width="2880" height="1800" loading="lazy" alt="#general in the Dracula theme">
+      </picture>
+      <picture class="shot-nord">
+        <source media="(max-width: 640px)" srcset="/img/p-nord.webp" width="1400" height="1760">
+        <img src="/img/h-nord@2.webp" srcset="/img/h-nord@3.webp 2x" width="2880" height="1800" loading="lazy" alt="#general in the Nord theme">
+      </picture>
+      <picture class="shot-gruvbox">
+        <source media="(max-width: 640px)" srcset="/img/p-gruvbox.webp" width="1400" height="1760">
+        <img src="/img/h-gruvbox@2.webp" srcset="/img/h-gruvbox@3.webp 2x" width="2880" height="1800" loading="lazy" alt="#general in the Gruvbox theme">
+      </picture>
+      <picture class="shot-ferra">
+        <source media="(max-width: 640px)" srcset="/img/p-ferra.webp" width="1400" height="1760">
+        <img src="/img/h-ferra@2.webp" srcset="/img/h-ferra@3.webp 2x" width="2880" height="1800" loading="lazy" alt="#general in the Ferra theme">
+      </picture>
+      <picture class="shot-paper">
+        <source media="(max-width: 640px)" srcset="/img/p-paper.webp" width="1400" height="1760">
+        <img src="/img/h-paper@2.webp" srcset="/img/h-paper@3.webp 2x" width="2880" height="1800" loading="lazy" alt="#general in the Paper theme">
+      </picture>
+    </div>
+      <fieldset class="dock">
+        <legend>Preview a theme</legend>
+        <div class="swatches">
+          <b class="mark"></b>
+          <label class="swatch-canard"><input type="radio" name="theme" value="canard" id="theme-canard" checked><i></i><span>Canard</span></label>
+          <label class="swatch-dracula"><input type="radio" name="theme" value="dracula" id="theme-dracula"><i></i><span>Dracula</span></label>
+          <label class="swatch-nord"><input type="radio" name="theme" value="nord" id="theme-nord"><i></i><span>Nord</span></label>
+          <label class="swatch-gruvbox"><input type="radio" name="theme" value="gruvbox" id="theme-gruvbox"><i></i><span>Gruvbox</span></label>
+          <label class="swatch-ferra"><input type="radio" name="theme" value="ferra" id="theme-ferra"><i></i><span>Ferra</span></label>
+          <label class="swatch-paper"><input type="radio" name="theme" value="paper" id="theme-paper"><i></i><span>Paper</span></label>
+        </div>
+      </fieldset>
+    </div>
+  </header>
+  <main>
+    <section class="views">
+      <fieldset aria-describedby="views-lead">
+        <legend><h2>Chat the way you like</h2></legend>
+        <p class="lead" id="views-lead">See each channel the way that suits you. Try it.</p>
+        <div class="choices">
+          <b class="mark"></b>
+          <label><input type="radio" name="view" value="chat" id="view-chat" checked><b>Chat</b> <span>Chat in a room like on IRC or Discord.</span></label>
+          <label><input type="radio" name="view" value="unrolled" id="view-unrolled"><b>Unrolled</b> <span>Read all topics in one chat in chronological order.</span></label>
+          <label><input type="radio" name="view" value="list" id="view-list"><b>List</b> <span>Browse topics as separate posts in a list.</span></label>
+          <label><input type="radio" name="view" value="gallery" id="view-gallery"><b>Gallery</b> <span>Browse posts in a grid, especially those with pictures.</span></label>
+        </div>
+      </fieldset>
+      <div class="shots">
+        <picture class="shot-chat">
+          <source media="(max-width: 640px)" srcset="/img/v-chat-phone.webp" width="1290" height="1680">
+          <img src="/img/v-chat@2.webp" srcset="/img/v-chat@3.webp 2x" width="1880" height="1320" loading="lazy" alt="A conversation in #field-trips with a card for the “Kayaks on Sunday” thread">
+        </picture>
+        <picture class="shot-unrolled">
+          <source media="(max-width: 640px)" srcset="/img/v-unrolled-phone.webp" width="1290" height="1680">
+          <img src="/img/v-unrolled@2.webp" srcset="/img/v-unrolled@3.webp 2x" width="1880" height="1320" loading="lazy" alt="Messages from “Kayaks on Sunday”, “general chat” and “Lighthouse at night” in one conversation in #field-trips">
+        </picture>
+        <picture class="shot-list">
+          <source media="(max-width: 640px)" srcset="/img/v-list-phone.webp" width="1290" height="1680">
+          <img src="/img/v-list@2.webp" srcset="/img/v-list@3.webp 2x" width="1880" height="1320" loading="lazy" alt="The topics of #field-trips as a list of posts">
+        </picture>
+        <picture class="shot-gallery">
+          <source media="(max-width: 640px)" srcset="/img/v-gallery-phone.webp" width="1290" height="1680">
+          <img src="/img/v-gallery@2.webp" srcset="/img/v-gallery@3.webp 2x" width="1880" height="1320" loading="lazy" alt="Illustrated posts in a gallery in #field-trips">
+        </picture>
+      </div>
+    </section>
+
+    <section class="directs">
+      <div class="words">
+        <h2>One inbox for direct messages</h2>
+        <p>Read them all in one list across all your Zulip servers.</p>
+      </div>
+      <picture><source media="(max-width: 640px)" srcset="/img/s-directs-phone@3.webp" width="1008" height="1650"><img src="/img/s-directs@2.webp" srcset="/img/s-directs@3.webp 2x" width="1798" height="1560" loading="lazy" alt="Direct messages from two servers with Ines Corvalho selected"></picture>
+    </section>
+
+    <section class="people">
+      <picture><source media="(max-width: 640px)" srcset="/img/s-card@3.webp"><img src="/img/s-card@2.webp" srcset="/img/s-card@3.webp 2x" width="596" height="1016" loading="lazy" alt="Ines Corvalho’s profile with a message field at the bottom"></picture>
+      <div class="words">
+        <h2>Profile cards</h2>
+        <p>Check someone’s status, local time and groups. Send them a message right from their profile.</p>
+      </div>
+    </section>
+
+    <section class="colors">
+      <div class="words">
+        <h2>Pick your plumage</h2>
+        <p>Try one of Canard’s original themes or choose from 22 classics including Dracula, Nord, Gruvbox and Ferra. You can also use gradients or pick your own colors.</p>
+        <p>Choose a separate theme for code.</p>
+      </div>
+      <picture><source media="(max-width: 640px)" srcset="/img/s-colors@2.webp"><img src="/img/s-colors@2.webp" srcset="/img/s-colors@3.webp 2x" width="1260" height="1180" loading="lazy" alt="Light and dark color swatches above a preview of Rust code"></picture>
+    </section>
+
+    <section class="rest">
+      <h2>Keyboard shortcuts and more</h2>
+      <p>Press <kbd>Cmd</kbd> <kbd>K</kbd> to jump to a channel or a person. Search messages, preview links, add reactions, mention people and mute conversations.</p>
+      <p>Sign in to zulipchat.com or your own Zulip server. You can use several servers at once.</p>
+      <p class="soon">Coming soon for macOS.</p>
+    </section>
+
+    <section class="thanks">
+      <h2>Acknowledgements</h2>
+      <p>Thank you to <a href="https://github.com/hecrj">Héctor Ramón Jiménez</a> for creating iced and writing code that sings and inspires.</p>
+    </section>
+  </main>
+  <footer>
+    <p>Made by Andy Terra.</p>
+    <p>Canard is an independent project. Not made by Zulip.</p>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,480 @@
+//! Notifications, with a stand-in for the system.
+
+use canard_client::api;
+use canard_client::event_queue::setting::Name;
+use canard_client::event_queue::{Event, Signal, unread};
+use canard_model::message;
+use canard_model::people::People;
+use canard_model::topic::Visibility;
+
+use super::harbor::{harbor, hear, look, neighbours, settle, visit};
+use super::*;
+use crate::app::chat::time;
+use crate::notification::delivery::{self, Delivery, Notice, Trouble};
+use crate::notification::setting::{Change, Settings};
+use crate::notification::{self, News};
+use crate::org::hearing::{Level, Wish};
+
+const GENERAL: i64 = 2;
+const DESIGN: i64 = 3;
+/// An id that the server does not have.
+const LATER: i64 = 1_000_000;
+
+/// Someone else writes just now, with these flags.
+fn post(id: i64, stream_id: i64, topic: &str, words: &str, flags: &[&str]) -> message::Message {
+    message::Message {
+        stream_id: Some(stream_id),
+        flags: flags.iter().map(|flag| (*flag).to_owned()).collect(),
+        sender_full_name: "Imke Brandt".into(),
+        ..fixture::message(id, 9, topic, time::now(), words)
+    }
+}
+
+/// Someone else writes to the person directly.
+fn direct(canard: &Canard, id: i64, words: &str) -> message::Message {
+    let me = canard.orgs[0].me();
+    message::Message {
+        sender_full_name: "Imke Brandt".into(),
+        ..fixture::direct(id, 9, &[9, me], time::now(), words)
+    }
+}
+
+async fn arrive(canard: &mut Canard, message: message::Message) {
+    hear(canard, Signal::Dispatch(Event::Message(message))).await;
+}
+
+fn shown(canard: &Canard) -> &[Notice] {
+    &canard.notification.delivery.system.shown
+}
+
+fn bodies(canard: &Canard) -> Vec<&str> {
+    shown(canard).iter().map(|it| it.body.as_str()).collect()
+}
+
+fn count(canard: &Canard) -> usize {
+    canard.notification.delivery.system.count
+}
+
+fn change(change: Change) -> Message {
+    Message::Notification(notification::Message::Change(change))
+}
+
+fn click(notice: &Notice) -> Message {
+    let opened = delivery::Event::Opened(notice.key.clone());
+    Message::Notification(notification::Message::Delivery(opened))
+}
+
+#[tokio::test]
+async fn a_mention_and_a_direct_message_are_told_of() {
+    let (_server, mut canard) = harbor().await;
+    assert!(shown(&canard).is_empty(), "what is unread is no news");
+    assert_eq!(canard.notification.delivery.system.asked, 0);
+
+    arrive(&mut canard, post(LATER, DESIGN, "colors", "hello", &[])).await;
+    assert!(shown(&canard).is_empty());
+
+    let words = "**Look**, <b>you</b> @**Wren Halloway**";
+    let mention = post(LATER + 1, DESIGN, "colors", words, &["mentioned"]);
+    arrive(&mut canard, mention).await;
+    let hello = direct(&canard, LATER + 2, "hello");
+    arrive(&mut canard, hello).await;
+    let [mention, direct] = shown(&canard) else {
+        panic!("there are two");
+    };
+    assert_eq!(mention.title, "Imke Brandt");
+    assert_eq!(mention.subtitle.as_deref(), Some("#design > colors"));
+    assert_eq!(mention.body, "Look, <b>you</b> @Wren Halloway");
+    assert_eq!((direct.subtitle.as_deref(), &*direct.body), (None, "hello"));
+    assert_ne!(mention.group, direct.group);
+
+    let again = direct_again(&canard);
+    arrive(&mut canard, again).await;
+    let [.., first, second] = shown(&canard) else {
+        panic!("there are three");
+    };
+    assert_eq!(first.group, second.group, "one conversation is one group");
+    assert_ne!(first.key, second.key);
+}
+
+fn direct_again(canard: &Canard) -> message::Message {
+    direct(canard, LATER + 3, "are you there?")
+}
+
+#[tokio::test]
+async fn nothing_muted_is_told_of_and_the_badge_still_counts_it() {
+    let (_server, mut canard) = harbor().await;
+    let before = count(&canard);
+    let mention = |id| post(id, DESIGN, "colors", "you", &["mentioned"]);
+    for stream in &mut canard.orgs[0].streams {
+        stream.is_muted = stream.id == DESIGN;
+    }
+    arrive(&mut canard, mention(LATER)).await;
+    assert!(shown(&canard).is_empty());
+    assert_eq!(count(&canard), before + 1);
+
+    let topic = chat::Place::topic(DESIGN, "colors");
+    canard.orgs[0].hear_mute(&topic, Visibility::Followed);
+    arrive(&mut canard, post(LATER + 1, DESIGN, "colors", "a", &[])).await;
+    assert_eq!(bodies(&canard), ["a"], "a followed topic is not muted");
+
+    let _ = canard.orgs[0].grant(Wish::Mute(true));
+    arrive(&mut canard, mention(LATER + 2)).await;
+    let hello = direct(&canard, LATER + 3, "hello");
+    arrive(&mut canard, hello).await;
+    assert_eq!(shown(&canard).len(), 1);
+    assert_eq!(count(&canard), before + 3);
+}
+
+#[tokio::test]
+async fn the_choices_for_a_channel_come_before_those_for_the_organization() {
+    let (_server, mut canard) = harbor().await;
+    let mut id = LATER;
+    let mut tells = async |canard: &mut Canard, flags: &[&str]| {
+        id += 1;
+        let before = shown(canard).len();
+        arrive(canard, post(id, DESIGN, "colors", "words", flags)).await;
+        shown(canard).len() > before
+    };
+    let everyone = ["stream_wildcard_mentioned"];
+    assert!(tells(&mut canard, &everyone).await);
+    let _ = canard.orgs[0].grant(Wish::Setting(Name::MentionsOfAll, false));
+    assert!(!tells(&mut canard, &everyone).await);
+    for stream in &mut canard.orgs[0].streams {
+        stream.notifies_mentions_of_all = Some(true);
+    }
+    assert!(tells(&mut canard, &everyone).await);
+
+    let _ = canard.orgs[0].grant(Wish::Level(Level::All));
+    assert!(tells(&mut canard, &[]).await);
+    let _ = canard.orgs[0].grant(Wish::LevelOf(DESIGN, Some(Level::Nothing)));
+    assert!(!tells(&mut canard, &["mentioned"]).await);
+    let _ = canard.orgs[0].grant(Wish::Level(Level::Nothing));
+    let _ = canard.orgs[0].grant(Wish::LevelOf(DESIGN, Some(Level::Mentions)));
+    assert!(tells(&mut canard, &["mentioned"]).await);
+    assert!(!tells(&mut canard, &[]).await);
+    let _ = canard.orgs[0].grant(Wish::LevelOf(DESIGN, None));
+    assert!(!tells(&mut canard, &["mentioned"]).await);
+}
+
+#[tokio::test]
+async fn an_open_conversation_is_told_of_only_without_the_focus() {
+    let (_server, mut canard) = harbor().await;
+    visit(&mut canard, GENERAL).await;
+    let mention = |id, stream_id| post(id, stream_id, "", "you", &["mentioned"]);
+    settle(&mut canard, Message::Focused(true)).await;
+    arrive(&mut canard, mention(LATER, GENERAL)).await;
+    assert!(shown(&canard).is_empty());
+    arrive(&mut canard, mention(LATER + 1, DESIGN)).await;
+    assert_eq!(shown(&canard).len(), 1, "another one is not in view");
+
+    // The settings lie over it.
+    let settings = |message| app(app::Message::Settings(message));
+    settle(&mut canard, settings(settings::Message::Open)).await;
+    arrive(&mut canard, mention(LATER + 2, GENERAL)).await;
+    assert_eq!(shown(&canard).len(), 2);
+    settle(&mut canard, settings(settings::Message::Close)).await;
+
+    settle(&mut canard, Message::Focused(false)).await;
+    arrive(&mut canard, mention(LATER + 3, GENERAL)).await;
+    let last = shown(&canard).last().unwrap();
+    assert!(last.key.contains(&(LATER + 3).to_string()));
+}
+
+#[tokio::test]
+async fn what_is_read_is_taken_back() {
+    let (_server, mut canard) = harbor().await;
+    for id in [LATER, LATER + 1] {
+        let hello = direct(&canard, id, "hello");
+        arrive(&mut canard, hello).await;
+    }
+    let before = count(&canard);
+    // It was read with another client.
+    let read = unread::Change::Read(vec![LATER]);
+    hear(&mut canard, Signal::Dispatch(Event::Unread(read))).await;
+    assert_eq!(shown(&canard).len(), 1);
+    assert_eq!(count(&canard), before - 1);
+
+    let deleted = Event::DeleteMessage {
+        message_ids: vec![LATER + 1],
+    };
+    hear(&mut canard, Signal::Dispatch(deleted)).await;
+    assert!(shown(&canard).is_empty());
+
+    let hello = direct(&canard, LATER + 2, "hello");
+    arrive(&mut canard, hello).await;
+    canard.sign_out(org::Id(0));
+    settle(&mut canard, Message::Tick).await;
+    assert!(shown(&canard).is_empty());
+    assert_eq!(count(&canard), 0);
+}
+
+#[tokio::test]
+async fn a_click_opens_the_message_in_its_organization() {
+    let (_servers, mut canard) = neighbours().await;
+    let client = canard.orgs[0].client.clone();
+    let id = api::message::send(&client, GENERAL, "boats", "ahoy").await;
+    let message = post(id.unwrap(), GENERAL, "boats", "ahoy", &["mentioned"]);
+    canard.active_org = 1;
+    arrive(&mut canard, message.clone()).await;
+    let notice = shown(&canard)[0].clone();
+    let where_ = notice.subtitle.as_deref().unwrap();
+    assert!(where_.starts_with("Tidepool"), "{where_}");
+
+    settle(&mut canard, Message::Focused(true)).await;
+    settle(&mut canard, click(&notice)).await;
+    assert_eq!(canard.active_org, 0);
+    let open = place(&canard);
+    assert_eq!(open, Some((GENERAL, Some("boats".to_owned()))));
+    look(&mut canard, WINDOW).await;
+    assert!(shows(&canard, "ahoy"));
+    assert!(shown(&canard).is_empty());
+    assert!(!canard.orgs[0].unread.is_unread(message.id), "it is read");
+
+    // A key that is no longer good for anything does nothing.
+    let stale = Notice {
+        key: "gone".into(),
+        ..notice
+    };
+    settle(&mut canard, click(&stale)).await;
+    assert_eq!(place(&canard), open);
+}
+
+#[tokio::test]
+async fn a_click_on_a_direct_message_opens_the_conversation() {
+    let (_server, mut canard) = harbor().await;
+    visit(&mut canard, GENERAL).await;
+    let hello = direct(&canard, LATER, "hello");
+    let people = hello.conversation().unwrap();
+    arrive(&mut canard, hello).await;
+    let notice = shown(&canard)[0].clone();
+    settle(&mut canard, click(&notice)).await;
+    let open = canard.home.shown().map(|it| it.people.clone());
+    assert_eq!(open, Some(people));
+}
+
+#[tokio::test]
+async fn a_click_waits_for_an_organization_that_is_still_connecting() {
+    let (_server, mut canard) = harbor().await;
+    let client = canard.orgs[0].client.clone();
+    let id = api::message::send(&client, GENERAL, "boats", "ahoy").await;
+    let message = post(id.unwrap(), GENERAL, "boats", "ahoy", &["mentioned"]);
+    arrive(&mut canard, message).await;
+    let notice = shown(&canard)[0].clone();
+
+    let opened = canard.orgs[0].app.take();
+    settle(&mut canard, click(&notice)).await;
+    assert!(canard.sought.is_some());
+    canard.orgs[0].app = opened;
+    reconnect(&mut canard).await;
+    assert!(canard.sought.is_none());
+    let open = place(&canard);
+    assert_eq!(open, Some((GENERAL, Some("boats".to_owned()))));
+}
+
+/// Hear from the server again, after its queue was lost.
+async fn reconnect(canard: &mut Canard) {
+    let org = &canard.orgs[0];
+    let connected = testing::first(start_event_queue(&org.client, org.id)).await;
+    settle(canard, connected.unwrap()).await;
+}
+
+#[tokio::test]
+async fn what_was_missed_comes_in_one_notification() {
+    let (_server, mut canard) = harbor().await;
+    let me = canard.orgs[0].me();
+    let org = &canard.orgs[0];
+    let last = org.last_heard.unwrap();
+    let mut initial = event_queue::Initial::default();
+    initial.self_user_id = me;
+    initial.subscriptions.clone_from(&org.streams);
+    initial.realm_users.clone_from(&org.users);
+    initial.realm_name = org.name().to_owned();
+    let unread = |id, place: unread::Place, is_mention| unread::Message {
+        id,
+        place,
+        is_mention,
+    };
+    let people = unread::Place::Direct(People::new([9, me]));
+    let topic = unread::Place::Topic {
+        stream_id: DESIGN,
+        topic: "colors".into(),
+    };
+    initial.unread = vec![
+        // This one was there before.
+        unread(last, people.clone(), false),
+        unread(last + 1, people.clone(), false),
+        unread(last + 2, topic.clone(), true),
+        unread(last + 3, topic, false),
+    ];
+    hear(&mut canard, Signal::Connected(initial)).await;
+    assert_eq!(bodies(&canard), ["2 new messages"]);
+    assert_eq!(shown(&canard)[0].title, canard.orgs[0].name());
+
+    // The computer slept, and much comes at once.
+    for id in 0..40 {
+        let old = message::Message {
+            timestamp: time::now() - 3_600,
+            ..direct(&canard, LATER + id, "hello")
+        };
+        // The summary waits for the last of them.
+        let event = Signal::Dispatch(Event::Message(old));
+        let id = canard.orgs[0].id;
+        let _ = canard.update(Message::EventQueue { id, signal: event });
+    }
+    assert_eq!(bodies(&canard), ["2 new messages"]);
+    let id = canard.orgs[0].id;
+    settle(
+        &mut canard,
+        Message::Notification(notification::Message::SumUp(id)),
+    )
+    .await;
+    assert_eq!(bodies(&canard), ["42 new messages"]);
+    let summary = shown(&canard)[0].clone();
+    settle(&mut canard, click(&summary)).await;
+    assert!(shown(&canard).is_empty());
+}
+
+#[tokio::test]
+async fn without_their_text_notifications_name_only_the_organization() {
+    let (_server, mut canard) = harbor().await;
+    let secret = direct(&canard, LATER, "the secret");
+    arrive(&mut canard, secret).await;
+    settle(&mut canard, change(Change::Text(false))).await;
+    assert!(shown(&canard).is_empty(), "what showed it is taken back");
+    let secret = direct(&canard, LATER + 1, "the secret");
+    arrive(&mut canard, secret).await;
+    let notice = &shown(&canard)[0];
+    let said = (&*notice.title, notice.subtitle.as_deref(), &*notice.body);
+    assert_eq!(said, (canard.orgs[0].name(), None, "New message"));
+}
+
+#[tokio::test]
+async fn spoilers_stay_hidden() {
+    let (_server, mut canard) = harbor().await;
+    for (id, words, body) in [
+        (
+            0,
+            "```spoiler The end\nShe did it\n```\nSorry",
+            "The end (spoiler) Sorry",
+        ),
+        (1, "```spoiler\nShe did it\n```", "(spoiler)"),
+        (
+            2,
+            "````quote\n```spoiler Who?\nShe did\n```\n````\nNo!",
+            "No!",
+        ),
+        (3, "> ~~~spoiler Who?\n> She did\n> ~~~", "Who? (spoiler)"),
+        (4, "```spoiler\nShe did it, without an end", "(spoiler)"),
+        (5, "[a.png](/user_uploads/2/a.png)", "a.png"),
+        (6, "", "New message"),
+    ] {
+        let message = direct(&canard, LATER + id, words);
+        arrive(&mut canard, message).await;
+        assert_eq!(bodies(&canard).last(), Some(&body), "{words}");
+    }
+    let long = direct(&canard, LATER + 9, &"word ".repeat(400));
+    arrive(&mut canard, long).await;
+    let body = bodies(&canard).last().unwrap().chars().count();
+    assert!(body <= 301);
+}
+
+#[tokio::test]
+async fn the_settings_hold_for_what_comes_next() {
+    let (_server, mut canard) = harbor().await;
+    let asked = |canard: &Canard| canard.notification.delivery.system.asked;
+    settle(&mut canard, change(Change::On(false))).await;
+    let hello = direct(&canard, LATER, "hello");
+    arrive(&mut canard, hello).await;
+    assert!(shown(&canard).is_empty());
+    assert_eq!(asked(&canard), 0);
+    assert!(count(&canard) > 0, "the badge has a switch of its own");
+    settle(&mut canard, change(Change::Badge(false))).await;
+    assert_eq!(count(&canard), 0);
+
+    settle(&mut canard, change(Change::Sound(false))).await;
+    settle(&mut canard, change(Change::On(true))).await;
+    assert_eq!(asked(&canard), 1, "the person is asked now");
+    let hello = direct(&canard, LATER + 1, "hello");
+    arrive(&mut canard, hello).await;
+    assert!(!shown(&canard)[0].has_sound);
+}
+
+#[test]
+fn the_settings_say_so_if_nothing_can_be_shown() {
+    let mut canard = canard(vec![fixture::org()]);
+    let _ = canard.update(settings(settings::Message::Open));
+    let page = settings::Section::Notifications;
+    let _ = canard.update(settings(settings::Message::Select(page)));
+    assert!(shows(&canard, "Desktop Notifications"));
+    for trouble in [Trouble::Unpackaged, Trouble::Refused, Trouble::Broken] {
+        let checked = |result| {
+            let checked = delivery::Event::Checked(result);
+            Message::Notification(notification::Message::Delivery(checked))
+        };
+        let _ = canard.update(checked(Err(trouble)));
+        assert!(shows(&canard, trouble.words()));
+        let _ = canard.update(checked(Ok(())));
+        assert!(!shows(&canard, trouble.words()));
+    }
+    let change = settings::Message::Notification(Change::On(false));
+    let _ = canard.update(settings(change));
+    assert!(!Settings::load().is_on);
+}
+
+#[tokio::test]
+async fn what_the_system_says_reaches_the_app() {
+    let (mut delivery, heard) = Delivery::start();
+    delivery.ask();
+    let first = testing::first(heard).await;
+    assert_eq!(first, Some(delivery::Event::Checked(Ok(()))));
+}
+
+#[test]
+fn logs_say_nothing_of_a_message() {
+    let mut message = fixture::direct(LATER, 9, &[9, 1], time::now(), "the secret");
+    message.sender_full_name = "Imke Brandt".into();
+    let log = fixture::logged(|| {
+        let mut canard = canard(vec![fixture::org()]);
+        let id = org::Id(0);
+        let news = News::arrived(&message, 1, time::now()).unwrap();
+        tracing::info!("{:?}", news.text);
+        let signal = Signal::Dispatch(Event::Message(message));
+        let _ = canard.update(Message::EventQueue { id, signal });
+        let notice = shown(&canard)[0].clone();
+        let opened = delivery::Event::Opened(notice.key.clone());
+        tracing::info!("{notice:?} {opened:?}");
+        let _ = canard.update(click(&notice));
+    });
+    assert!(log.contains("Notice"));
+    for secret in ["secret", "Imke", "harbor.example", "1000000"] {
+        assert!(!log.contains(secret), "{log}");
+    }
+}
+
+/// Draw the page: `PREVIEW=/some/folder THEME=dark cargo test
+/// notices::previews -- --ignored`.
+#[test]
+#[ignore = "draws pictures"]
+fn previews() {
+    let folder = std::path::PathBuf::from(std::env::var_os("PREVIEW").unwrap());
+    let name = std::env::var("THEME").unwrap();
+    let theme = Theme::from(&ui::theme::scheme::find(&name).unwrap());
+    let mut canard = canard(vec![fixture::org()]);
+    let _ = canard.update(settings(settings::Message::Open));
+    let page = settings::Section::Notifications;
+    let _ = canard.update(settings(settings::Message::Select(page)));
+    for (file, result) in [
+        ("settings", Ok(())),
+        ("settings-trouble", Err(Trouble::Unpackaged)),
+    ] {
+        let checked = delivery::Event::Checked(result);
+        let _ = canard.update(Message::Notification(notification::Message::Delivery(
+            checked,
+        )));
+        let picture = testing::picture_clicked(canard.view(), WINDOW, &[(700.0, 700.0)], &theme);
+        let path = folder.join(format!("{file}-{name}.png"));
+        let (width, height) = (picture.width, picture.height);
+        let format = image::ColorType::Rgba8;
+        image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
+    }
+}

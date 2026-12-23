@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Canard
+GenericName=Chat
+Comment=Read and write messages on Zulip servers
+Exec=canard
+Icon=canard
+Terminal=false
+Categories=Network;InstantMessaging;
+Keywords=Zulip;Chat;
+StartupWMClass=canard

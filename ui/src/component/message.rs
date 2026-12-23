@@ -1,0 +1,569 @@
+//! One message of a conversation: who wrote it and when, what it replies to,
+//! its text, and what can be done with it.
+
+mod stage;
+
+use std::borrow::Cow;
+use std::iter;
+use std::rc::Rc;
+
+use icedcn::theme::container::Style;
+use icedcn::widget::popover::{Align, Side};
+use icedcn::widget::text::Wrapping;
+use icedcn::widget::{popover, reveal};
+use icedcn::{Top, Weight};
+
+use super::anchor::{self, Reach};
+use super::layer::{above, passing};
+use super::listener::{is_escape, is_focus_change, listener};
+use super::{
+    Tone, Toolbar, View, column, connector, container, context, emoji, reply, row, tag, text,
+};
+use crate::{Alignment, Center, Element, Fill, Theme, Widget, layout, padding, theme};
+
+pub use stage::{Failure, Stage};
+
+/// Who wrote a group of messages, and when.
+pub struct Author<'a, Message> {
+    name: Cow<'a, str>,
+    avatar: Element<'a, Message>,
+    time: Cow<'a, str>,
+    tone: Tone,
+    is_app: bool,
+    on_menu: Option<Message>,
+    on_press: Option<Rc<dyn Fn(Reach) -> Message + 'a>>,
+}
+
+/// Head a group of messages with a name, an avatar and the `time` of the
+/// first one.
+pub fn author<'a, Message>(
+    name: impl Into<Cow<'a, str>>,
+    avatar: Element<'a, Message>,
+    time: impl Into<Cow<'a, str>>,
+) -> Author<'a, Message> {
+    Author {
+        name: name.into(),
+        avatar,
+        time: time.into(),
+        tone: Tone::Body,
+        is_app: false,
+        on_menu: None,
+        on_press: None,
+    }
+}
+
+impl<'a, Message: Clone + 'static> Author<'a, Message> {
+    /// Set the color of the name.
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// Whether a program wrote this.
+    pub fn app(mut self, is_app: bool) -> Self {
+        self.is_app = is_app;
+        self
+    }
+
+    /// Set the message published for a press on the name or the avatar.
+    pub fn on_press(mut self, on_press: impl Fn(Reach) -> Message + 'a) -> Self {
+        self.on_press = Some(Rc::new(on_press));
+        self
+    }
+
+    /// Set the message published for a right press on the name or the avatar.
+    pub fn on_menu(mut self, on_menu: Message) -> Self {
+        self.on_menu = Some(on_menu);
+        self
+    }
+
+    /// What goes in the gutter, and the line above the text.
+    fn parts(self) -> (View<'a, Message>, View<'a, Message>) {
+        let (on_menu, on_press) = (self.on_menu, self.on_press);
+        let with_menu = |part: Element<'a, Message>| {
+            let part = match &on_press {
+                Some(on_press) => {
+                    let on_press = Rc::clone(on_press);
+                    anchor::pressable(part, move |reach| on_press(reach)).into()
+                }
+                None => part,
+            };
+            match &on_menu {
+                Some(on_menu) => context::target(part, on_menu.clone()).into(),
+                None => part,
+            }
+        };
+        let gutter = container(with_menu(self.avatar))
+            .width(theme::GUTTER)
+            .padding(padding::left(theme::GUTTER_INSET).top(2));
+        let name = text::snug(
+            text::name(self.name)
+                .weight(Weight::Semibold)
+                .style(self.tone),
+        );
+        let tag = self
+            .is_app
+            .then(|| View::from(container(tag::app()).padding(padding::bottom(1.5))));
+        let time = container(text::caption(self.time).wrapping(Wrapping::None))
+            .padding(padding::bottom(1.5));
+        let heading = row(iter::once(View::from(with_menu(name.into())))
+            .chain(tag)
+            .chain([time.into()]))
+        .spacing(theme::MARGIN)
+        .align_y(Alignment::End)
+        .width(Fill);
+        (gutter.into(), heading.into())
+    }
+}
+
+/// A message, on its own or below others by the same person.
+pub struct Post<'a, Message> {
+    body: Element<'a, Message>,
+    pictures: Option<Element<'a, Message>>,
+    links: Option<Element<'a, Message>>,
+    author: Option<Author<'a, Message>>,
+    reply: Option<reply::Quote<'a>>,
+    reactions: Vec<Element<'a, Message>>,
+    actions: Option<Toolbar<'a, Message>>,
+    picker: Option<(emoji::Picker<'a, Message>, Message)>,
+    mention: bool,
+    is_found: bool,
+    stage: Stage<'a, Message>,
+}
+
+/// Show `body`, below the message before it.
+pub fn post<'a, Message>(body: Element<'a, Message>) -> Post<'a, Message> {
+    Post {
+        body,
+        pictures: None,
+        links: None,
+        author: None,
+        reply: None,
+        reactions: Vec::new(),
+        actions: None,
+        picker: None,
+        mention: false,
+        is_found: false,
+        stage: Stage::Arrived,
+    }
+}
+
+impl<'a, Message> Post<'a, Message> {
+    /// Start a group with who wrote it.
+    pub fn author(mut self, author: Author<'a, Message>) -> Self {
+        self.author = Some(author);
+        self
+    }
+
+    /// Quote the message that this one replies to above it.
+    pub fn reply(mut self, quote: reply::Quote<'a>) -> Self {
+        self.reply = Some(quote);
+        self
+    }
+
+    /// Show its pictures below the text.
+    pub fn pictures(mut self, pictures: Option<Element<'a, Message>>) -> Self {
+        self.pictures = pictures;
+        self
+    }
+
+    /// Show where its links lead below that.
+    pub fn links(mut self, links: Option<Element<'a, Message>>) -> Self {
+        self.links = links;
+        self
+    }
+
+    /// Show reactions below the text.
+    pub fn reactions(mut self, reactions: Vec<Element<'a, Message>>) -> Self {
+        self.reactions = reactions;
+        self
+    }
+
+    /// Float these actions over the message while the pointer is over it.
+    pub fn actions(mut self, actions: Toolbar<'a, Message>) -> Self {
+        self.actions = Some(actions);
+        self
+    }
+
+    /// Keep an emoji picker open over the message. `on_close` is published
+    /// when it is dismissed.
+    pub fn picker(mut self, picker: emoji::Picker<'a, Message>, on_close: Message) -> Self {
+        self.picker = Some((picker, on_close));
+        self
+    }
+
+    /// Whether someone was just led to this message.
+    pub fn found(mut self, is_found: bool) -> Self {
+        self.is_found = is_found;
+        self
+    }
+
+    /// Say how far it got on its way to the server.
+    pub fn stage(mut self, stage: Stage<'a, Message>) -> Self {
+        self.stage = stage;
+        self
+    }
+
+    /// Whether the message mentions the signed-in person.
+    pub fn mention(mut self, mention: bool) -> Self {
+        self.mention = mention;
+        self
+    }
+}
+
+/// How far the actions and the picker sit in from the right edge.
+const INSET: f32 = 16.0;
+
+impl<'a, Message: Clone + 'static> Post<'a, Message> {
+    fn element(self) -> Element<'a, Message> {
+        let mut gutter: View<'a, Message> = layout::space().width(theme::GUTTER).into();
+        let mut content: Vec<View<'a, Message>> = Vec::new();
+        let starts_group = self.author.is_some();
+        if let Some(author) = self.author {
+            let (avatar, heading) = author.parts();
+            gutter = avatar;
+            content.push(heading);
+        }
+        let body = container(self.body).width(Fill);
+        content.push(body.style(self.stage.ink()).into());
+        content.extend(self.pictures.map(View::from));
+        content.extend(self.stage.note());
+        content.extend(self.links.map(View::from));
+        if !self.reactions.is_empty() {
+            let reactions = row(self.reactions).spacing(4).wrap();
+            content.push(container(reactions).padding(padding::vertical(4)).into());
+        }
+
+        let content = row![gutter, column(content).width(Fill)]
+            .align_y(Top)
+            .width(Fill);
+        let post = column(self.reply.map(quoted).into_iter().chain([content.into()])).width(Fill);
+        let post = container(post)
+            .width(Fill)
+            .padding(padding::vertical(2).right(48));
+        let mut post: Element<'a, Message> = if self.is_found {
+            use theme::container::{found, found_edge};
+            highlighted(post.into(), found, found_edge)
+        } else if self.mention {
+            use theme::container::{mention, mention_edge};
+            highlighted(post.into(), mention, mention_edge)
+        } else {
+            post.into()
+        };
+
+        if let Some(actions) = self.actions {
+            post = with_actions(post, actions);
+        }
+        if let Some((picker, on_close)) = self.picker {
+            post = layout::stack![post, floating(picker, on_close)]
+                .width(Fill)
+                .boxed();
+        }
+        // The gap is no part of the message, so its actions don't show there.
+        let gap = if starts_group { theme::GROUP_GAP } else { 0.0 };
+        container(post)
+            .width(Fill)
+            .padding(padding::top(gap))
+            .into()
+    }
+}
+
+/// Show `actions` at the top right of a row while the pointer is on it.
+pub(super) fn with_actions<'a, Message: Clone + 'static>(
+    row: Element<'a, Message>,
+    actions: Toolbar<'a, Message>,
+) -> Element<'a, Message> {
+    let actions = reveal(row, actions).side_offset(-20.0).align_offset(INSET);
+    passing(actions).boxed()
+}
+
+/// A quote, joined to the avatar below it.
+fn quoted<'a, Message: 'a>(quote: reply::Quote<'a>) -> View<'a, Message> {
+    const HEIGHT: f32 = 22.0;
+
+    let middle = theme::GUTTER_INSET + theme::AVATAR / 2.0 - 1.0;
+    row![
+        connector::above(middle, (theme::GUTTER - 4.0, HEIGHT)).boxed(),
+        container(quote).padding(padding::left(4)).width(Fill),
+    ]
+    .width(Fill)
+    .align_y(Center)
+    .into()
+}
+
+/// A tint and a bar at the edge, for a message that asks for attention.
+fn highlighted<'a, Message: 'a>(
+    post: Element<'a, Message>,
+    tint: fn(&Theme) -> Style,
+    edge: fn(&Theme) -> Style,
+) -> Element<'a, Message> {
+    let tint = container(post).width(Fill).style(tint);
+    let bar = container(layout::space()).width(2).height(Fill).style(edge);
+    layout::stack![Element::from(tint), Element::from(bar)]
+        .width(Fill)
+        .boxed()
+}
+
+/// The emoji picker, open beside the place where the actions appear.
+fn floating<'a, Message: Clone + 'static>(
+    picker: emoji::Picker<'a, Message>,
+    on_close: Message,
+) -> Element<'a, Message> {
+    let on_leave = on_close.clone();
+    let popover = above(
+        popover(
+            |_| layout::space().width(1).height(1),
+            move |_| {
+                let on_close = on_leave.clone();
+                // Also Escape in the field, which takes it for itself.
+                listener(picker.clone().into(), move |event, _| {
+                    (is_escape(event) || is_focus_change(event)).then(|| on_close.clone())
+                })
+                .boxed()
+            },
+        )
+        .open(true)
+        .on_open_change(move |_| on_close.clone())
+        .side(Side::Bottom)
+        .align(Align::End)
+        .width(emoji::WIDTH),
+    );
+    layout::right(popover.boxed())
+        .padding(padding::right(INSET).top(18))
+        .into()
+}
+
+super::element!(Post);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::component::toolbar;
+    use iced::{Point, Rectangle};
+    use iced_test::simulator;
+
+    fn body<'a>() -> Element<'a, &'static str> {
+        container(text::body("Hello")).into()
+    }
+
+    fn avatar<'a>() -> Element<'a, &'static str> {
+        super::super::avatar(7, "Ada Lovelace").into()
+    }
+
+    #[test]
+    fn the_actions_under_the_pointer_leave_escape_to_the_window() {
+        use crate::testing;
+        use iced::keyboard::key::Named;
+
+        let post = post(body()).actions(toolbar().action(crate::icon::reply(), "Reply", "reply"));
+        let window = container(Element::from(post))
+            .padding(padding::top(60))
+            .width(Fill)
+            .height(Fill);
+        let window = listener(window.into(), |event, _| is_escape(event).then_some("left"));
+        let mut ui = testing::view(window.boxed(), (600.0, 200.0));
+        testing::hover(&mut ui, 300.0, 70.0);
+        testing::settle(&mut ui);
+        assert!(ui.find(testing::symbol("reply")).is_ok());
+        let _ = ui.tap_key(Named::Escape);
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["left"]);
+    }
+
+    #[test]
+    fn a_message_that_failed_can_be_sent_again_changed_or_dropped() {
+        let failed = |on_retry, on_edit| {
+            let failure = Failure {
+                reason: "Lost.".into(),
+                on_retry,
+                on_edit,
+                on_discard: "discard",
+            };
+            simulator(Element::from(post(body()).stage(Stage::Failed(failure))))
+        };
+        let mut ui = failed(Some("retry"), Some("edit"));
+        assert!(ui.find("Hello").is_ok() && ui.find("Lost.").is_ok());
+        for action in ["Retry", "Edit", "Discard"] {
+            ui.click(action).unwrap();
+        }
+        let messages: Vec<&str> = ui.into_messages().collect();
+        assert_eq!(messages, ["retry", "edit", "discard"]);
+
+        // It can't be sent as it is, and something else is being written.
+        let mut ui = failed(None, None);
+        assert!(ui.find("Retry").is_err());
+        ui.click("Edit").unwrap();
+        assert_eq!(ui.into_messages().count(), 0);
+    }
+
+    #[test]
+    fn only_the_color_of_the_text_says_that_a_message_is_being_sent() {
+        let content = crate::content::markdown::parse(
+            "Hello **you**, `code` and [this](https://a.example)\n\n```rust\nlet a = 1;\n```",
+        );
+        let theme = crate::testing::theme();
+        let draw = |stage| {
+            let is_dim = matches!(stage, Stage::Sending { .. });
+            let body = crate::content::markdown::view(&content, &theme, Vec::new(), is_dim, |_| "");
+            let post = post(body).stage(stage);
+            crate::testing::picture(post.into(), (300.0, 160.0), None, &theme, 1.0).pixels
+        };
+        // How much light a pixel has.
+        let light = |pixels: &[u8]| -> Vec<u32> {
+            let pixels = pixels.chunks(4);
+            pixels
+                .map(|it| it[..3].iter().map(|it| u32::from(*it)).sum())
+                .collect()
+        };
+        let sending = light(&draw(Stage::Sending { is_late: false }));
+        let arrived = light(&draw(Stage::Arrived));
+        assert_ne!(sending, arrived);
+        let is_dimmer = |(sending, arrived): (&u32, &u32)| sending <= arrived;
+        assert!(sending.iter().zip(&arrived).all(is_dimmer));
+        // Nothing in it is as bright as text.
+        let most = |light: &[u32]| light.iter().copied().max().unwrap();
+        assert!(most(&sending) * 4 < most(&arrived) * 3);
+    }
+
+    #[test]
+    fn text_lines_up_whether_or_not_it_starts_a_group() {
+        let left = |post: Post<'_, &'static str>| {
+            let mut ui = simulator(Element::from(post));
+            ui.find("Hello").unwrap().bounds().x
+        };
+        let first = left(post(body()).author(author("Ada", avatar(), "9:41 AM")));
+        assert_eq!(first, theme::GUTTER);
+        assert_eq!(first, left(post(body())));
+        assert_eq!(
+            first,
+            left(post(body()).mention(true).reply(reply::quote("Bo", "Hi")))
+        );
+    }
+
+    #[test]
+    fn a_quote_sits_above_the_text_and_lines_up_with_it() {
+        let post = post(body())
+            .author(author("Ada", avatar(), "9:41 AM"))
+            .reply(reply::quote("Bo", "Hi"));
+        let mut ui = simulator(Element::from(post));
+        let mut bounds = |words: &str| -> Rectangle { ui.find(words).unwrap().bounds() };
+        assert_eq!(bounds("Bo").x, bounds("Hello").x);
+        assert!(bounds("Bo").y < bounds("Ada").y);
+        assert!(bounds("Ada").y < bounds("Hello").y);
+    }
+
+    #[test]
+    fn hovering_a_message_reveals_its_actions() {
+        let post = post(body()).actions(toolbar().action(crate::icon::reply(), "Reply", "replied"));
+        let below = crate::component::column![layout::space().height(80), post].width(Fill);
+        let mut ui = simulator(Element::from(below));
+        let reply = crate::testing::symbol("reply");
+        assert!(ui.find(reply).is_err());
+        ui.point_at(Point::new(200.0, 90.0));
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: Point::new(200.0, 90.0),
+        })]);
+        ui.click(reply).unwrap();
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert_eq!(messages, ["replied"]);
+    }
+
+    #[test]
+    fn the_actions_stay_at_the_top_edge_of_a_message_that_grows() {
+        let view = |height: f32| {
+            let below = container(layout::space()).height(height);
+            let post = post(body())
+                .links(Some(below.into()))
+                .actions(toolbar().action(crate::icon::reply(), "Reply", "replied"));
+            crate::component::column![layout::space().height(80), post]
+                .width(Fill)
+                .into()
+        };
+        let reply = crate::testing::symbol("reply");
+        // The pointer is in the middle, on the message.
+        let mut frames = crate::testing::Frames::new((600.0, 190.0));
+        frames.point_at_middle::<&str>(view(0.0));
+        let mut place = |height| frames.show::<&str>(view(height), 0.0, reply);
+        let before = place(0.0).expect("the actions show under the pointer");
+        assert!((60.0..90.0).contains(&before), "{before}");
+        for height in [300.0, 300.0, 0.0] {
+            assert_eq!(place(height), Some(before));
+        }
+    }
+
+    #[test]
+    fn only_the_toolbar_changes_under_the_pointer() {
+        const SIZE: (f32, f32) = (600.0, 200.0);
+        let draw = |pointer| {
+            let post = post(body())
+                .author(author("Ada", avatar(), "9:41 AM"))
+                .actions(toolbar().action(crate::icon::reply(), "Reply", "replied"));
+            let below = crate::component::column![layout::space().height(80), post].width(Fill);
+            crate::testing::picture(below.into(), SIZE, pointer, &crate::testing::theme(), 1.0)
+        };
+        let (still, hovered) = (draw(None), draw(Some((200.0, 120.0))));
+        assert_ne!(still.pixels, hovered.pixels, "the toolbar shows");
+        // Everything but the corner with the toolbar and its shadow.
+        for (index, (before, after)) in still.pixels.iter().zip(&hovered.pixels).enumerate() {
+            if index / 4 % 600 < 480 {
+                assert_eq!(before, after, "at {}", index / 4);
+            }
+        }
+    }
+
+    #[test]
+    fn choosing_from_the_open_picker_publishes_the_emoji() {
+        let mut ui = picking();
+        ui.click("\u{1F986}").unwrap();
+        assert_eq!(told(ui), ["chose 1"]);
+    }
+
+    fn picking<'a>() -> crate::testing::View<'a, String> {
+        let choice = |id, characters: &'static str| emoji::Choice {
+            id,
+            name: "an emoji",
+            symbol: emoji::Symbol::Characters(characters.into()),
+        };
+        let section = emoji::Section {
+            title: "Birds",
+            choices: vec![choice(0, "\u{1F989}"), choice(1, "\u{1F986}")],
+        };
+        let picker = emoji::picker(
+            vec![section],
+            "",
+            |query| query,
+            |id| format!("chose {id}"),
+            |_| "hovered".into(),
+        );
+        let body = container(text::body("Hello"));
+        let post = post(Element::from(body)).picker(picker, "closed".into());
+        crate::testing::view(post.into(), (600.0, 600.0))
+    }
+
+    fn told(ui: crate::testing::View<'_, String>) -> Vec<String> {
+        ui.into_messages().filter(|it| it != "hovered").collect()
+    }
+
+    #[test]
+    fn enter_chooses_the_first_emoji_and_escape_leaves() {
+        use iced::keyboard::key::Named;
+        for (key, message) in [(Named::Enter, "chose 0"), (Named::Escape, "closed")] {
+            let mut ui = picking();
+            ui.click("Search emoji").unwrap();
+            let _ = ui.tap_key(key);
+            assert_eq!(told(ui), [message]);
+        }
+        let mut ui = picking();
+        crate::testing::click(&mut ui, 20.0, 590.0);
+        assert_eq!(told(ui), ["closed"]);
+    }
+
+    #[test]
+    fn the_picker_closes_when_the_window_loses_or_gets_the_focus() {
+        use iced::window::Event::{Focused, Unfocused};
+        for event in [Focused, Unfocused] {
+            let mut ui = picking();
+            ui.simulate([iced::Event::Window(event)]);
+            assert_eq!(told(ui), ["closed"]);
+        }
+    }
+}

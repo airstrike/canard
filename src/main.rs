@@ -1,0 +1,44 @@
+// A release opens no console on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod appearance;
+mod auth;
+mod cache;
+mod canard;
+mod directory;
+mod embeds;
+#[cfg(test)]
+mod fixture;
+mod home;
+mod menubar;
+mod notification;
+mod org;
+mod picture;
+mod portrait;
+mod session;
+mod shortcut;
+mod storage;
+mod switcher;
+mod update;
+mod visit;
+
+use canard::Canard;
+use ui::{font, runtime};
+
+fn main() -> runtime::Result {
+    update::start();
+    tracing_subscriber::fmt()
+        .with_env_filter("canard=debug")
+        .init();
+
+    runtime::application(Canard::new, Canard::update, Canard::view)
+        .subscription(Canard::subscription)
+        .title("Canard")
+        .theme(Canard::theme)
+        .fonts(font::FILES)
+        .font(font::BODY)
+        .window(runtime::window::settings())
+        .menu(Canard::menu)
+        .run()
+}

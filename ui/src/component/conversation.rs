@@ -1,0 +1,677 @@
+//! The messages of a conversation: the list that scrolls, where it starts, and
+//! the lines that divide it.
+
+use std::borrow::Cow;
+
+use iced::Task;
+use iced::widget::Id;
+use icedcn::widget::scroller::{self, Animation, Position, Target};
+use icedcn::{Top, Weight};
+
+use super::anchor::{self, Reach};
+use super::{
+    Tone, View, button, column, container, distance::distance, divider, glyph, message, notice,
+    row, skeleton, text, thread, toolbar, tooltip, typing,
+};
+use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
+
+/// The kind of channel a conversation takes place in, which decides its mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Channel {
+    /// Open to everyone in the organization.
+    #[default]
+    Public,
+    /// Open to invited people only.
+    Private,
+    /// Organized by topic.
+    Forum,
+    /// Where news is told.
+    Announcements,
+    /// Where the rules are written down.
+    Rules,
+}
+
+impl Channel {
+    /// The mark of a channel of this kind.
+    pub(super) fn glyph<'a>(self) -> super::Glyph<'a> {
+        super::glyph::channel(self)
+    }
+}
+
+/// A row of a [`list`], with a key that no other row has.
+pub struct Item<'a, Message> {
+    key: u64,
+    content: Element<'a, Message>,
+}
+
+/// Give a row its key.
+pub fn item<'a, Message>(key: u64, content: impl Into<Element<'a, Message>>) -> Item<'a, Message> {
+    Item {
+        key,
+        content: content.into(),
+    }
+}
+
+/// What a list does about its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct End {
+    /// Whether the end stays in view as messages arrive there.
+    pub is_followed: bool,
+    /// Whether to say that the messages are older ones, with a way there.
+    pub has_button: bool,
+}
+
+/// Which part of a list is in view.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sight {
+    /// Whether its end is.
+    pub is_at_end: bool,
+    /// The keys of the rows that are, but for those at the very top, which are
+    /// easily missed.
+    pub rows: Vec<u64>,
+}
+
+/// Where a list opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opening {
+    /// At its last row.
+    End,
+    /// At the row with this key.
+    Row(u64),
+}
+
+/// Scroll `items`, which are at the bottom if they are few. The list starts at
+/// the `opening`, and holds still when earlier ones are added above. `on_scroll`
+/// is published with what is in view when that changes, `on_far` with whether
+/// the end is more than what fits in view away, and `on_end` when the button
+/// that leads there is pressed.
+pub fn list<'a, Message: Clone + 'static>(
+    id: impl Into<Id>,
+    items: impl IntoIterator<Item = Item<'a, Message>>,
+    opening: Opening,
+    end: End,
+    on_scroll: impl Fn(Sight) -> Message + 'a,
+    on_far: impl Fn(bool) -> Message + 'a,
+    on_end: Message,
+) -> Element<'a, Message> {
+    let position = match opening {
+        Opening::End => Position::End,
+        Opening::Row(_) => Position::LastAnchor,
+    };
+    let items: Vec<_> = items.into_iter().collect();
+    let keys: Vec<u64> = items.iter().map(|item| item.key).collect();
+    let on_reader = move |reader: scroller::Reader| {
+        // What is at the top counts too where nothing is above it.
+        let rows = match (reader.can_scroll_up, reader.visible.last()) {
+            (false, _) if !reader.can_scroll_down => keys.clone(),
+            (false, Some(last)) => {
+                let end = keys.iter().position(|key| key == last);
+                keys[..end.map_or(0, |end| end + 1)].to_vec()
+            }
+            _ => reader.visible,
+        };
+        on_scroll(Sight {
+            is_at_end: !reader.can_scroll_down,
+            rows,
+        })
+    };
+    let list = scroller::scroller(items.into_iter().map(|item| {
+        let is_opening = opening == Opening::Row(item.key);
+        scroller::item(item.key, View::from(item.content)).anchor(is_opening)
+    }))
+    .id(id)
+    .height(iced::Shrink)
+    .spacing(0.0)
+    .padding(0.0)
+    .default_scroll_position(position)
+    // Some of what is before a message is in view with it.
+    .scroll_margin(96.0)
+    .auto_scroll(end.is_followed)
+    .preserve_scroll_on_prepend(true)
+    .on_reader_change(on_reader)
+    .end_control(end.has_button, older(on_end));
+    // A few rows are at the bottom, next to where one writes.
+    layout::bottom(distance(list.into(), on_far).boxed())
+        .width(Fill)
+        .into()
+}
+
+/// Says that the messages in view are older ones, with a way to the latest.
+fn older<'a, Message: Clone + 'static>(on_latest: Message) -> View<'a, Message> {
+    let words = text::role(
+        "You're Viewing Older Messages",
+        theme::TEXT_BASE,
+        Weight::Semibold,
+        Tone::Title,
+    );
+    let present = button::small("Jump to Present")
+        .style(theme::button::primary)
+        .on_press(on_latest);
+    let pill = row![text::snug(words), present]
+        .spacing(12)
+        .align_y(Center)
+        .width(text::own());
+    let pill = container(pill)
+        .width(text::own())
+        .padding(padding::vertical(8).left(16).right(8))
+        .style(theme::container::floating);
+    container(pill)
+        .width(text::own())
+        .padding(padding::horizontal(theme::MARGIN))
+        .into()
+}
+
+/// Put the composer below the messages, and between them who is `typing`.
+pub fn with_composer<'a, Message: Clone + 'static>(
+    messages: Element<'a, Message>,
+    typing: Option<Element<'a, Message>>,
+    composer: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let typing = typing.unwrap_or_else(|| layout::space().boxed());
+    column![
+        container(messages).width(Fill).height(Fill),
+        container(typing).width(Fill).height(typing::HEIGHT),
+        composer.into()
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+/// Say below the messages why nothing can be written.
+pub fn read_only<'a, Message: Clone + 'static>(
+    messages: Element<'a, Message>,
+    reason: impl Into<Cow<'a, str>>,
+) -> Element<'a, Message> {
+    let reason: Cow<'a, str> = reason.into();
+    let bar = layout::center_x(text::small(reason))
+        .center_y(theme::DOCK)
+        .style(theme::container::card);
+    column![
+        container(messages)
+            .padding(padding::bottom(theme::MARGIN))
+            .width(Fill)
+            .height(Fill),
+        container(bar)
+            .padding(padding::all(theme::MARGIN).top(0))
+            .width(Fill)
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+/// Move the list with this id to its latest message.
+pub fn scroll_to_end<Message: Send + 'static>(id: impl Into<Id>) -> Task<Message> {
+    scroller::scroll_to(id, Target::End, Animation::Instant)
+}
+
+/// Move the list with this id to the row with this key, with some of what is
+/// before it.
+pub fn scroll_to_row<Message: Send + 'static>(id: impl Into<Id>, key: u64) -> Task<Message> {
+    scroller::scroll_to(id, Target::Item(key), Animation::Instant)
+}
+
+/// Say above `messages` that there are new ones out of view. The bar leads
+/// there with `on_jump`, but for the part that marks them as read with
+/// `on_read`.
+pub fn unseen<'a, Message: Clone + 'static>(
+    messages: Element<'a, Message>,
+    words: impl Into<Cow<'a, str>>,
+    on_jump: Message,
+    on_read: Message,
+) -> Element<'a, Message> {
+    let words: Cow<'a, str> = words.into();
+    let role = |words| text::role(words, theme::TEXT_LABEL, Weight::Semibold, Tone::Inherit);
+    let read = row![
+        role("Mark as Read".into()),
+        glyph(icon::check()).size(14.0).tone(Tone::Inherit),
+    ]
+    .spacing(6)
+    .align_y(Center);
+    let read = button::chip(read)
+        .height(24)
+        .style(theme::button::news)
+        .on_press(on_read);
+    let content = row![text::line(role(words)), read]
+        .spacing(theme::MARGIN)
+        .align_y(Center)
+        .width(Fill);
+    let bar = button::block(content, 32)
+        .padding(padding::left(12).right(4))
+        .style(theme::button::news_bar)
+        .on_press(on_jump);
+    let bar = container(bar)
+        .padding(padding::horizontal(theme::GUTTER_INSET))
+        .width(Fill);
+    layout::stack![messages, Element::from(bar)].boxed()
+}
+
+/// The line above the first new message. It stands for the line between two
+/// days where a new one starts there, with the `date`.
+pub fn news<'a, Message: 'a>(date: Option<String>) -> Element<'a, Message> {
+    let line = || container(divider::news()).width(Fill);
+    let date = date.map(|date| {
+        text::caption(date)
+            .weight(Weight::Semibold)
+            .style(Tone::Danger)
+    });
+    let tag = text::role("NEW", theme::TEXT_TINY, Weight::Bold, Tone::Inherit);
+    let tag = container(tag)
+        .padding(padding::horizontal(5))
+        .center_y(16)
+        .style(theme::container::alert);
+    let parts = match date {
+        Some(date) => row![line(), date, line(), tag].spacing(theme::MARGIN),
+        None => row![line(), tag],
+    };
+    container(parts.align_y(Center).width(Fill))
+        .padding(padding::horizontal(theme::GUTTER_INSET).top(12).bottom(2))
+        .width(Fill)
+        .into()
+}
+
+/// Say above the messages what went wrong with them, with a way to try again.
+pub fn problem<'a, Message: Clone + 'static>(
+    words: impl Into<Cow<'a, str>>,
+    on_retry: Message,
+) -> Element<'a, Message> {
+    container(notice::problem(words, on_retry))
+        .padding(padding::all(theme::GUTTER_INSET))
+        .width(Fill)
+        .into()
+}
+
+/// The start of a channel, above its first message.
+pub fn welcome<'a, Message: 'a>(
+    channel: Channel,
+    title: impl Into<Cow<'a, str>>,
+    description: impl Into<Cow<'a, str>>,
+) -> Element<'a, Message> {
+    let title: Cow<'a, str> = title.into();
+    let description: Cow<'a, str> = description.into();
+    container(
+        column![
+            emblem(channel.glyph()),
+            text::display(title),
+            text::body(description).style(Tone::Muted)
+        ]
+        .spacing(theme::MARGIN)
+        .width(Fill),
+    )
+    .width(Fill)
+    .padding(padding::all(theme::GUTTER_INSET).top(48))
+    .into()
+}
+
+/// The start of a thread or a post, above its first message, with who started
+/// it and the `tone` of their name, which publishes `on_press`.
+pub fn beginning<'a, Message: 'a>(
+    title: impl Into<Cow<'a, str>>,
+    author: Option<(Cow<'a, str>, Tone)>,
+    on_press: impl Fn(Reach) -> Message + 'a,
+) -> Element<'a, Message> {
+    let title: Cow<'a, str> = title.into();
+    let title = text::mixed(title, theme::TEXT_DISPLAY, Weight::Bold, Tone::Title);
+    let author = author.map(|(name, tone)| {
+        let role = |words, weight, tone| text::role(words, theme::TEXT_BODY, weight, tone);
+        let name = Element::from(role(name, Weight::Semibold, tone));
+        row![
+            role(Cow::from("Started by"), Weight::Normal, Tone::Muted),
+            Element::from(anchor::pressable(name, on_press)),
+        ]
+        .spacing(4)
+        .into()
+    });
+    let parts: [View<'a, Message>; 2] = [emblem(thread::mark()), title];
+    let parts = column(parts.into_iter().chain(author));
+    container(parts.spacing(theme::MARGIN).width(Fill))
+        .width(Fill)
+        .padding(padding::all(theme::GUTTER_INSET).top(48))
+        .into()
+}
+
+/// A round mark at the start of a conversation.
+pub(super) fn emblem<'a, Message: 'a>(mark: super::Glyph<'a>) -> View<'a, Message> {
+    const SIZE: f32 = 68.0;
+
+    container(mark.size(36.0))
+        .center(SIZE)
+        .style(theme::container::emblem)
+        .into()
+}
+
+/// The line between two days.
+pub fn day<'a, Message: 'a>(date: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
+    let date: Cow<'a, str> = date.into();
+    container(divider::labeled(
+        divider::page,
+        text::caption(date).weight(Weight::Semibold),
+    ))
+    .padding(padding::horizontal(theme::GUTTER_INSET).top(20).bottom(4))
+    .width(Fill)
+    .into()
+}
+
+/// The name of the topic that the messages below belong to, among those of
+/// others. Pressing it opens the thread with `on_open`, and `on_write`, where
+/// one can write, is for a button that shows under the pointer.
+pub fn topic<'a, Message: Clone + 'static>(
+    name: impl Into<Cow<'a, str>>,
+    on_open: Message,
+    on_write: Option<Message>,
+) -> Element<'a, Message> {
+    let name: Cow<'a, str> = name.into();
+    let chip = button::chip(
+        row![
+            glyph(icon::message_square()).size(14.0).tone(Tone::Muted),
+            text::role(name, theme::TEXT_LABEL, Weight::Semibold, Tone::Title),
+            glyph(icon::chevron_right()).size(14.0).tone(Tone::Muted),
+        ]
+        .spacing(6)
+        .align_y(Center),
+    )
+    .style(theme::button::topic)
+    .on_press(on_open);
+    let chip = tooltip::tooltip(chip, tooltip::Side::Top, "Open Thread");
+    let line = row![chip, container(divider::page()).width(Fill)]
+        .spacing(theme::MARGIN)
+        .align_y(Center)
+        .width(Fill);
+    let line = container(line)
+        .padding(padding::horizontal(theme::GUTTER_INSET))
+        .width(Fill);
+    let line: Element<'a, Message> = match on_write {
+        Some(on_write) => {
+            let write = toolbar().action(icon::reply(), "Reply in Thread", on_write);
+            message::with_actions(line.into(), write)
+        }
+        None => line.into(),
+    };
+    // The gap is no part of it, so the button doesn't show there.
+    container(line).padding(padding::top(18)).width(Fill).into()
+}
+
+/// The outlines of messages that are still loading.
+pub fn loading<'a, Message: 'a>() -> Element<'a, Message> {
+    const LINES: [&[f32]; 7] = [
+        &[340.0, 220.0],
+        &[180.0],
+        &[420.0, 380.0, 120.0],
+        &[260.0],
+        &[300.0, 160.0],
+        &[400.0, 240.0],
+        &[140.0],
+    ];
+    let rows = LINES.iter().enumerate().map(|(index, lines)| {
+        let block = |width: f32, height: f32| {
+            View::<'a, Message>::from(
+                container(skeleton().width(Fill).height(height).radius(height / 2.0))
+                    .width(Fill.max(width)),
+            )
+        };
+        let name = block([96.0, 132.0, 80.0][index % 3], 14.0);
+        let text = lines.iter().map(|&width| block(width, 14.0));
+        row![
+            skeleton()
+                .width(theme::AVATAR)
+                .height(theme::AVATAR)
+                .radius(theme::AVATAR / 2.0),
+            column(std::iter::once(name).chain(text))
+                .spacing(theme::MARGIN)
+                .width(Fill)
+        ]
+        .spacing(theme::GUTTER_INSET)
+        .align_y(Top)
+        .width(Fill)
+    });
+    layout::bottom(column(rows).spacing(24).width(Fill))
+        .padding(theme::GUTTER_INSET)
+        .width(Fill)
+        .clip(true)
+        .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced_test::simulator;
+
+    #[test]
+    fn a_topic_leads_to_its_thread_and_has_a_button_to_write_there() {
+        use crate::testing;
+
+        let line = topic("lunch", "open", Some("write"));
+        let window = container(line).padding(padding::top(60)).width(Fill);
+        let mut ui = testing::view(window.into(), (600.0, 200.0));
+        assert!(ui.find(testing::symbol("reply")).is_err());
+        ui.click("lunch").unwrap();
+        testing::hover(&mut ui, 300.0, 92.0);
+        testing::settle(&mut ui);
+        ui.click(testing::symbol("reply")).unwrap();
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["open", "write"]);
+    }
+
+    const LATEST: End = End {
+        is_followed: true,
+        has_button: false,
+    };
+
+    #[test]
+    fn later_messages_move_nothing_where_the_end_is_not_followed() {
+        let end = |is_followed| End {
+            is_followed,
+            has_button: false,
+        };
+        let place = |is_followed: bool| {
+            let mut frames = crate::testing::Frames::new((400.0, 300.0));
+            let mut line = |count: u64| {
+                let items = (0..count).map(|key| {
+                    let line = container(text::body(format!("line {key}"))).height(30);
+                    item(key, Element::from(line))
+                });
+                let list = list(
+                    "list",
+                    items,
+                    Opening::End,
+                    end(is_followed),
+                    |_| (),
+                    |_| (),
+                    (),
+                );
+                frames.show(list, 0.0, "line 29")
+            };
+            (line(30), line(60))
+        };
+        let (before, after) = place(false);
+        assert_eq!(before, after);
+        let (before, after) = place(true);
+        assert_ne!(before, after);
+    }
+
+    #[test]
+    fn a_list_opens_at_a_row_with_some_of_what_is_before_it() {
+        let mut frames = crate::testing::Frames::new((400.0, 300.0));
+        let mut place = |first: u64, words: &str| {
+            let items = (first..100).map(|key| {
+                let line = container(text::body(format!("line {key}"))).height(30);
+                item(key, Element::from(line))
+            });
+            let end = End {
+                is_followed: false,
+                has_button: false,
+            };
+            let list = list("list", items, Opening::Row(50), end, |_| (), |_| (), ());
+            frames.show(list, 0.0, words).unwrap()
+        };
+        let before = place(40, "line 50");
+        assert!((60.0..130.0).contains(&before), "{before}");
+        assert_eq!(place(10, "line 50"), before, "earlier ones move nothing");
+    }
+
+    /// Lines of 30 pixels.
+    fn lines<'a>(count: u64) -> impl Iterator<Item = Item<'a, Option<bool>>> {
+        (0..count).map(|key| {
+            let line = container(text::body(format!("line {key}"))).height(30);
+            item(key, Element::from(line))
+        })
+    }
+
+    #[test]
+    fn older_messages_have_a_way_to_the_latest() {
+        for width in [240.0, 700.0] {
+            let end = End {
+                is_followed: false,
+                has_button: true,
+            };
+            let list = list("list", lines(60), Opening::End, end, |_| None, Some, None);
+            let mut ui = crate::testing::view(list, (width, 300.0));
+            crate::testing::settle(&mut ui);
+            let button = ui.find("Jump to Present").unwrap().bounds();
+            let words = ui.find("You're Viewing Older Messages").unwrap().bounds();
+            assert!(words.x >= 0.0 && words.x + words.width <= button.x);
+            assert!(button.x + button.width <= width, "it fits in {width}");
+            ui.click("Jump to Present").unwrap();
+            assert!(ui.into_messages().any(|message| message.is_none()));
+        }
+    }
+
+    #[test]
+    fn the_end_is_far_when_it_is_more_than_a_view_away() {
+        // The view is ten lines high, and the wheel turns by four.
+        for (scrolled, told) in [
+            (0.0, vec![false]),
+            (2.0, vec![false]),
+            (3.0, vec![false, true]),
+        ] {
+            let on_scroll = |_| None;
+            let list = list(
+                "list",
+                lines(60),
+                Opening::End,
+                LATEST,
+                on_scroll,
+                Some,
+                None,
+            );
+            let mut ui = crate::testing::view(list, (400.0, 300.0));
+            crate::testing::redraw(&mut ui);
+            crate::testing::hover(&mut ui, 200.0, 150.0);
+            crate::testing::scroll(&mut ui, scrolled);
+            crate::testing::settle(&mut ui);
+            let far: Vec<bool> = ui.into_messages().flatten().collect();
+            assert_eq!(far, told, "{scrolled} turns");
+        }
+    }
+
+    #[test]
+    fn new_messages_can_be_gone_to_and_marked_as_read() {
+        let messages = || Element::from(container(text::body("Now")).width(Fill).height(Fill));
+        let bar = || unseen(messages(), "3 new messages", "jump", "read");
+        let mut ui = simulator(bar());
+        ui.click("3 new messages").unwrap();
+        ui.click("Mark as Read").unwrap();
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["jump", "read"]);
+
+        // All of the bar leads there, also where it says nothing.
+        let mut ui = crate::testing::view(bar(), (600.0, 300.0));
+        crate::testing::click(&mut ui, 380.0, 3.0);
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["jump"]);
+        for x in [40.0, 380.0, 540.0] {
+            let pointer = crate::testing::interaction(bar(), (600.0, 300.0), (x, 16.0));
+            assert_eq!(pointer, iced::mouse::Interaction::Pointer);
+        }
+    }
+
+    #[test]
+    fn only_the_part_that_marks_as_read_lights_up() {
+        let size = (600.0, 60.0);
+        let picture = |pointer: Option<(f32, f32)>| {
+            let messages = layout::space().width(Fill).height(Fill).boxed();
+            let bar = unseen(messages, "3 new messages", (), ());
+            crate::testing::picture(bar, size, pointer, &crate::testing::theme(), 1.0).pixels
+        };
+        let plain = picture(None);
+        assert!(picture(Some((300.0, 16.0))) == plain);
+        let lit = picture(Some((540.0, 16.0)));
+        let changed = |x: usize, y: usize| {
+            let at = (y * 600 + x) * 4;
+            lit[at..at + 4] != plain[at..at + 4]
+        };
+        assert!(changed(540, 6) && !changed(540, 1) && !changed(300, 16));
+    }
+
+    #[test]
+    fn a_list_tells_which_rows_are_in_view() {
+        let sights = |count: u64| {
+            let items = (0..count).map(|key| {
+                let line = container(text::body(format!("line {key}"))).height(30);
+                item(key, Element::from(line))
+            });
+            let list = list("list", items, Opening::End, LATEST, Some, |_| None, None);
+            let mut ui = crate::testing::view(list, (400.0, 300.0));
+            crate::testing::redraw(&mut ui);
+            ui.into_messages().flatten().last().unwrap()
+        };
+        let long = sights(100);
+        assert!(long.is_at_end && long.rows.contains(&99) && !long.rows.contains(&50));
+        // Where all fits, the first ones count too.
+        let rows = vec![0, 1, 2];
+        let is_at_end = true;
+        assert_eq!(sights(3), Sight { is_at_end, rows });
+    }
+
+    #[test]
+    fn a_long_list_opens_at_its_end() {
+        let items = (0..100).map(|key| {
+            item(
+                key,
+                Element::from(container(text::body(format!("line {key}")))),
+            )
+        });
+        let mut ui = simulator(list(
+            "list",
+            items,
+            Opening::End,
+            LATEST,
+            |_| (),
+            |_| (),
+            (),
+        ));
+        ui.draw(&crate::testing::theme());
+        let last = ui.find("line 99").unwrap();
+        assert!(last.visible_bounds().is_some());
+        let first = ui.find("line 0").unwrap();
+        assert!(first.visible_bounds().is_none());
+    }
+
+    /// Where line 50 is after each change to the height of line 10, with the
+    /// list scrolled up by `lines` from its end.
+    fn places(lines: f32, heights: &[f32]) -> Vec<f32> {
+        let mut frames = crate::testing::Frames::new((400.0, 300.0));
+        let mut places = Vec::new();
+        for (step, &height) in heights.iter().enumerate() {
+            let items = (0..60_u64).map(|key| {
+                let height = if key == 10 { height } else { 30.0 };
+                let line = container(text::body(format!("line {key}"))).height(height);
+                item(key, Element::from(line))
+            });
+            let list = list("list", items, Opening::End, LATEST, |_| (), |_| (), ());
+            let lines = if step == 0 { lines } else { 0.0 };
+            places.push(frames.show(list, lines, "line 50").unwrap());
+        }
+        places
+    }
+
+    #[test]
+    fn a_picture_that_gets_its_size_moves_nothing_that_is_being_read() {
+        for lines in [0.0, 6.0] {
+            // The list is where it was scrolled to by the second frame.
+            let places = places(lines, &[30.0, 30.0, 330.0, 60.0]);
+            assert_eq!(places[1], lines * 30.0);
+            assert_eq!(places[2], places[1], "{lines} lines from the end");
+            assert_eq!(places[3], places[1], "{lines} lines from the end");
+        }
+    }
+}

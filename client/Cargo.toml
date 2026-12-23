@@ -1,0 +1,28 @@
+[package]
+name = "canard-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Visits to sites on this computer, for the tests of the crates that use this one.
+testing = []
+
+[dependencies]
+canard-model.workspace = true
+sipper.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+getrandom.workspace = true
+# reqwest has it too.
+encoding_rs = "0.8"
+# hyper has it too.
+httpdate = "1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

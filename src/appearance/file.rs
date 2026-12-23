@@ -1,0 +1,369 @@
+//! How the choice of a theme is kept on disk.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use ui::theme;
+use ui::theme::scheme::{self, Mode, Part, Tint};
+
+use super::{Choice, Pair, Pick, code};
+use crate::app::name;
+use crate::storage;
+
+/// The first version had no lightness, and a strength of its own.
+const VERSION: u32 = 2;
+
+/// What is kept.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Saved {
+    pub choice: Choice,
+    pub pair: Pair,
+    pub custom: scheme::Custom,
+    pub names: name::Style,
+    pub blends_classic: bool,
+    pub code: code::Saved,
+    pub hides_previews: bool,
+}
+
+/// Named fields that may all be missing, so that older and newer versions
+/// read each other's files.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct File {
+    version: u32,
+    /// `device`, `custom`, or the id of a built-in theme.
+    theme: String,
+    /// The themes for a light and a dark device: `custom` or an id.
+    light: String,
+    dark: String,
+    custom: Option<Custom>,
+    colorful_names: bool,
+    classic_gradient: bool,
+    /// Nothing for the colors of the theme, `custom`, or the id of a theme for
+    /// code.
+    code: String,
+    custom_code: Code,
+    hides_previews: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(default)]
+struct Custom {
+    light: bool,
+    first: Color,
+    second: Option<Color>,
+    /// Missing while it goes with the first color.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accent: Option<Color>,
+    /// Missing while they are the usual ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<Color>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    green: Option<Color>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    yellow: Option<Color>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    red: Option<Color>,
+}
+
+/// The colors of code that were chosen. The others go with the theme.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Code {
+    keywords: Option<Color>,
+    functions: Option<Color>,
+    types: Option<Color>,
+    strings: Option<Color>,
+    values: Option<Color>,
+    comments: Option<Color>,
+    background: Option<Color>,
+}
+
+impl Code {
+    fn slot(&mut self, part: theme::code::Part) -> &mut Option<Color> {
+        use theme::code::Part;
+
+        match part {
+            Part::Keywords => &mut self.keywords,
+            Part::Functions => &mut self.functions,
+            Part::Types => &mut self.types,
+            Part::Strings => &mut self.strings,
+            Part::Values => &mut self.values,
+            Part::Comments => &mut self.comments,
+            Part::Background => &mut self.background,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+struct Color {
+    hue: f32,
+    strength: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lightness: Option<f32>,
+}
+
+impl Default for Custom {
+    fn default() -> Self {
+        scheme::Custom::default().into()
+    }
+}
+
+impl From<Tint> for Color {
+    fn from(tint: Tint) -> Self {
+        Self {
+            hue: tint.hue(),
+            strength: tint.strength(),
+            lightness: Some(tint.lightness()),
+        }
+    }
+}
+
+impl Color {
+    fn tint(self, part: Part, mode: Mode) -> Tint {
+        let (hue, strength) = (self.hue.clamp(0.0, 360.0), self.strength.clamp(0.0, 1.0));
+        match self.lightness {
+            Some(lightness) => Tint::new(hue, strength, lightness),
+            None => Tint::fitting(part, mode, hue, strength),
+        }
+    }
+}
+
+impl From<scheme::Custom> for Custom {
+    fn from(custom: scheme::Custom) -> Self {
+        Self {
+            light: custom.mode == Mode::Light,
+            first: custom.first.into(),
+            second: custom.second.map(Into::into),
+            accent: custom.accent.map(Into::into),
+            text: custom.text.map(Into::into),
+            green: custom.green.map(Into::into),
+            yellow: custom.yellow.map(Into::into),
+            red: custom.red.map(Into::into),
+        }
+    }
+}
+
+impl From<Custom> for scheme::Custom {
+    fn from(custom: Custom) -> Self {
+        let mode = if custom.light {
+            Mode::Light
+        } else {
+            Mode::Dark
+        };
+        let first = custom.first.tint(Part::First, mode);
+        // Earlier versions always wrote one, also where nobody had chosen it.
+        let tint = |color: Option<Color>, part| color.map(|color| color.tint(part, mode));
+        let accent = tint(custom.accent, Part::Accent);
+        let accent = accent.filter(|tint| *tint != Tint::accent_of(first, mode));
+        Self {
+            mode,
+            first,
+            second: tint(custom.second, Part::Second),
+            accent,
+            text: tint(custom.text, Part::Text),
+            green: tint(custom.green, Part::Green),
+            yellow: tint(custom.yellow, Part::Yellow),
+            red: tint(custom.red, Part::Red),
+        }
+    }
+}
+
+/// Tests run side by side, and each keeps a file of its own.
+fn path() -> PathBuf {
+    let folder = crate::directory::config();
+    #[cfg(test)]
+    let folder = folder.join(format!("{:?}", std::thread::current().id()));
+    folder.join("appearance.json")
+}
+
+/// What was saved. Anything missing or damaged gets its default.
+pub fn load() -> Saved {
+    let path = path();
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Saved::default();
+    };
+    let file: File = serde_json::from_str(&text).unwrap_or_else(|error| {
+        tracing::warn!("{} can not be read: {error}", path.display());
+        File::default()
+    });
+    let choice = match file.theme.as_str() {
+        "" => Choice::default(),
+        "device" => Choice::Device,
+        _ => Choice::Fixed(pick(file.theme)),
+    };
+    let custom = file.custom.unwrap_or_default().into();
+    let mut colors = file.custom_code;
+    let mut own_code = theme::code::Custom::default();
+    for part in theme::code::Part::ALL {
+        // Whatever has no lightness gets a middle one.
+        let tint = colors
+            .slot(part)
+            .map(|it| it.tint(Part::Accent, Mode::Dark));
+        own_code.set(part, tint);
+    }
+    Saved {
+        choice,
+        pair: Pair::restore(pick(file.light), pick(file.dark), custom),
+        custom,
+        names: if file.colorful_names {
+            name::Style::Colorful
+        } else {
+            name::Style::Plain
+        },
+        blends_classic: file.classic_gradient,
+        code: code::Saved {
+            choice: match file.code.as_str() {
+                "" => code::Choice::Match,
+                "custom" => code::Choice::Custom,
+                _ => code::Choice::Published(file.code),
+            },
+            custom: own_code,
+        },
+        hides_previews: file.hides_previews,
+    }
+}
+
+fn pick(word: String) -> Pick {
+    match word.as_str() {
+        "custom" => Pick::Custom,
+        id => Pick::BuiltIn(scheme::latest(id).to_owned()),
+    }
+}
+
+fn word(pick: &Pick) -> String {
+    match pick {
+        Pick::BuiltIn(id) => id.clone(),
+        Pick::Custom => "custom".to_owned(),
+    }
+}
+
+/// Write the choice. It is a small file, and changes are written in the order
+/// they are made, which a task would not promise.
+pub fn save(saved: &Saved) {
+    let mut custom_code = Code::default();
+    for part in theme::code::Part::ALL {
+        *custom_code.slot(part) = saved.code.custom.get(part).map(Into::into);
+    }
+    let file = File {
+        version: VERSION,
+        theme: match &saved.choice {
+            Choice::Device => "device".to_owned(),
+            Choice::Fixed(pick) => word(pick),
+        },
+        light: word(saved.pair.get(Mode::Light)),
+        dark: word(saved.pair.get(Mode::Dark)),
+        custom: Some(saved.custom.into()),
+        colorful_names: saved.names == name::Style::Colorful,
+        classic_gradient: saved.blends_classic,
+        code: match &saved.code.choice {
+            code::Choice::Match => String::new(),
+            code::Choice::Custom => "custom".to_owned(),
+            code::Choice::Published(id) => id.clone(),
+        },
+        custom_code,
+        hides_previews: saved.hides_previews,
+    };
+    if let Err(error) = write(&file) {
+        tracing::warn!("The appearance was not saved: {error}");
+    }
+}
+
+fn write(file: &File) -> std::io::Result<()> {
+    storage::write(&path(), &serde_json::to_vec_pretty(file)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> Saved {
+        let path = path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        load()
+    }
+
+    #[test]
+    fn a_missing_or_damaged_file_gives_the_defaults() {
+        let defaults = Saved::default();
+        assert_eq!(load(), defaults);
+        for text in ["", "{", "[]", "{}", r#"{"theme": 3}"#, "\u{0}\u{1}"] {
+            assert_eq!(read(text), defaults, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_color_from_the_first_version_looks_as_it_did() {
+        let saved = read(
+            r#"{"version": 1, "theme": "custom", "custom": {"light": false,
+                "first": {"hue": 265.0, "strength": 0.5},
+                "second": {"hue": 330.0, "strength": 0.5},
+                "accent": {"hue": 277.0, "strength": 0.9}}}"#,
+        );
+        assert_eq!(saved.custom, scheme::Custom::default());
+    }
+
+    #[test]
+    fn an_accent_that_someone_chose_stays() {
+        let accent = |hue: f32| {
+            let saved = read(&format!(
+                r#"{{"version": 2, "custom": {{"light": true,
+                    "first": {{"hue": 80.0, "strength": 0.5, "lightness": 0.9}},
+                    "accent": {{"hue": {hue}, "strength": 0.4, "lightness": 0.5}}}}}}"#,
+            ));
+            assert_eq!(saved.custom.mode, Mode::Light);
+            saved.custom.accent
+        };
+        assert_eq!(accent(300.0), Some(Tint::new(300.0, 0.4, 0.5)));
+        assert_eq!(accent(92.0), Some(Tint::new(92.0, 0.4, 0.5)));
+    }
+
+    #[test]
+    fn a_pair_that_does_not_fit_gets_the_default_of_its_mode() {
+        let pair = |text| {
+            let saved = read(text);
+            let ids = [Mode::Light, Mode::Dark].map(|mode| word(saved.pair.get(mode)));
+            assert_eq!(saved.choice, Choice::Device);
+            ids.join(" ")
+        };
+        // From before there was a choice.
+        assert_eq!(pair(r#"{"version": 2, "theme": "device"}"#), "light dark");
+        for (text, expected) in [
+            (
+                r#"{"theme": "device", "light": "lilac", "dark": "juniper"}"#,
+                "lilac juniper",
+            ),
+            (
+                r#"{"theme": "device", "light": "juniper", "dark": "lilac"}"#,
+                "light dark",
+            ),
+            (
+                r#"{"theme": "device", "light": "new", "dark": "newer"}"#,
+                "light dark",
+            ),
+            (
+                r#"{"theme": "device", "light": "custom", "dark": "custom"}"#,
+                "light custom",
+            ),
+        ] {
+            assert_eq!(pair(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_theme_with_a_new_name_or_none_gives_way_to_what_is_there() {
+        let saved = read(r#"{"theme": "deep-water", "dark": "kelp"}"#);
+        assert_eq!(saved.choice, Choice::Fixed(Pick::BuiltIn("canard".into())));
+        assert_eq!(word(saved.pair.get(Mode::Dark)), "juniper");
+    }
+
+    #[test]
+    fn what_a_file_leaves_out_gets_its_default() {
+        let saved = read(r#"{"theme": "ash", "custom": {"light": true}, "new": 1}"#);
+        assert_eq!(saved.choice, Choice::Fixed(pick("ash".into())));
+        assert_eq!(saved.custom.mode, Mode::Light);
+        assert_eq!(saved.custom.first, scheme::Custom::default().first);
+    }
+}

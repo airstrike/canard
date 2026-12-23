@@ -1,0 +1,714 @@
+//! What Zulip's flavor of Markdown says beyond the text: replies, quotes and
+//! mentions.
+
+pub mod links;
+mod reference;
+
+use std::borrow::Cow;
+use std::ops::Range;
+use std::sync::LazyLock;
+
+use canard_client::upload;
+use regex::Regex;
+use ui::content::markdown;
+use ui::{Element, Theme};
+
+use self::links::Link;
+use self::reference::Reference;
+use crate::org::Org;
+use crate::org::emoji::catalog::Standard;
+
+/// What a message says, ready to be drawn.
+pub struct Content {
+    markdown: markdown::Content,
+    /// Whom and what it names, in the order that the Markdown has them.
+    references: Vec<Reference>,
+    /// The pictures that belong below the text.
+    pub pictures: Vec<Picture>,
+    /// The other sites that it links to.
+    pub links: Vec<Link>,
+}
+
+impl Content {
+    /// Draw the text, with the names that everything has now.
+    pub fn view<'a, Message: 'static>(
+        &'a self,
+        org: &Org,
+        theme: &Theme,
+        is_dim: bool,
+        on_link: impl Fn(markdown::Uri) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        let mentions = self.references.iter().map(|it| it.resolve(org));
+        markdown::view(&self.markdown, theme, mentions.collect(), is_dim, on_link)
+    }
+}
+
+/// A picture in a message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub name: String,
+    pub path: upload::Path,
+}
+
+/// The quote that a message starts with.
+struct Quote<'a> {
+    /// Whom the line above it names, as in a mention.
+    sender: Option<&'a str>,
+    words: &'a str,
+    /// The message below the quote.
+    rest: &'a str,
+}
+
+impl<'a> Quote<'a> {
+    /// Take the quote from the start of a message, if one is there. A quote
+    /// further down belongs to the text.
+    fn parse(content: &'a str) -> Option<Self> {
+        let (first, below) = content.split_once('\n')?;
+        let sender = first
+            .strip_prefix("@_**")
+            .and_then(|name| name.split_once("**"))
+            .map(|(name, _)| name);
+        let (opening, inside) = match sender {
+            Some(_) => below.split_once('\n')?,
+            None => (first, below),
+        };
+        let (marks, _) = fence(opening).filter(|(_, language)| *language == "quote")?;
+        let mut length = 0;
+        for line in inside.split_inclusive('\n') {
+            if line.trim() == marks {
+                let rest = &inside[length + line.len()..];
+                return Some(Self {
+                    sender,
+                    words: inside[..length].trim_end_matches('\n'),
+                    rest: rest.strip_prefix('\n').unwrap_or(rest),
+                });
+            }
+            length += line.len();
+        }
+        None
+    }
+}
+
+/// Put a message in a block that quotes it. The fence is longer than any in
+/// the message, which would end the quote.
+pub fn quote(content: &str) -> String {
+    let mut longest = 2;
+    let mut run = 0;
+    for character in content.chars() {
+        run = if character == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let fence = "`".repeat(longest + 1);
+    format!("{fence}quote\n{content}\n{fence}")
+}
+
+/// Truncate and flatten a quote preview to ~80 chars.
+fn truncate_preview(text: &str) -> String {
+    let flat = text.replace('\n', " ");
+    if flat.len() > 80 {
+        let end = flat
+            .char_indices()
+            .nth(80)
+            .map(|(i, _)| i)
+            .unwrap_or(flat.len());
+        format!("{}...", &flat[..end])
+    } else {
+        flat
+    }
+}
+
+/// Someone who is named in a message, as in `Ada Lovelace|7`. The number is
+/// only there where the name alone is not enough.
+#[derive(Debug, PartialEq, Eq)]
+struct Named<'a> {
+    name: &'a str,
+    id: Option<i64>,
+}
+
+impl<'a> Named<'a> {
+    fn parse(written: &'a str) -> Self {
+        let numbered = written.rsplit_once('|');
+        let numbered = numbered.and_then(|(name, id)| Some((name, id.parse().ok()?)));
+        match numbered {
+            Some((name, id)) => Self { name, id: Some(id) },
+            None => Self {
+                name: written,
+                id: None,
+            },
+        }
+    }
+
+    /// Whether this is the person, or everyone.
+    fn is_for(&self, id: i64, name: &str) -> bool {
+        self.id
+            .map_or([name, "all", "everyone"].contains(&self.name), |own| {
+                own == id
+            })
+    }
+}
+
+/// What a message answers or quotes.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Reply {
+    pub sender: String,
+    /// The start of what they said, on one line.
+    pub preview: String,
+}
+
+impl Reply {
+    /// Take it from the start of a message, if one is there.
+    pub fn parse(content: &str, emoji: &Standard) -> Option<Self> {
+        let quote = Quote::parse(content)?;
+        let sender = quote.sender.map(|sender| Named::parse(sender).name);
+        Some(Self {
+            sender: sender.unwrap_or("Quoted").to_owned(),
+            preview: truncate_preview(&spell(quote.words, emoji)),
+        })
+    }
+}
+
+/// Parse the body of a message on `server`, without the message it replies to.
+pub fn parse(content: &str, server: &str, emoji: &Standard) -> Content {
+    let (text, pictures) = split(content, server);
+    let mut references = Vec::new();
+    let text = standard(&text, emoji, &mut Names::Marked(&mut references));
+    Content {
+        markdown: markdown::parse(&text),
+        references,
+        pictures,
+        links: links::parse(content, server),
+    }
+}
+
+/// A link, after code, which comes first to be left as it is.
+static LINK_RE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"`+[^`]*`+|!?\[([^\]]*)\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)"#));
+
+/// Whether a message may link to another site.
+pub fn has_link(content: &str) -> bool {
+    content.contains("https://") || content.contains("http://")
+}
+
+/// Whether a video that was uploaded to `server` is in a message.
+pub fn has_video(content: &str, server: &str) -> bool {
+    has_upload(content, server, upload::Path::is_video)
+}
+
+/// Whether a picture or a video that was uploaded to `server` is in a message.
+pub fn has_media(content: &str, server: &str) -> bool {
+    has_upload(content, server, |path| path.is_picture() || path.is_video())
+}
+
+fn has_upload(content: &str, server: &str, is_it: impl Fn(&upload::Path) -> bool) -> bool {
+    let links = LINK_RE
+        .captures_iter(content)
+        .filter_map(|link| link.get(2));
+    links
+        .filter_map(|link| upload::Path::parse(server, link.as_str()))
+        .any(|path| is_it(&path))
+}
+
+/// Take the pictures that were uploaded to `server` out of a message. A line
+/// with nothing but pictures goes, and one with words keeps its links.
+pub fn split(content: &str, server: &str) -> (String, Vec<Picture>) {
+    let mut pictures: Vec<Picture> = Vec::new();
+    let mut kept = Vec::new();
+    let mut open: Option<&str> = None;
+    for line in content.lines() {
+        // What is quoted or code has its links as they were written.
+        if let Some(marks) = open {
+            if line.trim() == marks {
+                open = None;
+            }
+            kept.push(line);
+            continue;
+        }
+        open = fence(line).map(|(marks, _)| marks);
+        let mut found = false;
+        let rest = LINK_RE.replace_all(line, |link: &regex::Captures<'_>| {
+            let path = link
+                .get(2)
+                .and_then(|url| upload::Path::parse(server, url.as_str()))
+                .filter(upload::Path::is_picture);
+            let Some(path) = path else {
+                return link[0].to_owned();
+            };
+            found = true;
+            if !pictures.iter().any(|known| known.path == path) {
+                let name = Some(&link[1]).filter(|name| !name.is_empty());
+                pictures.push(Picture {
+                    name: name.unwrap_or(path.name()).to_owned(),
+                    path,
+                });
+            }
+            String::new()
+        });
+        if !found || !rest.trim().is_empty() {
+            kept.push(line);
+        }
+    }
+    (kept.join("\n").trim_end().to_owned(), pictures)
+}
+
+/// The words of a message on one line, without markup.
+pub fn snippet(content: &str, emoji: &Standard) -> String {
+    static NAMED_RE: LazyLock<Regex> =
+        LazyLock::new(|| pattern(r"!?\[([^\]]*)\]\([^)]*\)|<(https?:[^>]*)>"));
+    // A fence, the start of a quote, heading or list item, or marks around
+    // words.
+    static MARK_RE: LazyLock<Regex> =
+        LazyLock::new(|| pattern(r"(?m)^[\s>]*(?:```|~~~).*$|^\s*(?:>|#+|[-*])\s+|~~|[*`]"));
+    let content = prepare(&conceal(content), emoji);
+    let content = NAMED_RE.replace_all(&content, "$1$2");
+    let content = MARK_RE.replace_all(&content, "");
+    let words: Vec<&str> = content.split_whitespace().collect();
+    words.join(" ")
+}
+
+/// The [`snippet`] of a message, or the name of its first picture where it has
+/// no words.
+pub fn gist(content: &str, server: &str, emoji: &Standard) -> String {
+    let (text, pictures) = split(content, server);
+    let words = snippet(&text, emoji);
+    match pictures.into_iter().next() {
+        Some(picture) if words.is_empty() => picture.name,
+        _ => words,
+    }
+}
+
+/// Leave out what is hidden in spoilers, and keep the words above it.
+fn conceal(content: &str) -> String {
+    let mut kept = Vec::new();
+    let mut rest = content.lines();
+    while let Some(line) = rest.next() {
+        // One can be within a quote.
+        let bare = |line: &str| line.trim_start_matches(['>', ' ', '\t']).to_owned();
+        let opening = bare(line);
+        let spoiler = fence(&opening).and_then(|(marks, language)| {
+            let title = language.strip_prefix("spoiler")?;
+            (title.is_empty() || title.starts_with(' ')).then(|| (marks, title.trim()))
+        });
+        let Some((marks, title)) = spoiler else {
+            kept.push(line.to_owned());
+            continue;
+        };
+        kept.push(if title.is_empty() {
+            "(spoiler)".to_owned()
+        } else {
+            format!("{title} (spoiler)")
+        });
+        rest.by_ref().find(|line| bare(line).trim() == marks);
+    }
+    kept.join("\n")
+}
+
+/// What becomes of the names in a text.
+enum Names<'a> {
+    /// They are plain words.
+    Plain,
+    /// They are marked as mentions, and collected here.
+    Marked(&'a mut Vec<Reference>),
+}
+
+/// Turn a message into standard Markdown, with names as plain words. What it
+/// replies to is left out.
+pub fn prepare(content: &str, emoji: &Standard) -> String {
+    standard(content, emoji, &mut Names::Plain)
+}
+
+fn standard(content: &str, emoji: &Standard, names: &mut Names<'_>) -> String {
+    let content = Quote::parse(content).map_or(content, |quote| quote.rest);
+    lines(content, emoji, names).join("\n")
+}
+
+/// Turn what only Zulip has into standard Markdown, line by line: fences that
+/// hold a quote, addresses that are links without any markup, and names.
+fn lines(content: &str, emoji: &Standard, names: &mut Names<'_>) -> Vec<String> {
+    let mut written = Vec::new();
+    let mut rest = content.lines();
+    while let Some(line) = rest.next() {
+        let Some((fence, language)) = fence(line) else {
+            written.push(mark_up(line, emoji, names));
+            continue;
+        };
+        let inside: Vec<&str> = rest
+            .by_ref()
+            .take_while(|line| line.trim() != fence)
+            .collect();
+        let inside = inside.join("\n");
+        if language == "quote" {
+            let quoted = lines(&inside, emoji, names);
+            written.extend(quoted.iter().map(|line| format!("> {line}")));
+            // Without this, the next line would continue the quote.
+            written.push(String::new());
+        } else {
+            written.extend([line.to_owned(), inside, fence.to_owned()]);
+        }
+    }
+    written
+}
+
+/// The marks and the language of a line that opens a fence.
+fn fence(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim();
+    let mark = line.chars().next().filter(|mark| "`~".contains(*mark))?;
+    let language = line.trim_start_matches(mark);
+    let marks = &line[..line.len() - language.len()];
+    // Backticks later in the line make it inline code.
+    (marks.len() >= 3 && !language.contains('`')).then(|| (marks, language.trim()))
+}
+
+/// Put emoji in place of their names, and names in place of mentions.
+pub fn spell<'a>(text: &'a str, emoji: &Standard) -> Cow<'a, str> {
+    static NAME_RE: LazyLock<Regex> = LazyLock::new(|| {
+        let reference = Reference::PATTERN;
+        pattern(&format!(
+            r"`+[^`]*`+|:(?<emoji>[\w+-]+):|(?<reference>{reference})"
+        ))
+    });
+    NAME_RE.replace_all(text, |found: &regex::Captures<'_>| {
+        if let Some(name) = found.name("emoji") {
+            let characters = emoji.spelled(name.as_str());
+            return characters.unwrap_or(&found[0]).to_owned();
+        }
+        let named = found.name("reference");
+        let named = named.and_then(|it| reference(text, it.range()));
+        named.map_or_else(|| found[0].to_owned(), |it| it.words())
+    })
+}
+
+/// What is named in this part of a text, unless it is within a word.
+fn reference(text: &str, range: Range<usize>) -> Option<Reference> {
+    let before = text[..range.start].chars().next_back();
+    reference::can_follow(before).then(|| Reference::parse(&text[range]))?
+}
+
+/// Mark the bare web addresses of a line as links and put emoji in place of
+/// their names. What is mentioned becomes one of the `names`.
+fn mark_up(line: &str, emoji: &Standard, names: &mut Names<'_>) -> String {
+    // Code, links and marked addresses come first, to be left as they are.
+    static MARKS_RE: LazyLock<Regex> = LazyLock::new(|| {
+        let reference = Reference::PATTERN;
+        pattern(&format!(
+            r"`+[^`]*`+|\[[^\]]*\]\([^)]*\)|<[^>]*>|(?<address>https?://[^\s<>`]+)|:(?<emoji>[\w+-]+):|(?<reference>{reference})",
+        ))
+    });
+    MARKS_RE
+        .replace_all(line, |found: &regex::Captures<'_>| {
+            if let Some(name) = found.name("emoji") {
+                let characters = emoji.spelled(name.as_str());
+                return characters.unwrap_or(&found[0]).to_owned();
+            }
+            if let Some(named) = found.name("reference") {
+                let Some(reference) = reference(line, named.range()) else {
+                    return found[0].to_owned();
+                };
+                return match names {
+                    Names::Plain => reference.words(),
+                    Names::Marked(references) => {
+                        references.push(reference);
+                        markdown::mention(references.len() - 1)
+                    }
+                };
+            }
+            let Some(address) = found.name("address") else {
+                return found[0].to_owned();
+            };
+            let link = links::address(address.as_str());
+            format!("<{link}>{}", &address.as_str()[link.len()..])
+        })
+        .into_owned()
+}
+
+/// Whether Zulip `content` mentions this person, or everyone.
+pub fn mentions(content: &str, id: i64, name: &str) -> bool {
+    let named = content.split("@**").skip(1);
+    named
+        .filter_map(|rest| rest.split_once("**"))
+        .any(|(written, _)| Named::parse(written).is_for(id, name))
+}
+
+/// A pattern of this file.
+fn pattern(text: &str) -> Regex {
+    Regex::new(text).expect("the pattern is a constant that the tests compile")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SERVER: &str = "https://harbor.example";
+
+    #[test]
+    fn a_snippet_leaves_out_what_a_spoiler_hides() {
+        for (content, read) in [
+            (
+                "```spoiler The end\nShe did\n```\nOh",
+                "The end (spoiler) Oh",
+            ),
+            ("Oh\n~~~~ spoiler\n```\nShe did\n```\n~~~~", "Oh (spoiler)"),
+            ("```spoilers\nno\n```", "no"),
+        ] {
+            assert_eq!(snippet(content, &Standard::default()), read);
+        }
+    }
+
+    #[test]
+    fn names_of_emoji_turn_into_them_except_in_code_and_addresses() {
+        for (content, read) in [
+            ("Done :tada::+1:", "Done \u{1F389}\u{1F44D}"),
+            ("at 10:30:45 :duck_boat:", "at 10:30:45 :duck_boat:"),
+            ("`:tada:` it", "`:tada:` it"),
+            ("```\n:tada:\n```", "```\n:tada:\n```"),
+            ("https://a.example/:eyes:/", "<https://a.example/:eyes:/>"),
+        ] {
+            assert_eq!(prepare(content, &Standard::default()), read);
+        }
+        let quote = "```quote\nLook :eyes:\n```\nYes";
+        let Reply { preview, .. } = Reply::parse(quote, &Standard::default()).unwrap();
+        assert_eq!(preview, "Look \u{1F440}");
+    }
+
+    /// The text and the names of the pictures of a message.
+    fn parts(content: &str) -> (String, Vec<String>) {
+        let (text, pictures) = split(content, SERVER);
+        (text, pictures.into_iter().map(|it| it.name).collect())
+    }
+
+    #[test]
+    fn a_line_of_pictures_gives_way_to_them() {
+        for (content, text, names) in [
+            ("[a.png](/user_uploads/2/a.png)", "", vec!["a.png"]),
+            ("![](/user_uploads/2/x/a.png)", "", vec!["a.png"]),
+            (
+                "Look:\n[a](https://harbor.example/user_uploads/2/a.JPG \"A\") ![b](/user_uploads/2/b.webp)\nNice?",
+                "Look:\nNice?",
+                vec!["a", "b"],
+            ),
+            (
+                "See [the plan](/user_uploads/2/a.gif) first",
+                "See [the plan](/user_uploads/2/a.gif) first",
+                vec!["the plan"],
+            ),
+            (
+                "[a](/user_uploads/2/a.png)\n[again](/user_uploads/2/a.png)",
+                "",
+                vec!["a"],
+            ),
+        ] {
+            let names = names.into_iter().map(String::from).collect();
+            assert_eq!(parts(content), (text.to_owned(), names), "{content}");
+        }
+    }
+
+    #[test]
+    fn other_files_other_sites_and_code_stay_as_they_are() {
+        for content in [
+            "[a.csv](/user_uploads/2/a.csv)",
+            "[a.png](https://elsewhere.example/user_uploads/2/a.png)",
+            "![a](https://elsewhere.example/a.png)",
+            "`[a.png](/user_uploads/2/a.png)`",
+            "```\n[a.png](/user_uploads/2/a.png)\n```",
+            "```quote\n[a.png](/user_uploads/2/a.png)\n```\nYes",
+        ] {
+            assert_eq!(parts(content), (content.to_owned(), Vec::new()));
+        }
+    }
+
+    #[test]
+    fn a_quote_holds_text_with_fences_of_its_own() {
+        for quoted in [
+            "```rust\nfn main() {}\n```",
+            "````\n```\n````",
+            "`one`",
+            "plain",
+        ] {
+            let sent = format!("@_**Ada** said:\n{}\n\nThanks!", quote(quoted));
+            let parsed = Quote::parse(&sent).unwrap();
+            assert_eq!(parsed.sender, Some("Ada"));
+            assert_eq!(parsed.words, quoted);
+            assert_eq!(parsed.rest, "Thanks!");
+        }
+        assert!(quote("plain").starts_with("```quote\n"));
+    }
+
+    #[test]
+    fn extract_reply_from_zulip_format() {
+        let content = "@_**Alice** [said](https://example.com/#narrow/stream/1/topic/test/near/100):\n```quote\nHello world\n```\n\nMy reply here";
+        let result = Reply::parse(content, &Standard::default());
+        assert!(result.is_some());
+        let Reply { sender, preview } = result.unwrap();
+        assert_eq!(sender, "Alice");
+        assert_eq!(preview, "Hello world");
+    }
+
+    #[test]
+    fn extract_reply_no_match() {
+        let content = "Just a normal message";
+        assert!(Reply::parse(content, &Standard::default()).is_none());
+    }
+
+    #[test]
+    fn extract_reply_truncates_long_preview() {
+        let long_quote = "a".repeat(200);
+        let content = format!(
+            "@_**Bob** [said](https://example.com/link):\n```quote\n{long_quote}\n```\n\nReply"
+        );
+        let result = Reply::parse(&content, &Standard::default());
+        assert!(result.is_some());
+        let Reply { sender, preview } = result.unwrap();
+        assert_eq!(sender, "Bob");
+        assert!(preview.len() <= 84); // 80 chars + "..."
+        assert!(preview.ends_with("..."));
+    }
+
+    #[test]
+    fn preprocess_strips_reply_quote() {
+        let content = "@_**Alice** [said](https://example.com/link):\n```quote\nOriginal message\n```\n\nMy reply";
+        let processed = prepare(content, &Standard::default());
+        assert_eq!(processed, "My reply");
+        assert!(!processed.contains("quote"));
+    }
+
+    #[test]
+    fn extract_standalone_quote_block() {
+        let content = "```quote\nSome quoted text\n```\n\nActual message body";
+        let result = Reply::parse(content, &Standard::default());
+        assert!(result.is_some());
+        let Reply { sender, preview } = result.unwrap();
+        assert_eq!(sender, "Quoted");
+        assert_eq!(preview, "Some quoted text");
+    }
+
+    #[test]
+    fn preprocess_strips_standalone_quote() {
+        let content = "```quote\nQuoted text here\n```\n\nMessage after quote";
+        let processed = prepare(content, &Standard::default());
+        assert_eq!(processed, "Message after quote");
+    }
+
+    #[test]
+    fn reply_re_preferred_over_quote_re() {
+        let content =
+            "@_**Alice** [said](https://example.com/link):\n```quote\nHello\n```\n\nReply";
+        let result = Reply::parse(content, &Standard::default());
+        assert!(result.is_some());
+        let Reply { sender, .. } = result.unwrap();
+        assert_eq!(sender, "Alice"); // Not "Quoted"
+    }
+
+    #[test]
+    fn quote_with_multiline_content() {
+        let content = "```quote\nLine one\nLine two\nLine three\n```\n\nBody";
+        let result = Reply::parse(content, &Standard::default());
+        assert!(result.is_some());
+        let Reply { preview, .. } = result.unwrap();
+        assert_eq!(preview, "Line one Line two Line three");
+    }
+
+    #[test]
+    fn strip_mention_id_from_sender() {
+        let content =
+            "@_**Ada Lovelace|7** [said](https://example.com/link):\n```quote\nHello\n```\n\nReply";
+        let result = Reply::parse(content, &Standard::default());
+        assert!(result.is_some());
+        let Reply { sender, .. } = result.unwrap();
+        assert_eq!(sender, "Ada Lovelace"); // ID suffix stripped
+    }
+
+    #[test]
+    fn standalone_quote_with_mention_before() {
+        let content = "@_**Bob|999** \n```quote\nSome text\n```\n\nBody";
+        let result = Reply::parse(content, &Standard::default());
+        assert!(result.is_some());
+        let Reply { sender, preview } = result.unwrap();
+        assert_eq!(sender, "Bob");
+        assert_eq!(preview, "Some text");
+    }
+
+    #[test]
+    fn a_mention_is_for_the_person_it_names() {
+        for content in [
+            "Hi @**Ada**!",
+            "Hi @**Ada|7**!",
+            "Hi @**Ada B|7**!",
+            "Hi @**all**!",
+        ] {
+            assert!(mentions(content, 7, "Ada"), "{content}");
+        }
+        for content in ["Hi Ada!", "Hi @_**Ada|7**!", "Hi @**Ada B|8**!"] {
+            assert!(!mentions(content, 7, "Ada"), "{content}");
+        }
+    }
+
+    #[test]
+    fn a_quote_within_a_message_keeps_the_text_around_it() {
+        let content = "Before\n```` quote\nOne\n```rust\nlet a = 1;\n```\n````\nAfter";
+        assert!(Reply::parse(content, &Standard::default()).is_none());
+        assert_eq!(
+            prepare(content, &Standard::default()),
+            "Before\n> One\n> ```rust\n> let a = 1;\n> ```\n\nAfter"
+        );
+    }
+
+    #[test]
+    fn a_bare_address_becomes_a_link() {
+        for (content, processed) in [
+            ("See https://a.example/b.", "See <https://a.example/b>."),
+            ("(https://a.example)", "(<https://a.example>)"),
+            ("https://a.example/b_(c)", "<https://a.example/b_(c)>"),
+            ("(https://a.example/b_(c))", "(<https://a.example/b_(c)>)"),
+            ("`https://a.example`", "`https://a.example`"),
+            ("[a](https://a.example)", "[a](https://a.example)"),
+            ("<https://a.example>", "<https://a.example>"),
+            ("(<https://a.example>)", "(<https://a.example>)"),
+            ("[a](<https://a.example>)", "[a](<https://a.example>)"),
+            ("```\nhttps://a.example\n```", "```\nhttps://a.example\n```"),
+        ] {
+            assert_eq!(prepare(content, &Standard::default()), processed);
+        }
+    }
+
+    #[test]
+    fn names_are_marked_but_for_those_in_code_links_and_words() {
+        let named = |content: &str| {
+            let found = parse(content, SERVER, &Standard::default()).references;
+            found.iter().map(Reference::words).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            named("@**Ada** see (#**boats>A leak**), @_**Bo|3** and @*crew*"),
+            ["@Ada", "#boats \u{203a} A leak", "Bo", "@crew"]
+        );
+        assert_eq!(named("Yes\n```quote\n@**Bo**\n```"), ["@Bo"]);
+        assert_eq!(named("> #**boats**"), ["#boats"]);
+        for content in [
+            "`#**boats**`",
+            "```\n@**Ada**\n```",
+            "[@**Ada**](https://a.example)",
+            "a@**Ada**",
+            "# **boats**",
+            "#**bo\nats**",
+        ] {
+            assert!(named(content).is_empty(), "{content}");
+        }
+    }
+
+    #[test]
+    fn a_name_in_an_excerpt_is_plain() {
+        let content = "@**Ada|7** see #**boats>A leak@42** or `#**boats**`";
+        let plain = "@Ada see #boats \u{203a} A leak or";
+        let emoji = Standard::default();
+        assert_eq!(spell(content, &emoji), format!("{plain} `#**boats**`"));
+        let words = snippet("@**Ada|7** see #**boats>A leak@42** or", &emoji);
+        assert_eq!(words, plain);
+    }
+
+    #[test]
+    fn a_snippet_has_only_words() {
+        let content = "# Hi @**Ada|7**\nsee [the *board*](https://a.example) or https://b.example\n```rust\nlet a = 1;\n```\n> **old** `code`";
+        assert_eq!(
+            snippet(content, &Standard::default()),
+            "Hi @Ada see the board or https://b.example let a = 1; old code"
+        );
+    }
+}

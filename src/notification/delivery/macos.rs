@@ -1,0 +1,167 @@
+//! `UNUserNotificationCenter`, which macOS only has for an app that runs from
+//! its bundle: without one, asking for it ends the process.
+
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, define_class, msg_send};
+use objc2_app_kit::NSApplication;
+use objc2_foundation::{NSArray, NSBundle, NSError, NSString};
+use objc2_user_notifications::{
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
+    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+    UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+};
+
+use super::{Event, Notice, Teller, Trouble};
+
+pub struct System {
+    teller: Teller,
+    /// Hears of clicks. The center does not keep it alive. There is none
+    /// without a bundle.
+    delegate: Option<Retained<Delegate>>,
+}
+
+impl System {
+    pub fn start(teller: Teller) -> Self {
+        let is_packaged = NSBundle::mainBundle().bundleIdentifier().is_some();
+        let delegate = is_packaged.then(|| {
+            let delegate = Delegate::new(teller.clone());
+            let center = UNUserNotificationCenter::currentNotificationCenter();
+            center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            // Nobody knows any longer whether these were read.
+            center.removeAllDeliveredNotifications();
+            delegate
+        });
+        Self { teller, delegate }
+    }
+
+    pub fn trouble(&self) -> Option<Trouble> {
+        self.delegate.is_none().then_some(Trouble::Unpackaged)
+    }
+
+    pub fn ask(&mut self) {
+        self.once_allowed(|| {});
+    }
+
+    pub fn show(&mut self, notice: Notice) {
+        let teller = self.teller.clone();
+        self.once_allowed(move || {
+            let content = UNMutableNotificationContent::new();
+            content.setTitle(&NSString::from_str(&notice.title));
+            if let Some(subtitle) = &notice.subtitle {
+                content.setSubtitle(&NSString::from_str(subtitle));
+            }
+            content.setBody(&NSString::from_str(&notice.body));
+            content.setThreadIdentifier(&NSString::from_str(&notice.group));
+            if notice.has_sound {
+                content.setSound(Some(&UNNotificationSound::defaultSound()));
+            }
+            let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+                &NSString::from_str(&notice.key),
+                &content,
+                None,
+            );
+            let teller = teller.clone();
+            let added = RcBlock::new(move |error: *mut NSError| {
+                if !error.is_null() {
+                    tracing::warn!("macOS did not take a notification");
+                    teller.tell(Event::Checked(Err(Trouble::Broken)));
+                }
+            });
+            let center = UNUserNotificationCenter::currentNotificationCenter();
+            center.addNotificationRequest_withCompletionHandler(&request, Some(&added));
+        });
+    }
+
+    pub fn withdraw(&mut self, keys: &[String]) {
+        if self.delegate.is_none() {
+            return;
+        }
+        let keys: Vec<_> = keys.iter().map(|key| NSString::from_str(key)).collect();
+        let keys = NSArray::from_retained_slice(&keys);
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        center.removePendingNotificationRequestsWithIdentifiers(&keys);
+        center.removeDeliveredNotificationsWithIdentifiers(&keys);
+    }
+
+    /// The Dock takes a count from any app, packaged or not.
+    pub fn count(&mut self, count: usize) {
+        let Some(main) = MainThreadMarker::new() else {
+            return;
+        };
+        let label = (count > 0).then(|| NSString::from_str(&count.to_string()));
+        let tile = NSApplication::sharedApplication(main).dockTile();
+        tile.setBadgeLabel(label.as_deref());
+    }
+
+    /// Go on if the person allows it. macOS asks them the first time, and has
+    /// the answer at once from then on.
+    fn once_allowed(&self, then: impl Fn() + 'static) {
+        if self.delegate.is_none() {
+            return;
+        }
+        let teller = self.teller.clone();
+        let answered = RcBlock::new(move |is_allowed: Bool, _error: *mut NSError| {
+            if is_allowed.as_bool() {
+                teller.tell(Event::Checked(Ok(())));
+                then();
+            } else {
+                teller.tell(Event::Checked(Err(Trouble::Refused)));
+            }
+        });
+        let options = UNAuthorizationOptions::Alert
+            | UNAuthorizationOptions::Sound
+            | UNAuthorizationOptions::Badge;
+        UNUserNotificationCenter::currentNotificationCenter()
+            .requestAuthorizationWithOptions_completionHandler(options, &answered);
+    }
+}
+
+define_class!(
+    // SAFETY: `NSObject` can be subclassed freely, and there is no `Drop`.
+    #[unsafe(super(NSObject))]
+    #[name = "CanardNotificationDelegate"]
+    #[ivars = Teller]
+    struct Delegate;
+
+    // SAFETY: the protocol has no further conditions.
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    // SAFETY: the methods have the types that the protocol gives them.
+    unsafe impl UNUserNotificationCenterDelegate for Delegate {
+        /// macOS shows nothing for the app in front unless it is told to. Only
+        /// what the person does not look at gets here.
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn will_present(
+            &self,
+            _center: &UNUserNotificationCenter,
+            _notification: &UNNotification,
+            answer: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+        ) {
+            answer.call((UNNotificationPresentationOptions::Banner
+                | UNNotificationPresentationOptions::List
+                | UNNotificationPresentationOptions::Sound,));
+        }
+
+        #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+        fn did_receive(
+            &self,
+            _center: &UNUserNotificationCenter,
+            response: &UNNotificationResponse,
+            done: &block2::DynBlock<dyn Fn()>,
+        ) {
+            let key = response.notification().request().identifier();
+            self.ivars().tell(Event::Opened(key.to_string()));
+            done.call(());
+        }
+    }
+);
+
+impl Delegate {
+    fn new(teller: Teller) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(teller);
+        // SAFETY: this is how every `NSObject` starts.
+        unsafe { msg_send![super(this), init] }
+    }
+}

@@ -1,0 +1,2 @@
+# Bash on Windows gets these with the line endings it can read.
+*.sh text eol=lf

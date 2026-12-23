@@ -1,0 +1,214 @@
+//! The bar above the conversation, with what can be done with the open place.
+
+use ui::component::{self, Header, menu, window};
+use ui::content::markdown;
+use ui::{Element, Widget, icon};
+
+use super::chat::content;
+use super::direct::portrait;
+use super::stream;
+use super::{App, chat, context, hearing, search, thread};
+use crate::org::Org;
+
+/// What happens in the header.
+#[derive(Debug, Clone)]
+pub enum Message {
+    /// Go from a thread or a post to the channel.
+    Leave,
+    /// Close the thread beside the channel.
+    LeaveBeside,
+    /// Show the members or hide them, where they have their place.
+    ToggleMembers(window::Room),
+    LinkClicked(markdown::Uri),
+    Search(search::Message),
+    Threads(thread::Message),
+    /// Open the menu of a channel, a thread or a post.
+    Context(context::Target),
+    /// An item was chosen in one of the menus of the bar.
+    Menu(context::Message),
+}
+
+/// The bar of what is open. The members are in this `room`, if they are
+/// shown. The list of threads that hangs from it is `most` high.
+pub fn view<'a>(
+    app: &'a App,
+    channel: Option<chat::Open<'a>>,
+    org: &'a Org,
+    look: chat::Look<'_>,
+    room: window::Room,
+    most: f32,
+) -> Element<'a, Message> {
+    let open = match channel {
+        Some(chat::Open::Channel(open)) => open,
+        Some(chat::Open::Direct(open)) => return direct(app, open, room, look.several),
+        None => return component::header::blank(),
+    };
+    let chat::open::Channel { stream, kind, .. } = open;
+    let topic = app.chat.topic(chat::Pane::Main);
+    let mut header = component::header(kind, &stream.name).description(
+        &content::prepare(&stream.description, &org.emoji.catalog.standard),
+        look.theme,
+        Message::LinkClicked,
+    );
+    if let Some(topic) = topic {
+        let title = stream::topic_name(topic).to_owned();
+        header = if open.shape.is_threaded() {
+            header.thread(title, Message::Leave)
+        } else {
+            header.topic(title, Message::Leave)
+        };
+    }
+    if open.shape.is_threaded() && open.shape.has_topics() {
+        let (names, now) = (look.names, look.now);
+        header = header.threads(
+            app.threads.is_listed(),
+            |is_open| Message::Threads(thread::Message::List(is_open)),
+            move || {
+                let list = thread::list(app, open, org, names, now, most);
+                list.map(Message::Threads).boxed()
+            },
+        );
+    }
+    if !stream.is_archived {
+        let place = chat::Base::Channel(stream.id).narrowed(topic);
+        let bell = if org.is_muted(&place) {
+            icon::bell_off
+        } else {
+            icon::bell
+        };
+        let groups = match topic {
+            Some(_) => vec![hearing::topic(org, &place, stream, open.shape)],
+            None => hearing::channel_groups(org, stream),
+        };
+        header = header.choices(bell, "Notification Settings", in_menu(groups));
+    }
+    if let Some(topic) = topic {
+        let place = chat::Place::topic(stream.id, topic);
+        let groups = context::topic(app, org, &place, look.now);
+        header = header.menu(in_menu(groups.unwrap_or_default()));
+    }
+    let header = with_members(header, app, room);
+    let header = with_search(header, app, org, room);
+    let target = match topic {
+        Some(topic) => context::Target::Topic(chat::Place::topic(stream.id, topic)),
+        None => context::Target::Channel(stream.id),
+    };
+    component::context::target(header, Message::Context(target)).into()
+}
+
+/// Items for a menu of the bar.
+fn in_menu<'a>(
+    groups: Vec<Vec<menu::Item<'a, context::Message>>>,
+) -> Vec<Vec<menu::Item<'a, Message>>> {
+    let groups = groups.into_iter().map(|group| {
+        let items = group.into_iter();
+        items.map(|item| item.map(Message::Menu)).collect()
+    });
+    groups.collect()
+}
+
+/// The bar of a direct conversation, which names its organization if there are
+/// `several`. Who it is with can be shown beside it.
+fn direct<'a>(
+    app: &'a App,
+    open: chat::open::Direct<'a>,
+    room: window::Room,
+    several: bool,
+) -> Element<'a, Message> {
+    let chat::open::Direct { people, org } = open;
+    let header = component::header::direct(portrait(org, people), org.title(people))
+        .detail(org.distinction(people, several));
+    let header = if people.is_group() {
+        with_members(header, app, room)
+    } else {
+        let is_shown = app.shows_members(room);
+        let name = if is_shown {
+            "Hide User Profile"
+        } else {
+            "Show User Profile"
+        };
+        let toggle = Message::ToggleMembers(room);
+        header.action(icon::circle_user(), name, is_shown, toggle)
+    };
+    let header = with_search(header, app, org, room);
+    let target = Message::Context(context::Target::Direct(people.clone()));
+    component::context::target(header, target).into()
+}
+
+/// Add the button that shows the members.
+fn with_members<'a>(
+    header: Header<'a, Message>,
+    app: &App,
+    room: window::Room,
+) -> Header<'a, Message> {
+    let shows_members = app.shows_members(room);
+    let name = if shows_members {
+        "Hide Member List"
+    } else {
+        "Show Member List"
+    };
+    let toggle = Message::ToggleMembers(room);
+    header.action(icon::users(), name, shows_members, toggle)
+}
+
+/// Add the field to search in, or a button for it where there is no room.
+fn with_search<'a>(
+    header: Header<'a, Message>,
+    app: &'a App,
+    org: &'a Org,
+    room: window::Room,
+) -> Header<'a, Message> {
+    let has_room = room == window::Room::Beside && !app.has_beside();
+    if has_room {
+        header.search(search::field(&app.search, org).map(Message::Search).boxed())
+    } else {
+        let open = Message::Search(search::Message::Open(room));
+        header.action(icon::search(), "Search", app.search.is_shown(room), open)
+    }
+}
+
+/// The bar of the thread or the post beside the channel, at the time `now`. It
+/// has a way back to the channel if it is alone in the window.
+pub fn beside<'a>(
+    app: &App,
+    open: chat::open::Channel<'a>,
+    org: &Org,
+    is_alone: bool,
+    now: i64,
+) -> Element<'a, Message> {
+    let stream = open.stream;
+    let name = app.chat.topic(chat::Pane::Beside).unwrap_or_default();
+    let title = stream::topic_name(name).to_owned();
+    let place = chat::Place::topic(stream.id, name);
+    let is_thread = open.shape.is_threaded();
+    let header = if is_alone {
+        let header = component::header(open.kind, &stream.name);
+        if is_thread {
+            header.thread(title, Message::LeaveBeside)
+        } else {
+            header.topic(title, Message::LeaveBeside)
+        }
+    } else {
+        component::header::beside(title, is_thread)
+    };
+    let header = if is_thread && !stream.is_archived {
+        let bell = if org.is_muted(&place) {
+            icon::bell_off
+        } else {
+            icon::bell
+        };
+        let groups = vec![hearing::topic(org, &place, stream, open.shape)];
+        header.choices(bell, "Notification Settings", in_menu(groups))
+    } else {
+        header
+    };
+    let groups = context::topic(app, org, &place, now);
+    let header = header.menu(in_menu(groups.unwrap_or_default()));
+    let header = if is_alone {
+        header
+    } else {
+        header.on_close("Close", Message::LeaveBeside)
+    };
+    let target = Message::Context(context::Target::Topic(place));
+    component::context::target(header, target).into()
+}

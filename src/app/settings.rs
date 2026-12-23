@@ -1,0 +1,385 @@
+//! The bar of the signed-in person, and the settings behind its gear.
+
+mod about;
+pub mod account;
+mod appearance;
+mod notifications;
+pub mod previews;
+mod updates;
+
+use std::time::Instant;
+
+use canard_model::user::User;
+use ui::Action;
+use ui::component::modal::{self, modal};
+use ui::component::{button, person, settings, text};
+use ui::theme::scheme::{Family, Part};
+use ui::{Element, Widget, icon};
+
+use crate::app::{avatar, members};
+use crate::notification::{self, setting::Change};
+use crate::org;
+use crate::update;
+
+/// What happens in the settings.
+#[derive(Debug, Clone)]
+pub enum Message {
+    Open,
+    Close,
+    /// Open a section.
+    Select(Section),
+    /// Look for a setting.
+    Search(String),
+    Account(account::Message),
+    Appearance(crate::appearance::Message),
+    Notification(Change),
+    /// About the previews of websites that are kept.
+    Previews(previews::Message),
+    About(about::Message),
+    /// About new versions of the app.
+    Update(update::Message),
+    /// Open the tab with the themes of a family.
+    Themes(Family),
+    /// Open or close the panel for a color of one's own theme.
+    Pick {
+        part: appearance::Picked,
+        is_open: bool,
+    },
+    /// Show all colors of one's own theme, or the main ones.
+    More(bool),
+    /// Do not sign out after all.
+    Stay,
+    /// Sign out for good.
+    SignOut,
+}
+
+/// What the parent has to do.
+pub enum Instruction {
+    /// Change how the whole app looks.
+    Appearance(crate::appearance::Message),
+    /// Change what goes for notifications.
+    Notification(Change),
+    /// Do something about new versions of the app.
+    Update(update::Message),
+    /// Forget what is in memory of the previews of websites.
+    ForgetSites,
+    /// Show the server in the browser.
+    OpenInBrowser,
+    /// Forget the account that the org is used with.
+    SignOut,
+}
+
+/// A page of the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Section {
+    #[default]
+    Account,
+    Appearance,
+    Notifications,
+    Previews,
+    About,
+}
+
+impl Section {
+    const ALL: [Self; 5] = [
+        Self::Account,
+        Self::Appearance,
+        Self::Notifications,
+        Self::Previews,
+        Self::About,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Account => "Account",
+            Self::Appearance => "Appearance",
+            Self::Notifications => "Notifications",
+            Self::Previews => "Link Previews",
+            Self::About => "About",
+        }
+    }
+
+    /// Names it on disk.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Account => "account",
+            Self::Appearance => "appearance",
+            Self::Notifications => "notifications",
+            Self::Previews => "previews",
+            Self::About => "about",
+        }
+    }
+
+    /// The section with this id.
+    pub fn find(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|section| section.id() == id)
+    }
+}
+
+/// Which section is open, and what is searched.
+#[derive(Default)]
+pub struct State {
+    is_open: bool,
+    is_asking: bool,
+    /// The section that was looked at last.
+    pub section: Option<Section>,
+    query: String,
+    account: account::State,
+    about: about::State,
+    previews: previews::State,
+    appearance: appearance::Opened,
+    sample: appearance::Sample,
+}
+
+impl State {
+    /// Every visit starts at the section that was open last, with the email
+    /// masked.
+    pub fn open(&mut self) {
+        *self = Self {
+            is_open: true,
+            section: self.section,
+            ..Self::default()
+        };
+    }
+
+    /// Start at a section.
+    pub fn open_at(&mut self, section: Section) {
+        self.section = Some(section);
+        self.open();
+    }
+
+    /// Whether they cover the window.
+    pub fn is_open(&self) -> bool {
+        self.is_open
+    }
+
+    /// Make way for something else.
+    pub fn close(&mut self) {
+        self.is_open = false;
+    }
+
+    /// Whether it is asked whether to sign out.
+    pub fn is_asking(&self) -> bool {
+        self.is_asking
+    }
+
+    /// Ask whether to sign out.
+    pub fn ask_sign_out(&mut self) {
+        self.is_open = false;
+        self.is_asking = true;
+    }
+
+    /// React to a message that comes at the time `now`.
+    pub fn update(&mut self, message: Message, now: Instant) -> Action<Instruction, Message> {
+        match message {
+            Message::Open => self.open(),
+            Message::Close => self.close(),
+            Message::Select(section) => self.section = Some(section),
+            Message::Search(query) => self.query = query,
+            Message::Account(message) => match self.account.update(message) {
+                Some(account::Instruction::OpenInBrowser) => {
+                    return Action::instruction(Instruction::OpenInBrowser);
+                }
+                Some(account::Instruction::AskSignOut) => self.ask_sign_out(),
+                None => {}
+            },
+            Message::Appearance(message) => {
+                match message {
+                    // A new color is there to be picked.
+                    crate::appearance::Message::Blend => {
+                        self.appearance.picking = Some(appearance::Picked::Theme(Part::Second))
+                    }
+                    crate::appearance::Message::Reset(Part::Second) => {
+                        self.appearance.picking = None;
+                    }
+                    // Its colors are there to go on with.
+                    crate::appearance::Message::Customize(_) => {
+                        self.appearance.family = Some(Family::Canard);
+                        self.appearance.has_more = true;
+                    }
+                    _ => {}
+                }
+                return Action::instruction(Instruction::Appearance(message));
+            }
+            Message::Notification(change) => {
+                return Action::instruction(Instruction::Notification(change));
+            }
+            Message::Previews(message) => {
+                let is_cleared = matches!(message, previews::Message::Clear);
+                let task = self.previews.update(message).map(Message::Previews);
+                return if is_cleared {
+                    Action::task(task).with_instruction(Instruction::ForgetSites)
+                } else {
+                    Action::task(task)
+                };
+            }
+            Message::About(message) => {
+                return self.about.update(message, now).map(Message::About);
+            }
+            Message::Update(message) => {
+                return Action::instruction(Instruction::Update(message));
+            }
+            Message::Themes(family) => self.appearance.family = Some(family),
+            Message::Pick {
+                part,
+                is_open: true,
+            } => self.appearance.picking = Some(part),
+            Message::Pick { part, .. } => {
+                // Another one may be open by now.
+                self.appearance.picking.take_if(|it| *it == part);
+                let settled = crate::appearance::Message::Settled;
+                return Action::instruction(Instruction::Appearance(settled));
+            }
+            Message::More(is_open) => self.appearance.has_more = is_open,
+            Message::Stay => self.is_asking = false,
+            Message::SignOut => {
+                self.is_asking = false;
+                return Action::instruction(Instruction::SignOut);
+            }
+        }
+        Action::none()
+    }
+}
+
+/// A row of a section, with the words that a search finds it by.
+struct Row<'a, M> {
+    words: String,
+    content: Element<'a, M>,
+}
+
+impl<'a, M: 'a> Row<'a, M> {
+    /// The row of a page, for the window around it.
+    fn map<N: 'static>(self, f: impl Fn(M) -> N + 'a) -> Row<'a, N> {
+        Row {
+            words: self.words,
+            content: self.content.map(f).boxed(),
+        }
+    }
+}
+
+fn row<'a, M>(words: impl Into<String>, content: impl Into<Element<'a, M>>) -> Row<'a, M> {
+    Row {
+        words: words.into().to_lowercase(),
+        content: content.into(),
+    }
+}
+
+/// The bar of the signed-in person, whose gear opens the settings.
+pub fn view<'a>(
+    state: &'a State,
+    org: &'a org::Org,
+    user: &'a User,
+    theme: &'a crate::appearance::State,
+    notification: &'a notification::State,
+    update: &'a update::State,
+) -> Element<'a, Message> {
+    let gear = modal(
+        modal::Size::Large,
+        || button::icon(icon::settings()),
+        state.is_open,
+        |open| if open { Message::Open } else { Message::Close },
+        move || window(state, org, user, theme, notification, update),
+    );
+    let question = modal::floating(modal::Size::Small, state.is_asking, Message::Stay, || {
+        let who = text::small(format!("Signed in as {}", org.account.email));
+        modal::form(
+            format!("Sign out of {}?", org.name()),
+            text::broken(who),
+            None,
+            vec![
+                button::secondary("Cancel").on_press(Message::Stay).into(),
+                button::danger("Sign Out").on_press(Message::SignOut).into(),
+            ],
+        )
+    });
+    person::bar(
+        user.id,
+        &user.full_name,
+        avatar::picture(&org.avatar_cache, user.id),
+        members::presence(org, user.id),
+        vec![gear, question],
+    )
+}
+
+fn window<'a>(
+    state: &'a State,
+    org: &'a org::Org,
+    user: &'a User,
+    theme: &'a crate::appearance::State,
+    notification: &'a notification::State,
+    update: &'a update::State,
+) -> Element<'a, Message> {
+    let query = state.query.trim().to_lowercase();
+    let found = move |section: Section| -> Vec<Row<'a, Message>> {
+        let rows: Vec<Row<'a, Message>> = match section {
+            Section::Account => account::rows(&state.account, org, user)
+                .into_iter()
+                .map(|row| row.map(Message::Account))
+                .collect(),
+            Section::Notifications => notifications::rows(notification)
+                .into_iter()
+                .map(|row| row.map(Message::Notification))
+                .collect(),
+            Section::Previews => previews::rows(theme, &state.previews).into(),
+            Section::About => about::rows(&state.about)
+                .into_iter()
+                .map(|row| row.map(Message::About))
+                .chain(
+                    updates::rows(update)
+                        .into_iter()
+                        .map(|row| row.map(Message::Update)),
+                )
+                .collect(),
+            Section::Appearance => appearance::rows(theme, state.appearance, &state.sample, &query),
+        };
+        // A section found by its name shows all of its rows.
+        let is_named = section.name().to_lowercase().contains(&query);
+        rows.into_iter()
+            .filter(|row| is_named || row.words.contains(&query))
+            .collect()
+    };
+    let sections: Vec<Section> = Section::ALL
+        .into_iter()
+        .filter(|section| !found(*section).is_empty())
+        .collect();
+    let last = state.section.unwrap_or_default();
+    let open = if sections.contains(&last) {
+        Some(last)
+    } else {
+        sections.first().copied()
+    };
+    let list = sections
+        .into_iter()
+        .map(|section| {
+            let icon = match section {
+                Section::Account => icon::user,
+                Section::Appearance => icon::palette,
+                Section::Notifications => icon::bell,
+                Section::Previews => icon::link,
+                Section::About => icon::info,
+            };
+            let is_open = open == Some(section);
+            let entry = settings::section(icon, section.name(), is_open, Message::Select(section));
+            if section == Section::About {
+                entry.apart()
+            } else {
+                entry
+            }
+        })
+        .collect();
+    settings::window(
+        settings::Person {
+            id: user.id,
+            name: &user.full_name,
+            picture: avatar::picture(&org.avatar_cache, user.id),
+        },
+        &state.query,
+        Message::Search,
+        list,
+        open.map_or("Settings", Section::name),
+        move || match open {
+            Some(section) => found(section).into_iter().map(|row| row.content).collect(),
+            None => vec![settings::nothing()],
+        },
+    )
+}

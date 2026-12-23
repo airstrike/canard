@@ -1,0 +1,359 @@
+//! Something that is pressed, and what opens beside it.
+
+use iced::advanced::widget::{Meta, Operation, Tree, tree};
+use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, overlay, renderer};
+use iced::mouse::{self, Button, Interaction};
+use iced::widget::Anchored;
+use iced::widget::anchored::{Align, Side};
+use iced::{Event, Length, Rectangle, Size, Vector, border, window};
+
+use super::context::Area;
+use super::layer::above;
+use super::listener::{Reception, is_escape, is_focus_change, listener};
+use crate::{Element, Renderer, Theme, theme};
+
+/// How far what was pressed reaches from the pointer to each side.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Reach {
+    pub left: f32,
+    pub right: f32,
+    pub above: f32,
+    pub below: f32,
+}
+
+impl Reach {
+    /// About as far as a word in a text, where only the pointer tells.
+    pub const WORD: Self = Self {
+        left: 8.0,
+        right: 8.0,
+        above: 12.0,
+        below: 12.0,
+    };
+}
+
+/// Content that can be pressed as a whole.
+pub struct Pressable<'a, Message> {
+    content: Element<'a, Message>,
+    on_press: Box<dyn Fn(Reach) -> Message + 'a>,
+    is_row: bool,
+}
+
+/// Publish `on_press` for a left press on `content`. The Tab key passes it by,
+/// as there can be hundreds in a list.
+pub fn pressable<'a, Message>(
+    content: impl Into<Element<'a, Message>>,
+    on_press: impl Fn(Reach) -> Message + 'a,
+) -> Pressable<'a, Message> {
+    Pressable {
+        content: content.into(),
+        on_press: Box::new(on_press),
+        is_row: false,
+    }
+}
+
+impl<Message> Pressable<'_, Message> {
+    /// Light it up under the pointer, as a row of a list.
+    pub fn row(mut self) -> Self {
+        self.is_row = true;
+        self
+    }
+}
+
+/// Whether the pointer was over it when it was drawn last.
+#[derive(Default)]
+struct State {
+    is_lit: bool,
+}
+
+impl<Message> Meta for Pressable<'_, Message> {}
+
+impl<Message> Widget<Message, Theme, Renderer> for Pressable<'_, Message> {
+    fn size(&self) -> Size<Length> {
+        self.content.size()
+    }
+
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn diff(&mut self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_mut(&mut self.content));
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
+        self.content.layout(&mut tree.children[0], renderer, limits);
+        tree.size = tree.children[0].size;
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if self.is_row && tree.state.downcast_ref::<State>().is_lit {
+            let bounds = layout.bounds();
+            let row = Rectangle {
+                x: bounds.x + theme::MARGIN,
+                width: bounds.width - 2.0 * theme::MARGIN,
+                ..bounds
+            };
+            let quad = renderer::Quad {
+                bounds: row,
+                border: border::rounded(theme::RADIUS),
+                ..renderer::Quad::default()
+            };
+            renderer.fill_quad(quad, iced::Color::from(theme::lit(theme)));
+        }
+        for (layout, tree) in layout.iter(&tree.children) {
+            self.content
+                .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        }
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        for (layout, tree) in layout.iter_mut(&mut tree.children) {
+            self.content
+                .operate(tree, layout, viewport, renderer, operation);
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        for (layout, tree) in layout.iter_mut(&mut tree.children) {
+            self.content
+                .update(tree, event, layout, cursor, renderer, shell, viewport);
+        }
+        let bounds = layout.bounds();
+        let is_over = cursor.is_over(bounds) && cursor.is_over(*viewport);
+        let state = tree.state.downcast_mut::<State>();
+        let is_drawn = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+        if is_drawn {
+            state.is_lit = is_over;
+        } else if state.is_lit != is_over {
+            shell.request_redraw();
+        }
+        let is_press = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Left))
+        );
+        if let Some(at) = cursor.position_in(bounds)
+            && is_press
+            && is_over
+            && !shell.is_event_captured()
+        {
+            shell.publish((self.on_press)(Reach {
+                left: at.x,
+                right: bounds.width - at.x,
+                above: at.y,
+                below: bounds.height - at.y,
+            }));
+            shell.capture_event();
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        _tree: &Tree,
+        layout: Layout,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        _renderer: &Renderer,
+    ) -> Interaction {
+        if cursor.is_over(layout.bounds()) && cursor.is_over(*viewport) {
+            Interaction::Pointer
+        } else {
+            Interaction::None
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+        window: Size,
+    ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
+        let place = layout.iter_mut(&mut tree.children).next();
+        place.map_or_else(Vec::new, |(layout, tree)| {
+            self.content
+                .overlay(tree, layout, renderer, viewport, translation, window)
+        })
+    }
+}
+
+impl<'a, Message: 'a> From<Pressable<'a, Message>> for Element<'a, Message> {
+    fn from(pressable: Pressable<'a, Message>) -> Self {
+        crate::Widget::boxed(pressable)
+    }
+}
+
+fn is_press(event: &Event) -> bool {
+    matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_)))
+}
+
+/// Show a `card` over `content`, if there is one, beside what was pressed there
+/// last. It is at the right of that, or where there is no room at the left.
+/// `on_close` is published when something else is pressed, which hears of that
+/// too, and `on_escape` for the Escape key.
+pub fn beside<'a, Message: Clone + 'static>(
+    content: Element<'a, Message>,
+    card: Option<(Reach, Element<'a, Message>)>,
+    on_close: Message,
+    on_escape: Message,
+) -> Element<'a, Message> {
+    /// The space between the card and what it is for, and around it.
+    const GAP: f32 = 8.0;
+
+    let (reach, card) = card.map_or((Reach::default(), None), |(reach, it)| (reach, Some(it)));
+    let card = match card {
+        None => crate::Widget::boxed(crate::layout::space()),
+        Some(card) => {
+            // An open menu of the card has its events first, and they are not
+            // heard here. Escape is, also from the field that takes it.
+            let card = listener(card, move |event, reception| {
+                let is_outside = reception == Reception::Outside && is_press(event);
+                if is_escape(event) {
+                    Some(on_escape.clone())
+                } else {
+                    (is_outside || is_focus_change(event)).then(|| on_close.clone())
+                }
+            })
+            .leave(is_press);
+            let pressed = crate::layout::space()
+                .width(reach.left + reach.right)
+                .height(reach.above + reach.below);
+            let card = Anchored::new(pressed, crate::Widget::boxed(card))
+                .open(true)
+                .side(Side::Right)
+                .align(Align::Start)
+                .offset(GAP)
+                .padding(GAP);
+            crate::Widget::boxed(above(crate::Widget::boxed(card)))
+        }
+    };
+    crate::Widget::boxed(Area::new(content, card, Button::Left, reach))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::component::{button, container, menu, row, text};
+    use crate::icon;
+    use crate::testing::{Frames, press_named};
+    use crate::{Fill, layout::space};
+    use iced::Point;
+    use iced::keyboard::key::Named;
+
+    const SIZE: (f32, f32) = (700.0, 400.0);
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Message {
+        Open(Reach),
+        Close,
+        Escape,
+        Chosen,
+    }
+
+    /// Two people at both sides of the window, and a card.
+    fn view(reach: Option<Reach>) -> Element<'static, Message> {
+        let person = |name: &'static str| {
+            let name = container(text::body(name)).width(100).height(40);
+            Element::from(pressable(Element::from(name), Message::Open))
+        };
+        let content = row![person("Ada"), space().width(Fill), person("Bo")].width(Fill);
+        let content = container(content).width(Fill).height(Fill);
+        let card = reach.map(|reach| {
+            let trigger = |_| button::secondary("Menu");
+            let item = menu::item(icon::x, "Item", Message::Chosen);
+            let menu = menu::menu(trigger, vec![vec![item]]);
+            let card = row![text::body("Card"), space().width(Fill), menu];
+            let card = card.align_y(crate::Alignment::Start);
+            let card = container(card).width(300).height(200);
+            (reach, Element::from(card))
+        });
+        beside(content.into(), card, Message::Close, Message::Escape)
+    }
+
+    fn press(frames: &mut Frames, is_open: bool, x: f32, y: f32) -> Vec<Message> {
+        let event = Event::Mouse(mouse::Event::ButtonPressed(Button::Left));
+        let reach = is_open.then_some(Reach::WORD);
+        frames.send_at(view(reach), [event], Point::new(x, y))
+    }
+
+    #[test]
+    fn a_card_is_at_the_side_with_room_and_lines_up_with_what_was_pressed() {
+        for (x, left) in [(30.0, 108.0), (650.0, 292.0)] {
+            let mut frames = Frames::new(SIZE);
+            let messages = press(&mut frames, false, x, 25.0);
+            let [Message::Open(reach)] = messages[..] else {
+                panic!("{messages:?}");
+            };
+            assert_eq!((reach.above, reach.below), (25.0, 15.0));
+            let card = frames.find(view(Some(reach)), "Card").unwrap();
+            // It keeps its distance from the edge of the window.
+            assert_eq!((card.x, card.y), (left, 8.0));
+        }
+    }
+
+    #[test]
+    fn escape_and_a_press_elsewhere_close_the_card() {
+        let mut frames = Frames::new(SIZE);
+        press(&mut frames, false, 30.0, 25.0);
+        let escape = press_named(iced::keyboard::Modifiers::empty(), Named::Escape);
+        let closed = frames.send(view(Some(Reach::WORD)), [escape]);
+        assert_eq!(closed, [Message::Escape]);
+        assert!(press(&mut frames, true, 300.0, 390.0).contains(&Message::Close));
+        // On the card itself nothing closes.
+        press(&mut frames, false, 30.0, 25.0);
+        assert_eq!(press(&mut frames, true, 150.0, 60.0), []);
+        // Someone else opens theirs at once.
+        let other = press(&mut frames, true, 650.0, 25.0);
+        assert!(matches!(other[..], [Message::Close, Message::Open(_)]));
+    }
+
+    #[test]
+    fn a_menu_of_the_card_is_used_and_dismissed_without_closing_the_card() {
+        let card = || view(Some(Reach::WORD));
+        let click = |frames: &mut Frames, words: &str| {
+            let at = frames.find(card(), words).unwrap().center();
+            let events = iced_test::simulator::click();
+            (at, frames.send_at(card(), events, at))
+        };
+        let mut frames = Frames::new(SIZE);
+        press(&mut frames, false, 30.0, 25.0);
+        assert_eq!(click(&mut frames, "Menu").1, []);
+        let escape = press_named(iced::keyboard::Modifiers::empty(), Named::Escape);
+        assert_eq!(frames.send(card(), [escape]), []);
+        let mut frames = Frames::new(SIZE);
+        press(&mut frames, false, 30.0, 25.0);
+        click(&mut frames, "Menu");
+        let (_, chosen) = click(&mut frames, "Item");
+        assert_eq!(chosen, [Message::Chosen]);
+    }
+}

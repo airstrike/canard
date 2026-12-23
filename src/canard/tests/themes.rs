@@ -1,0 +1,296 @@
+//! What the app looks like in its themes.
+
+use std::path::PathBuf;
+
+use ui::interaction::Id;
+use ui::theme::scheme::{Family, Part};
+
+use super::*;
+
+/// The app in a theme.
+fn wearing(id: &str) -> Canard {
+    let mut canard = canard(vec![fixture::org()]);
+    let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(id.into()));
+    canard
+        .appearance
+        .update(appearance::Message::Choose(choice));
+    canard
+}
+
+fn open_appearance(canard: &mut Canard) {
+    for message in [
+        settings::Message::Open,
+        settings::Message::Select(settings::Section::Appearance),
+    ] {
+        let _ = canard.update(settings(message));
+    }
+}
+
+/// Whether the theme with this name can be chosen.
+fn offers(canard: &Canard, name: &'static str) -> bool {
+    let mut ui = testing::view(canard.view(), WINDOW);
+    ui.find(Id::new(name)).is_ok()
+}
+
+#[test]
+fn a_theme_of_the_other_tab_is_two_clicks_away() {
+    let mut canard = wearing("embers");
+    open_appearance(&mut canard);
+    assert!(offers(&canard, "Embers") && !offers(&canard, "Ferra"));
+    press(&mut canard, "Classic");
+    // Nothing is marked here, so the heading names what is in use.
+    assert!(shows(&canard, "Dark Themes \u{b7} Embers"));
+    assert!(offers(&canard, "Ferra") && !offers(&canard, "Embers"));
+    press(&mut canard, "Canard");
+    assert!(offers(&canard, "Embers"));
+
+    // The next visit starts where the theme in use is.
+    press(&mut canard, "Classic");
+    let _ = canard.update(settings(settings::Message::Close));
+    open_appearance(&mut canard);
+    assert!(offers(&canard, "Embers"));
+}
+
+#[test]
+fn nothing_moves_when_the_theme_follows_the_device() {
+    let mut canard = wearing("embers");
+    open_appearance(&mut canard);
+    let places = |canard: &Canard| {
+        let mut ui = testing::view(canard.view(), WINDOW);
+        let names = ["Canard", "Embers", "Light", "Lilac"];
+        names.map(|name| ui.find(Id::new(name)).map(|it| it.bounds()).ok())
+    };
+    let before = places(&canard);
+    assert!(before.iter().all(Option::is_some));
+    canard
+        .appearance
+        .update(appearance::Message::FollowDevice(true));
+    assert_eq!(places(&canard), before);
+}
+
+#[test]
+fn the_classic_themes_get_a_gradient_with_one_switch() {
+    let mut canard = wearing("classic-nord");
+    open_appearance(&mut canard);
+    let flat = canard.theme();
+    assert!(shows(&canard, "Gradient"));
+    let blend = appearance::Message::Blending(true);
+    let _ = canard.update(settings(settings::Message::Appearance(blend)));
+    assert!(canard.appearance.blends_classic);
+    assert!(canard.theme().design() != flat.design());
+    press(&mut canard, "Canard");
+    assert!(!shows(&canard, "Gradient"));
+}
+
+/// Click the theme or the color with this name.
+fn click(canard: &mut Canard, name: &'static str) {
+    let mut ui = testing::view(canard.view(), WINDOW);
+    ui.click(Id::new(name)).unwrap();
+    let messages = ui.into_messages().collect();
+    take(canard, messages);
+}
+
+fn take(canard: &mut Canard, messages: Vec<Message>) {
+    for message in messages {
+        let _ = canard.update(message);
+    }
+}
+
+fn escape(canard: &mut Canard) {
+    let mut ui = testing::view(canard.view(), WINDOW);
+    let _ = ui.tap_key(keyboard::key::Named::Escape);
+    let messages = ui.into_messages().collect();
+    take(canard, messages);
+}
+
+/// The parts whose color is there to be written, which is so in an open panel.
+fn picking(canard: &Canard) -> Vec<Part> {
+    let mut ui = testing::view(canard.view(), WINDOW);
+    let custom = canard.appearance.custom;
+    let mut parts = vec![Part::First, Part::Second, Part::Accent];
+    parts.retain(|part| ui.find(custom.tint(*part).hex().as_str()).is_ok());
+    parts
+}
+
+#[test]
+fn a_theme_chosen_in_the_settings_applies_to_the_whole_app() {
+    let mut canard = canard(vec![fixture::org()]);
+    open_appearance(&mut canard);
+    click(&mut canard, "Lilac");
+    assert_eq!(canard.theme().design().name, "lilac");
+}
+
+#[test]
+fn a_color_of_ones_own_theme_is_dragged_in_a_panel_below_its_chip() {
+    let mut canard = canard(vec![fixture::org()]);
+    open_appearance(&mut canard);
+    assert_eq!(picking(&canard), []);
+    click(&mut canard, "Color");
+    let before = canard.appearance.custom;
+    assert_eq!(picking(&canard), [Part::First]);
+
+    let mut ui = testing::view(canard.view(), WINDOW);
+    let chip = ui.find(Id::new("Color")).unwrap().bounds();
+    let (x, y) = (chip.x + 60.0, chip.y + chip.height + 100.0);
+    testing::drag(&mut ui, [(x, y), (x + 100.0, y - 30.0)]);
+    let messages = ui.into_messages().collect();
+    take(&mut canard, messages);
+    assert_ne!(canard.appearance.custom.first, before.first);
+    let restarted = appearance::State::load();
+    assert_eq!(restarted.custom, canard.appearance.custom);
+    let own = appearance::Choice::Fixed(appearance::Pick::Custom);
+    assert_eq!(restarted.choice, own);
+}
+
+#[test]
+fn only_one_color_is_picked_at_a_time_and_escape_leaves_the_settings_open() {
+    let mut canard = canard(vec![fixture::org()]);
+    open_appearance(&mut canard);
+    click(&mut canard, "Color");
+    click(&mut canard, "Accent");
+    assert_eq!(picking(&canard), [Part::Accent]);
+    escape(&mut canard);
+    assert_eq!(picking(&canard), []);
+    assert!(shows(&canard, "Dark Themes"));
+    escape(&mut canard);
+    assert!(!shows(&canard, "Dark Themes"));
+}
+
+#[test]
+fn all_colors_of_ones_own_theme_are_there_after_one_more_click() {
+    let mut canard = canard(vec![fixture::org()]);
+    open_appearance(&mut canard);
+    assert!(offers(&canard, "Accent") && !offers(&canard, "Text"));
+    click(&mut canard, "More");
+    for name in ["Text", "Green", "Yellow", "Red"] {
+        assert!(offers(&canard, name), "{name}");
+    }
+    click(&mut canard, "Less");
+    assert!(!offers(&canard, "Text"));
+}
+
+#[test]
+fn a_theme_is_customized_and_asks_first_only_where_work_would_be_lost() {
+    let mut canard = wearing("classic-nord");
+    open_appearance(&mut canard);
+    press(&mut canard, "Customize");
+    let own = appearance::Choice::Fixed(appearance::Pick::Custom);
+    assert_eq!(canard.appearance.choice, own);
+    assert!(offers(&canard, "Text") && !shows(&canard, "Customize"));
+
+    let red = appearance::Message::Hex(Part::Red, "#ff0044".into());
+    canard.appearance.update(red);
+    let mine = canard.appearance.custom;
+    click(&mut canard, "Embers");
+    let mut ui = testing::view(canard.view(), WINDOW);
+    ui.click("Customize").unwrap();
+    ui.click("Replace Custom").unwrap();
+    let messages: Vec<Message> = ui.into_messages().collect();
+    assert_eq!(canard.appearance.custom, mine);
+    take(&mut canard, messages);
+    assert_ne!(canard.appearance.custom, mine);
+    assert_eq!(canard.appearance.choice, own);
+}
+
+#[test]
+fn code_gets_a_theme_of_its_own_from_a_menu() {
+    use appearance::code::Choice;
+
+    let mut canard = wearing("light");
+    open_appearance(&mut canard);
+    let choose = |canard: &mut Canard, from: &str, to: &str| {
+        let mut ui = testing::view(canard.view(), (1200.0, 2000.0));
+        ui.click(from).unwrap();
+        ui.click(to).unwrap();
+        let messages = ui.into_messages().collect();
+        take(canard, messages);
+    };
+    let before = canard.theme().design().clone();
+    choose(&mut canard, "Match Theme", "Dracula");
+    let chosen = &canard.appearance.code.saved.choice;
+    assert_eq!(*chosen, Choice::Published("dracula".into()));
+    let theme = canard.theme();
+    assert!(theme.design().code != before.code && theme.design().card == before.card);
+    assert!(!offers(&canard, "Keywords"));
+}
+
+#[test]
+fn a_second_color_is_removed_and_added_again() {
+    let mut canard = canard(vec![fixture::org()]);
+    open_appearance(&mut canard);
+    click(&mut canard, "Second Color");
+    press(&mut canard, "Remove");
+    assert_eq!(canard.appearance.custom.second, None);
+    assert_eq!(picking(&canard), []);
+    click(&mut canard, "Add a Second Color");
+    assert!(canard.appearance.custom.second.is_some());
+    assert_eq!(picking(&canard), [Part::Second]);
+}
+
+/// Draw the app in every theme, and the page they
+/// are chosen on: `PREVIEW=/some/folder cargo test themes::previews --
+/// --ignored`. `ONLY=paper` draws those whose id starts with that, `WIDTH=720`
+/// in a window as wide, and `HOVER=Ferra` with the pointer on that theme.
+/// `BLEND=1` gives the classic ones their gradient.
+/// `COLOR=ff8800` is the first color of one's own theme, being picked.
+#[test]
+#[ignore = "draws pictures"]
+fn previews() {
+    let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let save = |name: &str, canard: &Canard, scale: u8| {
+        let (view, look) = (canard.view(), canard.theme());
+        let width = std::env::var("WIDTH").map_or(1200.0, |it| it.parse().unwrap());
+        let size = (width, 860.0);
+        let pointer = std::env::var("HOVER").ok().map(|name| {
+            let found = testing::view(canard.view(), size).find(Id::from(name));
+            let center = found.map(|it| it.bounds().center());
+            center.map_or((0.0, 0.0), |it| (it.x, it.y))
+        });
+        let picture = testing::picture(view, size, pointer, &look, f32::from(scale));
+        let path = folder.join(format!("{name}.png"));
+        let (width, height) = (picture.width, picture.height);
+        let format = image::ColorType::Rgba8;
+        image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
+    };
+    let schemes = Family::ALL.into_iter().flat_map(Family::schemes);
+    for scheme in schemes.filter(|it| it.id.starts_with(&only)) {
+        let mut canard = wearing(&scheme.id);
+        let is_blended = std::env::var_os("BLEND").is_some();
+        canard
+            .appearance
+            .update(appearance::Message::Blending(is_blended));
+        if let Ok(color) = std::env::var("COLOR") {
+            open_appearance(&mut canard);
+            canard
+                .appearance
+                .update(appearance::Message::Hex(Part::First, color));
+            canard.appearance.update(appearance::Message::Settled);
+            click(&mut canard, "Color");
+            save("picker", &canard, 2);
+            break;
+        }
+        save(&format!("chat-{}", scheme.id), &canard, 2);
+        open_appearance(&mut canard);
+        save(&format!("appearance-{}", scheme.id), &canard, 2);
+        for family in Family::ALL {
+            let _ = canard.update(settings(settings::Message::Themes(family)));
+            let name = family.name().to_lowercase();
+            save(&format!("tab-{name}-{}", scheme.id), &canard, 2);
+        }
+        canard
+            .appearance
+            .update(appearance::Message::FollowDevice(true));
+        for family in Family::ALL {
+            let _ = canard.update(settings(settings::Message::Themes(family)));
+            let name = family.name().to_lowercase();
+            save(&format!("device-{name}-{}", scheme.id), &canard, 2);
+        }
+    }
+    let mut canard = wearing("dark");
+    let page = settings::Message::Select(settings::Section::Previews);
+    for message in [settings::Message::Open, page] {
+        let _ = canard.update(settings(message));
+    }
+    save("previews", &canard, 2);
+}

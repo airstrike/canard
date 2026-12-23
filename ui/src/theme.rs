@@ -1,0 +1,442 @@
+//! How things look: Canard's design and the measurements shared by its
+//! components.
+//!
+//! Every color comes from the [`Theme`] a widget is drawn with, and every
+//! theme from a short description, a [`Scheme`].
+
+pub(crate) mod backdrop;
+pub mod button;
+pub mod code;
+pub mod container;
+pub(crate) mod contrast;
+mod palette;
+pub mod rule;
+pub mod scheme;
+mod size;
+pub mod slider;
+pub mod text_editor;
+pub mod text_input;
+mod tint;
+
+pub(crate) use palette::{
+    DIM, bar, code_link, lit, lit_mention, mark, markdown, mention, peer, peer_fill, rank,
+    rank_fill, selection, soft, syntax,
+};
+pub use scheme::Scheme;
+pub use size::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::component::Rank;
+    use iced::widget::button::Status;
+    use icedcn::{Color, Theme};
+    use scheme::{Custom, Family, Mode, Part, Tint};
+
+    /// Every built-in theme, and themes of one's own all around the hues.
+    fn schemes() -> Vec<Scheme> {
+        let built_in = Family::ALL.into_iter().flat_map(Family::schemes);
+        let mut schemes: Vec<Scheme> = built_in.cloned().collect();
+        let classic = Family::Classic.schemes().cloned();
+        schemes.extend(classic.map(Scheme::blended));
+        for mode in [Mode::Light, Mode::Dark] {
+            for step in 0..12_u8 {
+                let hue = f32::from(step) * 30.0;
+                for strength in [0.0, 0.5, 1.0] {
+                    for turn in [None, Some(60.0), Some(180.0)] {
+                        let tint = |part, hue, strength| Tint::fitting(part, mode, hue, strength);
+                        schemes.push(
+                            Custom {
+                                mode,
+                                first: tint(Part::First, hue, strength),
+                                second: turn.map(|turn| tint(Part::Second, hue + turn, 1.0)),
+                                accent: turn.map(|_| tint(Part::Accent, hue + 90.0, strength)),
+                                ..Custom::default()
+                            }
+                            .into(),
+                        );
+                    }
+                }
+            }
+            let any = Tint::new(0.0, 0.0, 0.0);
+            let colors = [
+                "#1e475d", "#0e262e", "#000000", "#ffffff", "#808080", "#ff0000", "#ffff00",
+                "#0000ff",
+            ]
+            .map(|hex| any.with_hex(hex).unwrap());
+            for first in colors {
+                schemes.extend(colors.map(|second| {
+                    Scheme::from(Custom {
+                        mode,
+                        first,
+                        second: (second != first).then_some(second),
+                        accent: Some(second),
+                        ..Custom::default()
+                    })
+                }));
+                // Any color for text and for what stands for something.
+                schemes.extend(colors.map(|other| {
+                    Scheme::from(Custom {
+                        mode,
+                        first,
+                        second: None,
+                        text: Some(other),
+                        green: Some(other),
+                        yellow: Some(other),
+                        red: Some(other),
+                        ..Custom::default()
+                    })
+                }));
+            }
+        }
+        schemes
+    }
+
+    fn assert_readable(scheme: &Scheme, what: &str, ink: Color, grounds: &[Color], needed: f32) {
+        let found = contrast::worst(ink, grounds);
+        assert!(found >= needed, "{what} in {} has {found}", scheme.id);
+    }
+
+    #[test]
+    fn the_groups_of_a_menu_are_told_apart() {
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            let menu = theme.popover.base;
+            let line = theme.input.over(menu);
+            assert_readable(&scheme, "a line", line, &[menu], 1.2);
+        }
+    }
+
+    #[test]
+    fn a_mention_can_be_read_in_every_theme() {
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            let page = theme.neutral.base;
+            let (ink, pill) = mention(&theme, false);
+            for under in [page, theme.warning.base.alpha(palette::CALL).over(page)] {
+                let ink = ink.unwrap();
+                assert_readable(&scheme, "a mention", ink, &[pill.over(under)], 4.5);
+            }
+            let (fill, ink) = lit_mention(&theme);
+            assert_readable(&scheme, "a mention under the pointer", ink, &[fill], 4.5);
+        }
+    }
+
+    #[test]
+    fn text_can_be_read_in_every_theme() {
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            let grounds = scheme.grounds();
+            let window = backdrop::points(scheme.window());
+            let behind = |fill: Color, under: &[Color]| -> Vec<Color> {
+                under.iter().map(|under| fill.over(*under)).collect()
+            };
+            let check = |what, ink, grounds: &[Color]| {
+                assert_readable(&scheme, what, ink, grounds, 4.5);
+            };
+            let body = theme.neutral.foreground;
+            let muted = theme.muted.foreground;
+            for (what, ink) in [
+                ("body", body),
+                ("title", theme.sidebar.foreground),
+                ("muted", muted),
+                ("soft", soft(&theme)),
+                ("link", theme.primary.tint_text),
+                ("failure", theme.destructive.tint_text),
+            ] {
+                check(what, ink, &window);
+                check(what, ink, &grounds.sidebar);
+                check(what, ink, &grounds.page);
+                check(what, ink, &behind(theme.card.base, &grounds.page));
+                check(what, ink, &behind(theme.card.base, &window));
+                check(what, ink, &[theme.popover.base]);
+            }
+            let hint = container::hint(&theme);
+            let bubble = match hint.background {
+                Some(icedcn::core::Background::Color(color)) => color,
+                _ => panic!("a tooltip has one color"),
+            };
+            assert_eq!(bubble.a, 1.0, "nothing shows through a tooltip");
+            let words = hint.text_color.expect("a tooltip colors its words");
+            check("a tooltip", words, &[bubble]);
+            let bar = behind(bar(&theme), &grounds.page);
+            for ink in [
+                body,
+                muted,
+                theme.sidebar.foreground,
+                theme.primary.tint_text,
+            ] {
+                check("the bar", ink, &bar);
+            }
+            check("a chip", body, &behind(theme.secondary.base, &grounds.page));
+            check("a control", body, &behind(theme.muted.base, &grounds.page));
+            let selected = behind(theme.sidebar.accent.base, &grounds.sidebar);
+            check("the open row", theme.sidebar.accent.foreground, &selected);
+            let own = behind(theme.sidebar.primary.base, &grounds.page);
+            check("an own reaction", theme.sidebar.primary.foreground, &own);
+            let panel = theme.popover.base;
+            for is_danger in [false, true] {
+                let item = button::menu_item(is_danger)(&theme, Status::Pressed);
+                let Some(iced::Background::Color(fill)) = item.background else {
+                    panic!("an item under the pointer has one color");
+                };
+                let ground = Color::from_srgb(fill).over(panel);
+                check("an item", Color::from_srgb(item.text_color), &[ground]);
+            }
+            check(
+                "a choice",
+                theme.accent.foreground,
+                &behind(theme.accent.base, &[panel]),
+            );
+            let selected = selection(&theme).over(theme.neutral.base);
+            // The colors of one's own may be close to one another.
+            if scheme::find(&scheme.id).is_some() {
+                check("selected text", body, &[selected]);
+            }
+            let code = behind(theme.code.base, &grounds.page);
+            for color in theme.chart {
+                check("code", color, &code);
+            }
+            check("a comment", theme.code.tint_text, &code);
+            for role in [&theme.primary, &theme.destructive] {
+                check("a button", role.foreground, &[role.base]);
+            }
+            if scheme.name == "Custom" {
+                for role in [&theme.success, &theme.warning] {
+                    assert_readable(&scheme, "a dot", role.base, &grounds.page, 1.5);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn names_can_be_read_in_every_theme() {
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            let grounds = scheme.grounds();
+            for id in 0..12 {
+                assert_readable(&scheme, "a name", peer(&theme, id), &grounds.all, 3.0);
+                let fill = peer_fill(&theme, id);
+                assert_readable(&scheme, "initials", Color::WHITE, &[fill], 3.0);
+            }
+            let card = theme.card.base;
+            let cards = grounds.page.iter().map(|page| card.over(*page));
+            let behind: Vec<Color> = grounds.all.iter().copied().chain(cards).collect();
+            for rank in Rank::ALL {
+                let ink = super::rank(&theme, rank);
+                assert_readable(&scheme, rank.label(), ink, &behind, 3.0);
+            }
+        }
+    }
+
+    fn hex(color: Color) -> String {
+        let [red, green, blue, _] = iced::Color::from(color).into_rgba8();
+        format!("#{red:02x}{green:02x}{blue:02x}")
+    }
+
+    #[test]
+    fn the_theme_of_the_app_has_the_colors_that_were_measured() {
+        let near = |found: Color, wanted: (u8, u8, u8)| {
+            let [red, green, blue, _] = iced::Color::from(found).into_rgba8();
+            let is_near = [(red, wanted.0), (green, wanted.1), (blue, wanted.2)]
+                .into_iter()
+                .all(|(found, wanted)| found.abs_diff(wanted) <= 2);
+            assert!(is_near, "{} is not {wanted:?}", hex(found));
+        };
+        let scheme = scheme::find("canard").unwrap();
+        let grounds = scheme.grounds();
+        for (points, top, bottom) in [
+            (
+                &backdrop::points(scheme.window()),
+                (0x14, 0x30, 0x40),
+                (0x09, 0x19, 0x1e),
+            ),
+            (&grounds.sidebar, (0x11, 0x2a, 0x37), (0x08, 0x16, 0x1a)),
+            (&grounds.page, (0x0f, 0x25, 0x31), (0x07, 0x13, 0x17)),
+        ] {
+            near(points[0], top);
+            near(points[points.len() - 1], bottom);
+        }
+    }
+
+    #[test]
+    fn a_classic_theme_keeps_its_colors_in_a_gradient() {
+        for flat in Family::Classic.schemes() {
+            let blended = flat.clone().blended();
+            assert!(blended.is_gradient() && !flat.is_gradient());
+            let lightness =
+                |colors: &[Color]| -> Vec<f32> { colors.iter().map(|color| color.l).collect() };
+            let [ground, page] = [flat, &blended].map(|it| lightness(&it.grounds().page));
+            assert!(page.is_sorted_by(|a, b| a >= b), "{} gets darker", flat.id);
+            let drop = page[0] - page[page.len() - 1];
+            assert!((0.02..0.075).contains(&drop), "{}: {drop}", flat.id);
+            let middle = page[page.len() / 2];
+            assert!((middle - ground[0]).abs() < 0.025, "{}: {middle}", flat.id);
+
+            let [before, after] = [flat, &blended].map(Theme::from);
+            assert_eq!(before.primary.base, after.primary.base);
+            assert_eq!(before.popover.base, after.popover.base);
+        }
+        for scheme in Family::Canard.schemes() {
+            assert_eq!(scheme.clone().blended(), *scheme);
+        }
+    }
+
+    #[test]
+    fn a_window_has_exactly_the_colors_chosen_for_it() {
+        let mut custom = Custom::default();
+        for (part, text) in [(Part::First, "#1e475d"), (Part::Second, "#0e262e")] {
+            custom.set(part, custom.tint(part).with_hex(text).unwrap());
+        }
+        let scheme = Scheme::from(custom);
+        assert_eq!(hex(scheme.window()[0]), "#1e475d");
+        assert_eq!(hex(scheme.window()[1]), "#0e262e");
+    }
+
+    #[test]
+    fn a_window_turns_light_or_dark_only_once_it_is_clearly_so() {
+        let mut custom = Custom::default();
+        custom.reset(Part::Second);
+        let mut modes = |steps: [f32; 5]| {
+            steps.map(|lightness| {
+                custom.set(Part::First, custom.first.with_lightness(lightness));
+                custom.mode
+            })
+        };
+        use Mode::{Dark, Light};
+        let up = modes([0.3, 0.6, 0.66, 0.7, 0.9]);
+        assert_eq!(up, [Dark, Dark, Dark, Light, Light]);
+        // Back and forth in between changes nothing.
+        let down = modes([0.7, 0.62, 0.66, 0.61, 0.55]);
+        assert_eq!(down, [Light, Light, Light, Light, Dark]);
+    }
+
+    #[test]
+    fn the_accent_goes_with_the_first_color_until_it_is_chosen() {
+        let mut custom = Custom::default();
+        let hue = |custom: &Custom| custom.tint(Part::Accent).hue();
+        custom.set(Part::First, custom.first.with_hue(100.0));
+        assert_eq!(hue(&custom), 112.0);
+        custom.set(Part::Accent, Tint::new(20.0, 0.8, 0.6));
+        custom.set(Part::First, custom.first.with_hue(200.0));
+        assert_eq!(hue(&custom), 20.0);
+        custom.reset(Part::Accent);
+        assert_eq!(hue(&custom), 212.0);
+    }
+
+    #[test]
+    fn text_and_the_other_colors_are_as_usual_until_they_are_chosen() {
+        let mut custom = Custom::default();
+        let look = |custom: Custom| Theme::from(&Scheme::from(custom)).design().clone();
+        let before = look(custom);
+        let blue = Tint::new(250.0, 0.6, 0.8);
+        for part in [Part::Text, Part::Green, Part::Yellow, Part::Red] {
+            assert!(!custom.is_set(part));
+            custom.set(part, blue);
+            assert_eq!((custom.is_set(part), custom.tint(part)), (true, blue));
+        }
+        let after = look(custom);
+        for (color, role) in [
+            (after.neutral.foreground, before.neutral.foreground),
+            (after.success.base, before.success.base),
+            (after.warning.base, before.warning.base),
+            (after.destructive.base, before.destructive.base),
+        ] {
+            assert!((color.h - 250.0).abs() < 1.0 && color != role);
+        }
+        for part in [Part::Text, Part::Green, Part::Yellow, Part::Red] {
+            custom.reset(part);
+        }
+        let again = look(custom);
+        assert!(again.neutral == before.neutral && again.success == before.success);
+        assert_eq!(custom, Custom::default());
+    }
+
+    #[test]
+    fn a_theme_can_be_copied_to_go_on_from_it() {
+        let built_in = Family::ALL.into_iter().flat_map(Family::schemes);
+        let copies = built_in.flat_map(|it| [it.clone(), it.clone().blended()]);
+        for scheme in copies {
+            let custom = Custom::of(&scheme);
+            assert!(custom.is_untouched());
+            let copy = Scheme::from(custom);
+            assert_eq!(copy.mode, scheme.mode);
+            assert_eq!(copy.is_gradient(), scheme.is_gradient());
+            let page = |scheme: &Scheme| scheme.grounds().page[0];
+            let (from, to) = (page(&scheme), page(&copy));
+            // A light page can get lighter, as more of it lies on the window.
+            let most = if scheme.mode == Mode::Light {
+                0.06
+            } else {
+                0.03
+            };
+            assert!((from.l - to.l).abs() < most, "{}", scheme.id);
+        }
+        let mut custom = Custom::of(&scheme::DARK);
+        custom.set(Part::Red, Tint::new(10.0, 0.5, 0.5));
+        assert!(!custom.is_untouched());
+    }
+
+    #[test]
+    fn surfaces_step_up_from_the_window_to_floating_panels() {
+        for scheme in [scheme::ASH, scheme::DARK, scheme::MIDNIGHT] {
+            let theme = Theme::from(&scheme);
+            let steps = [
+                theme.sidebar.background,
+                theme.neutral.base,
+                theme.card.base,
+                theme.popover.base,
+            ];
+            assert!(steps.windows(2).all(|pair| pair[0].l < pair[1].l));
+        }
+    }
+
+    #[test]
+    fn the_open_section_stands_out_from_its_panel_in_every_theme() {
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            let open = button::section(true)(&theme, Status::Active);
+            let Some(iced::Background::Color(fill)) = open.background else {
+                panic!("an open section has one color");
+            };
+            let panel = theme.popover.base;
+            let step = (Color::from_srgb(fill).over(panel).l - panel.l).abs();
+            // The step that could not be seen was a third of this.
+            assert!(step > 0.038, "{} has a step of {step}", scheme.id);
+            assert_readable(
+                &scheme,
+                "the open section",
+                theme.neutral.foreground,
+                &[Color::from_srgb(fill).over(panel)],
+                4.5,
+            );
+        }
+    }
+
+    #[test]
+    fn the_bar_above_a_page_is_a_little_darker_in_every_theme() {
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            let page = scheme.grounds().page[0];
+            let step = page.l - bar(&theme).over(page).l;
+            assert!((0.0..0.03).contains(&step), "{}: {step}", scheme.id);
+        }
+        // As it was measured.
+        let canard = scheme::find("canard").unwrap();
+        let page = scheme::Tint::new(0.0, 0.0, 0.0)
+            .with_hex("#102531")
+            .unwrap();
+        let found = hex(bar(&Theme::from(&canard)).over(page.color()));
+        assert!(
+            ["#0e212c", "#0e212b", "#0f212c"].contains(&found.as_str()),
+            "{found}"
+        );
+    }
+
+    #[test]
+    fn a_person_keeps_their_color() {
+        let theme = Theme::from(&scheme::DARK);
+        assert_eq!(peer(&theme, 7), peer(&theme, 7));
+        assert_ne!(peer(&theme, 7), peer(&theme, 8));
+    }
+}
