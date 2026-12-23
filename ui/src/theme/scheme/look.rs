@@ -26,6 +26,9 @@ pub(in crate::theme) struct Look {
     pub(super) success: Color,
     pub(super) warning: Color,
     pub(super) danger: Color,
+    /// Behind code.
+    pub(super) code: Color,
+    pub(super) comment: Color,
     /// Keywords, functions, types, strings and values.
     pub(super) syntax: [Color; 5],
 }

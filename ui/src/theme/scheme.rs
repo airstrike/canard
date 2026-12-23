@@ -645,6 +645,7 @@ struct Roles {
     warning: Color,
     /// Behind code.
     code: Color,
+    comment: Color,
     syntax: [Color; 5],
 }
 
@@ -770,8 +771,8 @@ impl Scheme {
                 danger_text: read(look.danger, contrast::TEXT),
                 success: mark(look.success),
                 warning: mark(look.warning),
-                // Sunk into the page.
-                code: look.sidebar.alpha(0.6),
+                code: look.code,
+                comment: look.comment,
                 syntax: look.syntax,
             };
         }
@@ -818,6 +819,7 @@ impl Scheme {
             body: read(body, BODY),
             title,
             muted: read(muted, contrast::TEXT),
+            comment: read(muted, contrast::TEXT),
             link: as_text(primary.0),
             // Focus takes the accent color.
             focus: primary.0,
@@ -973,7 +975,7 @@ impl Scheme {
         design.input = on(ink(lifts.input), page);
 
         let [keywords, functions, types, strings, values] = roles.syntax;
-        let inks = [keywords, functions, types, strings, values, muted];
+        let inks = [keywords, functions, types, strings, values, roles.comment];
         self.code.apply(&mut design, inks, &grounds.page, self.mode);
 
         // A light accent behind light text has to stay faint.

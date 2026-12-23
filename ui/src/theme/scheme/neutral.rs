@@ -23,6 +23,8 @@ pub(super) fn light() -> Look {
         success: design.success.base,
         warning: rgb(0xaf6f3c),
         danger: design.destructive.base,
+        code: rgb(0xededed).alpha(0.6),
+        comment: rgb(0x737373),
         syntax: [0x7b8188, 0x4e77a7, 0x000000, 0x027334, 0xba6b2f].map(rgb),
     }
 }
@@ -42,6 +44,8 @@ pub(super) fn dark() -> Look {
         success: design.success.base,
         warning: rgb(0xf3af7a),
         danger: design.destructive.base,
+        code: rgb(0x0a0a0a).alpha(0.6),
+        comment: rgb(0xa1a1a1),
         syntax: [0xb8bfc6, 0x9ecbff, 0xffffff, 0x85e89d, 0xffab70].map(rgb),
     }
 }
@@ -51,6 +55,7 @@ pub(super) fn darker() -> Look {
     let design = Design::dark();
     Look {
         sidebar: design.sidebar.background,
+        code: design.sidebar.background.alpha(0.6),
         page: design.neutral.base,
         card: design.card.base,
         popover: design.popover.base,

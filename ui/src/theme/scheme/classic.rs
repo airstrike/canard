@@ -76,19 +76,23 @@ fn look(seed: Seed) -> Look {
         },
         ..accent
     };
+    let muted = look::muted(text, page);
     Look {
         sidebar,
         page,
         card,
         popover,
         text,
-        muted: look::muted(text, page),
+        muted,
         accent,
         link,
         focus: link,
         success,
         warning,
         danger,
+        // Sunk into the page.
+        code: sidebar.alpha(0.6),
+        comment: muted,
         syntax: [link, warning, link.alpha(0.5).over(text), success, danger],
     }
 }
