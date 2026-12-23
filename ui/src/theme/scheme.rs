@@ -56,6 +56,8 @@ pub struct Scheme {
     window: Cow<'static, [Color]>,
     direction: Direction,
     veils: Veils,
+    /// Whether that gradient was made from its one color.
+    is_blended: bool,
     accent: Color,
     marks: Marks,
     code: code::Colors,
@@ -107,6 +109,7 @@ impl Entry {
                 sidebar: Color::TRANSPARENT,
                 page: look.page,
             },
+            is_blended: false,
             accent: look.accent,
             marks: Marks::NONE,
             code: code::Colors::NONE,
@@ -115,42 +118,72 @@ impl Entry {
     }
 }
 
-/// The colors of a window that gets darker from the top to the bottom, made of
-/// its one color `ground`, and a veil that turns them into the `page`. In the
-/// middle both are close to what they are without a gradient.
-fn blend(ground: Color, page: Color, mode: Mode) -> (Vec<Color>, Color) {
-    /// How much of the veil lies on the page. It is more only where a page is
-    /// too far from the window for that, such as a white one.
-    const VEILS: [f32; 6] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
-    /// How far the page may be from its color without a gradient.
-    const NEAR: f32 = 0.025;
-    /// How light the top of a dark window is at least. Steps between darker
-    /// colors than that can't be seen.
-    const DIM: f32 = 0.145;
+/// The colors of a window that gets darker from the top to the bottom as that
+/// of [`CANARD`] does, and the veils on it. `ground` is the one color it has
+/// otherwise. In the middle the page keeps its color.
+fn blend(ground: Color, page: Color, mode: Mode) -> (Vec<Color>, Veils) {
+    /// How much of the steps of a dark window a light one takes. They show more
+    /// there, and names need the ground to stay light.
+    const LIGHT_STEP: f32 = 0.45;
+    /// How much lighter the middle of a light window is, for the same reason.
+    const LIFT: f32 = 0.017;
+    /// How light the top of a dark window may get for them.
+    const TOP: f32 = 0.413;
 
-    // The same step shows more between light colors, and dark names on them
-    // need the ground to stay light.
-    let (up, down) = match mode {
-        Mode::Light => (0.038, 0.004),
-        Mode::Dark => (0.042_f32.max(DIM - ground.l), 0.042),
+    let (middle, veils, step, top) = match mode {
+        Mode::Dark => (beneath(DEEP_VEILS.page, page), DEEP_VEILS, 1.0, TOP),
+        Mode::Light => {
+            let middle = Color {
+                l: (ground.l + LIFT).min(1.0),
+                ..ground
+            };
+            let veil = veil(middle, page);
+            let part = DEEP_VEILS.sidebar.a / DEEP_VEILS.page.a;
+            let veils = Veils {
+                sidebar: veil.alpha(veil.a * part),
+                page: veil,
+            };
+            (middle, veils, LIGHT_STEP, 1.0)
+        }
     };
-    let shade = |lightness: f32| Color {
-        l: lightness.clamp(0.0, 1.0),
-        ..ground
+    let model = backdrop::middle(&CANARD.window);
+    let shade = |end: &Color| Color {
+        l: (middle.l + (end.l - model.l) * step).clamp(0.0, top),
+        c: middle.c * (1.0 + (end.c / model.c - 1.0) * step),
+        h: middle.h + (end.h - model.h) * step,
+        ..middle
     };
-    let ends = [shade(ground.l + up), shade(ground.l - down)];
-    let middle = shade(ends[0].l.midpoint(ends[1].l));
-    let veil = |strength: f32| {
-        let [from, to] = [middle, page].map(iced::Color::from);
-        let part = |from: f32, to: f32| (from + (to - from) / strength).clamp(0.0, 1.0);
-        let veil =
-            iced::Color::from_rgb(part(from.r, to.r), part(from.g, to.g), part(from.b, to.b));
-        Color::from_srgb(veil).alpha(strength)
-    };
-    let mut veils = VEILS.into_iter().map(veil);
-    let is_near = |veil: &Color| (veil.over(middle).l - page.l).abs() < NEAR;
-    let veil = veils.find(is_near).unwrap_or(page.alpha(0.8));
-    (ends.into(), veil)
+    (CANARD.window.iter().map(shade).collect(), veils)
+}
+
+/// The veil that turns `ground` into `page`. It is as thin as that allows, so
+/// a page that is far from the window, such as a white one, has a thicker one.
+fn veil(ground: Color, page: Color) -> Color {
+    const STRENGTHS: [f32; 6] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+    /// How far the page may be from its color.
+    const NEAR: f32 = 0.025;
+
+    STRENGTHS
+        .into_iter()
+        .map(|strength| {
+            let [from, to] = [ground, page].map(iced::Color::from);
+            let part = |from: f32, to: f32| (from + (to - from) / strength).clamp(0.0, 1.0);
+            let [r, g, b] = [part(from.r, to.r), part(from.g, to.g), part(from.b, to.b)];
+            Color::from_srgb(iced::Color::from_rgb(r, g, b)).alpha(strength)
+        })
+        .find(|veil| (veil.over(ground).l - page.l).abs() < NEAR)
+        .unwrap_or(page.alpha(0.8))
+}
+
+/// The color that turns into `page` under a `veil`.
+fn beneath(veil: Color, page: Color) -> Color {
+    let part = |page: f32, over: f32| ((page - veil.a * over) / (1.0 - veil.a)).clamp(0.0, 1.0);
+    let [page, over] = [page, veil.alpha(1.0)].map(iced::Color::from);
+    Color::from_srgb(iced::Color::from_rgb(
+        part(page.r, over.r),
+        part(page.g, over.g),
+        part(page.b, over.b),
+    ))
 }
 
 /// What a theme of one's own is made of.
@@ -207,17 +240,7 @@ impl Custom {
     pub fn of(scheme: &Scheme) -> Self {
         let own = veils(scheme.mode).page;
         // What has to be under the veil of a theme of one's own.
-        let under = |window: &Color| {
-            let page = iced::Color::from(scheme.veils.page.over(*window));
-            let veil = iced::Color::from(own.alpha(1.0));
-            let part =
-                |page: f32, veil: f32| ((page - own.a * veil) / (1.0 - own.a)).clamp(0.0, 1.0);
-            Tint::of(Color::from_srgb(iced::Color::from_rgb(
-                part(page.r, veil.r),
-                part(page.g, veil.g),
-                part(page.b, veil.b),
-            )))
-        };
+        let under = |window: &Color| Tint::of(beneath(own, scheme.veils.page.over(*window)));
         let window = &scheme.window;
         let look = scheme.look;
         let accent = Tint::of(scheme.accent);
@@ -478,6 +501,7 @@ const fn scheme(
             sidebar: Color::TRANSPARENT,
             page,
         },
+        is_blended: false,
         accent,
         marks: Marks::NONE,
         code: code::Colors::NONE,
@@ -544,6 +568,7 @@ impl From<Custom> for Scheme {
             window: legible(window, custom.mode).into(),
             direction: Direction::Aslant,
             veils: veils(custom.mode),
+            is_blended: false,
             accent: custom.tint(Part::Accent).color(),
             marks: Marks {
                 text: custom.text.map(Tint::color),
@@ -680,12 +705,12 @@ impl Scheme {
         self.window.len() > 1
     }
 
-    /// Whether that is a gradient of several colors, not of shades of one.
-    pub(crate) fn is_colorful(&self) -> bool {
-        self.is_gradient() && self.direction == Direction::Aslant
+    /// Whether that was made from its one color.
+    pub(crate) fn is_blended(&self) -> bool {
+        self.is_blended
     }
 
-    /// The color of a conversation, at the top where there is a gradient.
+    /// The color of a conversation, at the start where there is a gradient.
     pub(crate) fn page(&self) -> Color {
         self.veils.page.over(self.window[0])
     }
@@ -714,10 +739,11 @@ impl Scheme {
         if self.is_gradient() {
             return self;
         }
-        let (window, page) = blend(self.window[0], self.veils.page, self.mode);
+        let (window, veils) = blend(self.window[0], self.veils.page, self.mode);
         self.window = window.into();
-        self.direction = Direction::Down;
-        self.veils.page = page;
+        self.direction = CANARD.direction;
+        self.veils = veils;
+        self.is_blended = true;
         // Boxes let the gradient through.
         if let Some(look) = &mut self.look {
             look.card = match self.mode {
@@ -737,6 +763,7 @@ impl Scheme {
                 page: self.veils.page.over(ground),
             };
             self.window = vec![ground].into();
+            self.is_blended = false;
         }
         self
     }

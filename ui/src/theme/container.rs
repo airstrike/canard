@@ -147,21 +147,24 @@ fn colored(color: Color, theme: &Theme) -> Style {
 }
 
 /// The colors of a theme in the tile that shows it: its ground, and its accent
-/// across the lower right corner. A gradient of several colors tells enough on
-/// its own.
+/// across the lower right corner. A gradient of its own tells enough without.
 pub(crate) fn swatch(scheme: &Scheme) -> impl Fn(&Theme) -> Style + 'static {
     /// An accent that is closer to the ground than this is hard to see.
     const APART: f32 = 1.8;
 
-    let (fill, ink) = if scheme.is_colorful() {
+    let (fill, ink) = if scheme.is_gradient() && !scheme.is_blended() {
         let ink = match scheme.mode {
             Mode::Light => Color::BLACK,
             Mode::Dark => Color::WHITE,
         };
         (backdrop::paint(scheme.window(), scheme.angle()), ink)
     } else {
-        let (ground, (accent, ink)) = (scheme.page(), scheme.primary());
-        let is_apart = contrast::ratio(ground, accent) >= APART;
+        let ground = match scheme.window() {
+            [first, last] => [*first, *last],
+            _ => [scheme.page(); 2],
+        };
+        let (accent, ink) = scheme.primary();
+        let is_apart = contrast::worst(accent, &ground) >= APART;
         // A line in the color of the text parts them where they are close.
         let line = if is_apart { accent } else { scheme.ink() };
         (backdrop::corner(ground, line, accent), ink)

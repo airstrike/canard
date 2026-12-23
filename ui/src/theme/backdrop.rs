@@ -109,9 +109,10 @@ pub(crate) fn paint(colors: &[Color], angle: f32) -> Background {
     gradient.into()
 }
 
-/// Paint a square in one color, and its lower right corner in another beyond a
-/// thin `line`. Part of the fill, they end where a round corner does.
-pub(crate) fn corner(ground: Color, line: Color, accent: Color) -> Background {
+/// Paint a square in the colors `from` and `to`, and its lower right corner in
+/// another beyond a thin `line`. Part of the fill, they end where a round
+/// corner does.
+pub(crate) fn corner([from, to]: [Color; 2], line: Color, accent: Color) -> Background {
     /// How far the line is from the upper left corner, and how wide it is.
     const START: f32 = 0.6;
     const WIDTH: f32 = 0.04;
@@ -120,8 +121,8 @@ pub(crate) fn corner(ground: Color, line: Color, accent: Color) -> Background {
 
     let end = START + WIDTH;
     [
-        (0.0, ground),
-        (START - BLEND, ground),
+        (0.0, from),
+        (START - BLEND, to),
         (START + BLEND, line),
         (end - BLEND, line),
         (end + BLEND, accent),

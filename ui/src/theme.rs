@@ -265,6 +265,56 @@ mod tests {
     }
 
     #[test]
+    fn the_theme_of_the_app_is_the_same_with_the_gradient_on() {
+        let scheme = scheme::find("canard").unwrap().with_gradient(true);
+        assert_eq!(
+            scheme.window(),
+            [
+                icedcn::oklch(0.2954, 0.0447, 236.07),
+                icedcn::oklch(0.2019, 0.0238, 220.34)
+            ]
+        );
+        assert_eq!(scheme.angle(), backdrop::Direction::Down.angle());
+        let veil = |strength| Color::BLACK.alpha(strength);
+        let theme = Theme::from(&scheme);
+        assert_eq!(theme.info.tint_text, veil(0.13));
+        assert_eq!(theme.info.ring, veil(0.235));
+        assert!(!scheme.is_blended());
+    }
+
+    #[test]
+    fn a_gradient_is_made_the_way_of_the_theme_of_the_app() {
+        let canard = scheme::find("canard").unwrap();
+        for id in ["dark", "midnight", "paper-dark", "classic-dracula"] {
+            let scheme = scheme::find(id).unwrap().with_gradient(true);
+            assert!(scheme.is_blended());
+            assert_eq!(scheme.angle(), canard.angle());
+            let step = |scheme: &Scheme| scheme.window()[0].l - scheme.window()[1].l;
+            assert!((step(&scheme) - step(&canard)).abs() < 0.001, "{id}");
+            let [theme, model] = [&scheme, &canard].map(Theme::from);
+            assert_eq!(theme.info.tint_text, model.info.tint_text);
+            assert_eq!(theme.info.ring, model.info.ring);
+        }
+        for scheme in Family::ALL.into_iter().flat_map(Family::schemes) {
+            let scheme = scheme.clone().with_gradient(true);
+            let grounds = scheme.grounds();
+            let middle = |colors: &[Color]| colors[colors.len() / 2].l;
+            let panes = [
+                middle(&backdrop::points(scheme.window())),
+                middle(&grounds.sidebar),
+                middle(&grounds.page),
+            ];
+            if scheme.is_blended() {
+                let is_stepped = match scheme.mode {
+                    Mode::Dark => panes.is_sorted_by(|a, b| a > b),
+                    Mode::Light => panes.is_sorted(),
+                };
+                assert!(is_stepped, "{}: {panes:?}", scheme.id);
+            }
+        }
+    }
+
+    #[test]
     fn a_theme_keeps_its_colors_in_a_gradient() {
         let built_in = Family::ALL.into_iter().flat_map(Family::schemes);
         for flat in built_in.filter(|it| !it.is_gradient()) {
@@ -276,7 +326,7 @@ mod tests {
             let [ground, page] = [flat, &blended].map(|it| lightness(&it.grounds().page));
             assert!(page.is_sorted_by(|a, b| a >= b), "{} gets darker", flat.id);
             let drop = page[0] - page[page.len() - 1];
-            assert!((0.02..0.075).contains(&drop), "{}: {drop}", flat.id);
+            assert!((0.02..0.09).contains(&drop), "{}: {drop}", flat.id);
             let middle = page[page.len() / 2];
             assert!((middle - ground[0]).abs() < 0.025, "{}: {middle}", flat.id);
 
