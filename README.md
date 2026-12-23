@@ -1,6 +1,6 @@
 # Canard
 
-A native desktop client for Zulip by Andy Terra.
+A native desktop app for Zulip, written in Rust.
 
 [![Built with iced](https://img.shields.io/badge/Built_with-iced-6f9ceb)](https://iced.rs)
 [![icedcn](https://img.shields.io/badge/icedcn-18181b)](https://github.com/airstrike/icedcn)
