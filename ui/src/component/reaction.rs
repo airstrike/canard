@@ -1,11 +1,15 @@
 //! The reactions below a message.
 
+mod who;
+
 use icedcn::Weight;
 
 use super::button::{self, Button};
 use super::emoji::Symbol;
 use super::{Tone, glyph, row, text};
 use crate::{Center, Element, icon, padding, theme};
+
+pub use who::{Who, who};
 
 const HEIGHT: f32 = 26.0;
 
@@ -14,6 +18,7 @@ pub struct Chip<'a, Message> {
     emoji: Symbol<'a>,
     count: usize,
     own: bool,
+    who: Option<Who<'a, Message>>,
     on_press: Option<Message>,
 }
 
@@ -23,6 +28,7 @@ pub fn chip<'a, Message>(emoji: Symbol<'a>, count: usize) -> Chip<'a, Message> {
         emoji,
         count,
         own: false,
+        who: None,
         on_press: None,
     }
 }
@@ -39,6 +45,12 @@ impl<'a, Message> Chip<'a, Message> {
     /// Whether the signed-in person is among those who reacted.
     pub fn own(mut self, own: bool) -> Self {
         self.own = own;
+        self
+    }
+
+    /// Tell who reacted, on a card above the chip while the pointer rests there.
+    pub fn who(mut self, who: Who<'a, Message>) -> Self {
+        self.who = Some(who);
         self
     }
 
@@ -59,13 +71,17 @@ impl<'a, Message: Clone + 'static> Chip<'a, Message> {
             tone,
         );
         let emoji = self.emoji.on_chip();
-        button::chip(row![emoji, count].spacing(5).align_y(Center))
+        let chip = button::chip(row![emoji, count].spacing(5).align_y(Center))
             .height(HEIGHT)
             .padding(padding::horizontal(7))
             .style(theme::button::reaction(self.own))
             .disabled(self.on_press.is_none())
             .on_press_maybe(self.on_press)
-            .into()
+            .into();
+        match self.who {
+            Some(who) => who.above(chip),
+            None => chip,
+        }
     }
 }
 

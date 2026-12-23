@@ -100,6 +100,8 @@ pub(crate) enum Size {
     Choice = 22,
     /// A message without words.
     Large = 32,
+    /// Beside who reacted with it.
+    Huge = 48,
 }
 
 impl Size {

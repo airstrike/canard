@@ -567,6 +567,23 @@ mod tests {
     }
 
     #[test]
+    fn who_reacted_is_shown_over_a_card_without_opening_the_post() {
+        let symbol = || Symbol::Characters("!".into());
+        let names = vec!["Ada", "Bo", "Cy", "Di", "Ed"];
+        let theme = crate::testing::theme();
+        let who = reaction::who(symbol(), "wow", names, "all", &theme);
+        let chip = reaction::chip(symbol(), 5).who(who).into();
+        let card = card("Rust", "post").reactions(vec![chip]);
+        let place = crate::component::container(Element::from(card));
+        let place = place.padding(crate::padding::top(200));
+        let mut ui = crate::testing::view(place.into(), (700.0, 500.0));
+        let chip = ui.find("5").unwrap().bounds().center();
+        crate::testing::rest(&mut ui, chip.x, chip.y);
+        ui.click("See emoji details").unwrap();
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["all"]);
+    }
+
+    #[test]
     fn a_reaction_on_a_card_opens_the_post_too() {
         let reaction = reaction::chip(Symbol::Characters("!".into()), 12).into();
         let card = card("Rust", ()).reactions(vec![reaction]);

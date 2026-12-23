@@ -180,10 +180,26 @@ pub fn settle<'a, Message: 'a>(view: &mut View<'a, Message>) {
     }
 }
 
+/// How long the pointer rests before what waits for that opens.
+const REST: Duration = Duration::from_millis(300);
+
+/// Move the pointer to a point of the view, and let it rest there. That goes by
+/// the clock.
+pub fn rest<'a, Message: 'a>(view: &mut View<'a, Message>, x: f32, y: f32) {
+    hover(view, x, y);
+    std::thread::sleep(REST);
+    settle(view);
+}
+
 /// Click a point of the view.
 pub fn click<'a, Message: 'a>(view: &mut View<'a, Message>, x: f32, y: f32) {
     hover(view, x, y);
     let _ = view.simulate(iced_test::simulator::click());
+}
+
+/// What a click is made of, for [`Frames::send_at`].
+pub fn left_click() -> impl IntoIterator<Item = Event> {
+    iced_test::simulator::click()
 }
 
 /// Press the right button on the last text in sight with these words.
@@ -462,6 +478,23 @@ pub fn picture<'a, Message: 'a>(
     scale: f32,
 ) -> Picture {
     let stage = Stage::new(element, size, pointer, SETTLED);
+    stage.draw(size, theme, scale)
+}
+
+/// The same once the pointer has rested there for as long as in [`rest`].
+pub fn picture_rested<'a, Message: 'a>(
+    element: Element<'a, Message>,
+    size: (f32, f32),
+    pointer: (f32, f32),
+    theme: &Theme,
+    scale: f32,
+) -> Picture {
+    let mut stage = Stage::new(element, size, Some(pointer), SETTLED);
+    std::thread::sleep(REST);
+    for after in [Duration::ZERO, SETTLED] {
+        let time = Instant::now() + after;
+        stage.update(&[Event::Window(window::Event::RedrawRequested(time))]);
+    }
     stage.draw(size, theme, scale)
 }
 
