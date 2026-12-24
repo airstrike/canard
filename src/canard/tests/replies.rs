@@ -358,6 +358,16 @@ async fn previews() {
         place.visible_bounds().unwrap()
     };
     save("pointer", &canard, Some((row.x + 60.0, row.center_y())));
+    let cancel = {
+        let mut ui = testing::view(canard.view(), SIZE);
+        let place = ui.find(testing::symbol("x")).unwrap();
+        place.visible_bounds().unwrap()
+    };
+    save(
+        "cancel",
+        &canard,
+        Some((cancel.center_x(), cancel.center_y())),
+    );
     for id in [
         "dark",
         "light",

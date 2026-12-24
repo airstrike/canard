@@ -91,6 +91,16 @@ pub(crate) fn answer(theme: &Theme) -> Color {
         .unwrap_or(accent.alpha(0.03))
 }
 
+/// What is behind the bar along the top of a card. It is darker than the card
+/// in every theme.
+pub(crate) fn strip(theme: &Theme) -> Color {
+    if theme.neutral.is_dark {
+        Color::BLACK.alpha(0.35)
+    } else {
+        theme.muted.base
+    }
+}
+
 /// The color of a link that is code, for a theme of [`markdown`]. Code can have
 /// a ground of its own that the color of links is not made for.
 pub(crate) fn code_link(theme: &Theme) -> Color {

@@ -172,7 +172,7 @@ impl<'a, Message: Clone + 'static> Composer<'a, Message> {
 
         let mut parts: Vec<View<'a, Message>> = Vec::new();
         if let Some(draft) = self.reply {
-            parts.push(draft.into());
+            parts.extend([draft.into(), divider::card().into()]);
         }
         if let Some(error) = self.error {
             let error =

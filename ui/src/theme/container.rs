@@ -274,7 +274,7 @@ pub fn answered_edge(theme: &Theme) -> Style {
 /// The strip along the top of a [`card`], within its outline, that says what
 /// the card is for.
 pub fn strip(theme: &Theme) -> Style {
-    let mut style = fill(theme.muted.base, 0.0);
+    let mut style = fill(theme::strip(theme), 0.0);
     style.border.radius = iced::border::top(theme::RADIUS - 1.0).into();
     style
 }

@@ -54,14 +54,15 @@ pub fn round(theme: &Theme, status: Status) -> Style {
     surface(theme.neutral.foreground.alpha(strength), ink, 100.0)
 }
 
-/// A round button in the color of text, for leaving what a bar tells of.
+/// A button for leaving what a bar tells of. It is a disc in the color of text
+/// under the pointer.
 pub fn dismiss(theme: &Theme, status: Status) -> Style {
-    let fill = if is_lit(status) {
-        theme.neutral.foreground
+    let (fill, ink) = if is_lit(status) {
+        (theme.neutral.foreground, theme.neutral.base)
     } else {
-        theme.muted.foreground
+        (Color::TRANSPARENT, theme.muted.foreground)
     };
-    surface(fill, theme.neutral.base, 100.0)
+    surface(fill, ink, 100.0)
 }
 
 /// Something new that is there to be had.

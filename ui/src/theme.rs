@@ -20,7 +20,7 @@ mod tint;
 
 pub(crate) use palette::{
     DIM, answer, bar, code_link, lit, lit_mention, mark, markdown, mention, peer, peer_fill, rank,
-    rank_fill, ring, selection, soft,
+    rank_fill, ring, selection, soft, strip,
 };
 pub use scheme::Scheme;
 pub use size::*;
@@ -150,7 +150,7 @@ mod tests {
             }
             // The bar above the text field names who wrote it.
             let card = pages.iter().map(|page| theme.card.base.over(*page));
-            let strip: Vec<Color> = card.map(|it| theme.muted.base.over(it)).collect();
+            let strip: Vec<Color> = card.map(|it| strip(&theme).over(it)).collect();
             let body = theme.neutral.foreground;
             assert_readable(&scheme, "the bar", body, &strip, 4.5);
             for grounds in [&rows, &strip] {
