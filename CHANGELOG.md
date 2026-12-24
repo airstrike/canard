@@ -11,29 +11,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Hover over a reaction to see who reacted.
-- If more than three people reacted, open the Reactions dialog from there to see everyone grouped by emoji.
-- When you open Canard, the window is the same size and in the same place as when you last used it. On Linux with Wayland, only the size is the same.
-- On Linux and Windows, you now see an icon beside the settings button when a new version is available. Click it to open the download page.
-- You can now choose Tokyo Night Ultra and Tokyo City in Classic themes and in the Code Theme list.
+- Hover over a reaction to see who reacted. [`dd3ce50`](https://github.com/airstrike/canard/commit/dd3ce50d2c625c12fbab6339f9079439430e8d46) [`a2514e9`](https://github.com/airstrike/canard/commit/a2514e9f3d454ea1faebb62ffbfdaad99e096fda)
+- If more than three people reacted, open the Reactions dialog from there to see everyone grouped by emoji. [`a2514e9`](https://github.com/airstrike/canard/commit/a2514e9f3d454ea1faebb62ffbfdaad99e096fda)
+- When you open Canard, the window is the same size and in the same place as when you last used it. On Linux with Wayland, only the size is the same. [`0d22ff3`](https://github.com/airstrike/canard/commit/0d22ff3a354b9b788085896831182b66823493c0)
+- On Linux and Windows, you now see an icon beside the settings button when a new version is available. Click it to open the download page. [`296bb71`](https://github.com/airstrike/canard/commit/296bb71909a93ea4a86005eb90db7ed5ace7f6a5)
+- You can now choose Tokyo Night Ultra and Tokyo City in Classic themes and in the Code Theme list. [`cf59aac`](https://github.com/airstrike/canard/commit/cf59aac3cace63dd5649843362b2f9580cc7c17c)
 
 ### Changed
 
-- On macOS, you now choose when to download a new version. Click the icon beside the settings button once to download the new version and restart Canard. You can see how much you’ve downloaded in the ring around the icon.
-- The setting for automatic downloads is now called “Notify me about new versions”.
-- You can now use gradients with any built-in theme. They’re on by default. For flat colors, turn off “Gradient” in Appearance.
-- In Paper Light, you now see keywords such as `pub fn` in warm gray instead of purple. Only macros are purple.
-- In Rust code blocks, you can now tell function calls like `HashMap::new` and macros apart from other names by color. In the Paper and icedcn themes, `self` is now red.
+- On macOS, you now choose when to download a new version. Click the icon beside the settings button once to download the new version and restart Canard. You can see how much you’ve downloaded in the ring around the icon. [`be3f68e`](https://github.com/airstrike/canard/commit/be3f68ea5ab2c772d5d69ba3f8e78d766915f13b) [`296bb71`](https://github.com/airstrike/canard/commit/296bb71909a93ea4a86005eb90db7ed5ace7f6a5)
+- The setting for automatic downloads is now called “Notify me about new versions”. [`296bb71`](https://github.com/airstrike/canard/commit/296bb71909a93ea4a86005eb90db7ed5ace7f6a5)
+- You can now use gradients with any built-in theme. They’re on by default. For flat colors, turn off “Gradient” in Appearance. [`a79d6e2`](https://github.com/airstrike/canard/commit/a79d6e2be7e0779d94f2b3043c63fc7514362d79) [`5e846e0`](https://github.com/airstrike/canard/commit/5e846e04520d8121f76491d11931ebd6cefba644)
+- In Paper Light, you now see keywords such as `pub fn` in warm gray instead of purple. Only macros are purple. [`fdbef2e`](https://github.com/airstrike/canard/commit/fdbef2eafae9b52bab995290239865eda2dc3df0) [`17d11bb`](https://github.com/airstrike/canard/commit/17d11bbb5861aca11829d18bfe60430680b27e46)
+- In Rust code blocks, you can now tell function calls like `HashMap::new` and macros apart from other names by color. In the Paper and icedcn themes, `self` is now red. [`7859359`](https://github.com/airstrike/canard/commit/78593593892f6e3943253b33781555445c951a4d)
 
 ### Fixed
 
-- Custom emoji in reactions were tiny if the picture was wide or tall. They’re now larger and have the same proportions as the original picture.
-- In the line above a reply, you now see the text of each link in the link color instead of raw Markdown.
-- When two people had the same name, you could see the wrong profile picture and name color in the line above a reply.
-- You can now click the line above a reply to go to the original message. Before, nothing happened when you clicked it.
-- You can now dismiss the “New” line in a conversation by pressing Esc or sending a message.
-- In Classic themes and the Code Theme list, you now see code in the colors each theme’s authors chose. In Dracula, for example, keywords are pink and strings are yellow.
-- In code blocks, you now see `//` in the same color as the rest of the comment.
+- Custom emoji in reactions were tiny if the picture was wide or tall. They’re now larger and have the same proportions as the original picture. [`57a67b3`](https://github.com/airstrike/canard/commit/57a67b3d32a3e60080dc75a1393ef2a9025aa2ef)
+- In the line above a reply, you now see the text of each link in the link color instead of raw Markdown. [`d74e164`](https://github.com/airstrike/canard/commit/d74e16416aee7a98a9869e1e81a8966f372da736)
+- When two people had the same name, you could see the wrong profile picture and name color in the line above a reply. [`1ea145a`](https://github.com/airstrike/canard/commit/1ea145afad7e58e557bbe1c625e0ae987dd58b4e)
+- You can now click the line above a reply to go to the original message. Before, nothing happened when you clicked it. [`1ea145a`](https://github.com/airstrike/canard/commit/1ea145afad7e58e557bbe1c625e0ae987dd58b4e)
+- You can now dismiss the “New” line in a conversation by pressing Esc or sending a message. [`8e757f8`](https://github.com/airstrike/canard/commit/8e757f8cbe44ee61b0f45e56a2a8d61af5375821)
+- In Classic themes and the Code Theme list, you now see code in the colors each theme’s authors chose. In Dracula, for example, keywords are pink and strings are yellow. [`3e110ac`](https://github.com/airstrike/canard/commit/3e110aca42d6ec83600db1d09c6f3d10bbf3802c) [`cf59aac`](https://github.com/airstrike/canard/commit/cf59aac3cace63dd5649843362b2f9580cc7c17c)
+- In some Classic themes, you now see colors closer to those each theme’s authors chose. You’ll notice the biggest difference in the page and text colors in Tokyo Night Light and Oxocarbon. [`cf59aac`](https://github.com/airstrike/canard/commit/cf59aac3cace63dd5649843362b2f9580cc7c17c)
+- In code blocks, you now see `//` in the same color as the rest of the comment. [`3b2e9bd`](https://github.com/airstrike/canard/commit/3b2e9bd57e7b11c1d510477f4c48d34986879173)
 
 ## [0.1.0] - 2026-12-23
 
