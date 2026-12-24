@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Makes the icons of every platform from the drawings in ui/assets/logo.
+# Makes the icons of every platform from the drawings in ui/assets/logo, and the
+# icon of "Canard Dev" from those in assets/macos.
 #
 # The icons are committed, so run this only after a drawing changed. Needs
 # rsvg-convert (`brew install librsvg`), magick (`brew install imagemagick`) and
@@ -43,26 +44,43 @@ fit() {
 }
 
 # Draws the icon as wide and high as $1 pixels into $2. Small ones have a
-# simpler form. $3 is "dev" for the icon of "Canard Dev", which has the two
-# colors the other way round.
+# simpler form.
 draw() {
     mkdir -p "$(dirname "$2")"
     if (($1 <= 32)); then
         fit "$LOGO_DIR/icon-small.svg" "$1" 97 109 -84 -36 216
     else
         fit "$LOGO_DIR/icon.svg" "$1" 132 137 -78 -30 204
-    fi | if [[ "${3:-}" == dev ]]; then
-        sed -e 's/#08333D/#dark/g' -e 's/#FFB545/#08333D/g' -e 's/#dark/#FFB545/g'
-    else
-        cat
     fi | rsvg-convert --output "$2"
 }
 
-for size in 16 32 128 256 512; do
-    draw "$size" "$ICONSET_DIR/icon_${size}x${size}.png"
-    draw "$((size * 2))" "$ICONSET_DIR/icon_${size}x${size}@2x.png"
-    draw "$size" "$DEV_ICONSET_DIR/icon_${size}x${size}.png" dev
-    draw "$((size * 2))" "$DEV_ICONSET_DIR/icon_${size}x${size}@2x.png" dev
+# Draws the icon for macOS as wide and high as $1 pixels into $2: a full square
+# without a margin. macOS 26 rounds its corners. If the picture has round corners
+# itself, macOS 26 adds a gradient and soft edges to the mark.
+draw_square() {
+    mkdir -p "$(dirname "$2")"
+    sed -e 's/viewBox="[^"]*"/viewBox="100 100 824 824"/' -e 's/ rx="185"//' "$LOGO_DIR/icon.svg" \
+        | rsvg-convert --width "$1" --height "$1" --output "$2"
+}
+
+# The same for "Canard Dev": the logo as a blueprint. Small ones have thicker
+# lines and no construction lines.
+draw_dev() {
+    mkdir -p "$(dirname "$2")"
+    local drawing="assets/macos/dev.svg"
+    if (($1 <= 256)); then
+        drawing="assets/macos/dev-small.svg"
+    fi
+    rsvg-convert --width "$1" --height "$1" --output "$2" "$drawing"
+}
+
+# Without smaller sizes, macOS 26 scales the 128 one down. It would put a smaller
+# picture on a gray square.
+for size in 128 256 512; do
+    draw_square "$size" "$ICONSET_DIR/icon_${size}x${size}.png"
+    draw_square "$((size * 2))" "$ICONSET_DIR/icon_${size}x${size}@2x.png"
+    draw_dev "$size" "$DEV_ICONSET_DIR/icon_${size}x${size}.png"
+    draw_dev "$((size * 2))" "$DEV_ICONSET_DIR/icon_${size}x${size}@2x.png"
 done
 iconutil --convert icns --output assets/macos/canard.icns "$ICONSET_DIR"
 iconutil --convert icns --output assets/macos/canard-dev.icns "$DEV_ICONSET_DIR"

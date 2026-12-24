@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
+<rect x="100" y="100" width="824" height="824" fill="#1F56A8"/>
+<path d="M203 100V924M100 203H924" stroke="#BFD9FF" stroke-opacity="0.28" stroke-width="3" fill="none"/>
+<path d="M306 100V924M100 306H924" stroke="#BFD9FF" stroke-opacity="0.28" stroke-width="3" fill="none"/>
+<path d="M409 100V924M100 409H924" stroke="#BFD9FF" stroke-opacity="0.28" stroke-width="3" fill="none"/>
+<path d="M512 100V924M100 512H924" stroke="#BFD9FF" stroke-opacity="0.28" stroke-width="3" fill="none"/>
+<path d="M615 100V924M100 615H924" stroke="#BFD9FF" stroke-opacity="0.28" stroke-width="3" fill="none"/>
+<path d="M718 100V924M100 718H924" stroke="#BFD9FF" stroke-opacity="0.28" stroke-width="3" fill="none"/>
+<path d="M821 100V924M100 821H924" stroke="#BFD9FF" stroke-opacity="0.28" stroke-width="3" fill="none"/>
+<path d="M232 100V924M792 100V924M100 237.5H924M100 786.5H924" stroke="#BFD9FF" stroke-opacity=".6" stroke-width="4" stroke-dasharray="22 12" fill="none"/>
+<circle cx="446.1" cy="448.9" r="129.0" stroke="#BFD9FF" stroke-opacity=".6" stroke-width="4" fill="none"/>
+<path d="M432.1 448.9h28M446.1 434.9v28" stroke="#BFD9FF" stroke-opacity=".8" stroke-width="4"/>
+<circle cx="638.3" cy="391.2" r="153.7" stroke="#BFD9FF" stroke-opacity=".6" stroke-width="4" fill="none"/>
+<path d="M624.3 391.2h28M638.3 377.2v28" stroke="#BFD9FF" stroke-opacity=".8" stroke-width="4"/>
+<circle cx="638.3" cy="572.4" r="153.7" stroke="#BFD9FF" stroke-opacity=".6" stroke-width="4" fill="none"/>
+<path d="M624.3 572.4h28M638.3 558.4v28" stroke="#BFD9FF" stroke-opacity=".8" stroke-width="4"/>
+<circle cx="385.7" cy="391.2" r="153.7" stroke="#BFD9FF" stroke-opacity=".6" stroke-width="4" fill="none"/>
+<path d="M371.7 391.2h28M385.7 377.2v28" stroke="#BFD9FF" stroke-opacity=".8" stroke-width="4"/>
+<path transform="translate(446.12 319.84) scale(2.7451)" d="M-22 -30H70A56 56 0 0 1 126 26V92A56 56 0 0 1 70 148H66C46 132 35.5 108 35.5 82.3A13 13 0 0 1 52.74 70.02L84.26 80.87A11.5 11.5 0 0 0 94.6 60.58L55.77 33.4Q46.07 26.6 33.23 13.77A47 47 0 0 0 -39.86 71.91C-24 97 -26 124 -46 148L-78 170V26A56 56 0 0 1 -22 -30Z" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-width="8.014" stroke-linejoin="round"/>
+</svg>
