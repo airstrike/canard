@@ -69,6 +69,18 @@ pub(super) fn is_escape(event: &Event) -> bool {
     )
 }
 
+/// Whether Tab was pressed with the Control key, with or without Shift.
+pub(super) fn is_control_tab(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key::Named::Tab),
+            modifiers,
+            ..
+        }) if modifiers.control()
+    )
+}
+
 /// Whether this is a repeat of the held Enter key. With Shift it doesn't count,
 /// since that inserts new lines.
 pub(super) fn is_held_enter(event: &Event) -> bool {

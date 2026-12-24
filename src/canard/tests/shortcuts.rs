@@ -150,6 +150,83 @@ async fn the_field_to_search_in_is_there_in_any_window() {
     }
 }
 
+fn settings_of(canard: &Canard) -> &settings::State {
+    &canard.orgs[0].app.as_ref().unwrap().settings
+}
+
+#[test]
+fn the_sections_of_the_settings_go_round_in_both_directions() {
+    use settings::Section::*;
+
+    let mut canard = canard(vec![fixture::org()]);
+    let _ = canard.update(settings(settings::Message::Open));
+    for (step, titles) in [
+        (
+            Step::Down,
+            [Appearance, Notifications, Previews, About, Account],
+        ),
+        (
+            Step::Up,
+            [About, Previews, Notifications, Appearance, Account],
+        ),
+    ] {
+        for section in titles {
+            let _ = canard.update(press(shortcut::Action::Section(step)));
+            assert_eq!(settings_of(&canard).section, Some(section));
+        }
+    }
+}
+
+#[test]
+fn only_sections_that_match_the_search_are_reached() {
+    use settings::Section::*;
+
+    let mut canard = canard(vec![fixture::org()]);
+    let _ = canard.update(settings(settings::Message::Open));
+    let search = |words: &str| settings(settings::Message::Search(words.into()));
+    let next = |canard: &mut Canard| {
+        let _ = canard.update(press(shortcut::Action::Section(Step::Down)));
+        settings_of(canard).section
+    };
+    let _ = canard.update(search("previews"));
+    assert_eq!(next(&mut canard), None, "there is no other match");
+    // Two sections match. The first one is shown, though none was selected.
+    let _ = canard.update(search("privacy"));
+    assert_eq!(next(&mut canard), Some(Previews));
+    assert_eq!(next(&mut canard), Some(Notifications));
+    assert_eq!(next(&mut canard), Some(Previews));
+    let _ = canard.update(search("zebra"));
+    let before = settings_of(&canard).section;
+    assert_eq!(next(&mut canard), before);
+    let _ = canard.update(search(""));
+    let _ = canard.update(settings(settings::Message::Select(About)));
+    assert_eq!(next(&mut canard), Some(Account));
+}
+
+#[test]
+fn the_section_stays_while_the_settings_are_closed_or_covered() {
+    let mut canard = canard(vec![fixture::org()]);
+    let next = || press(shortcut::Action::Section(Step::Down));
+    let before = canard.goal();
+    let _ = canard.update(next());
+    assert_eq!(settings_of(&canard).section, None);
+    assert!(!settings_of(&canard).is_open() && canard.goal() == before);
+
+    let _ = canard.update(settings(settings::Message::Open));
+    for cover in [shortcut::Action::Switch, shortcut::Action::List] {
+        let _ = canard.update(press(cover));
+        let _ = canard.update(next());
+        assert_eq!(settings_of(&canard).section, None, "{cover:?}");
+        let _ = canard.update(press(cover));
+    }
+    let _ = canard.update(next());
+    let appearance = Some(settings::Section::Appearance);
+    assert_eq!(settings_of(&canard).section, appearance);
+    canard.orgs[0].app.as_mut().unwrap().settings.ask_sign_out();
+    let _ = canard.update(next());
+    assert_eq!(settings_of(&canard).section, appearance);
+}
+
 /// Press a key while the composer has the focus.
 async fn type_key(canard: &mut Canard, key: ui::runtime::event::Event) {
     let name = chat::Pane::Main.text();

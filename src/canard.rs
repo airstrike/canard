@@ -17,6 +17,7 @@ use ui::{Element, Theme, Widget};
 use crate::app;
 use crate::app::chat::{self, Base};
 use crate::app::context::dialog;
+use crate::app::settings;
 use crate::appearance;
 use crate::auth;
 use crate::cache;
@@ -451,6 +452,32 @@ impl Canard {
             || self.is_listing
             || self.home.picker().is_some()
             || apps.any(app::App::is_covered)
+    }
+
+    /// Go to the previous or next section of the settings, if they are open and
+    /// nothing else is on top of them.
+    fn section(&mut self, step: Step) -> Task<Message> {
+        let mut apps = self.orgs.iter().filter_map(|org| org.app.as_ref());
+        if !matches!(self.screen, Screen::Main)
+            || self.switcher.is_some()
+            || self.is_listing
+            || self.home.picker().is_some()
+            || apps.any(app::App::has_overlay)
+        {
+            return Task::none();
+        }
+        let next = self.orgs.get(self.here()).and_then(|org| {
+            let state = &org.app.as_ref()?.settings;
+            let (theme, notification) = (&self.appearance, &self.notification);
+            let next = settings::next(state, org, theme, notification, &self.update, step)?;
+            Some((org.id, next))
+        });
+        next.map_or_else(Task::none, |(id, next)| {
+            self.handle(Message::Org {
+                id,
+                msg: org::Message::App(app::Message::Settings(next)),
+            })
+        })
     }
 
     /// Go to the previous or next conversation in the sidebar. With
@@ -933,6 +960,7 @@ impl Canard {
                     self.list();
                     Task::none()
                 }
+                shortcut::Action::Section(step) => self.section(step),
                 // The other shortcuts don't work while a dialog covers the
                 // page.
                 _ if self.is_covered() => Task::none(),
@@ -1432,7 +1460,7 @@ mod tests {
     mod views;
 
     use super::*;
-    use crate::app::{forum, gallery, settings, stream};
+    use crate::app::{forum, gallery, stream};
     use crate::fixture;
     use canard_model::emoji;
     use canard_model::folder::Folder;

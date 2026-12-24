@@ -13,6 +13,7 @@ use std::time::Instant;
 use canard_model::user::User;
 use ui::Action;
 use ui::component::modal::{self, modal};
+use ui::component::switcher::Step;
 use ui::component::{button, person, settings, text};
 use ui::theme::scheme::{Family, Part};
 use ui::{Element, Widget, icon};
@@ -20,6 +21,7 @@ use ui::{Element, Widget, icon};
 use crate::app::{avatar, members};
 use crate::notification::{self, setting::Change};
 use crate::org;
+use crate::shortcut;
 use crate::update;
 
 /// The messages of the settings.
@@ -159,6 +161,14 @@ impl State {
         self.is_open = false;
     }
 
+    /// The section that is open while these `sections` are shown.
+    fn open_among(&self, sections: &[Section]) -> Option<Section> {
+        let last = self.section.unwrap_or_default();
+        let is_shown = sections.contains(&last);
+        let first = sections.first().copied();
+        if is_shown { Some(last) } else { first }
+    }
+
     /// Whether the dialog that confirms signing out is open.
     pub fn is_asking(&self) -> bool {
         self.is_asking
@@ -175,7 +185,15 @@ impl State {
         match message {
             Message::Open => self.open(),
             Message::Close => self.close(),
-            Message::Select(section) => self.section = Some(section),
+            Message::Select(section) => {
+                self.section = Some(section);
+                // The keyboard can leave the section while a color picker is
+                // open.
+                if self.appearance.picking.take().is_some() {
+                    let settled = crate::appearance::Message::Settled;
+                    return Action::instruction(Instruction::Appearance(settled));
+                }
+            }
             Message::Search(query) => self.query = query,
             Message::Account(message) => match self.account.update(message) {
                 Some(account::Instruction::OpenInBrowser) => {
@@ -305,6 +323,71 @@ pub fn view<'a>(
     )
 }
 
+/// The rows of a section that match the search.
+fn found<'a>(
+    state: &'a State,
+    org: &'a org::Org,
+    user: &'a User,
+    theme: &'a crate::appearance::State,
+    notification: &'a notification::State,
+    update: &'a update::State,
+    section: Section,
+) -> Vec<Row<'a, Message>> {
+    let query = state.query.trim().to_lowercase();
+    let rows: Vec<Row<'a, Message>> = match section {
+        Section::Account => account::rows(&state.account, org, user)
+            .into_iter()
+            .map(|row| row.map(Message::Account))
+            .collect(),
+        Section::Notifications => notifications::rows(notification)
+            .into_iter()
+            .map(|row| row.map(Message::Notification))
+            .collect(),
+        Section::Previews => previews::rows(theme, &state.previews).into(),
+        Section::About => about::rows(&state.about)
+            .into_iter()
+            .map(|row| row.map(Message::About))
+            .chain(
+                updates::rows(update)
+                    .into_iter()
+                    .map(|row| row.map(Message::Update)),
+            )
+            .collect(),
+        Section::Appearance => appearance::rows(theme, state.appearance, &state.sample, &query),
+    };
+    // If the search matches the name of a section, all of its rows are shown.
+    let is_named = section.name().to_lowercase().contains(&query);
+    rows.into_iter()
+        .filter(|row| is_named || row.words.contains(&query))
+        .collect()
+}
+
+/// The sections in which the search `found` something.
+fn shown<'a>(found: impl Fn(Section) -> Vec<Row<'a, Message>>) -> Vec<Section> {
+    let sections = Section::ALL.into_iter();
+    sections
+        .filter(|section| !found(*section).is_empty())
+        .collect()
+}
+
+/// The message that opens the previous or next section of those that are shown.
+/// `None` if the settings are closed or there is no other section.
+pub fn next(
+    state: &State,
+    org: &org::Org,
+    theme: &crate::appearance::State,
+    notification: &notification::State,
+    update: &update::State,
+    step: Step,
+) -> Option<Message> {
+    let user = org.self_user.as_ref().filter(|_| state.is_open)?;
+    let sections = shown(|it| found(state, org, user, theme, notification, update, it));
+    let open = state.open_among(&sections);
+    let at = sections.iter().position(|it| Some(*it) == open);
+    let next = shortcut::next(&vec![true; sections.len()], at, step)?;
+    sections.get(next).copied().map(Message::Select)
+}
+
 fn window<'a>(
     state: &'a State,
     org: &'a org::Org,
@@ -313,46 +396,9 @@ fn window<'a>(
     notification: &'a notification::State,
     update: &'a update::State,
 ) -> Element<'a, Message> {
-    let query = state.query.trim().to_lowercase();
-    let found = move |section: Section| -> Vec<Row<'a, Message>> {
-        let rows: Vec<Row<'a, Message>> = match section {
-            Section::Account => account::rows(&state.account, org, user)
-                .into_iter()
-                .map(|row| row.map(Message::Account))
-                .collect(),
-            Section::Notifications => notifications::rows(notification)
-                .into_iter()
-                .map(|row| row.map(Message::Notification))
-                .collect(),
-            Section::Previews => previews::rows(theme, &state.previews).into(),
-            Section::About => about::rows(&state.about)
-                .into_iter()
-                .map(|row| row.map(Message::About))
-                .chain(
-                    updates::rows(update)
-                        .into_iter()
-                        .map(|row| row.map(Message::Update)),
-                )
-                .collect(),
-            Section::Appearance => appearance::rows(theme, state.appearance, &state.sample, &query),
-        };
-        // If the search matches the name of a section, all of its rows are
-        // shown.
-        let is_named = section.name().to_lowercase().contains(&query);
-        rows.into_iter()
-            .filter(|row| is_named || row.words.contains(&query))
-            .collect()
-    };
-    let sections: Vec<Section> = Section::ALL
-        .into_iter()
-        .filter(|section| !found(*section).is_empty())
-        .collect();
-    let last = state.section.unwrap_or_default();
-    let open = if sections.contains(&last) {
-        Some(last)
-    } else {
-        sections.first().copied()
-    };
+    let found = move |section| found(state, org, user, theme, notification, update, section);
+    let sections = shown(found);
+    let open = state.open_among(&sections);
     let list = sections
         .into_iter()
         .map(|section| {
@@ -387,4 +433,28 @@ fn window<'a>(
             None => vec![settings::nothing()],
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_section_closes_the_color_picker() {
+        let mut state = State::default();
+        let part = appearance::Picked::Theme(Part::First);
+        let pick = Message::Pick {
+            part,
+            is_open: true,
+        };
+        let _ = state.update(pick, Instant::now());
+        assert!(state.appearance.picking.is_some());
+        let select = Message::Select(Section::About);
+        let action = state.update(select, Instant::now());
+        assert!(state.appearance.picking.is_none());
+        assert!(matches!(
+            action.instruction,
+            Some(Instruction::Appearance(crate::appearance::Message::Settled))
+        ));
+    }
 }

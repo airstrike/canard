@@ -1021,12 +1021,17 @@ impl App {
     /// Whether a menu, a dialog, a card or a picture is open on top of the
     /// window or of a message.
     pub fn is_covered(&self) -> bool {
+        self.settings.is_open() || self.has_overlay()
+    }
+
+    /// Like [`Self::is_covered`], but the settings don't count. All of these
+    /// are on top of the settings.
+    pub fn has_overlay(&self) -> bool {
         self.context.is_open()
             || self.card.is_some()
             || self.reacted().is_some()
             || self.context.dialog().is_some()
             || self.gallery.is_open()
-            || self.settings.is_open()
             || self.settings.is_asking()
             || self.threads.is_listed()
             || self.chat.reactions.is_open()

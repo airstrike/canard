@@ -14,7 +14,7 @@ use iced::advanced::widget::{Id, Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Shell, Widget, layout, overlay, renderer};
 use iced::{Event, Length, Rectangle, Size, Vector, mouse};
 
-use super::listener::is_escape;
+use super::listener::{is_control_tab, is_escape};
 use crate::{Element, Renderer, Theme};
 
 /// The overlay index of what goes above everything else. The default is 1.
@@ -314,6 +314,12 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Layer<'_, Message> 
         renderer: &Renderer,
         shell: &mut Shell<'_, Message>,
     ) {
+        // Dialogs move the focus with Tab, whatever other keys are held. With
+        // Control it is a shortcut of the window.
+        if self.kind == Kind::Top && is_control_tab(event) {
+            shell.capture_event();
+            return;
+        }
         let content = self.content.as_overlay_mut();
         if self.kind != Kind::Passing || !is_escape(event) {
             content.update(event, cursor, renderer, shell);
@@ -592,6 +598,36 @@ mod tests {
         frames.send(fields(false), []);
         let enter = testing::press_named(keyboard::Modifiers::empty(), keyboard::key::Named::Enter);
         assert_eq!(frames.send(fields(false), [enter]), ["pressed"]);
+    }
+
+    #[test]
+    fn tab_moves_the_focus_in_a_dialog_but_not_with_control() {
+        let dialog = || {
+            modal::floating(modal::Size::Small, true, String::new(), || {
+                let field = |name: &'static str| {
+                    let field = entry::field("").id(name).value("");
+                    field.on_input(move |typed| format!("{name}: {typed}"))
+                };
+                column![field("first"), field("second")].into()
+            })
+        };
+        let none = keyboard::Modifiers::empty();
+        let shift = keyboard::Modifiers::SHIFT;
+        let control = keyboard::Modifiers::CTRL;
+        let mut frames = testing::Frames::new(SIZE);
+        frames.send(dialog(), []);
+        assert!(frames.is_focused(dialog(), "first"));
+        for (modifiers, focused) in [
+            (none, "second"),
+            (control, "second"),
+            (control | shift, "second"),
+            (shift, "first"),
+            (control, "first"),
+        ] {
+            let tab = testing::press_named(modifiers, keyboard::key::Named::Tab);
+            assert_eq!(frames.send(dialog(), [tab]), [""; 0]);
+            assert!(frames.is_focused(dialog(), focused), "{modifiers:?}");
+        }
     }
 
     /// Whether two pictures differ in these columns.

@@ -27,6 +27,8 @@ pub enum Action {
     Search,
     /// Mark the open conversation as read.
     Read,
+    /// Go to the previous or next section of the settings.
+    Section(Step),
 }
 
 /// An entry in the list of shortcuts.
@@ -43,6 +45,8 @@ struct Keys {
     /// The action of the shortcut. `None` if it isn't handled here, but by the
     /// focused widget or the menu bar.
     action: Option<Action>,
+    /// Whether the dialog shows this combination.
+    is_listed: bool,
 }
 
 /// The key of a combination, without modifiers.
@@ -55,6 +59,9 @@ enum Key {
     Digits(usize, usize),
     Up,
     Down,
+    PageUp,
+    PageDown,
+    Tab,
     Enter,
     Escape,
 }
@@ -65,6 +72,7 @@ impl Keys {
             modifiers,
             key,
             action: Some(action),
+            is_listed: true,
         }
     }
 
@@ -74,12 +82,20 @@ impl Keys {
             modifiers,
             key,
             action: None,
+            is_listed: true,
         }
+    }
+
+    /// Leave the combination out of the dialog. It still works.
+    const fn unlisted(mut self) -> Self {
+        self.is_listed = false;
+        self
     }
 }
 
 const NONE: Modifiers = Modifiers::empty();
 const ALT_SHIFT: Modifiers = Modifiers::ALT.union(Modifiers::SHIFT);
+const CTRL_SHIFT: Modifiers = Modifiers::CTRL.union(Modifiers::SHIFT);
 
 /// All shortcuts, in the order and sections of the dialog.
 const ALL: &[(&str, &[Shortcut])] = &[
@@ -170,6 +186,18 @@ const ALL: &[(&str, &[Shortcut])] = &[
                 words: "Open the settings",
                 keys: &[Keys::elsewhere(Modifiers::COMMAND, Key::Character(','))],
             },
+            // The Control key on macOS too, as for the tabs of a browser. The
+            // dialog has no room for all four combinations.
+            Shortcut {
+                words: "Previous or next settings section",
+                keys: &[
+                    Keys::new(CTRL_SHIFT, Key::Tab, Action::Section(Step::Up)),
+                    Keys::new(Modifiers::CTRL, Key::Tab, Action::Section(Step::Down)),
+                    Keys::new(Modifiers::CTRL, Key::PageUp, Action::Section(Step::Up)).unlisted(),
+                    Keys::new(Modifiers::CTRL, Key::PageDown, Action::Section(Step::Down))
+                        .unlisted(),
+                ],
+            },
         ],
     ),
 ];
@@ -192,7 +220,12 @@ pub fn of_list() -> Option<(Modifiers, char)> {
 pub fn sections() -> Vec<Section> {
     let shortcut = |shortcut: &'static Shortcut| shortcuts::Shortcut {
         words: shortcut.words,
-        keys: shortcut.keys.iter().map(names).collect(),
+        keys: shortcut
+            .keys
+            .iter()
+            .filter(|keys| keys.is_listed)
+            .map(names)
+            .collect(),
     };
     let section = |(title, rows): &'static (&str, &[Shortcut])| Section {
         title,
@@ -208,6 +241,9 @@ fn names(keys: &'static Keys) -> Vec<String> {
         Key::Digits(first, last) => format!("{first}\u{2013}{last}"),
         Key::Up => "\u{2191}".to_owned(),
         Key::Down => "\u{2193}".to_owned(),
+        Key::PageUp => "Page Up".to_owned(),
+        Key::PageDown => "Page Down".to_owned(),
+        Key::Tab => "Tab".to_owned(),
         Key::Enter => "Enter".to_owned(),
         Key::Escape => "Esc".to_owned(),
     };
@@ -239,6 +275,7 @@ fn hear(event: Event, status: Status, _window: window::Id) -> Option<Action> {
         matches!(&modified_key, keyboard::Key::Character(it) if it == typed)
     };
     let digit = digit(physical_key);
+    let is_named = |name| key == keyboard::Key::Named(name);
     let is_pressed = |keys: &&Keys| match keys.key {
         Key::Character(character) if character.is_ascii_punctuation() => {
             modifiers - Modifiers::SHIFT == keys.modifiers && is_typed(character)
@@ -247,14 +284,15 @@ fn hear(event: Event, status: Status, _window: window::Id) -> Option<Action> {
         Key::Digits(first, last) => {
             modifiers == keys.modifiers && digit.is_some_and(|it| (first..=last).contains(&it))
         }
-        Key::Up => modifiers == keys.modifiers && key == keyboard::Key::Named(Named::ArrowUp),
-        Key::Down => modifiers == keys.modifiers && key == keyboard::Key::Named(Named::ArrowDown),
+        Key::Up => modifiers == keys.modifiers && is_named(Named::ArrowUp),
+        Key::Down => modifiers == keys.modifiers && is_named(Named::ArrowDown),
+        Key::PageUp => modifiers == keys.modifiers && is_named(Named::PageUp),
+        Key::PageDown => modifiers == keys.modifiers && is_named(Named::PageDown),
+        Key::Tab => modifiers == keys.modifiers && is_named(Named::Tab),
         // Escape is first handled by the focused widget, or closes a menu or
         // dialog. It only counts here if nothing else used it.
         Key::Escape => {
-            status == Status::Ignored
-                && modifiers == keys.modifiers
-                && key == keyboard::Key::Named(Named::Escape)
+            status == Status::Ignored && modifiers == keys.modifiers && is_named(Named::Escape)
         }
         // Enter is handled by the focused field.
         Key::Enter => false,
@@ -348,6 +386,21 @@ mod tests {
         assert_eq!(digit('9'), Some(Action::Organization(8)));
         assert_eq!(digit('0'), None);
         assert_eq!(heard(press(NONE, '2')), None);
+    }
+
+    #[test]
+    fn control_with_tab_or_a_page_key_changes_the_section_on_every_platform() {
+        let pressed = |modifiers, name| heard(ui::testing::press_named(modifiers, name));
+        let (previous, next) = (Action::Section(Step::Up), Action::Section(Step::Down));
+        assert_eq!(pressed(Modifiers::CTRL, Named::Tab), Some(next));
+        assert_eq!(pressed(CTRL_SHIFT, Named::Tab), Some(previous));
+        assert_eq!(pressed(Modifiers::CTRL, Named::PageDown), Some(next));
+        assert_eq!(pressed(Modifiers::CTRL, Named::PageUp), Some(previous));
+        for modifiers in [NONE, Modifiers::SHIFT, Modifiers::LOGO] {
+            for name in [Named::Tab, Named::PageUp, Named::PageDown] {
+                assert_eq!(pressed(modifiers, name), None, "{modifiers:?} {name:?}");
+            }
+        }
     }
 
     #[test]
