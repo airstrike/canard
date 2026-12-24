@@ -1,22 +1,23 @@
-//! What nobody but the person and their server may read.
+//! Passwords and API keys, which must not end up in logs.
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// A password, a key or an address with one in it. It does not show in the
-/// `Debug` output of whatever holds it, and has to be asked for by name.
+/// A password, an API key or an address that contains one. `Debug` doesn't
+/// print it, so it stays out of logs, and reading it takes a call to
+/// [`reveal`](Self::reveal).
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Secret(String);
 
 impl Secret {
-    /// The secret itself, to send it to where it belongs.
+    /// The secret as text, for a request or for saving the account.
     pub fn reveal(&self) -> &str {
         &self.0
     }
 
-    /// Whether there is none.
+    /// Whether the text is empty.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -64,7 +65,8 @@ mod tests {
 
     #[test]
     fn a_key_that_is_no_text_does_not_show_in_the_error() {
-        // Letters that decrypt to themselves, and then a byte of no letter.
+        // The pad is all zeros, so the bytes decrypt to themselves: the letter
+        // "h", and then a byte that isn't valid UTF-8.
         let key = format!("{}ff", "68".repeat(31));
         let url = format!("zulip://login?otp_encrypted_api_key={key}&email=a&realm=b");
         let error = otp::parse_callback(&url, &otp::Pad::from([0; 32])).unwrap_err();

@@ -1,22 +1,22 @@
-//! Changes to the people in the organization.
+//! Changes to the users of the organization.
 
 use canard_model::user::{Role, User};
 use serde_json::Value;
 
-/// What a `realm_user` event says about someone.
+/// A change to a user, from a `realm_user` event.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Change {
     /// They joined the organization.
     Added(User),
-    /// They were given another role.
+    /// Their role changed.
     Role { user_id: i64, role: Role },
-    /// Their account was deactivated, or is in use again.
+    /// Their account was deactivated or reactivated.
     Active { user_id: i64, is_active: bool },
 }
 
 impl Change {
-    /// Read a `realm_user` event. Changes that nothing is done with are `None`.
+    /// Read a `realm_user` event. `None` for a change that Canard doesn't use.
     pub(crate) fn from_event(event: &Value) -> Option<Self> {
         let person = event.get("person")?;
         match event.get("op")?.as_str()? {
@@ -29,7 +29,8 @@ impl Change {
                 user_id: person.get("user_id")?.as_i64()?,
                 is_active: person.get("is_active")?.as_bool()?,
             }),
-            // How servers before feature level 222 put it.
+            // Servers before feature level 222 send this when an account is
+            // deactivated.
             "remove" => Some(Self::Active {
                 user_id: person.get("user_id")?.as_i64()?,
                 is_active: false,

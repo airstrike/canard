@@ -1,4 +1,4 @@
-//! What a Zulip organization is made of.
+//! The data types of a Zulip organization.
 
 pub mod emoji;
 pub mod folder;

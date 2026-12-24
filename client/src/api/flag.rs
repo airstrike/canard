@@ -1,4 +1,4 @@
-//! What the signed-in person has read and starred.
+//! The `read` and `starred` flags that the signed-in user has on messages.
 
 use canard_model::people::People;
 use serde::Deserialize;
@@ -9,19 +9,18 @@ use crate::error;
 use crate::response;
 use crate::zulip;
 
-/// The feature level since which flags can be changed for all that a narrow
-/// keeps.
+/// The first feature level that can change flags for all messages of a narrow.
 const NARROWS: u64 = 155;
 
-/// How many messages are changed with one request.
+/// The most messages that one request changes.
 const BATCH: u32 = 5000;
 
-/// Whether what follows a message can be marked as unread on this server.
+/// Whether this server can mark a message and all that follow it as unread.
 pub fn can_unread(client: &zulip::Client) -> bool {
     client.has(NARROWS)
 }
 
-/// Star a message, or take the star away.
+/// Star a message, or remove the star.
 pub async fn star(client: &zulip::Client, id: i64, is_starred: bool) -> error::Result<()> {
     let op = if is_starred { "add" } else { "remove" };
     let form = [
@@ -32,7 +31,7 @@ pub async fn star(client: &zulip::Client, id: i64, is_starred: bool) -> error::R
     response::done(client.post("/api/v1/messages/flags").form(&form)).await
 }
 
-/// Mark messages as read, wherever they are.
+/// Mark messages as read by their ids. They can be in different conversations.
 pub async fn read_messages(client: &zulip::Client, ids: &[i64]) -> error::Result<()> {
     let form = [
         ("messages", json!(ids).to_string()),
@@ -42,7 +41,7 @@ pub async fn read_messages(client: &zulip::Client, ids: &[i64]) -> error::Result
     response::done(client.post("/api/v1/messages/flags").form(&form)).await
 }
 
-/// Mark a topic, a channel or everything as read.
+/// Mark a topic, a channel or all messages as read.
 pub async fn read(
     client: &zulip::Client,
     stream_id: Option<i64>,
@@ -72,7 +71,7 @@ pub async fn read_direct(client: &zulip::Client, people: &People) -> error::Resu
     if client.has(NARROWS) {
         return change(client, &narrow, None, "add").await;
     }
-    // Older servers have to be told each message.
+    // Older servers need the id of each message.
     let narrow = narrow.to_string();
     let range = message::Range::newest(&narrow, BATCH);
     let unread = message::get(client, range).await?.messages;
@@ -83,8 +82,8 @@ pub async fn read_direct(client: &zulip::Client, people: &People) -> error::Resu
     read_messages(client, &ids).await
 }
 
-/// Mark a message as unread, with all that follow it in a direct
-/// conversation.
+/// Mark a message in a direct conversation as unread, with all messages after
+/// it.
 pub async fn unread_direct_from(
     client: &zulip::Client,
     people: &People,
@@ -94,7 +93,7 @@ pub async fn unread_direct_from(
     change(client, &narrow, Some(id), "remove").await
 }
 
-/// Mark a message as unread, with all that follow it in its topic.
+/// Mark a message in a topic as unread, with all messages after it.
 pub async fn unread_from(
     client: &zulip::Client,
     stream_id: i64,
@@ -118,7 +117,8 @@ fn narrow(
     Value::Array(parts)
 }
 
-/// How far the server came with one request.
+/// How far the server got with one request, which changes at most [`BATCH`]
+/// messages.
 #[derive(Debug, Deserialize)]
 struct Progress {
     #[serde(default)]
@@ -127,8 +127,9 @@ struct Progress {
     last_processed_id: Option<i64>,
 }
 
-/// Change whether the messages of a narrow are read, from the one with the id
-/// `first` on, or else from the oldest.
+/// Add or remove (`op`) the `read` flag on the messages of a narrow, starting
+/// at the message with the id `first`, or at the oldest one. Repeats the
+/// request as long as there are newer messages.
 async fn change(
     client: &zulip::Client,
     narrow: &Value,

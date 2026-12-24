@@ -1,5 +1,5 @@
-//! What a site says about keeping its answer, and how to ask whether it still
-//! holds.
+//! The caching headers of a site: how long a response may be kept, and how to
+//! ask whether it changed.
 
 use std::time::Duration;
 
@@ -10,12 +10,12 @@ use reqwest::header::{
 };
 use serde::{Deserialize, Serialize};
 
-/// How an answer may be kept.
+/// How a response may be cached.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Terms {
-    /// For how long it counts, if the site says so.
+    /// How long the response is fresh, if the site says so.
     pub lifetime: Option<Duration>,
-    /// Whether it must not be written to a disk.
+    /// Whether the response must not be saved to disk (`no-store`).
     pub is_fleeting: bool,
     pub validator: Validator,
 }
@@ -31,7 +31,7 @@ impl Terms {
         let has = |name: &str| orders.iter().any(|order| order == name);
         let most = orders.iter().find_map(|order| {
             let seconds = order.strip_prefix("max-age=")?.trim_matches('"');
-            // A number that is too large is still one.
+            // A number that is too large to parse still means a long time.
             let is_number = !seconds.is_empty() && seconds.bytes().all(|it| it.is_ascii_digit());
             is_number.then(|| seconds.parse().unwrap_or(u64::from(u32::MAX)))
         });
@@ -41,7 +41,8 @@ impl Terms {
             let age = text(headers, AGE).and_then(|age| age.trim().parse().ok());
             Some(Duration::from_secs(most.saturating_sub(age.unwrap_or(0))))
         } else {
-            // One that is no date means that it is over.
+            // An `Expires` header without a valid date means that the response
+            // has expired.
             let expires = headers.contains_key(EXPIRES);
             expires.then(|| time_to(headers, EXPIRES).unwrap_or_default())
         };
@@ -57,29 +58,31 @@ impl Terms {
     }
 }
 
-/// What a site calls the version of an answer that it gave.
+/// The version of a response, as the site named it in `ETag` or
+/// `Last-Modified`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Validator {
-    /// Where it was, after all redirects. It means nothing elsewhere.
+    /// The final address of the response, after redirects. The version is only
+    /// valid for this address.
     url: String,
     etag: Option<String>,
     last_modified: Option<String>,
 }
 
 impl Validator {
-    /// Whether there is nothing to ask with.
+    /// Whether the site named no version.
     pub(super) fn is_empty(&self) -> bool {
         self.etag.is_none() && self.last_modified.is_none()
     }
 
-    /// Whether it is about what is at this address.
+    /// Whether this is a version of the content at this address.
     pub(super) fn is_of(&self, url: &Url) -> bool {
         self.url == url.as_str() && !self.is_empty()
     }
 
-    /// What to add to a request, so that the answer is short if nothing
-    /// changed.
+    /// The header that makes the site respond with a short "304 Not Modified"
+    /// if the content is unchanged.
     pub(super) fn condition(&self, url: &Url) -> HeaderMap {
         let (name, value) = match (&self.etag, &self.last_modified) {
             (Some(etag), _) => (IF_NONE_MATCH, etag),
@@ -92,7 +95,7 @@ impl Validator {
     }
 }
 
-/// How long a site wants to be left alone.
+/// How long a site asks to wait before the next request (`Retry-After`).
 pub(super) fn rest(headers: &HeaderMap) -> Option<Duration> {
     let seconds = text(headers, RETRY_AFTER)?.trim().parse();
     seconds
@@ -101,8 +104,9 @@ pub(super) fn rest(headers: &HeaderMap) -> Option<Duration> {
         .or_else(|| time_to(headers, RETRY_AFTER))
 }
 
-/// How far off the date in a header was when the answer was sent, by the clock
-/// of the site.
+/// The time from the site's `Date` header to the date in another header. It
+/// only uses the site's clock, so it doesn't matter if this computer's is
+/// wrong.
 fn time_to(headers: &HeaderMap, name: HeaderName) -> Option<Duration> {
     let date = |text: &str| httpdate::parse_http_date(text).ok();
     let sent = text(headers, DATE).and_then(date)?;
@@ -151,7 +155,7 @@ mod tests {
             (vec![order("max-age=soon")], None),
             (vec![order("max-age=3600, no-cache")], Some(Duration::ZERO)),
             (vec![date, later], Some(HOUR)),
-            // The other header goes before it.
+            // `max-age` takes precedence over `Expires`.
             (vec![date, later, order("max-age=0")], Some(Duration::ZERO)),
             (vec![date, ("expires", "0")], Some(Duration::ZERO)),
             (vec![later], Some(Duration::ZERO)),

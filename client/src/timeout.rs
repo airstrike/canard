@@ -1,21 +1,22 @@
-//! How long to wait for a server that does not answer.
+//! Time limits for requests to a server.
 
 use std::time::Duration;
 
 const MINUTE: u64 = 60;
 
-/// For the connection itself.
+/// For opening the connection.
 pub const CONNECT: Duration = Duration::from_secs(15);
-/// For an ordinary request, with its whole answer.
+/// For an ordinary request, including the whole response.
 pub const ORDINARY: Duration = Duration::from_secs(MINUTE);
-/// For all that an organization has, which can be a lot.
+/// For registering an event queue. The response has the whole state of the
+/// organization, which can be large.
 pub const REGISTER: Duration = Duration::from_secs(3 * MINUTE);
-/// For events. A server lets go of the request after a minute or so if
-/// nothing happens.
+/// For polling events. If nothing happens, a server responds after about a
+/// minute.
 pub const POLL: Duration = Duration::from_secs(5 * MINUTE);
-/// For a file that is downloaded.
+/// For downloading a file.
 pub const DOWNLOAD: Duration = Duration::from_secs(5 * MINUTE);
-/// For a file that is uploaded, which can be large on a slow line.
+/// For uploading a file, which can take long on a slow connection.
 pub const UPLOAD: Duration = Duration::from_secs(30 * MINUTE);
 
 #[cfg(test)]
@@ -30,7 +31,8 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio::time::{self, Instant};
 
-    /// How long a request waits on a server that takes it and says nothing.
+    /// How long a request waits for a server that accepts it and never
+    /// responds.
     pub async fn patience<T>(
         ask: impl AsyncFnOnce(Client, String) -> Result<T, Error>,
     ) -> Duration {
@@ -42,7 +44,8 @@ mod tests {
         let silence = async {
             let (mut stream, _) = listener.accept().await.unwrap();
             stream.read_exact(&mut [0; 16]).await.unwrap();
-            // From here on the clock jumps to whatever is waited for.
+            // With a paused clock, tokio skips ahead to the next timer, so the
+            // test doesn't wait.
             time::pause();
             std::future::pending::<()>().await;
             drop(stream);

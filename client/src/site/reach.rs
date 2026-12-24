@@ -1,5 +1,5 @@
-//! Which addresses a visit can go to: those of the public internet, and never
-//! what only this computer or its network can reach.
+//! Checks that a visit only goes to the public internet, and never to this
+//! computer or its local network.
 
 #[cfg(any(test, feature = "testing"))]
 use std::collections::HashMap;
@@ -10,13 +10,14 @@ use std::sync::Arc;
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
-/// Why a name leads nowhere.
+/// The error for a host name that has no public address.
 #[derive(Debug, thiserror::Error)]
 #[error("the host has no public address")]
 struct Hidden;
 
-/// Whether a visit can go to `url`, as far as that shows before its name is
-/// looked up. A host that is written as a number is never looked up.
+/// Whether a visit may go to `url`, as far as that is clear before the host
+/// name is looked up. IP addresses are checked here, since they are never
+/// looked up.
 pub fn is_allowed(url: &Url) -> bool {
     let is_web = matches!(url.scheme(), "http" | "https");
     let is_plain = url.username().is_empty() && url.password().is_none();
@@ -26,11 +27,11 @@ pub fn is_allowed(url: &Url) -> bool {
     is_web && is_plain && is_public
 }
 
-/// Looks names up and keeps only their public addresses. The connection goes
-/// to one of these, so a name can't mean something else by then.
+/// Looks up host names and only returns public addresses. The connection uses
+/// one of these, so a second lookup can't lead to a private address.
 #[derive(Debug, Default)]
 pub struct Resolver {
-    /// The only names that there are in a test.
+    /// The only host names that resolve in a test.
     #[cfg(any(test, feature = "testing"))]
     only: Option<Arc<HashMap<String, IpAddr>>>,
 }
@@ -66,7 +67,7 @@ fn answer(found: Vec<SocketAddr>) -> Result<Addrs, Box<dyn std::error::Error + S
     Ok(Box::new(found.into_iter()))
 }
 
-/// Whether an address belongs to the public internet.
+/// Whether an IP address is on the public internet.
 fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => is_public_v4(ip),
@@ -76,15 +77,15 @@ fn is_public(ip: IpAddr) -> bool {
 
 fn is_public_v4(ip: Ipv4Addr) -> bool {
     let is_reserved = match ip.octets() {
-        // This network, and this computer.
+        // The local network ("this network") and loopback.
         [0 | 127, ..] => true,
-        // Shared by the customers of a provider.
+        // Shared address space for customers of a provider (carrier-grade NAT).
         [100, second, ..] => second & 0b1100_0000 == 64,
-        // For protocols, and for relays to the newer addresses.
+        // IETF protocol assignments, and 6to4 relays.
         [192, 0, 0, _] | [192, 88, 99, _] => true,
-        // For measurements within a network.
+        // Benchmarks of network devices.
         [198, 18 | 19, ..] => true,
-        // Multicast, what was never given out, and broadcast.
+        // Multicast, reserved addresses and broadcast.
         [first, ..] => first >= 224,
     };
     !(is_reserved || ip.is_private() || ip.is_link_local() || ip.is_documentation())
@@ -94,7 +95,7 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
     let [first, second, ..] = ip.segments();
     let [.., a, b, c, d] = ip.octets();
     if ip.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
-        // A network without older addresses reaches them by these.
+        // NAT64: a network with only IPv6 reaches IPv4 addresses through these.
         return is_public_v4(Ipv4Addr::new(a, b, c, d));
     }
     if let Some(ip) = ip.to_ipv4_mapped() {
@@ -102,9 +103,9 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
     }
     let is_given_out = first & 0xe000 == 0x2000;
     let is_special = match first {
-        // For protocols, which includes tunnels, and for documentation.
+        // IETF protocols, which include Teredo tunnels, and documentation.
         0x2001 => second < 0x200 || second == 0xdb8,
-        // A tunnel to any older address.
+        // 6to4: a tunnel to any IPv4 address.
         0x2002 => true,
         0x3fff => second < 0x1000,
         _ => false,
@@ -197,7 +198,7 @@ mod tests {
             "data:text/html,a",
             "https://me@a.example",
             "https://me:key@a.example",
-            // All of these are this computer.
+            // All of these lead to this computer or its local network.
             "http://0x7f.1/",
             "http://0177.0.0.1/",
             "http://127.1/",

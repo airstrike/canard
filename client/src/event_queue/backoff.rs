@@ -1,4 +1,4 @@
-//! How long to leave a server alone that isn't getting anywhere.
+//! The delay before the next request to a server when requests fail.
 
 use std::time::Duration;
 
@@ -16,14 +16,14 @@ impl Backoff {
         Self { next: FIRST }
     }
 
-    /// The delay to wait now. The one after it is longer.
+    /// The delay to wait now. The next one is twice as long, up to [`LONGEST`].
     pub(crate) fn advance(&mut self) -> Duration {
         let delay = self.next;
         self.next = (delay * 2).min(LONGEST);
         delay
     }
 
-    /// Start over, now that something worked.
+    /// Go back to the shortest delay after a request that succeeded.
     pub(crate) fn reset(&mut self) {
         *self = Self::new();
     }

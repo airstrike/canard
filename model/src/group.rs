@@ -1,20 +1,20 @@
-//! Groups of people that are mentioned together.
+//! User groups, which can be mentioned.
 
 use serde::{Deserialize, Serialize};
 
-/// People who have a name in common, such as those who look after the boats.
+/// A user group of the organization.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Group {
     pub id: i64,
     pub name: String,
-    /// The ids of those who are in it themselves, and not through another
-    /// group.
+    /// The ids of its direct members. Members of its subgroups are not
+    /// included.
     #[serde(default, rename = "members")]
     pub people: Vec<i64>,
-    /// Whether the server made it, for everyone with a role.
+    /// Whether it is a system group, which the server creates for each role.
     #[serde(default, rename = "is_system_group")]
     pub is_system: bool,
-    /// Whether nobody uses it any longer.
+    /// Whether the group was deactivated.
     #[serde(default, rename = "deactivated")]
     pub is_deactivated: bool,
 }

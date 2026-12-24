@@ -1,11 +1,11 @@
-//! Pages that send their visitors on by themselves, as in
-//! `<meta http-equiv="refresh" content="0; url=/there">`.
+//! Parses redirects by a `<meta>` tag, as in `<meta http-equiv="refresh"
+//! content="0; url=/there">`.
 
 use reqwest::Url;
 
-/// After how many seconds the `content` of such a tag leads where, read as
-/// browsers do. Relative addresses go by `base`. `None` if it leads nowhere, or
-/// only to the same page.
+/// Parse the `content` of such a tag the way browsers do. Returns the delay in
+/// seconds and the address, which is resolved against `base`. `None` if it
+/// isn't valid, or has no address and only reloads the page.
 pub fn parse(content: &str, base: &Url) -> Option<(u64, Url)> {
     let space = |it: char| it.is_ascii_whitespace();
     let content = content.trim_start_matches(space);
@@ -14,7 +14,8 @@ pub fn parse(content: &str, base: &Url) -> Option<(u64, Url)> {
     let seconds = match seconds {
         "" if !rest.starts_with('.') => return None,
         "" => 0,
-        // Only digits are left, so it is too large to be a number.
+        // There are only digits here, so parsing fails only if the number is
+        // too large.
         _ => seconds.parse().unwrap_or(u64::MAX),
     };
     let rest = rest.trim_start_matches(|it: char| it.is_ascii_digit() || it == '.');
@@ -29,14 +30,14 @@ pub fn parse(content: &str, base: &Url) -> Option<(u64, Url)> {
     }
     let link = match named(rest) {
         Some(link) => unquoted(link),
-        // It can be an address that starts like the name.
+        // A relative address can start with the letters "url" or "u" too.
         None if rest.starts_with(['u', 'U']) => rest,
         None => unquoted(rest),
     };
     Some((seconds, base.join(link).ok()?))
 }
 
-/// What comes after `url=`.
+/// The text after `url=`.
 fn named(text: &str) -> Option<&str> {
     let (name, rest) = text.split_at_checked(3)?;
     let rest = rest.trim_start_matches(|it: char| it.is_ascii_whitespace());
@@ -46,7 +47,7 @@ fn named(text: &str) -> Option<&str> {
     Some(value.trim_start_matches(|it: char| it.is_ascii_whitespace()))
 }
 
-/// What is between quotes, of which the second can be missing.
+/// The text inside quotes. The closing quote can be missing.
 fn unquoted(text: &str) -> &str {
     let quote = text.chars().next().filter(|it| "\"'".contains(*it));
     quote.map_or(text, |quote| {

@@ -1,11 +1,11 @@
-//! The start of a queue: what is asked for, and how things are at that time.
+//! Registers an event queue and reads the initial state from the response.
 
 use canard_model::profile::Field;
 
 use super::{Initial, channel, direct, emoji, setting, topic, unread};
 use crate::{error, presence, response, timeout, zulip};
 
-/// Intermediate registration result.
+/// The registered queue, with the state at that time.
 pub(super) struct Registration {
     pub queue_id: String,
     pub last_event_id: i64,
@@ -23,7 +23,8 @@ pub(super) async fn register(client: &zulip::Client) -> error::Result<Registrati
                 "event_types",
                 r#"["message","update_message","update_message_flags","realm","delete_message","reaction","subscription","stream","user_topic","channel_folder","realm_user","realm_emoji","user_group","presence","user_status","typing","user_settings","heartbeat"]"#,
             ),
-            // What was not read comes with the first two only.
+            // Unread messages are only sent if both of the first two types are
+            // requested.
             (
                 "fetch_event_types",
                 r#"["message","update_message_flags","subscription","user_topic","realm_user","realm","realm_emoji","realm_user_groups","channel_folders","presence","user_status","recent_private_conversations","user_settings","custom_profile_fields"]"#,
@@ -31,7 +32,8 @@ pub(super) async fn register(client: &zulip::Client) -> error::Result<Registrati
             ("apply_markdown", "false"),
             ("client_gravatar", "true"),
             ("slim_presence", "true"),
-            // The server refuses the whole request without the first one.
+            // The server rejects the request if `notification_settings_null` is
+            // missing.
             (
                 "client_capabilities",
                 r#"{"notification_settings_null":true,"bulk_message_deletion":true,"archived_channels":true,"empty_topic_name":true,"stream_typing_notifications":true,"user_settings_object":true}"#,
@@ -161,7 +163,7 @@ fn parse_folders(body: &serde_json::Value) -> Vec<canard_model::folder::Folder> 
         .unwrap_or_default()
 }
 
-/// Parse what people are up to from the `/api/v1/register` response body.
+/// Parse the status of each user from the `/api/v1/register` response body.
 fn parse_statuses(
     body: &serde_json::Value,
 ) -> std::collections::HashMap<i64, canard_model::status::Status> {
@@ -175,7 +177,8 @@ fn parse_statuses(
     statuses.filter(|(_, status)| !status.is_empty()).collect()
 }
 
-/// Parse the groups of people from the `/api/v1/register` response body.
+/// Parse the user groups from the `/api/v1/register` response body. Deactivated
+/// ones are left out.
 fn parse_groups(body: &serde_json::Value) -> Vec<canard_model::group::Group> {
     let groups = body.get("realm_user_groups").and_then(|v| v.as_array());
     let groups = groups.into_iter().flatten();
@@ -185,7 +188,7 @@ fn parse_groups(body: &serde_json::Value) -> Vec<canard_model::group::Group> {
         .collect()
 }
 
-/// Parse the people in `list` from the `/api/v1/register` response body.
+/// Parse the users in the field `list` of the `/api/v1/register` response body.
 fn parse_realm_users(body: &serde_json::Value, list: &str) -> Vec<canard_model::user::User> {
     body.get(list)
         .and_then(|v| v.as_array())

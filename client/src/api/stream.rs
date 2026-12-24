@@ -9,8 +9,8 @@ use crate::error;
 use crate::response;
 use crate::zulip;
 
-/// The feature level since which a topic has a policy, and is not only muted
-/// or not.
+/// The first feature level with visibility policies for topics. Older servers
+/// can only mute a topic or not.
 const TOPIC_POLICIES: u64 = 170;
 
 /// Zulip's `/users/me/subscriptions` returns `stream_id` instead of `id`.
@@ -71,25 +71,24 @@ pub async fn list_subscribed(client: &zulip::Client) -> error::Result<Vec<stream
     Ok(streams.map(stream::Stream::from).collect())
 }
 
-/// Mute a channel for the signed-in person, or let them hear of it again.
+/// Mute or unmute a channel for the signed-in user.
 pub async fn mute(client: &zulip::Client, stream_id: i64, is_muted: bool) -> error::Result<()> {
     set(client, stream_id, "is_muted", is_muted).await
 }
 
-/// Notify the signed-in person of every message in a channel, or only of those
-/// that mention them. The server has no way back to what they chose for all
-/// channels.
+/// Notify the signed-in user of every message in a channel, or only of
+/// mentions. The API can't reset this to the user's default for all channels.
 pub async fn notify_all(client: &zulip::Client, stream_id: i64, all: bool) -> error::Result<()> {
     set(client, stream_id, "desktop_notifications", all).await
 }
 
-/// Keep a channel at the top for the signed-in person, or let it go.
+/// Pin a channel to the top for the signed-in user, or unpin it.
 pub async fn pin(client: &zulip::Client, stream_id: i64, is_pinned: bool) -> error::Result<()> {
     set(client, stream_id, "pin_to_top", is_pinned).await
 }
 
-/// Leave a channel. The server wants its name for that, which can be another
-/// than a moment ago, so it is asked for first.
+/// Unsubscribe from a channel. The API takes its name and not its id, and the
+/// name can have changed, so the current one is fetched first.
 pub async fn leave(client: &zulip::Client, stream_id: i64) -> error::Result<()> {
     let joined = list_subscribed(client).await?;
     let Some(stream) = joined.iter().find(|stream| stream.id == stream_id) else {
@@ -102,7 +101,7 @@ pub async fn leave(client: &zulip::Client, stream_id: i64) -> error::Result<()> 
     response::done(request).await
 }
 
-/// Whether topics can be followed on this server.
+/// Whether this server lets users follow topics.
 pub fn can_follow(client: &zulip::Client) -> bool {
     const FOLLOWING: u64 = 219;
 
@@ -126,7 +125,8 @@ async fn set(
     response::done(request).await
 }
 
-/// Choose how much the signed-in person hears of a topic.
+/// Set the visibility of a topic for the signed-in user: muted, unmuted,
+/// followed or like its channel.
 pub async fn set_visibility(
     client: &zulip::Client,
     stream_id: i64,

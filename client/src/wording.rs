@@ -1,7 +1,7 @@
-//! Words from strangers, made fit to show in a line.
+//! Cleans up text from untrusted sources.
 
-/// Take the words of a stranger: in one line, of at most `most` characters,
-/// and without those that change the direction or the place of others.
+/// Put untrusted text on one line, cut it to at most `most` characters, and
+/// remove invisible characters and those that change the direction of the text.
 pub(crate) fn tidy(words: &str, most: usize) -> String {
     let is_odd = |letter: char| {
         letter.is_control()

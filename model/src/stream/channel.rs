@@ -1,4 +1,4 @@
-//! A stream itself.
+//! Channels, which the Zulip API calls streams.
 
 use serde::{Deserialize, Serialize};
 
@@ -32,26 +32,26 @@ pub struct Stream {
     /// The folder it is in, if any.
     #[serde(default)]
     pub folder_id: Option<i64>,
-    /// Whether nothing can be written in it any more.
+    /// Whether it is archived, so that nobody can write in it.
     #[serde(default)]
     pub is_archived: bool,
-    /// Whether the current user keeps it at the top.
+    /// Whether the current user pinned it to the top.
     #[serde(default)]
     pub is_pinned: bool,
-    /// Whether it is for news: only some people may write in it, or it is
-    /// the organization's own channel for announcements.
+    /// Whether it is for announcements: only some people may write in it, or it
+    /// is the organization's channel for announcements.
     #[serde(default)]
     pub is_announcements: bool,
-    /// Whether the current user may not write in it, as far as is known.
+    /// Whether the current user is not allowed to write in it, as far as Canard
+    /// can tell.
     #[serde(default)]
     pub is_closed: bool,
-    /// Whether the current user is notified of every message in it, and not
-    /// only of those that mention them. `None` is what they chose for all
-    /// channels.
+    /// Whether the current user is notified of every message in it, or only of
+    /// mentions. `None` means their default for all channels.
     #[serde(default)]
     pub notifies_all: Option<bool>,
-    /// Whether messages that mention everyone at once count as mentions. `None`
-    /// is what they chose for all channels.
+    /// Whether mentions of everyone, such as `@all`, notify the current user.
+    /// `None` means their default for all channels.
     #[serde(default)]
     pub notifies_mentions_of_all: Option<bool>,
 }

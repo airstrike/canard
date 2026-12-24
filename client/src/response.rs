@@ -1,4 +1,4 @@
-//! What a server answers: whether it did what it was asked, and the content.
+//! Reads API responses: whether the request succeeded, and the content.
 
 use reqwest::RequestBuilder;
 use serde::Deserialize;
@@ -6,7 +6,7 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 
 use crate::error::{Error, Result};
 
-/// The part that every answer has.
+/// The fields that every response has.
 #[derive(Debug, Deserialize)]
 struct Outcome {
     #[serde(default)]
@@ -17,17 +17,17 @@ struct Outcome {
     code: Option<String>,
 }
 
-/// Send a request, and read the content of an answer that says it succeeded.
+/// Send a request and parse the response. Fails if the response is an error.
 pub(crate) async fn read<T: DeserializeOwned>(request: RequestBuilder) -> Result<T> {
     take(request.send().await?).await
 }
 
-/// Read the content of an answer that says it succeeded.
+/// Parse a response. Fails if it is an error.
 pub(crate) async fn take<T: DeserializeOwned>(response: reqwest::Response) -> Result<T> {
     parse(&response.bytes().await?)
 }
 
-/// Send a request whose answer has no content beside that it succeeded.
+/// Send a request that has no result other than its success.
 pub(crate) async fn done(request: RequestBuilder) -> Result<()> {
     let _: IgnoredAny = read(request).await?;
     Ok(())

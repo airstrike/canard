@@ -1,4 +1,5 @@
-//! What the head of a page says for those who link to it.
+//! Reads the title, description and image for a link preview from the `<head>`
+//! of a page.
 
 mod refresh;
 
@@ -7,27 +8,28 @@ use reqwest::Url;
 use super::{Page, Picture};
 use crate::preview::unescape;
 
-/// The most characters to keep of each.
+/// The most characters to keep of each text.
 const LONGEST_SITE: usize = 80;
 const LONGEST_TITLE: usize = 200;
 const LONGEST_DESCRIPTION: usize = 350;
 
-/// The most seconds that a page can show before it sends its visitors on. One
-/// that takes longer is there to be read.
+/// The longest delay of a redirect by a `<meta>` tag that is followed, in
+/// seconds. A page that waits longer is meant to be read.
 const LONGEST_DELAY: u64 = 5;
 
-/// What is of use in the head of a page.
+/// What a visit needs from the `<head>` of a page.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Head {
-    /// What the page says of itself, unless it has no title.
+    /// The preview of the page. `None` if it has no title.
     pub page: Option<Page>,
-    /// Where it sends its visitors at once, unless it has words for those who
-    /// link to it.
+    /// The page that a `<meta http-equiv="refresh">` tag redirects to. `None`
+    /// if the page has a title or description for link previews.
     pub next: Option<Url>,
 }
 
-/// The text of a page that was sent as this `kind`, which can name the
-/// encoding. The page itself can do so too, near its start.
+/// Decode the bytes of a page to text. The encoding is named in `kind`, the
+/// `Content-Type` of the response, or near the start of the page. The default
+/// is UTF-8.
 pub fn decode(bytes: &[u8], kind: &str) -> String {
     const START: usize = 1024;
 
@@ -80,7 +82,7 @@ pub fn read(html: &str, url: &Url) -> Head {
                 }
                 rest = after;
             }
-            // The first one says what relative addresses go by.
+            // Relative addresses resolve against the first `<base>`.
             "base" => {
                 let (attributes, after) = attributes(inside);
                 let link = attributes.iter().find(|(key, _)| key == "href");
@@ -89,7 +91,7 @@ pub fn read(html: &str, url: &Url) -> Head {
                 }
                 rest = after;
             }
-            // What is in these is no markup.
+            // The content of these tags is not parsed as HTML.
             "title" | "script" | "style" | "noscript" | "template" => {
                 let (_, after) = attributes(inside);
                 let Some(end) = find(after, &format!("</{name}")) else {
@@ -104,14 +106,15 @@ pub fn read(html: &str, url: &Url) -> Head {
         }
     }
 
-    // One who is sent to the same page again is there already.
+    // A page can refresh itself, which is not a redirect.
     let is_elsewhere = |next: &Url| {
         let [mut here, mut there] = [url.clone(), next.clone()];
         here.set_fragment(None);
         there.set_fragment(None);
         here != there
     };
-    // Some pages are only there for these words, and lead to one without any.
+    // Some pages exist only to provide a preview, and then redirect to a page
+    // without one.
     let has_words = said.iter().any(|(name, value)| {
         let is_word = ["title", "description"].iter().any(|word| {
             let kind = name.strip_suffix(word);
@@ -129,7 +132,8 @@ pub fn read(html: &str, url: &Url) -> Head {
     }
 }
 
-/// The page at `url` that `said` these things of itself, by their names.
+/// Build the preview of the page at `url`. `said` has the names and contents of
+/// its `<meta>` tags, and `title` is the content of `<title>`.
 fn page(said: &[(String, String)], title: Option<String>, url: &Url) -> Option<Page> {
     let first = |names: &[&str], longest| {
         names.iter().find_map(|name| {
@@ -166,8 +170,8 @@ fn page(said: &[(String, String)], title: Option<String>, url: &Url) -> Option<P
     })
 }
 
-/// The attributes of a tag, by their names in lower case, and what is behind
-/// it.
+/// Parse the attributes of a tag, with names in lower case. Also returns the
+/// text after the tag.
 fn attributes(tag: &str) -> (Vec<(String, String)>, &str) {
     let mut found = Vec::new();
     let mut rest = tag;
@@ -201,16 +205,17 @@ fn attributes(tag: &str) -> (Vec<(String, String)>, &str) {
     }
 }
 
-/// Where `words` are, whatever their case.
+/// The byte position of `words` in `text`. Case is ignored.
 fn find(text: &str, words: &str) -> Option<usize> {
     let mut parts = text.as_bytes().windows(words.len());
     parts.position(|part| part.eq_ignore_ascii_case(words.as_bytes()))
 }
 
-/// Words on one line, cut where they get too long, or `None` without any.
+/// The text on one line, cut to at most `longest` characters. `None` if it is
+/// empty.
 fn plain(text: &str, longest: usize) -> Option<String> {
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    // They could turn around what is written beside them.
+    // These characters can reverse the direction of the text next to them.
     let words: String = words
         .chars()
         .filter(|it| {
@@ -332,7 +337,8 @@ mod tests {
         assert_eq!(next(html).as_deref(), Some("https://a.example/iced/"));
         let html = "<META CONTENT=5;url=e HTTP-EQUIV=Refresh>";
         assert_eq!(next(html).as_deref(), Some("https://a.example/b/e"));
-        // Relative addresses go by the first base, and the first one counts.
+        // Relative addresses resolve against the first `<base>` with an
+        // address.
         let html = r#"<base target="_top"><base href="/x/"><base href="/y/">
             <meta http-equiv="refresh" content="soon">
             <meta http-equiv="refresh" content="0;e&amp;f">
@@ -368,13 +374,13 @@ mod tests {
     #[test]
     fn a_page_that_stays_is_read_itself() {
         for html in [
-            // It only loads again.
+            // A page that only reloads itself.
             r#"<meta http-equiv="refresh" content="0">"#,
             r#"<meta http-equiv="refresh" content="0;url=/b/c?d=1#top">"#,
-            // There is time to read it.
+            // A delay that is longer than [`LONGEST_DELAY`].
             r#"<meta http-equiv="refresh" content="6;url=/e">"#,
             r#"<meta http-equiv="refresh" content="99999999999999999999;url=/e">"#,
-            // Only those without scripts are sent on.
+            // A redirect only for browsers without scripts.
             r#"<noscript><meta http-equiv="refresh" content="0;url=/e"></noscript>"#,
             r#"<!-- <meta http-equiv="refresh" content="0;url=/e"> -->"#,
             r#"<script>location = "/e"</script>"#,

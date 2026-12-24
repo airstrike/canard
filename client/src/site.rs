@@ -1,6 +1,6 @@
-//! Visits to the sites that messages link to, to tell what is there. Anyone can
-//! send a link, so a visit only goes to public addresses, says nothing of the
-//! person, and takes in no more than a preview needs.
+//! Fetches the pages that messages link to, for link previews. Anyone can send
+//! a link, so requests only go to public addresses, contain nothing about the
+//! user, and download no more than a preview needs.
 
 mod failure;
 mod head;
@@ -23,44 +23,47 @@ use crate::error::Error;
 pub use failure::Failure;
 pub use terms::{Terms, Validator};
 
-/// Who asks, as sites see it: the app, and nothing about the person.
+/// The `User-Agent` that sites see. It names the app and nothing about the
+/// user.
 const AGENT: &str = "Mozilla/5.0 (compatible; Canard)";
 
-/// How often a site can send a visit elsewhere.
+/// The most redirects that are followed for one page or image.
 const MOST_REDIRECTS: usize = 5;
 
-/// How much of a page is read to find its head. Some sites have most of a
-/// megabyte of scripts before they say what the page is about.
+/// How many bytes of a page to read, at most, to find its `<head>`. Some sites
+/// have most of a megabyte of scripts before the tags with the title and
+/// description.
 const LARGEST_PAGE: usize = 3 * 512 * 1024;
 
-/// The largest picture that is downloaded.
+/// The largest image that is downloaded, in bytes.
 const LARGEST_PICTURE: usize = 8 * 1024 * 1024;
 
 const CONNECT: Duration = Duration::from_secs(5);
-/// For a page, with all that it leads through.
+/// The time limit for a page, including all redirects.
 const PAGE: Duration = Duration::from_secs(10);
-/// For a picture, likewise.
+/// The time limit for an image, including all redirects.
 const PICTURE: Duration = Duration::from_secs(20);
 
-/// What a site had to say.
+/// The response of a site, with how long it may be cached.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer<T> {
-    /// `None` if nothing changed since the visit that was named.
+    /// The new content. `None` if it is unchanged since the version that the
+    /// request named.
     pub news: Option<T>,
     pub terms: Terms,
 }
 
-/// What a page says of itself.
+/// The title, description and image of a page, for its preview.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page {
-    /// The name of the site that it is on.
+    /// The name of the website.
     pub site: Option<String>,
     pub title: String,
     pub description: Option<String>,
     pub picture: Option<Picture>,
 }
 
-/// Where the picture of a page is, on any site.
+/// The address of the preview image of a page, which can be on any host.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Picture(Url);
@@ -82,19 +85,19 @@ impl From<Picture> for String {
 }
 
 impl Picture {
-    /// The host that has it.
+    /// The host that serves the image.
     pub fn host(&self) -> &str {
         self.0.host_str().unwrap_or_default()
     }
 
-    /// Its whole address, which is for no log.
+    /// The full address. Don't log it, since it reveals what the user reads.
     pub fn address(&self) -> &str {
         self.0.as_str()
     }
 }
 
-/// Goes to sites that nobody vouches for. It knows no account, keeps no
-/// cookies, and shares no connection with the client of a server.
+/// An HTTP client for untrusted sites. It has no credentials and no cookies,
+/// and shares no connections with the [`Client`](crate::Client) of a server.
 #[derive(Debug, Clone)]
 pub struct Visitor(reqwest::Client);
 
@@ -105,8 +108,8 @@ impl Default for Visitor {
 }
 
 impl Visitor {
-    /// A visitor for tests, for whom there are only the hosts with these names.
-    /// They can be on this computer, where nobody else is let in.
+    /// A visitor for tests that only knows these host names. They can point to
+    /// this computer, which is not allowed otherwise.
     #[cfg(any(test, feature = "testing"))]
     pub fn within(hosts: &[(&str, std::net::IpAddr)]) -> Self {
         Self::new(Resolver::within(hosts))
@@ -114,9 +117,10 @@ impl Visitor {
 
     fn new(resolver: Resolver) -> Self {
         let client = reqwest::Client::builder()
-            // Each step is looked at before it is taken.
+            // Redirects are followed by `go`, which checks each address first.
             .redirect(Policy::none())
-            // A proxy would look up names by itself, past the resolver.
+            // A proxy would look up host names itself, which skips the check in
+            // the resolver.
             .no_proxy()
             .referer(false)
             .user_agent(AGENT)
@@ -126,9 +130,9 @@ impl Visitor {
         Self(client.expect("the system has certificates, as every client needs"))
     }
 
-    /// What a page says of itself, or `None` if that is nothing to show, or no
-    /// page at all. There is no news if it is as it was when the site named
-    /// the version that is `known`.
+    /// Fetch a page and read its preview. The page is `None` if it isn't HTML
+    /// or has no title. The answer has no `news` if the page is unchanged since
+    /// the version `known`.
     pub async fn page(
         &self,
         url: &Url,
@@ -164,7 +168,7 @@ impl Visitor {
                 let Some(next) = head.next else {
                     return answer(head.page);
                 };
-                // What it says meanwhile is only that it sends one on.
+                // The text of a page that only redirects is not worth showing.
                 if left == 0 {
                     return answer(None);
                 }
@@ -176,8 +180,8 @@ impl Visitor {
         answer.unwrap_or_else(|_| Err(Error::Slow.into()))
     }
 
-    /// Download the picture of a page. There is no news if it is as it was
-    /// when the site named the version that is `known`.
+    /// Download the preview image of a page. The answer has no `news` if the
+    /// image is unchanged since the version `known`.
     pub async fn picture(
         &self,
         picture: &Picture,
@@ -201,8 +205,8 @@ impl Visitor {
         answer.unwrap_or_else(|_| Err(Error::Slow.into()))
     }
 
-    /// Go to an address and wherever that leads, as long as there are redirects
-    /// `left`. Returns where it ended.
+    /// Request an address and follow its redirects, at most `left` of them.
+    /// Returns the final address with its response.
     async fn go(
         &self,
         mut url: Url,
@@ -238,7 +242,8 @@ impl Visitor {
 }
 
 impl<T> Answer<T> {
-    /// Nothing is new. A site can leave out how it named the version before.
+    /// An answer for content that is unchanged. If the site didn't repeat the
+    /// version in its response, the `known` one is kept.
     fn unchanged(mut terms: Terms, known: &Validator) -> Self {
         if terms.validator.is_empty() {
             terms.validator = known.clone();
@@ -247,13 +252,13 @@ impl<T> Answer<T> {
     }
 }
 
-/// Read a page up to the end of its head, or as far as one goes for that.
+/// Read a page up to the end of its `<head>`, or up to [`LARGEST_PAGE`] bytes.
 async fn start(mut response: Response) -> reqwest::Result<Vec<u8>> {
     const END: &[u8] = b"</head";
 
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await? {
-        // The end can be on both sides of where the chunks meet.
+        // The closing tag can be split across two chunks.
         let from = bytes.len().saturating_sub(END.len());
         let room = LARGEST_PAGE - bytes.len();
         bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
@@ -278,8 +283,8 @@ mod tests {
 
     const HOME: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
-    /// A site that gives these answers, one after the other. Returns its port,
-    /// and in the end the requests.
+    /// Start a site that gives these answers, one per request. Returns its
+    /// port, and a task that ends with the requests it received.
     async fn site(answers: Vec<Vec<u8>>) -> (u16, JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind((HOME, 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -290,7 +295,7 @@ mod tests {
                 let mut request = vec![0; 4096];
                 let length = stream.read(&mut request).await.unwrap();
                 requests.push(String::from_utf8_lossy(&request[..length]).to_lowercase());
-                // One who has seen enough hangs up.
+                // Writing fails if the visitor closes the connection early.
                 let _ = stream.write_all(&answer).await;
             }
             requests
@@ -311,14 +316,14 @@ mod tests {
         Visitor::within(&[("pages.example", HOME), ("other.example", HOME)])
     }
 
-    /// Visit a page for the first time.
+    /// Fetch a page without a known version.
     async fn visit(visitor: &Visitor, url: &Url) -> Result<Option<Page>, Error> {
         let answer = visitor.page(url, &Validator::default()).await;
         let answer = answer.map_err(|failure| failure.error)?;
         Ok(answer.news.unwrap())
     }
 
-    /// Get a picture for the first time.
+    /// Download an image without a known version.
     async fn download(visitor: &Visitor, picture: &Picture) -> Result<Vec<u8>, Error> {
         let answer = visitor.picture(picture, &Validator::default()).await;
         let answer = answer.map_err(|failure| failure.error)?;
@@ -349,14 +354,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_visit_never_goes_to_this_computer_or_its_network() {
-        // It would answer.
+        // This site runs, so only the check can stop the visit.
         let (port, _served) = site(vec![page("<title>Secret</title>")]).await;
         for host in ["127.0.0.1", "[::1]", "[::ffff:127.0.0.1]", "2130706433"] {
             let url = Url::parse(&format!("http://{host}:{port}/")).unwrap();
             let refused = visit(&Visitor::default(), &url).await;
             assert!(matches!(refused, Err(Error::Private)), "{host}");
         }
-        // This name is known without asking anyone.
+        // `localhost` passes the check of the address, and is stopped by the
+        // resolver.
         let url = Url::parse(&format!("http://localhost:{port}/")).unwrap();
         let refused = visit(&Visitor::default(), &url).await;
         assert!(refused.unwrap_err().is_unheard());
@@ -392,7 +398,7 @@ mod tests {
         assert_eq!(served.await.unwrap().len(), MOST_REDIRECTS + 1);
     }
 
-    /// A page that is only there to send its visitors on.
+    /// A page that redirects with a `<meta http-equiv="refresh">` tag.
     fn onward(next: &str) -> Vec<u8> {
         page(&format!(
             "<title>Redirecting...</title><meta http-equiv=refresh content=\"0; URL='{next}'\">"
@@ -411,7 +417,7 @@ mod tests {
         assert_eq!(found.unwrap().title, "Tides");
         assert!(served.await.unwrap()[1].starts_with("get /b "));
 
-        // There is nothing at the end of it.
+        // The last page has no title.
         let (port, _served) = site(vec![onward("/b"), page("<p>Hello</p>")]).await;
         assert_eq!(visit(&visitor(), &url(port, "/a")).await.unwrap(), None);
     }
@@ -507,7 +513,8 @@ mod tests {
         let visitor = visitor();
         let silence = async {
             let (_stream, _) = listener.accept().await.unwrap();
-            // From here on the clock jumps to whatever is waited for.
+            // With a paused clock, tokio skips ahead to the next timer, so the
+            // test doesn't wait.
             time::pause();
             std::future::pending::<()>().await;
         };
@@ -536,11 +543,11 @@ mod tests {
         let second = visitor().page(&page, &known).await.unwrap();
         assert_eq!(second.news, None);
         assert_eq!(second.terms.lifetime, Some(Duration::from_secs(60)));
-        // It goes on with what it was called.
+        // The response had no `ETag`, so the known version is kept.
         assert_eq!(second.terms.validator, known);
         let third = visitor().page(&page, &known).await.unwrap();
         assert_eq!(third.news.unwrap().unwrap().title, "Moon");
-        // Only the place that said it is asked.
+        // The known version is only sent to `/b`, where it came from.
         let asked = served.await.unwrap();
         let asked: Vec<bool> = asked
             .iter()
@@ -563,7 +570,7 @@ mod tests {
         assert_eq!(first.news.as_deref(), Some(&b"meow"[..]));
         let known = first.terms.validator;
         assert_eq!(visitor.picture(&picture, &known).await.unwrap().news, None);
-        // Nobody asked for that answer.
+        // A "304 Not Modified" is an error if the request named no version.
         assert!(visitor.picture(&picture, &new).await.is_err());
     }
 

@@ -1,4 +1,4 @@
-//! The people of an organization.
+//! The users of an organization.
 
 use canard_model::user;
 
@@ -9,8 +9,8 @@ use crate::error;
 use crate::response;
 use crate::zulip;
 
-/// Download the picture of a person, which can be on another host. That is not
-/// told who asks.
+/// Download the avatar of a user. It can be on another host, so the request has
+/// no credentials.
 pub async fn avatar(client: &zulip::Client, url: &str) -> error::Result<Vec<u8>> {
     file::anonymous(client, url).await
 }
@@ -29,7 +29,8 @@ struct Raw {
     is_bot: bool,
     #[serde(default)]
     is_active: bool,
-    /// What else the server says, which has the role in one of several ways.
+    /// The remaining fields. The role is in one of several of them, depending
+    /// on the server's version.
     #[serde(flatten)]
     rest: serde_json::Value,
 }

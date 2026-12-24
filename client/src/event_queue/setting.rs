@@ -1,22 +1,24 @@
-//! What the signed-in person chose for all of an organization.
+//! The notification settings that the signed-in user has for a whole
+//! organization.
 
 use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-/// A setting that says what a person is notified of.
+/// A notification setting of the signed-in user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Name {
-    /// Every message in a channel that has no setting of its own.
+    /// Notify of every message in channels that have no setting of their own.
     AllMessages,
-    /// Direct messages, and messages that mention the person.
+    /// Notify of direct messages and mentions.
     Personal,
-    /// Every message in a topic that the person follows.
+    /// Notify of every message in followed topics.
     FollowedTopics,
-    /// Messages that mention everyone at once, as if they named the person.
+    /// Treat mentions of everyone, such as `@all`, like a mention of the user.
     MentionsOfAll,
-    /// Phones hear of direct messages and mentions while the person is away.
+    /// Send push notifications for direct messages and mentions to the user's
+    /// phone while they are offline.
     MobilePush,
 }
 
@@ -29,7 +31,7 @@ impl Name {
         Self::MobilePush,
     ];
 
-    /// What Zulip calls it.
+    /// The name of the setting in the Zulip API.
     pub(crate) fn to_wire(self) -> &'static str {
         match self {
             Self::AllMessages => "enable_stream_desktop_notifications",
@@ -45,24 +47,25 @@ impl Name {
     }
 }
 
-/// The settings that a server has, with what was chosen. An older server has
-/// fewer of them.
+/// The value of each setting that the server supports. Older servers have
+/// fewer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Settings(BTreeMap<Name, bool>);
 
 impl Settings {
-    /// What was chosen, if the server has this setting.
+    /// The value of a setting. `None` if the server doesn't support it.
     pub fn get(&self, name: Name) -> Option<bool> {
         self.0.get(&name).copied()
     }
 
-    /// Take in what is chosen now.
+    /// Store the new value of a setting.
     pub fn set(&mut self, name: Name, value: bool) {
         self.0.insert(name, value);
     }
 
-    /// Read the `/api/v1/register` response body. Before feature level 89 it
-    /// has no `user_settings`, and there is no way to hear of changes either.
+    /// Read the settings from the `/api/v1/register` response body. Before
+    /// feature level 89 it has no `user_settings`, and the server sends no
+    /// events for changes either.
     pub(super) fn from_register(body: &Value) -> Self {
         let settings = body.get("user_settings");
         let known = Name::ALL.into_iter().filter_map(|name| {
@@ -79,7 +82,8 @@ impl FromIterator<(Name, bool)> for Settings {
     }
 }
 
-/// Read a `user_settings` event, if it is about one of these settings.
+/// Read a `user_settings` event. `None` if it is about a setting that is not in
+/// [`Name`].
 pub(super) fn from_event(event: &Value) -> Option<(Name, bool)> {
     let name = Name::from_wire(event.get("property")?.as_str()?)?;
     Some((name, event.get("value")?.as_bool()?))

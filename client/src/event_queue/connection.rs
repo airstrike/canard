@@ -1,4 +1,4 @@
-//! Keeping a queue open, whatever happens to the connection.
+//! Registers an event queue, polls it, and reconnects when that fails.
 
 use sipper::{Never, Sipper, sipper};
 
@@ -7,9 +7,9 @@ use crate::{error, response, timeout, zulip};
 
 /// Connect to a Zulip event queue. Returns a Sipper that yields Events.
 ///
-/// The loop: register -> poll -> dispatch events -> on error, reconnect.
-/// Whatever the server does, requests that get nowhere are spaced out more
-/// and more.
+/// The loop: register -> poll -> dispatch events -> on error, reconnect. The
+/// delay grows with each request that brings no new events, so that no response
+/// of a server can make this loop flood it.
 pub fn connect(client: zulip::Client) -> impl Sipper<Never, Signal> {
     sipper(async move |mut output| {
         let mut backoff = backoff::Backoff::new();
@@ -44,8 +44,8 @@ pub fn connect(client: zulip::Client) -> impl Sipper<Never, Signal> {
                             last_event_id = id;
                             backoff.reset();
                         } else {
-                            // The server should have held on to the request
-                            // for as long as it had nothing new.
+                            // A server holds the request open while there are
+                            // no events, so an empty response is unexpected.
                             let delay = backoff.advance();
                             tracing::warn!("poll without new events, next in {delay:?}");
                             tokio::time::sleep(delay).await;
@@ -64,7 +64,7 @@ pub fn connect(client: zulip::Client) -> impl Sipper<Never, Signal> {
 
             output.send(Signal::Disconnected).await;
 
-            // Registering alone is no progress: only new events shorten this.
+            // The delay is only reset by new events, and not by registering.
             let delay = backoff.advance();
             tracing::info!("reconnecting in {delay:?}");
             tokio::time::sleep(delay).await;

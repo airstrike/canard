@@ -1,4 +1,5 @@
-//! A client for Zulip servers: requests, and the events that happen.
+//! A client for Zulip servers: API requests and the event queue. It also
+//! fetches link previews from websites.
 
 pub mod address;
 pub mod api;

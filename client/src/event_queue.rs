@@ -1,4 +1,4 @@
-//! The events of a server, as they happen.
+//! The event queue of a server: the initial state and the events after it.
 
 use crate::presence;
 
@@ -43,12 +43,12 @@ pub enum Signal {
 pub struct Initial {
     /// Streams the user is subscribed to.
     pub subscriptions: Vec<canard_model::stream::Stream>,
-    /// Everyone in the organization with an account that is in use.
+    /// Everyone in the organization with an active account, bots included.
     pub realm_users: Vec<canard_model::user::User>,
-    /// People who can still turn up in messages: those whose account was
-    /// deactivated, and the bots of the server itself.
+    /// Users who can still appear in messages: deactivated accounts, and the
+    /// system bots of the server.
     pub others: Vec<canard_model::user::User>,
-    /// What the organization asks people to say about themselves.
+    /// The custom profile fields of the organization.
     pub fields: Vec<canard_model::profile::Field>,
     /// The realm's display name (e.g., "iced").
     pub realm_name: String,
@@ -58,37 +58,39 @@ pub struct Initial {
     /// servers that don't send the field. Used to resolve subscriptions
     /// whose own `topics_policy` is `Inherit` or absent.
     pub realm_topics_policy: Option<canard_model::stream::topics::Policy>,
-    /// The folders that channels are grouped in. Empty before feature level
-    /// 389.
+    /// The folders that group channels in the sidebar. Empty before feature
+    /// level 389.
     pub folders: Vec<canard_model::folder::Folder>,
-    /// What people say they are up to, by who that is.
+    /// The status that users set, by user id.
     pub statuses: std::collections::HashMap<i64, canard_model::status::Status>,
-    /// The groups that people can be mentioned by.
+    /// The user groups that can be mentioned. Deactivated ones are left out.
     pub groups: Vec<canard_model::group::Group>,
     /// The authenticated user's ID.
     pub self_user_id: i64,
-    /// The topics that this person hears more or less of than of their channel.
+    /// The topics that the signed-in user muted, unmuted or followed.
     pub topics: Vec<topic::Preference>,
-    /// What this person may do to messages.
+    /// What the signed-in user may do to messages.
     pub rights: rights::Rights,
-    /// The organization's own emoji.
+    /// The custom emoji of the organization.
     pub custom_emoji: Vec<canard_model::emoji::Custom>,
-    /// The address of the file with the names of Unicode's emoji. `None`
+    /// The address of the JSON file with the names of the Unicode emoji. `None`
     /// before feature level 140.
     pub emoji_names_url: Option<String>,
     /// Initial presence records, parsed from the slim-presence map.
     pub presences: Vec<presence::Info>,
-    /// The messages that were not read, muted ones too.
+    /// The unread messages, including those in muted channels and topics.
     pub unread: Vec<unread::Message>,
-    /// Whether there are so many that the oldest are left out.
+    /// Whether there are too many unread messages, so that the server left out
+    /// the oldest.
     pub is_unread_cut: bool,
-    /// The direct conversations of late, in no order.
+    /// The recent direct conversations, in no particular order.
     pub recent: Vec<direct::Recent>,
-    /// To whom this person may write.
+    /// Who the signed-in user may send direct messages to.
     pub direct: direct::Rights,
-    /// What goes for typing notices.
+    /// The settings for typing notifications.
     pub typing: typing::Policy,
-    /// What this person chose for all of the organization.
+    /// The notification settings that the signed-in user has for the whole
+    /// organization.
     pub settings: setting::Settings,
 }
 
@@ -98,25 +100,27 @@ pub struct Initial {
 pub enum Event {
     /// A new message.
     Message(canard_model::message::Message),
-    /// A message was edited.
+    /// A message was edited, or messages were moved to another topic or
+    /// channel.
     UpdateMessage {
         message_id: i64,
         content: Option<String>,
         rendered_content: Option<String>,
         topic: Option<String>,
-        /// Every message that `topic` and `new_stream_id` apply to,
-        /// `message_id` included. The content is only that one's.
+        /// Every message that `topic` and `new_stream_id` apply to, including
+        /// `message_id`. `content` only applies to `message_id`.
         message_ids: Vec<i64>,
-        /// The channel they moved to, if they left theirs.
+        /// The channel they were moved to, if they were moved to another one.
         new_stream_id: Option<i64>,
-        /// The channel they were in.
+        /// The channel they were in before.
         stream_id: Option<i64>,
-        /// The topic they were in, if they left it.
+        /// The topic they were in before, if they were moved to another one.
         old_topic: Option<String>,
-        /// Whether all of that topic moved along, also what is not known here.
+        /// Whether the whole topic was moved, including messages that Canard
+        /// hasn't loaded.
         is_whole_topic: bool,
     },
-    /// A message was deleted.
+    /// One or more messages were deleted.
     DeleteMessage { message_ids: Vec<i64> },
     /// A reaction was added or removed.
     Reaction {
@@ -134,38 +138,42 @@ pub enum Event {
         stream_id: i64,
         change: channel::Change,
     },
-    /// The signed-in person wants to hear more or less of a topic.
+    /// The signed-in user changed the visibility of a topic, for example muted
+    /// it.
     Topic(topic::Preference),
-    /// The signed-in person may do more or less to messages.
+    /// The permissions of the signed-in user for messages changed.
     Rights(rights::Rights),
-    /// The signed-in person may write to more or fewer people.
+    /// The people that the signed-in user may send direct messages to changed.
     Direct(direct::Rights),
-    /// They starred these messages, or took the stars away.
+    /// The signed-in user starred these messages, or removed the star.
     Starred {
         message_ids: Vec<i64>,
         is_starred: bool,
     },
-    /// They read messages, here or elsewhere, or marked them as unread.
+    /// The signed-in user marked messages as read or unread, in this app or
+    /// another.
     Unread(unread::Change),
-    /// All emoji of the organization, after one came or went.
+    /// A custom emoji was added or removed. This is the new list of all of
+    /// them.
     CustomEmoji(Vec<canard_model::emoji::Custom>),
-    /// The folders of the organization changed.
+    /// A channel folder was added or changed, or the folders were reordered.
     Folder(folder::Change),
-    /// Someone joined the organization, has another role, or is no longer
-    /// active.
+    /// Someone joined the organization, got another role, or had their account
+    /// deactivated or reactivated.
     User(user::Change),
     /// Presence update.
     Presence(presence::Info),
-    /// Someone says what they are up to.
+    /// A user changed their status.
     Status {
         user_id: i64,
         change: canard_model::status::Change,
     },
-    /// Someone started typing, or stopped.
+    /// Someone started or stopped typing.
     Typing(typing::Notice),
-    /// Other rules go for typing notices.
+    /// The settings for typing notifications changed.
     TypingPolicy(typing::Policy),
-    /// They chose something else for all of the organization.
+    /// The signed-in user changed a notification setting for the whole
+    /// organization.
     Setting { name: setting::Name, value: bool },
     /// Server heartbeat -- no action needed.
     Heartbeat,

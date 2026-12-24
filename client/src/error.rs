@@ -1,51 +1,51 @@
-//! What can go wrong while talking to a server.
+//! Errors from talking to a server or a website.
 
 use std::sync::Arc;
 
 /// Crate-local result alias.
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
-/// Errors returned by the Zulip client. They can be cloned, since messages of
-/// an app hold them.
+/// Errors returned by the Zulip client. They are `Clone` because the app keeps
+/// them in its messages.
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
     #[error("HTTP error: {0}")]
     Http(#[source] Arc<reqwest::Error>),
 
-    /// A server refused to hand over a file.
+    /// The response to a download has an error status.
     #[error("the server answered {0}")]
     Status(reqwest::StatusCode),
 
-    /// The server says why it did not do what it was asked.
+    /// The server responded with an error, and says why.
     #[error("API error: {msg}")]
     Api { msg: String, code: Option<String> },
 
     #[error("JSON error: {0}")]
     Json(#[source] Arc<serde_json::Error>),
 
-    /// An answer that is a success, but without what was asked for.
+    /// The response is a success, but lacks a field that is needed.
     #[error("the answer has no {0}")]
     Missing(&'static str),
 
-    /// The address of a file is none that anything can be downloaded from.
+    /// The address can't be resolved to an HTTP or HTTPS address.
     #[error("there is no address for the file")]
     Address,
 
-    /// A file is larger than anything the app would show.
+    /// A file is larger than the limit for downloads.
     #[error("the file is too large")]
     TooLarge,
 
-    /// An address that leads to this computer or its network, or that is none
-    /// of the web.
+    /// The address leads to this computer or the local network, or isn't an
+    /// HTTP or HTTPS address.
     #[error("the address is not public")]
     Private,
 
-    /// A site took longer than anyone waits for a preview.
+    /// A website took too long to respond to a visit for a preview.
     #[error("it took too long")]
     Slow,
 
-    /// The server has no such setting.
+    /// The server doesn't support this setting.
     #[error("the server has no {0}")]
     Unsupported(&'static str),
 
@@ -54,13 +54,13 @@ pub enum Error {
 }
 
 impl Error {
-    /// Whether no connection came about, so that the server did not hear what
-    /// it was asked.
+    /// Whether the connection failed, so that the server never received the
+    /// request.
     pub fn is_unheard(&self) -> bool {
         matches!(self, Self::Http(error) if error.is_connect())
     }
 
-    /// What went wrong, in plain words.
+    /// What went wrong, in words to show to the user.
     pub fn reason(&self) -> String {
         match self {
             Self::Http(error) if error.is_timeout() => "it took too long".into(),
@@ -72,7 +72,8 @@ impl Error {
 }
 
 impl From<reqwest::Error> for Error {
-    /// The address is left out: it can say what someone reads, and with whom.
+    /// Leaves out the address, which can reveal what someone reads and who they
+    /// write to.
     fn from(err: reqwest::Error) -> Self {
         Self::Http(Arc::new(err.without_url()))
     }

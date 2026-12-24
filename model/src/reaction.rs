@@ -12,7 +12,7 @@ pub struct Reaction {
     /// The emoji code.
     #[serde(default)]
     pub emoji_code: String,
-    /// What the code means.
+    /// The type of the emoji, which decides what the code means.
     #[serde(default, rename = "reaction_type")]
     pub kind: Kind,
     /// ID of the user who added this reaction.
@@ -20,7 +20,7 @@ pub struct Reaction {
 }
 
 impl Reaction {
-    /// The emoji by itself.
+    /// The emoji of the reaction, without the user.
     pub fn emoji(&self) -> Emoji {
         Emoji {
             name: self.emoji_name.clone(),

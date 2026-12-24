@@ -1,4 +1,4 @@
-//! What Canard asks of a server, by subject.
+//! Requests to the Zulip API, one module per subject.
 
 pub mod auth;
 pub mod community;

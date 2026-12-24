@@ -1,9 +1,9 @@
-//! What the signed-in person chose for single topics.
+//! The visibility that the signed-in user chose for single topics.
 
 use canard_model::topic::Visibility;
 use serde_json::Value;
 
-/// How much the signed-in person wants to hear of a topic.
+/// A topic that the signed-in user muted, unmuted or followed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preference {
     pub stream_id: i64,
@@ -12,8 +12,8 @@ pub struct Preference {
 }
 
 impl Preference {
-    /// Read one of the `user_topics` of a register response, or an event of
-    /// the type `user_topic`.
+    /// Read an entry of `user_topics` in a register response, or a `user_topic`
+    /// event.
     pub(crate) fn from_value(value: &Value) -> Option<Self> {
         Some(Self {
             stream_id: value.get("stream_id")?.as_i64()?,
@@ -22,7 +22,7 @@ impl Preference {
         })
     }
 
-    /// Read what the `/api/v1/register` response body has of topics.
+    /// Read the `user_topics` of the `/api/v1/register` response body.
     pub(crate) fn from_register(body: &Value) -> Vec<Self> {
         let topics = body.get("user_topics").and_then(Value::as_array);
         topics

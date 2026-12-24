@@ -3,11 +3,11 @@
 use crate::error::{self, Error};
 use crate::zulip;
 
-/// The largest file that is downloaded.
+/// The largest file that is downloaded, in bytes.
 const LARGEST: usize = 32 * 1024 * 1024;
 
-/// Download a file from an address the server gave, which can be relative to
-/// it or lead to another host. Nobody is told who asks.
+/// Download a file from an address that the server gave. It can be relative to
+/// the server or on another host, so the request has no credentials.
 pub(crate) async fn anonymous(client: &zulip::Client, url: &str) -> error::Result<Vec<u8>> {
     let url = client
         .resolve(url)
@@ -16,12 +16,12 @@ pub(crate) async fn anonymous(client: &zulip::Client, url: &str) -> error::Resul
     read(client.get_anonymous(url).send().await?).await
 }
 
-/// Read a file, up to the size that is allowed.
+/// Read the body of a response, up to [`LARGEST`] bytes.
 pub(crate) async fn read(response: reqwest::Response) -> error::Result<Vec<u8>> {
     read_up_to(LARGEST, response).await
 }
 
-/// Read a file that has at most this many bytes.
+/// Read the body of a response. Fails if it has more than `most` bytes.
 pub(crate) async fn read_up_to(
     most: usize,
     mut response: reqwest::Response,

@@ -1,11 +1,12 @@
-//! Signing in with a browser: the server encrypts the key with a one-time pad
-//! that only this app knows, and sends the browser to an address with it.
+//! Browser login: the server encrypts the API key with a one-time pad that only
+//! this app knows, and redirects the browser to a `zulip://login` address with
+//! the encrypted key.
 
 use std::fmt;
 
 use crate::Secret;
 
-/// Why an address that the browser was sent to does not sign in.
+/// Why a `zulip://login` address can't be used to sign in.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
@@ -17,24 +18,24 @@ pub enum Error {
     Hex,
     #[error("the key has {0} bytes and not 32")]
     Length(usize),
-    /// This leaves out the value, which can be a key.
+    /// The message leaves out the value, which can be an API key.
     #[error("a value in the callback is not text: {0}")]
     Text(#[from] std::str::Utf8Error),
 }
 
-/// A one-time pad: as many random bytes as a key has.
+/// A one-time pad: 32 random bytes, as many as an API key has.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Pad([u8; 32]);
 
 impl Pad {
-    /// Bytes that nobody can guess.
+    /// Generate a pad from the system's source of secure random numbers.
     pub fn generate() -> Self {
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).expect("the system has a source of random numbers");
         Self(bytes)
     }
 
-    /// The pad in 64 hexadecimal digits, as a server takes it.
+    /// The pad as 64 hexadecimal digits, the format that the server expects.
     pub(crate) fn hex(&self) -> String {
         self.0.iter().map(|byte| format!("{byte:02x}")).collect()
     }
@@ -56,7 +57,8 @@ impl fmt::Debug for Pad {
 /// or contains non-hex characters.
 fn hex_decode(hex: &str) -> Result<Vec<u8>, Error> {
     let digit = |byte: u8| char::from(byte).to_digit(16);
-    // By byte, since what a browser hands over can hold any characters.
+    // Decode bytes and not characters, since the browser can pass on any text
+    // and slicing it could split a character.
     let (pairs, []) = hex.as_bytes().as_chunks::<2>() else {
         return Err(Error::Hex);
     };
@@ -91,9 +93,9 @@ pub struct Callback {
 }
 
 impl Callback {
-    /// Whether it is from the server at the address `asked`. A server that was
-    /// asked without encryption may answer that it has it, but not the other
-    /// way around.
+    /// Whether the callback is from the server at the address `asked`. The host
+    /// and port must be the same. The scheme may change from `http` to `https`,
+    /// but not the other way around.
     pub fn is_from(&self, asked: &str) -> bool {
         let address = |url: &str| {
             let url = reqwest::Url::parse(url.trim()).ok()?;
@@ -144,7 +146,7 @@ pub fn parse_callback(url: &str, pad: &Pad) -> Result<Callback, Error> {
     })
 }
 
-/// The text that a value of a query stands for.
+/// Decode the percent encoding of a value in a query.
 fn percent_decode(input: &str) -> Result<String, Error> {
     let digit = |byte: u8| char::from(byte).to_digit(16);
     let mut decoded = Vec::with_capacity(input.len());
@@ -158,7 +160,7 @@ fn percent_decode(input: &str) -> Result<String, Error> {
         decoded.push(escaped.unwrap_or(*byte));
         rest = if escaped.is_some() { &rest[3..] } else { after };
     }
-    // Any byte can be escaped, but only some of them make a text.
+    // The decoded bytes may not be valid UTF-8.
     Ok(std::str::from_utf8(&decoded)?.to_owned())
 }
 

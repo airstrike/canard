@@ -13,12 +13,13 @@ pub enum Change {
         name: Option<String>,
         is_archived: Option<bool>,
     },
-    /// Every folder, in the new order.
+    /// The ids of all folders, in the new order.
     Reordered(Vec<i64>),
 }
 
 impl Change {
-    /// Read an event about a folder. What nothing is done with is `None`.
+    /// Read a `channel_folder` event. `None` for an operation that Canard
+    /// doesn't use.
     pub(crate) fn from_event(event: &Value) -> Option<Self> {
         match event.get("op")?.as_str()? {
             "add" => Folder::from_value(event.get("channel_folder")?).map(Self::Added),

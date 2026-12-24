@@ -1,22 +1,24 @@
-//! Emoji: Unicode's, and those that somebody drew.
+//! Unicode emoji, and custom emoji of an organization.
 
 use serde::{Deserialize, Serialize};
 
-/// Where an emoji comes from, which decides what its code means.
+/// The type of an emoji, which decides what its code means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
 pub enum Kind {
-    /// The code is its characters, in hexadecimal and with dashes between.
+    /// A Unicode emoji. The code is its code points in hexadecimal, joined with
+    /// dashes.
     #[default]
     Unicode,
-    /// The organization drew it. The code is the id of a [`Custom`].
+    /// A custom emoji of the organization. The code is the id of a [`Custom`].
     Custom,
-    /// It came with Zulip. The code is its name.
+    /// An emoji that comes with Zulip, such as the Zulip logo. The code is its
+    /// name.
     Extra,
 }
 
 impl Kind {
-    /// How the Zulip API calls it.
+    /// The name of the type in the Zulip API.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Unicode => "unicode_emoji",
@@ -41,7 +43,7 @@ impl From<Kind> for String {
     }
 }
 
-/// An emoji to react with.
+/// An emoji, as it is used in reactions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Emoji {
     pub name: String,
@@ -52,7 +54,8 @@ pub struct Emoji {
 }
 
 impl Emoji {
-    /// Whether both are the same emoji, which can go by several names.
+    /// Whether both are the same emoji. Compares codes, because an emoji can
+    /// have several names, or names if a code is missing.
     pub fn is_same(&self, other: &Self) -> bool {
         self.kind == other.kind
             && if self.code.is_empty() || other.code.is_empty() {
@@ -62,7 +65,7 @@ impl Emoji {
             }
     }
 
-    /// The characters of one of Unicode's.
+    /// The characters of a Unicode emoji. `None` for other types.
     pub fn characters(&self) -> Option<String> {
         match self.kind {
             Kind::Unicode => characters(&self.code),
@@ -71,8 +74,8 @@ impl Emoji {
     }
 }
 
-/// The characters that a code of Unicode's emoji stands for, such as
-/// `1f635-200d-1f4ab`.
+/// Convert the code of a Unicode emoji, such as `1f635-200d-1f4ab`, to its
+/// characters.
 pub fn characters(code: &str) -> Option<String> {
     let characters = code.split('-').map(|number| {
         let number = u32::from_str_radix(number, 16).ok()?;
@@ -81,17 +84,18 @@ pub fn characters(code: &str) -> Option<String> {
     characters.collect()
 }
 
-/// An emoji that somebody drew for the organization.
+/// A custom emoji of the organization.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Custom {
     pub id: String,
     pub name: String,
-    /// The address of its picture, which can be relative to the server.
+    /// The address of its image, which can be relative to the server.
     pub source_url: String,
-    /// The address of a picture that stands still, if that one moves.
+    /// The address of a still image, if the emoji is animated.
     #[serde(default)]
     pub still_url: Option<String>,
-    /// Whether it can no longer be chosen. Older reactions keep it.
+    /// Whether the emoji was deactivated, so that it can't be used any more.
+    /// Existing reactions still show it.
     #[serde(default)]
     pub deactivated: bool,
 }
@@ -135,7 +139,7 @@ mod tests {
 
     #[test]
     fn a_drawn_emoji_has_no_characters() {
-        // As a character, 31 would be a "1".
+        // The code "31" is an id here. As a Unicode code point it would be "1".
         let duck = Emoji {
             name: "duck".into(),
             code: "31".into(),

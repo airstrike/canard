@@ -1,10 +1,10 @@
-//! The emoji of the organization.
+//! The custom emoji of the organization.
 
 use canard_model::emoji::Custom;
 use serde_json::Value;
 
-/// Read the `realm_emoji` of a register response, or of an event that has all
-/// of them again.
+/// Read the `realm_emoji` of a register response or of an event. Both contain
+/// the whole list.
 pub(crate) fn from_value(body: &Value) -> Option<Vec<Custom>> {
     let emoji = body.get("realm_emoji")?.as_object()?;
     let read = emoji.iter().filter_map(|(id, value)| {

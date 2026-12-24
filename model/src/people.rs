@@ -1,10 +1,10 @@
-//! The people of a direct conversation.
+//! The people in a direct conversation.
 
 use serde::{Deserialize, Serialize};
 
-/// Everyone in a direct conversation, the signed-in person included. They are
-/// what tells one conversation from another, whoever names them in whatever
-/// order. Just one person is in the notes they write to themselves.
+/// The ids of everyone in a direct conversation, including the signed-in user.
+/// They identify the conversation, so they are sorted and without duplicates. A
+/// conversation with oneself has only one id.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(from = "Vec<i64>", into = "Vec<i64>")]
 pub struct People(Vec<i64>);
@@ -18,7 +18,7 @@ impl People {
         Self(ids)
     }
 
-    /// The ids of everyone, in order.
+    /// The ids of everyone, sorted.
     pub fn ids(&self) -> &[i64] {
         &self.0
     }
@@ -28,7 +28,7 @@ impl People {
         self.0.iter().copied().filter(move |id| *id != me)
     }
 
-    /// Whether there are more than two.
+    /// Whether there are more than two people.
     pub fn is_group(&self) -> bool {
         self.0.len() > 2
     }

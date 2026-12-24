@@ -1,4 +1,4 @@
-//! Topics, and how much a person hears of them.
+//! Topics, and whether a user muted or follows them.
 
 use serde::{Deserialize, Serialize};
 
@@ -12,22 +12,22 @@ pub struct Topic {
     pub max_id: i64,
 }
 
-/// How much a person wants to hear of a topic, whatever they chose for its
+/// The visibility of a topic for a user. It overrides the setting of the
 /// channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Visibility {
-    /// As much as of its channel.
+    /// The same as the channel.
     #[default]
     Inherit,
     Muted,
-    /// Heard of in a muted channel.
+    /// Not muted, even if the channel is.
     Unmuted,
     Followed,
 }
 
 impl Visibility {
-    /// Read a `visibility_policy` as Zulip numbers them. One that is not
-    /// known here changes nothing.
+    /// Read a `visibility_policy` of the Zulip API. An unknown number counts as
+    /// [`Inherit`](Self::Inherit).
     pub fn from_policy(policy: i64) -> Self {
         match policy {
             1 => Self::Muted,
@@ -37,7 +37,7 @@ impl Visibility {
         }
     }
 
-    /// The number that Zulip has for it.
+    /// The number for this policy in the Zulip API.
     pub fn policy(self) -> i64 {
         match self {
             Self::Inherit => 0,
@@ -47,7 +47,7 @@ impl Visibility {
         }
     }
 
-    /// Whether a topic is muted, in a channel that is or is not.
+    /// Whether a topic is muted, given whether its channel is.
     pub fn is_muted(self, is_channel_muted: bool) -> bool {
         match self {
             Self::Inherit => is_channel_muted,
@@ -56,8 +56,9 @@ impl Visibility {
         }
     }
 
-    /// What mutes a topic, or lets it be heard of, in a channel that is or is
-    /// not muted.
+    /// The visibility that mutes or unmutes a topic, given whether its channel
+    /// is muted. This is [`Inherit`](Self::Inherit) if the channel already has
+    /// the same state.
     pub fn muting(is_muted: bool, is_channel_muted: bool) -> Self {
         match (is_muted, is_channel_muted) {
             (true, false) => Self::Muted,

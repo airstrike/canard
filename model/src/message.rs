@@ -15,8 +15,8 @@ pub struct Message {
     pub sender_id: i64,
     /// Stream ID (None for direct messages).
     pub stream_id: Option<i64>,
-    /// Everyone in the conversation of a direct message, its sender included.
-    /// Nobody for a message in a stream.
+    /// The ids of everyone in a direct conversation, including the sender.
+    /// Empty for a message in a stream.
     #[serde(skip)]
     pub people: Vec<i64>,
     /// Topic name (every stream message has one).
@@ -108,7 +108,8 @@ impl<'de> Deserialize<'de> for Message {
 }
 
 impl Message {
-    /// The conversation it is in. `None` if the server left that out.
+    /// The conversation that the message is in. `None` if it isn't in a channel
+    /// and the server didn't send the people.
     pub fn place(&self) -> Option<Place> {
         match self.stream_id {
             Some(stream_id) => Some(Place::Topic {
@@ -119,7 +120,8 @@ impl Message {
         }
     }
 
-    /// Who is in the conversation, if it is a direct message.
+    /// The direct conversation that the message is in. `None` for a message in
+    /// a channel.
     pub fn conversation(&self) -> Option<People> {
         let is_direct = self.stream_id.is_none() && !self.people.is_empty();
         is_direct.then(|| People::new(self.people.iter().copied()))
@@ -184,8 +186,8 @@ impl Message {
     }
 }
 
-/// The people a `display_recipient` names. That of a message in a stream is
-/// the name of the stream.
+/// The ids of the people in a `display_recipient`. For a message in a stream it
+/// is the name of the stream, so the list is empty.
 fn people(recipient: &serde_json::Value) -> Vec<i64> {
     let people = recipient.as_array().into_iter().flatten();
     people

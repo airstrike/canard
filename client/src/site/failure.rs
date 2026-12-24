@@ -1,10 +1,11 @@
-//! Why a visit came to nothing.
+//! Errors of visits to websites.
 
 use std::time::Duration;
 
 use crate::error::Error;
 
-/// What went wrong, and how long the site wants to be left alone.
+/// Why a visit failed, and how long the site asks to wait before the next
+/// request.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("{error}")]
 pub struct Failure {
@@ -13,8 +14,8 @@ pub struct Failure {
 }
 
 impl Failure {
-    /// Whether no site was heard from at all, which can be for lack of a
-    /// network here.
+    /// Whether no site responded at all, which can also mean that this computer
+    /// is offline.
     pub fn is_unheard(&self) -> bool {
         match &self.error {
             Error::Http(error) => error.is_connect() || error.is_timeout(),
@@ -23,8 +24,8 @@ impl Failure {
         }
     }
 
-    /// Whether it can go better soon: the site has trouble, or it was not
-    /// reached.
+    /// Whether a later visit may succeed: the connection failed, or the site
+    /// had an internal error or got too many requests.
     pub fn is_passing(&self) -> bool {
         match &self.error {
             Error::Http(_) | Error::Slow => true,

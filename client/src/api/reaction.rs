@@ -1,4 +1,4 @@
-//! Reacting to messages.
+//! Adding and removing reactions to messages.
 
 use canard_model::emoji::Emoji;
 
@@ -6,8 +6,8 @@ use crate::error;
 use crate::response;
 use crate::zulip;
 
-/// What tells the server which emoji is meant. An emoji of the organization can
-/// have the name of one of Unicode's, so the name alone is not enough.
+/// The parameters that identify an emoji in a request. A custom emoji can have
+/// the same name as a Unicode one, so the code and type are sent too.
 fn fields(emoji: &Emoji) -> Vec<(&str, &str)> {
     let mut fields = vec![("emoji_name", emoji.name.as_str())];
     if !emoji.code.is_empty() {

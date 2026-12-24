@@ -1,4 +1,4 @@
-//! What the signed-in person has not read.
+//! The unread messages of the signed-in user.
 
 use std::collections::HashSet;
 
@@ -6,13 +6,13 @@ use canard_model::people::People;
 pub use canard_model::place::Place;
 use serde_json::Value;
 
-/// The direct messages between these people and the signed-in one, who is `me`
-/// and is left out by the server at times.
+/// The direct conversation between these people and the signed-in user, whose
+/// id is `me`. The server sometimes leaves out that id, so it is added.
 fn direct(people: impl IntoIterator<Item = i64>, me: i64) -> Place {
     Place::Direct(People::new(people.into_iter().chain([me])))
 }
 
-/// A message that was not read.
+/// An unread message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub id: i64,
@@ -21,18 +21,18 @@ pub struct Message {
     pub is_mention: bool,
 }
 
-/// Messages were read, or are unread again.
+/// Messages were marked as read or unread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Read(Vec<i64>),
-    /// Everything there is was read.
+    /// All messages in the organization were marked as read.
     AllRead,
     Unread(Vec<Message>),
 }
 
 impl Change {
-    /// Read an `update_message_flags` event about the flag `read`. `me` is the
-    /// signed-in person.
+    /// Read an `update_message_flags` event for the `read` flag. `me` is the id
+    /// of the signed-in user.
     pub(super) fn from_event(event: &Value, me: i64) -> Option<Self> {
         let op = event.get("op").or_else(|| event.get("operation"))?;
         match op.as_str()? {
@@ -62,13 +62,13 @@ impl Change {
 }
 
 /// Whether the `/api/v1/register` response body leaves out the oldest unread
-/// messages. The server names no more than 50,000.
+/// messages. The server sends at most 50,000.
 pub(super) fn is_cut(body: &Value) -> bool {
     body["unread_msgs"]["old_unreads_missing"] == true
 }
 
 /// Read the `unread_msgs` of the `/api/v1/register` response body. `me` is the
-/// signed-in person.
+/// id of the signed-in user.
 pub(super) fn from_register(body: &Value, me: i64) -> Vec<Message> {
     let Some(unread) = body.get("unread_msgs") else {
         return Vec::new();
@@ -83,7 +83,7 @@ pub(super) fn from_register(body: &Value, me: i64) -> Vec<Message> {
         Some((place, it))
     });
     let people = list("pms").into_iter().flatten().filter_map(|it| {
-        // Before feature level 119, only the second one.
+        // Before feature level 119, only `sender_id` is sent.
         let other = it.get("other_user_id").or_else(|| it.get("sender_id"))?;
         Some((direct(other.as_i64(), me), it))
     });

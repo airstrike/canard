@@ -1,11 +1,11 @@
-//! What the people of an organization say about themselves.
+//! The custom profile fields of an organization.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Something that an organization asks its people for, such as pronouns.
+/// A custom profile field, such as pronouns.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Field {
     pub id: i64,
@@ -13,30 +13,30 @@ pub struct Field {
     pub kind: Kind,
 }
 
-/// How a value of a field is to be read.
+/// The type of a field, which decides how its values are shown.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Kind {
-    /// As it is.
+    /// A line of text. Also used for types that are not known here.
     #[default]
     Text,
-    /// Several lines.
+    /// Text with several lines.
     Paragraph,
-    /// It stands for one of these words.
+    /// One of several options. Maps the values to their labels.
     Choice(BTreeMap<String, String>),
-    /// A day, such as `2026-12-22`.
+    /// A date, such as `2026-12-22`.
     Date,
-    /// An address on the web.
+    /// A web address.
     Link,
-    /// The ids of people, as a list in JSON.
+    /// The ids of users, as a JSON list.
     People,
     Pronouns,
 }
 
 impl Field {
-    /// Read an entry of `custom_profile_fields`. Those come in the order that
-    /// they are shown in.
+    /// Read an entry of `custom_profile_fields`. The server sends them in the
+    /// order that they are shown in.
     pub fn from_value(value: &Value) -> Option<Self> {
         let kind = match value.get("type")?.as_i64()? {
             3 => {
@@ -63,8 +63,8 @@ impl Field {
     }
 }
 
-/// Read the `profile_data` of a person: what they gave for each field that
-/// they filled in.
+/// Read the `profile_data` of a user: the value of each field that isn't empty,
+/// by the id of the field.
 pub(crate) fn values(user: &Value) -> BTreeMap<i64, String> {
     let data = user.get("profile_data").and_then(Value::as_object);
     let values = data.into_iter().flatten().filter_map(|(id, it)| {

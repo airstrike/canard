@@ -1,20 +1,23 @@
-//! Messages by the signed-in person, and where they have been.
+//! Messages that the signed-in user sent, with the topics they were moved
+//! between.
 
 use std::cmp::Reverse;
 
 use canard_model::people::People;
 use serde::Deserialize;
 
-/// A message by the signed-in person.
+/// A message that the signed-in user sent.
 #[derive(Debug, Clone)]
 pub struct Own {
     pub id: i64,
-    /// Who is in the conversation of a direct message, which never moves.
+    /// Everyone in the conversation of a direct message, which can't be moved.
+    /// `None` for a message in a channel.
     people: Option<People>,
-    /// Where it is, and before that where it was, as far as the server tells.
-    /// Empty for a direct message.
+    /// The channel and topic it is in, followed by the ones it was in before,
+    /// newest first, as far as the server says. Empty for a direct message.
     places: Vec<(i64, String)>,
-    /// Whether it was moved from where the server doesn't tell.
+    /// Whether it was edited or moved, but the server doesn't say where it was
+    /// before.
     is_from_elsewhere: bool,
 }
 
@@ -31,21 +34,22 @@ impl Own {
             .is_some_and(|place| is_same(place, stream_id, topic))
     }
 
-    /// Whether it was in this topic, or can have been there.
+    /// Whether it was in this topic at some point, or may have been because the
+    /// server doesn't say.
     pub fn was_in(&self, stream_id: i64, topic: &str) -> bool {
         let mut places = self.places.iter();
         self.is_from_elsewhere || places.any(|place| is_same(place, stream_id, topic))
     }
 }
 
-/// Whether a server takes this for the topic without a name.
+/// Whether a server treats this name as the empty topic, "general chat".
 pub fn is_unnamed(topic: &str) -> bool {
     let name = topic.trim().to_lowercase();
     ["", "(no topic)", "general chat"].contains(&name.as_str())
 }
 
-/// Topics compare without regard to case, and the one without a name has
-/// words on older servers.
+/// Whether a topic is the same as this one. Case is ignored, and "(no topic)"
+/// from older servers is the same as an empty name.
 fn is_same((channel, name): &(i64, String), stream_id: i64, topic: &str) -> bool {
     let plain = |name: &str| {
         if is_unnamed(name) {
@@ -57,7 +61,7 @@ fn is_same((channel, name): &(i64, String), stream_id: i64, topic: &str) -> bool
     *channel == stream_id && plain(name) == plain(topic)
 }
 
-/// A message as the server describes it.
+/// A message as the server sends it.
 #[derive(Debug, Deserialize)]
 pub(super) struct Raw {
     pub id: i64,
@@ -69,10 +73,11 @@ pub(super) struct Raw {
     display_recipient: serde_json::Value,
     #[serde(default)]
     subject: String,
-    /// Left out if it never changed, or if the organization hides that.
+    /// Missing if the message was never edited or moved, or if the organization
+    /// hides the history.
     #[serde(default)]
     edit_history: Option<Vec<Change>>,
-    /// Older servers count moves as edits.
+    /// When it was last edited. Older servers also set this when it was moved.
     #[serde(default)]
     last_edit_timestamp: Option<i64>,
     #[serde(default)]
@@ -90,7 +95,8 @@ struct Change {
 }
 
 impl Raw {
-    /// Where it is and was. `None` if the server leaves that out.
+    /// Convert to an [`Own`]. `None` if the server doesn't say which
+    /// conversation it is in.
     pub fn read(self) -> Option<Own> {
         let Some(stream_id) = self.stream_id else {
             let people = self.display_recipient.as_array()?.iter();

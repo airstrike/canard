@@ -1,4 +1,4 @@
-//! Direct messages: the conversations there are, and who may write to whom.
+//! Recent direct conversations, and who the signed-in user may write to.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -6,17 +6,17 @@ use std::sync::Arc;
 use canard_model::people::People;
 use serde_json::Value;
 
-/// A conversation the signed-in person had lately.
+/// A recent direct conversation of the signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recent {
-    /// Who is in it.
+    /// Everyone in it, including the signed-in user.
     pub people: People,
-    /// Its newest message.
+    /// The id of its newest message.
     pub newest: i64,
 }
 
 /// Read the `recent_private_conversations` of the `/api/v1/register` response
-/// body. They leave out the signed-in person, who is `me`.
+/// body. They leave out the signed-in user, whose id is `me`, so it is added.
 pub(super) fn recent(body: &Value, me: i64) -> Vec<Recent> {
     let list = body.get("recent_private_conversations");
     let list = list.and_then(Value::as_array).into_iter().flatten();
@@ -31,15 +31,16 @@ pub(super) fn recent(body: &Value, me: i64) -> Vec<Recent> {
     .collect()
 }
 
-/// To whom the signed-in person may write, as far as the server's settings
-/// say. It has the last word. Bots and notes to oneself are always allowed.
+/// Who the signed-in user may send direct messages to, according to the
+/// settings of the server. The server can still reject a message. Messages to
+/// bots and to oneself are always allowed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Rights {
-    /// Whether they may start a conversation, and not only answer.
+    /// Whether they may start a conversation. If not, they can only reply.
     pub starts: bool,
-    /// The people of whom one has to be in a conversation. `None` if anyone
-    /// goes, and empty if nobody may write any.
+    /// At least one of these people has to be in the conversation. `None` if
+    /// there is no such rule, and empty if direct messages are disabled.
     pub with: Option<Arc<HashSet<i64>>>,
 }
 

@@ -1,4 +1,4 @@
-//! Who is typing, and who may know.
+//! Typing notifications: who is typing, and the settings for sending them.
 
 use std::time::Duration;
 
@@ -35,14 +35,14 @@ impl Op {
     }
 }
 
-/// Someone started typing, or stopped.
+/// A typing notification: someone started or stopped typing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
-    /// Who it is.
+    /// The user who is typing.
     pub sender_id: i64,
-    /// Where they do.
+    /// The conversation they are typing in.
     pub place: Place,
-    /// Which of the two.
+    /// Whether they started or stopped.
     pub op: Op,
 }
 
@@ -55,8 +55,8 @@ impl Notice {
                 stream_id: event.get("stream_id")?.as_i64()?,
                 topic: event.get("topic")?.as_str()?.to_owned(),
             },
-            // Servers before feature level 58 don't say it, and have no
-            // others.
+            // Servers before feature level 58 don't send a `message_type`, and
+            // only have typing notifications in direct messages.
             _ => {
                 let people = event.get("recipients")?.as_array()?.iter();
                 let people = people.filter_map(|person| person.get("user_id")?.as_i64());
@@ -71,25 +71,26 @@ impl Notice {
     }
 }
 
-/// How long notices hold, and which ones the signed-in person wants to send.
+/// The timing of typing notifications, and where the signed-in user wants to
+/// send them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Policy {
-    /// Whether others may know of it in direct messages.
+    /// Whether the user sends typing notifications in direct messages.
     pub is_sent_direct: bool,
-    /// Whether others may know of it in channels.
+    /// Whether the user sends typing notifications in channels.
     pub is_sent_in_channels: bool,
-    /// How long someone counts as typing without a new notice.
+    /// How long someone is shown as typing if no new notification arrives.
     pub expiry: Duration,
-    /// How long after a notice the next one is sent, while typing goes on.
+    /// The time between notifications while the user keeps typing.
     pub interval: Duration,
-    /// How long after the last key the typing is over.
+    /// How long after the last keystroke the user counts as no longer typing.
     pub pause: Duration,
 }
 
 impl Default for Policy {
-    /// The times that servers go by that do not say them. Nobody is told
-    /// anything before the server said that the person wants that.
+    /// The times for servers that don't send them. Nothing is sent before the
+    /// server says that the user wants to send typing notifications.
     fn default() -> Self {
         Self {
             is_sent_direct: false,
@@ -105,7 +106,7 @@ const DIRECT: &str = "send_private_typing_notifications";
 const CHANNELS: &str = "send_stream_typing_notifications";
 
 impl Policy {
-    /// Read the `/api/v1/register` response body.
+    /// Read the settings from the `/api/v1/register` response body.
     pub(super) fn from_register(body: &Value) -> Self {
         let mut policy = Self::default();
         let settings = body.get("user_settings");
@@ -125,7 +126,7 @@ impl Policy {
         policy
     }
 
-    /// Take in a `user_settings` event. Returns whether it changed anything.
+    /// Apply a `user_settings` event. Returns whether it changed anything.
     pub(super) fn follow(&mut self, event: &Value) -> bool {
         let before = *self;
         if event.get("type").and_then(Value::as_str) == Some("user_settings")
@@ -174,7 +175,8 @@ mod tests {
             topic: "Boats".into(),
         };
         assert_eq!((notice.place, notice.op), (topic, Op::Stop));
-        // Without a place it could show up anywhere.
+        // A notification without a conversation is ignored, because it isn't
+        // clear where to show it.
         assert_eq!(
             Notice::from_event(&json!({"op": "start", "sender": {"user_id": 7}})),
             None

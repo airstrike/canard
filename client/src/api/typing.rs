@@ -1,4 +1,4 @@
-//! Letting others know that the signed-in person is typing.
+//! Sending typing notifications.
 
 use canard_model::place::Place;
 
@@ -7,13 +7,14 @@ use crate::event_queue::typing::Op;
 use crate::zulip;
 use crate::{error, response};
 
-/// The first feature level where people type in channels.
+/// The first feature level with typing notifications in channels.
 const CHANNELS: u64 = 58;
-/// The first one that takes a channel by a field of its own.
+/// The first feature level that takes the channel as `stream_id` and not in
+/// `to`.
 const FIELDS: u64 = 215;
 
-/// Say that typing started or stopped. Servers that have no notices for
-/// channels hear of nothing.
+/// Tell the server that the user started or stopped typing. Does nothing for a
+/// topic on a server without typing notifications in channels.
 pub async fn send(client: &zulip::Client, place: &Place, op: Op) -> error::Result<()> {
     let mut form = vec![("op", op.to_wire().to_owned())];
     match place {

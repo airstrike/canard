@@ -1,23 +1,24 @@
-//! Addresses: of servers, and in messages and answers, where they can be
+//! Server addresses, and links in messages and API responses, which can be
 //! relative to the server.
 
 use std::fmt;
 
 pub use reqwest::Url;
 
-/// The whole address of a `link` that was written on `server`.
+/// Resolve a `link` from a message or a response of `server` to an absolute
+/// URL.
 pub fn resolve(server: &str, link: &str) -> Option<Url> {
     Url::parse(server).ok()?.join(link).ok()
 }
 
-/// The address of a server: how to reach a host, and nothing after that.
+/// The address of a server: scheme, host and port, without a path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Server(String);
 
 impl Server {
-    /// Read what a person typed or pasted, which can lack `https://` or go on
-    /// to a page of the server. `None` if it is no address of a host, such as
-    /// a word to search for.
+    /// Parse what the user typed or pasted. `https://` can be missing, and a
+    /// path after the host is dropped. `None` if it isn't the address of a
+    /// host, such as a search word.
     pub fn parse(typed: &str) -> Option<Self> {
         let typed = typed.trim();
         let url = if typed.contains("://") {
@@ -44,12 +45,12 @@ impl Server {
         is_web.then(|| Self(page.origin().ascii_serialization()))
     }
 
-    /// The whole address, without a slash at the end.
+    /// The address with its scheme, and without a slash at the end.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
-    /// Whether what is sent there is encrypted.
+    /// Whether the server is reached over HTTPS.
     pub fn is_encrypted(&self) -> bool {
         self.0.starts_with("https://")
     }
@@ -60,7 +61,7 @@ impl Server {
     }
 }
 
-/// `https://` goes without saying, and anything else is said.
+/// Leaves out `https://`. Any other scheme is shown.
 impl fmt::Display for Server {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.0.strip_prefix("https://").unwrap_or(&self.0))

@@ -1,4 +1,4 @@
-//! Reading events as the server writes them.
+//! Converts the JSON of events to [`Event`]s.
 
 use super::registration::parse_subscriptions;
 use super::{
@@ -6,15 +6,16 @@ use super::{
 };
 use crate::presence;
 
-/// The answer to one poll.
+/// The events in the response to one poll.
 pub(super) struct Batch {
-    /// The newest event in it, understood or not.
+    /// The id of the newest event, even if Canard doesn't use that event.
     pub last_event_id: Option<i64>,
-    /// The events that something is done with.
+    /// The events that Canard uses.
     pub events: Vec<Event>,
 }
 
-/// Read the events after `last` from the `/api/v1/events` response body.
+/// Read the events that are newer than the id `last` from the `/api/v1/events`
+/// response body, and apply them to the `policy`.
 pub(super) fn batch(body: &serde_json::Value, last: i64, policy: &mut channel::Policy) -> Batch {
     let mut batch = Batch {
         last_event_id: None,
@@ -26,8 +27,8 @@ pub(super) fn batch(body: &serde_json::Value, last: i64, policy: &mut channel::P
         .into_iter()
         .flatten()
     {
-        // The server sends an event again for as long as polls don't name
-        // it, so it counts as seen even if nothing is done with it.
+        // The server sends an event again as long as no poll confirms its id,
+        // so the id counts even if Canard doesn't use the event.
         let Some(id) = event.get("id").and_then(|v| v.as_i64()) else {
             tracing::warn!("event without an id");
             continue;
@@ -57,8 +58,8 @@ pub(super) fn batch(body: &serde_json::Value, last: i64, policy: &mut channel::P
     batch
 }
 
-/// The messages that an event is about: `message_ids`, or else the one
-/// `message_id`.
+/// The ids of the messages in an event, from `message_ids`, or from
+/// `message_id` if that is missing.
 fn message_ids(event: &serde_json::Value) -> Vec<i64> {
     match event.get("message_ids").and_then(|v| v.as_array()) {
         Some(ids) => ids.iter().filter_map(|v| v.as_i64()).collect(),
@@ -179,7 +180,7 @@ fn parse_event(event: &serde_json::Value, policy: &channel::Policy) -> Option<Ev
             change: canard_model::status::Change::from_value(event),
         }),
         "typing" => typing::Notice::from_event(event).map(Event::Typing),
-        // The policy knows what the others come to.
+        // Settings for typing notifications are read by `policy.new_typing`.
         "user_settings" => {
             setting::from_event(event).map(|(name, value)| Event::Setting { name, value })
         }
@@ -330,7 +331,7 @@ mod tests {
             })),
             (101, vec![100, 101, 102], Some(6))
         );
-        // An edit in place, from a server that names just the message.
+        // An edit without a move, from a server that only sends `message_id`.
         assert_eq!(
             moved(serde_json::json!({
                 "type": "update_message",

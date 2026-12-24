@@ -1,4 +1,4 @@
-//! What a server says about itself to anyone.
+//! The public settings of a server, which need no account.
 
 use reqwest::redirect::{Attempt, Policy};
 use serde::Deserialize;
@@ -8,32 +8,32 @@ use crate::otp::Pad;
 use crate::wording::tidy;
 use crate::{Secret, error, response, timeout, zulip};
 
-/// The most characters of a name that are shown.
+/// The most characters of the name of an organization or a login method.
 const NAME: usize = 80;
-/// The most ways in that are offered.
+/// The most browser login methods that are shown.
 const METHODS: usize = 12;
 
-/// A server to sign in to.
+/// A server and its login methods, for the login screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Server {
     pub address: address::Server,
-    /// The name of the organization on it.
+    /// The name of the organization, or the host if it has none.
     pub name: String,
     pub icon: Option<Url>,
     pub password: Option<Password>,
-    /// The ways in through the browser.
+    /// The login methods that open a browser.
     pub methods: Vec<Method>,
 }
 
-/// What to sign in with beside a password.
+/// What the user signs in with, together with a password.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Password {
     Email,
-    /// The server also knows people by a name.
+    /// A username or an email address.
     Username,
 }
 
-/// A way in through the browser, such as an account somewhere else.
+/// A login method that opens a browser, such as an account of another service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Method {
     pub name: String,
@@ -41,8 +41,9 @@ pub struct Method {
 }
 
 impl Method {
-    /// The page that signs in, and then sends the browser to `zulip://login`
-    /// with the key that this one-time pad encrypts.
+    /// The login page to open in the browser. When the user has signed in, the
+    /// server redirects the browser to `zulip://login` with the API key,
+    /// encrypted with this one-time pad.
     pub fn page(&self, pad: &Pad) -> Secret {
         let mut page = self.page.clone();
         page.query_pairs_mut()
@@ -51,7 +52,8 @@ impl Method {
     }
 }
 
-/// Ask a server how one can sign in to it. This says nothing of who asks.
+/// Fetch the name and the login methods of a server. The request has no
+/// credentials.
 pub async fn look(server: &address::Server) -> error::Result<Server> {
     let page = format!("{}/api/v1/server_settings", server.as_str());
     let response = zulip::connections(Policy::custom(stay))
@@ -59,13 +61,14 @@ pub async fn look(server: &address::Server) -> error::Result<Server> {
         .timeout(timeout::ORDINARY)
         .send()
         .await?;
-    // It may have sent the request on from `http` to `https`.
+    // The request may have been redirected from `http` to `https`.
     let address = address::Server::of(response.url()).ok_or(error::Error::Address)?;
     let settings = response::take(response).await?;
     Ok(Server::new(address, settings))
 }
 
-/// Follow a server only to itself, with no less encryption than before.
+/// Follow a redirect only if it stays on the same host and doesn't go from
+/// `https` to `http`.
 fn stay(attempt: Attempt<'_>) -> reqwest::redirect::Action {
     const MOST: usize = 5;
 
@@ -81,7 +84,7 @@ fn stay(attempt: Attempt<'_>) -> reqwest::redirect::Action {
     }
 }
 
-/// The answer, where all but the name may be missing.
+/// The response. Everything but the name is optional.
 #[derive(Debug, Deserialize)]
 struct Settings {
     realm_name: String,
@@ -99,7 +102,8 @@ struct Settings {
 
 #[derive(Debug, Default, Deserialize)]
 struct Methods {
-    /// By email, or by a directory of the server.
+    /// Whether a password works, either with an email address or with a
+    /// directory such as LDAP.
     #[serde(default)]
     password: bool,
 }
@@ -117,8 +121,8 @@ fn yes() -> bool {
 }
 
 impl Server {
-    /// The page of the person's own settings, where Zulip shows them their
-    /// key. It asks them to sign in first if they are not.
+    /// The page of the web app where a user can see their API key. If they
+    /// aren't signed in there, Zulip asks them to sign in first.
     pub fn key_page(&self) -> String {
         format!("{}/#settings/account-and-privacy", self.address.as_str())
     }

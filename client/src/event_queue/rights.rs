@@ -1,4 +1,4 @@
-//! What the signed-in person may do to messages and topics.
+//! The permissions of the signed-in user for messages and topics.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -9,19 +9,20 @@ use serde_json::Value;
 use super::channel::Policy;
 use super::direct;
 
-/// Whether something may be done, given how long ago a message was sent.
+/// Whether an action on a message is allowed, which can depend on the message's
+/// age.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Right {
     #[default]
     Denied,
-    /// For this many seconds.
+    /// Allowed for this many seconds after the message was sent.
     Within(i64),
     Granted,
 }
 
 impl Right {
-    /// Whether a message of this age, in seconds, falls under it.
+    /// Whether the action is allowed on a message of this age, in seconds.
     pub fn covers(self, age: i64) -> bool {
         match self {
             Self::Denied => false,
@@ -30,8 +31,8 @@ impl Right {
         }
     }
 
-    /// Something that may be done, or not, up to a limit that is `null` or
-    /// zero if there is none.
+    /// A permission that `is_granted` or not. `limit` is the time limit in
+    /// seconds, where null or zero means that there is none.
     fn new(is_granted: bool, limit: Option<&Value>) -> Self {
         match limit.and_then(Value::as_i64) {
             _ if !is_granted => Self::Denied,
@@ -41,31 +42,33 @@ impl Right {
     }
 }
 
-/// What the signed-in person may do, as far as the server's settings say. It
-/// has the last word.
+/// What the signed-in user may do, according to the settings of the server. The
+/// server can still reject a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct Rights {
-    /// Change the words of their own messages.
+    /// Edit the content of their own messages.
     pub edit: Right,
     /// Delete their own messages.
     pub delete: Right,
-    /// Delete the messages of everyone.
+    /// Delete anyone's messages.
     pub delete_any: bool,
-    /// Give topics another name.
+    /// Rename topics.
     pub rename: Right,
-    /// Mark topics as resolved, or as open again.
+    /// Mark topics as resolved or unresolved.
     pub resolve: Right,
 }
 
-/// Who may start direct conversations.
+/// The setting for who may start direct conversations.
 const INITIATORS: &str = "direct_message_initiator_group";
-/// Of whom one has to be in each direct conversation.
+/// The setting for the group of which at least one member has to be in each
+/// direct conversation.
 const PERMITTED: &str = "direct_message_permission_group";
-/// Whether there are direct messages, from before feature level 270.
+/// The setting that can disable direct messages, before feature level 270.
 const DIRECT_POLICY: &str = "private_message_policy";
 
-/// The settings of the organization that decide it, by their names in events.
+/// The organization settings that decide the permissions, by their names in
+/// events. In the register response they start with `realm_`.
 const SETTINGS: [&str; 14] = [
     "allow_message_editing",
     "message_content_edit_limit_seconds",
@@ -83,12 +86,12 @@ const SETTINGS: [&str; 14] = [
     DIRECT_POLICY,
 ];
 
-/// The settings of the organization, as the server puts them.
+/// The values of [`SETTINGS`] as the server sent them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Settings(serde_json::Map<String, Value>);
 
 impl Settings {
-    /// Read the `/api/v1/register` response body.
+    /// Read the settings from the `/api/v1/register` response body.
     pub(super) fn from_register(body: &Value) -> Self {
         let known = SETTINGS.into_iter().filter_map(|name| {
             let value = body.get(format!("realm_{name}"))?;
@@ -97,7 +100,7 @@ impl Settings {
         Self(known.collect())
     }
 
-    /// Take in an event of the type `realm`.
+    /// Apply a `realm` event.
     pub(super) fn follow(&mut self, event: &Value) {
         let mut set = |name: &str, value: &Value| {
             if SETTINGS.contains(&name) {
@@ -115,12 +118,13 @@ impl Settings {
         }
     }
 
-    /// To whom the signed-in person may write.
+    /// Who the signed-in user may send direct messages to.
     pub(super) fn direct(&self, policy: &Policy) -> direct::Rights {
         let get = |name: &str| self.0.get(name);
         let is_open = |group: &&Value| policy.is_in(group) == Some(true);
         let with = match get(PERMITTED) {
-            // Everything they write is in a conversation with themselves.
+            // The signed-in user is in all of their conversations. If they are
+            // in the group too, the rule is always met.
             Some(group) if is_open(&group) => None,
             Some(group) => policy.members(group),
             None => (get(DIRECT_POLICY).and_then(Value::as_i64) == Some(2)).then(HashSet::new),
@@ -132,13 +136,14 @@ impl Settings {
         }
     }
 
-    /// What they come to for the signed-in person.
+    /// What the settings allow the signed-in user to do to messages.
     pub(super) fn rights(&self, policy: &Policy) -> Rights {
         let get = |name: &str| self.0.get(name);
         let role = policy.role();
         let leads = matches!(role, Role::Owner | Role::Administrator | Role::Moderator);
         let runs = matches!(role, Role::Owner | Role::Administrator);
-        // A group, or the number that older servers have in its place.
+        // Use the group setting if there is one, or else the numeric policy
+        // that older servers send.
         let is_in = |group: &str, number: &str, otherwise: bool| match (get(group), get(number)) {
             (Some(group), _) => policy.is_in(group).unwrap_or(otherwise),
             (None, Some(number)) => match number.as_i64() {
@@ -156,7 +161,7 @@ impl Settings {
             "edit_topic_policy",
             leads,
         );
-        // The limit is not for those who lead.
+        // Owners, administrators and moderators have no time limit.
         let limit = get("move_messages_within_stream_limit_seconds").filter(|_| !leads);
         let resolves = match get("can_resolve_topics_group") {
             Some(group) => policy.is_in(group).unwrap_or(renames),
@@ -187,8 +192,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// The register response for someone with this role, number 7, where
-    /// group 1 has everyone and group 2 the administrators.
+    /// A register response for the user 7 with this role. Group 1 contains
+    /// everyone, and group 2 the administrators.
     fn body(role: i64, settings: &Value) -> Value {
         let leads = if role <= 200 { json!([7]) } else { json!([]) };
         let mut body = json!({
@@ -294,7 +299,8 @@ mod tests {
         let role = json!({"type": "realm_user", "op": "update",
             "person": {"user_id": 7, "role": 200}});
         let _ = policy.follow(&role);
-        // The role itself is no group.
+        // A new role alone doesn't add the user to the role's group. That is a
+        // separate event.
         assert_eq!(
             policy.new_rights(&role).map(|it| it.delete_any),
             Some(false)

@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::{Secret, error, response, timeout, zulip};
 
-/// What a server knows a person by.
+/// The email and API key that authenticate every request of an account.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Credentials {
     pub email: String,
@@ -14,9 +14,9 @@ pub struct Credentials {
 
 /// Authenticate with a Zulip server using email + password.
 ///
-/// This is the initial authentication step -- no API key is needed yet,
-/// so it does not require a [`Client`](crate::Client) instance. A server that
-/// answers from elsewhere is not followed there with the password.
+/// This is the initial authentication step -- no API key is needed yet, so it
+/// does not require a [`Client`](crate::Client) instance. It follows no
+/// redirects, so that the password only goes to this server.
 pub async fn fetch_api_key(
     base_url: &str,
     email: &str,

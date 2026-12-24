@@ -1,4 +1,4 @@
-//! The connection to one server, for one person.
+//! The HTTP client for one account on a server.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,16 +15,18 @@ use crate::{Secret, timeout};
 #[derive(Debug, Clone)]
 pub struct Client {
     inner: reqwest::Client,
-    /// Follows no redirects, so that credentials stay with this server.
+    /// The same, but without following redirects, so that credentials only go
+    /// to this server.
     direct: reqwest::Client,
     base_url: String,
     email: String,
     api_key: Secret,
-    /// What the server can do, shared by all copies. Zero before it said so.
+    /// The feature level of the server, shared by all clones. Zero until the
+    /// server sends it.
     feature_level: Arc<AtomicU64>,
 }
 
-/// Connections that are not waited for without end.
+/// An HTTP client with a time limit for opening connections.
 pub(crate) fn connections(redirects: Policy) -> reqwest::Client {
     reqwest::Client::builder()
         .redirect(redirects)
@@ -33,11 +35,12 @@ pub(crate) fn connections(redirects: Policy) -> reqwest::Client {
         .expect("the system has certificates and a resolver, as every client needs")
 }
 
-/// The first feature level where a topic may have no name.
+/// The first feature level that accepts an empty topic name.
 const EMPTY_TOPICS: u64 = 334;
 
 impl Client {
-    /// Talk to the server at `base_url` as this person.
+    /// Create a client for the account with this email and API key on the
+    /// server at `base_url`.
     pub fn new(
         base_url: impl Into<String>,
         email: impl Into<String>,
@@ -58,18 +61,18 @@ impl Client {
         &self.base_url
     }
 
-    /// The address that the person signs in with.
+    /// The email address of the account.
     pub fn email(&self) -> &str {
         &self.email
     }
 
-    /// The whole address of a link in a message or an answer.
+    /// Resolve a link from a message or a response to an absolute URL.
     pub fn resolve(&self, link: &str) -> Option<Url> {
         address::resolve(&self.base_url, link)
     }
 
-    /// Build a GET request with auth for a path of this server, which fails
-    /// if the server sends it elsewhere.
+    /// Build a GET request with auth to the given path, without following
+    /// redirects.
     pub(crate) fn get_direct(&self, path: &str) -> reqwest::RequestBuilder {
         self.direct
             .get(format!("{}{path}", self.base_url))
@@ -77,29 +80,29 @@ impl Client {
             .timeout(timeout::DOWNLOAD)
     }
 
-    /// Build a GET request that does not say who asks.
+    /// Build a GET request without credentials.
     pub(crate) fn get_anonymous(&self, url: Url) -> reqwest::RequestBuilder {
         self.inner.get(url).timeout(timeout::DOWNLOAD)
     }
 
-    /// Build a GET request that does not say who asks, and fails if the
-    /// address leads elsewhere.
+    /// Build a GET request without credentials that doesn't follow redirects.
     pub(crate) fn get_anonymous_direct(&self, url: Url) -> reqwest::RequestBuilder {
         self.direct.get(url).timeout(timeout::DOWNLOAD)
     }
 
-    /// Remember what the server says it can do.
+    /// Store the feature level that the server sent.
     pub(crate) fn set_feature_level(&self, level: u64) {
         self.feature_level.store(level, Ordering::Relaxed);
     }
 
-    /// Whether the server knows what came with this feature level.
+    /// Whether the server has at least this feature level.
     pub(crate) fn has(&self, level: u64) -> bool {
         self.feature_level.load(Ordering::Relaxed) >= level
     }
 
-    /// How to write a topic to this server. Older ones, and those not heard
-    /// from yet, have words for the topic without a name.
+    /// The name of a topic in the form that this server accepts. Servers
+    /// without empty topic names, and those that haven't sent their feature
+    /// level yet, get "(no topic)" for an empty one.
     pub(crate) fn topic<'a>(&self, name: &'a str) -> &'a str {
         if name.is_empty() && !self.has(EMPTY_TOPICS) {
             "(no topic)"

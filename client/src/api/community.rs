@@ -1,8 +1,8 @@
 //! The communities that chose to be listed on a public page of Zulip. There is
 //! no other way to search for them.
 //!
-//! The page is for people and not for programs, so it can change at any time.
-//! What is not understood of it is left out.
+//! The page is made for browsers and not for programs, so its HTML can change
+//! at any time. Links that can't be parsed are left out.
 
 use reqwest::redirect::Policy;
 
@@ -11,29 +11,29 @@ use crate::address::{self, Url};
 use crate::wording::tidy;
 use crate::{error, timeout, zulip};
 
-/// The page they are on.
+/// The page that lists them.
 pub const PAGE: &str = "https://zulip.com/communities/";
 
 /// The largest page that is read, in bytes.
 const LARGEST: usize = 8 * 1024 * 1024;
-/// The most communities that are taken from it.
+/// The most communities that are read from the page.
 const MOST: usize = 5_000;
 /// The most characters of a name that are shown.
 const NAME: usize = 80;
 /// The most characters of a description that are kept.
 const DESCRIPTION: usize = 500;
 
-/// A community that anyone can find.
+/// An organization that is listed on the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Community {
     pub address: address::Server,
     pub name: String,
     pub description: String,
-    /// Where its picture is.
+    /// The address of its logo.
     pub icon: Option<Url>,
 }
 
-/// Read the communities on a page.
+/// Download a page and read the communities on it.
 pub async fn list(page: &str) -> error::Result<Vec<Community>> {
     let response = zulip::connections(Policy::default())
         .get(page)
@@ -43,15 +43,16 @@ pub async fn list(page: &str) -> error::Result<Vec<Community>> {
     let base = response.url().clone();
     let page = file::read_up_to(LARGEST, response).await?;
     let found = parse(&base, &String::from_utf8_lossy(&page));
-    // They are never none, so this is another page than it was.
+    // The page always lists some, so its HTML must have changed.
     if found.is_empty() {
         return Err(error::Error::Missing("communities"));
     }
     Ok(found)
 }
 
-/// Find those that match what is typed, the best first: by the start of the
-/// name or the address, then by any part of them, then by the description.
+/// Find the communities that match the search text `typed`. Best matches come
+/// first: a name or address that is equal, then one that starts with the text,
+/// then one that contains it, then a description that contains it.
 pub fn search<'a>(known: &'a [Community], typed: &str) -> Vec<&'a Community> {
     let sought = typed.trim().to_lowercase();
     let sought = sought.strip_prefix("https://").unwrap_or(&sought);
@@ -78,7 +79,8 @@ pub fn search<'a>(known: &'a [Community], typed: &str) -> Vec<&'a Community> {
     ranked.into_iter().map(|(_, it)| it).collect()
 }
 
-/// Read a page that was at the address `base`.
+/// Read the communities from the HTML of a page. Relative links resolve against
+/// `base`, the address of the page.
 fn parse(base: &Url, page: &str) -> Vec<Community> {
     let mut found: Vec<Community> = Vec::new();
     let links = page.split("<a ").skip(1);
@@ -93,7 +95,7 @@ fn parse(base: &Url, page: &str) -> Vec<Community> {
     found
 }
 
-/// Read a link of the page, from what follows its `<a `.
+/// Read one link of the page. `link` is the HTML after its `<a `.
 fn community(base: &Url, link: &str) -> Option<Community> {
     let link = link.split("</a>").next()?;
     let (tag, content) = link.split_once('>')?;
@@ -114,8 +116,8 @@ fn community(base: &Url, link: &str) -> Option<Community> {
     })
 }
 
-/// The address of the picture in a link. It has to be encrypted, or on the
-/// server that the page is from.
+/// The address of the logo in a link. It must use HTTPS, or be on the same
+/// server as the page.
 fn icon(base: &Url, content: &str) -> Option<Url> {
     let mut tags = content.split("<img ").skip(1);
     let tag = tags.find(|tag| {
@@ -125,7 +127,7 @@ fn icon(base: &Url, content: &str) -> Option<Url> {
             .any(|it| it == "eligible_realm_icon")
     })?;
     let source = unescape(attribute(tag, "src")?);
-    // Nothing would lead to the page itself.
+    // An empty address would resolve to the page itself.
     let source = Some(source.trim()).filter(|it| !it.is_empty())?;
     let icon = base.join(source).ok()?;
     let is_near = address::Server::of(base).is_some_and(|it| it.has(&icon));
@@ -145,9 +147,10 @@ fn text(content: &str, class: &str) -> Option<String> {
     Some(unescape(rest.split_once('<')?.0))
 }
 
-/// Put characters in place of the references to them.
+/// Replace character references such as `&amp;` and `&#39;` with their
+/// characters.
 fn unescape(text: &str) -> String {
-    /// The longest name or number of a reference.
+    /// The most bytes between the `&` and the `;` of a reference.
     const LONGEST: usize = 10;
 
     let mut plain = String::with_capacity(text.len());

@@ -1,4 +1,4 @@
-//! People and their roles.
+//! Users and their roles.
 
 use std::collections::BTreeMap;
 
@@ -26,19 +26,19 @@ pub struct User {
     /// Whether this user account is active.
     #[serde(default)]
     pub is_active: bool,
-    /// What they may do in the organization.
+    /// The role in the organization, which decides their permissions.
     #[serde(default)]
     pub role: Role,
-    /// The address that mail reaches them at, if they show it to this person.
+    /// The real email address, if the signed-in user may see it.
     #[serde(default)]
     pub delivery_email: Option<String>,
-    /// When they joined, as an RFC 3339 time.
+    /// When they joined the organization, as an RFC 3339 time.
     #[serde(default)]
     pub date_joined: Option<String>,
-    /// Where they are, as a name of the time zone database.
+    /// The time zone, as a name of the tz database such as `Europe/Paris`.
     #[serde(default)]
     pub timezone: Option<String>,
-    /// What they say about themselves, by the id of the field.
+    /// The values of the custom profile fields, by the id of the field.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub profile: BTreeMap<i64, String>,
 }
@@ -74,7 +74,8 @@ impl User {
             is_bot: v.get("is_bot").and_then(|v| v.as_bool()).unwrap_or(false),
             is_active: v.get("is_active").and_then(|v| v.as_bool()).unwrap_or(true),
             role: Role::from_value(v),
-            // Older servers have only the one address, and it is the real one.
+            // Older servers don't send `delivery_email`, and there `email` is
+            // the real address.
             delivery_email: match v.get("delivery_email") {
                 Some(_) => text("delivery_email"),
                 None => text("email"),
@@ -86,7 +87,7 @@ impl User {
     }
 }
 
-/// What someone may do in the organization.
+/// The role of a user in the organization.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -102,9 +103,8 @@ pub enum Role {
 impl Role {
     /// Read the role of a raw Zulip user object.
     ///
-    /// Servers that send no `role`, or one that is not known here, still say
-    /// whether someone is an owner, an administrator or a guest. Everyone else
-    /// is a member.
+    /// If `role` is missing or not known here, the flags for owners,
+    /// administrators and guests are used. Everyone else is a member.
     pub fn from_value(user: &serde_json::Value) -> Self {
         let is = |flag: &str| user.get(flag).and_then(|v| v.as_bool()).unwrap_or(false);
         match user.get("role").and_then(|v| v.as_i64()) {

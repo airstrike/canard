@@ -1,4 +1,4 @@
-//! Changes to channels.
+//! Changes to channels, and who may write in them.
 
 use std::collections::{HashMap, HashSet};
 
@@ -8,32 +8,33 @@ use serde_json::Value;
 use super::rights::{Rights, Settings};
 use super::{direct, typing};
 
-/// A property of a channel that changed.
+/// A change to one property of a channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Change {
-    /// It has another name.
+    /// It was renamed.
     Name(String),
-    /// It moved to this folder, or out of any.
+    /// It was moved to this folder, or out of its folder.
     Folder(Option<i64>),
-    /// It was archived, or brought back.
+    /// It was archived or unarchived.
     Archived(bool),
-    /// The current user pinned it, or let it go.
+    /// The current user pinned or unpinned it.
     Pinned(bool),
-    /// The current user muted it, or wants to hear of it again.
+    /// The current user muted or unmuted it.
     Muted(bool),
-    /// The current user wants to be notified of every message in it, or only
-    /// of those that mention them. `None` is what they chose for all channels.
+    /// Whether the current user is notified of every message in it, or only of
+    /// mentions. `None` means their default for all channels.
     AllMessages(Option<bool>),
-    /// The same for messages that mention everyone at once.
+    /// Whether mentions of everyone, such as `@all`, notify the current user.
+    /// `None` means their default for all channels.
     MentionsOfAll(Option<bool>),
-    /// The current user may not write in it any more, or may again.
+    /// Whether the current user is not allowed to write in it.
     Closed(bool),
 }
 
 impl Change {
-    /// Read the `property` and `value` of an update to a channel or a
-    /// subscription. Properties that nothing is done with are `None`.
+    /// Read an event that updates the `property` of a channel or a subscription
+    /// to `value`. `None` for a property that Canard doesn't use.
     pub(crate) fn from_event(event: &Value) -> Option<Self> {
         let value = event.get("value")?;
         match event.get("property")?.as_str()? {
@@ -43,7 +44,8 @@ impl Change {
             "is_archived" => value.as_bool().map(Self::Archived),
             "pin_to_top" => value.as_bool().map(Self::Pinned),
             "is_muted" => value.as_bool().map(Self::Muted),
-            // The same, from servers that do not know `is_muted` yet.
+            // The opposite of `is_muted`, from servers that don't have that
+            // yet.
             "in_home_view" => value.as_bool().map(|is_shown| Self::Muted(!is_shown)),
             "desktop_notifications" => inheritable(value).map(Self::AllMessages),
             "wildcard_mentions_notify" => inheritable(value).map(Self::MentionsOfAll),
@@ -52,7 +54,7 @@ impl Change {
     }
 }
 
-/// Read a setting of a channel, where null stands for that of all channels.
+/// Read a channel setting where null means the user's default for all channels.
 fn inheritable(value: &Value) -> Option<Option<bool>> {
     if value.is_null() {
         Some(None)
@@ -61,8 +63,8 @@ fn inheritable(value: &Value) -> Option<Option<bool>> {
     }
 }
 
-/// The user groups that nearly everyone is in. A channel that they may write
-/// in is open.
+/// The system groups that contain nearly everyone. A channel is open if one of
+/// them may write in it.
 const OPEN_GROUPS: [&str; 4] = [
     "role:internet",
     "role:everyone",
@@ -70,34 +72,37 @@ const OPEN_GROUPS: [&str; 4] = [
     "role:fullmembers",
 ];
 
-/// What tells the channels for news from the others. Only the register
-/// response has it, so it is kept for the channels that come later.
+/// The settings of the organization and its groups that decide what the
+/// signed-in user may do. Most are only in the register response, so they are
+/// kept to apply them to later events and to channels that are joined later.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Policy {
-    /// The organization's own channel for announcements.
+    /// The channel where the organization announces new channels.
     news: Option<i64>,
-    /// The groups in [`OPEN_GROUPS`]. `None` if the server has no groups.
+    /// The ids of the [`OPEN_GROUPS`]. `None` if the server sends no groups.
     open: Option<Vec<i64>>,
-    /// The signed-in person, with the groups they are in.
+    /// The signed-in user with their role, and all groups.
     own: Option<Own>,
-    /// Who may write in each channel of the signed-in person.
+    /// Who may write in each channel that the signed-in user is subscribed to.
     rules: HashMap<i64, Rule>,
-    /// What decides what they may do to messages.
+    /// The organization settings that decide what they may do to messages.
     settings: Settings,
-    /// What that comes to.
+    /// What `settings` allows the signed-in user to do to messages.
     rights: Rights,
-    /// To whom they may write.
+    /// Who the signed-in user may send direct messages to.
     direct: direct::Rights,
-    /// What goes for typing notices.
+    /// The settings for typing notifications.
     typing: typing::Policy,
 }
 
-/// Who may write in a channel, as the server puts it.
+/// Who may write in a channel, as the server sends it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Rule {
-    /// A group, or people and groups.
+    /// The `can_send_message_group`: the id of a group, or an object with users
+    /// and groups.
     setting: Option<Value>,
-    /// From before feature level 333.
+    /// The `stream_post_policy`, which servers before feature level 333 send
+    /// instead.
     policy: Option<i64>,
 }
 
@@ -110,12 +115,12 @@ impl Rule {
     }
 }
 
-/// What decides where the signed-in person may write.
+/// The signed-in user, with what decides which channels they may write in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Own {
     id: i64,
     role: Role,
-    /// All groups there are. `None` if the server does not say who is in them.
+    /// All user groups. `None` if the server doesn't send their members.
     groups: Option<Vec<Group>>,
 }
 
@@ -123,9 +128,9 @@ struct Own {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Group {
     id: i64,
-    /// Everyone who is in it themselves.
+    /// The direct members. Members of its subgroups are not included.
     members: HashSet<i64>,
-    /// The groups whose members are in this one too.
+    /// The groups whose members also belong to this one.
     subgroups: Vec<i64>,
 }
 
@@ -158,8 +163,9 @@ impl Own {
         })
     }
 
-    /// Whether a setting that names a group, or people and groups, takes in
-    /// this person. `None` if there is no telling.
+    /// Whether the signed-in user is in the value of a permission setting: the
+    /// id of a group, or an object with users and groups. `None` if that can't
+    /// be decided.
     fn is_in(&self, setting: &Value) -> Option<bool> {
         let own = groups_with(self.id, self.groups.as_ref()?);
         Some(match setting {
@@ -172,8 +178,9 @@ impl Own {
         })
     }
 
-    /// Everyone a setting takes in that names a group, or people and groups.
-    /// `None` if there is no telling.
+    /// Everyone in the value of a permission setting: the id of a group, or an
+    /// object with users and groups. Includes the members of subgroups. `None`
+    /// if that can't be decided.
     fn members(&self, setting: &Value) -> Option<HashSet<i64>> {
         let groups = self.groups.as_ref()?;
         let (mut members, mut pending): (HashSet<i64>, Vec<i64>) = match setting {
@@ -195,7 +202,7 @@ impl Own {
         Some(members)
     }
 
-    /// Take in an event about user groups.
+    /// Apply a `user_group` event to the groups.
     fn change_groups(&mut self, event: &Value) {
         let (Some(op), Some(groups)) = (event.get("op").and_then(Value::as_str), &mut self.groups)
         else {
@@ -229,7 +236,7 @@ impl Own {
     }
 }
 
-/// The groups that a person is in, also by way of other groups.
+/// The ids of the groups that a user is in, directly or through subgroups.
 fn groups_with(person: i64, groups: &[Group]) -> Vec<i64> {
     let mut own: Vec<i64> = Vec::new();
     loop {
@@ -247,7 +254,7 @@ fn groups_with(person: i64, groups: &[Group]) -> Vec<i64> {
     }
 }
 
-/// Whether an event about a group names this person.
+/// Whether the `user_ids` of a `user_group` event include this user.
 fn is_named(event: &Value, person: i64) -> bool {
     ids(event, "user_ids").any(|id| id == person)
 }
@@ -293,18 +300,19 @@ impl Policy {
         policy
     }
 
-    /// The id of the signed-in person.
+    /// The id of the signed-in user.
     pub(crate) fn me(&self) -> i64 {
         self.own.as_ref().map_or(0, |own| own.id)
     }
 
-    /// To whom they may write.
+    /// Who the signed-in user may send direct messages to.
     pub(crate) fn direct(&self) -> &direct::Rights {
         &self.direct
     }
 
-    /// The same after an event that [`new_rights`](Self::new_rights) had, if
-    /// it is not as it was.
+    /// The new direct message permissions if this event changed them. Call it
+    /// after [`new_rights`](Self::new_rights), which applies the event to the
+    /// settings.
     pub(crate) fn new_direct(&mut self, event: &Value) -> Option<direct::Rights> {
         let kind = event.get("type").and_then(Value::as_str);
         if !matches!(kind, Some("realm" | "user_group")) {
@@ -316,28 +324,30 @@ impl Policy {
         is_new.then_some(direct)
     }
 
-    /// What goes for typing notices.
+    /// The settings for typing notifications.
     pub(crate) fn typing(&self) -> typing::Policy {
         self.typing
     }
 
-    /// The same after this event, if it is not as it was.
+    /// Apply an event, and return the settings for typing notifications if it
+    /// changed them.
     pub(crate) fn new_typing(&mut self, event: &Value) -> Option<typing::Policy> {
         self.typing.follow(event).then_some(self.typing)
     }
 
-    /// Everyone a setting takes in, if that is clear.
+    /// Everyone in the value of a permission setting. `None` if that can't be
+    /// decided.
     pub(super) fn members(&self, setting: &Value) -> Option<HashSet<i64>> {
         self.own.as_ref()?.members(setting)
     }
 
-    /// What the signed-in person may do to messages.
+    /// What the signed-in user may do to messages.
     pub(crate) fn rights(&self) -> Rights {
         self.rights
     }
 
-    /// The same after an event that [`follow`](Self::follow) had, if it is
-    /// not as it was.
+    /// The new message permissions if this event changed them. Call it after
+    /// [`follow`](Self::follow), which applies changes of roles and groups.
     pub(crate) fn new_rights(&mut self, event: &Value) -> Option<Rights> {
         match event.get("type").and_then(Value::as_str) {
             Some("realm") => self.settings.follow(event),
@@ -350,23 +360,26 @@ impl Policy {
         is_new.then_some(rights)
     }
 
-    /// The role of the signed-in person.
+    /// The role of the signed-in user.
     pub(super) fn role(&self) -> Role {
         self.own.as_ref().map(|own| own.role).unwrap_or_default()
     }
 
-    /// Whether they are in a group that a setting names, if that is clear.
+    /// Whether the signed-in user is in the value of a permission setting.
+    /// `None` if that can't be decided.
     pub(super) fn is_in(&self, setting: &Value) -> Option<bool> {
         self.own.as_ref()?.is_in(setting)
     }
 
-    /// Whether the signed-in person may not write in the channel `value`.
+    /// Whether the signed-in user may not write in a channel. `value` is the
+    /// channel as JSON.
     pub(crate) fn is_closed(&self, value: &Value) -> bool {
         self.forbids(&Rule::from_value(value))
     }
 
-    /// Whether a rule keeps the signed-in person from writing. When it is not
-    /// clear they may, and the server has the last word.
+    /// Whether a rule stops the signed-in user from writing in a channel. If
+    /// that can't be decided, writing is allowed, and the server rejects the
+    /// message if it must.
     fn forbids(&self, rule: &Rule) -> bool {
         let Some(own) = &self.own else {
             return false;
@@ -382,9 +395,9 @@ impl Policy {
         }
     }
 
-    /// Take in an event that can change where the signed-in person may write:
-    /// about their role, a group or a channel. Returns the channels where it
-    /// did, with whether each is closed now.
+    /// Apply an event that can change where the signed-in user may write: a
+    /// change of their role, a group or a channel. Returns the ids of the
+    /// channels where that changed, with whether each is closed for them.
     pub(crate) fn follow(&mut self, event: &Value) -> Vec<(i64, bool)> {
         let word = |field: &str| event.get(field).and_then(Value::as_str);
         let before: HashMap<i64, bool> = match word("type") {
@@ -440,7 +453,7 @@ impl Policy {
         }
     }
 
-    /// Remember the rules of the `subscriptions` in `body`.
+    /// Store who may write in each of the `subscriptions` in `body`.
     fn learn(&mut self, body: &Value) {
         let channels = body.get("subscriptions").and_then(Value::as_array);
         for channel in channels.into_iter().flatten() {
@@ -450,8 +463,9 @@ impl Policy {
         }
     }
 
-    /// Whether the channel `value` is for news: the organization's own, or
-    /// one that only some people may write in.
+    /// Whether a channel is for announcements: the organization's channel for
+    /// them, or one where only some people may write. `value` is the channel as
+    /// JSON.
     pub(crate) fn is_announcements(&self, value: &Value) -> bool {
         let id = value.get("stream_id").and_then(Value::as_i64);
         (id.is_some() && id == self.news) || self.is_restricted(value)
@@ -469,7 +483,8 @@ impl Policy {
                 .flatten()
                 .filter_map(Value::as_i64)
                 .any(|id| open.contains(&id)),
-            // Before feature level 333: administrators only, or moderators only.
+            // Before feature level 333, 2 means only administrators and 4 only
+            // moderators and administrators.
             _ => matches!(
                 value.get("stream_post_policy").and_then(Value::as_i64),
                 Some(2 | 4)
@@ -560,7 +575,9 @@ mod tests {
         });
         let mut policy = Policy::from_register(&body);
         for (event, changed) in [
-            // Their role, which older servers go by, and the group it comes with.
+            // A role change affects channels with the older
+            // `stream_post_policy`. The change of the role's system group is a
+            // separate event.
             (
                 json!({"type": "realm_user", "op": "update",
                        "person": {"user_id": 2, "role": 300}}),
@@ -581,7 +598,7 @@ mod tests {
                        "user_ids": [2]}),
                 vec![(2, true)],
             ),
-            // By way of another group.
+            // Joining a group that then becomes a subgroup.
             (
                 json!({"type": "user_group", "op": "add_members", "group_id": 13,
                        "user_ids": [2]}),
@@ -596,7 +613,7 @@ mod tests {
                 json!({"type": "user_group", "op": "remove", "group_id": 13}),
                 vec![(2, true)],
             ),
-            // The channels themselves.
+            // Changes to the channels.
             (
                 json!({"type": "stream", "op": "update", "stream_id": 2,
                        "property": "can_send_message_group",
@@ -616,7 +633,7 @@ mod tests {
         ] {
             assert_eq!(policy.follow(&event), changed, "{event}");
         }
-        // A channel that was joined since then counts too.
+        // A channel that was joined after the registration is updated too.
         let _ = policy.follow(&json!({"type": "subscription", "op": "add",
             "subscriptions": [{"stream_id": 4, "can_send_message_group": 12}]}));
         let back = json!({"type": "user_group", "op": "add_members", "group_id": 12,
@@ -651,7 +668,7 @@ mod tests {
             let channel = json!({"can_send_message_group": setting, "stream_post_policy": 1});
             assert_eq!(policy.is_announcements(&channel), restricted, "{channel}");
         }
-        // Older servers.
+        // Older servers send `stream_post_policy`.
         let old = |policy: i64| {
             Policy::default().is_announcements(&json!({"stream_post_policy": policy}))
         };

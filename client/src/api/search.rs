@@ -1,4 +1,4 @@
-//! Finding messages by their words.
+//! Full-text search in messages.
 
 use canard_model::message;
 use canard_model::people::People;
@@ -6,35 +6,36 @@ use serde::Deserialize;
 
 use crate::{error, preview, response, zulip};
 
-/// Messages that were found, newest first.
+/// A page of search results, newest first.
 #[derive(Debug, Clone, Default)]
 pub struct Page {
     pub found: Vec<Found>,
-    /// Whether there are none before these.
+    /// Whether there are no older results.
     pub has_oldest: bool,
 }
 
-/// Which messages are looked through.
+/// Where to search.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Scope {
-    /// Those in the channels of the whole organization.
+    /// All channels of the organization, without direct messages.
     #[default]
     Channels,
-    /// The direct messages between these people.
+    /// The direct conversation between these people.
     Direct(People),
 }
 
-/// A message that has all the words.
+/// A message that contains all the search words.
 #[derive(Debug, Clone)]
 pub struct Found {
     pub message: message::Message,
-    /// What it says, without its formatting.
+    /// Its text without formatting, split where matches start and end.
     pub text: Vec<Part>,
 }
 
 impl Found {
-    /// Take in the new text of the message, with what the server made of it.
-    /// The matches are where the `words` that were searched for are.
+    /// Update the text after the message was edited. `html` is the rendered
+    /// content, if the server sent it. Matches of the search `words` are marked
+    /// again.
     pub fn edit(&mut self, content: &str, html: Option<&str>, words: &str) {
         content.clone_into(&mut self.message.content);
         let parts = html.map_or_else(|| read_plain(content), read);
@@ -43,11 +44,11 @@ impl Found {
     }
 }
 
-/// Some of the text of a message.
+/// A piece of the text of a result.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Part {
     pub text: String,
-    /// Whether this is what was searched for.
+    /// Whether it is a match of the search.
     pub is_match: bool,
 }
 
@@ -63,22 +64,22 @@ struct Content {
 struct Raw {
     #[serde(flatten)]
     message: message::Message,
-    /// HTML with the matches in spans.
+    /// The rendered message, with each match in a `<span class="highlight">`.
     #[serde(default)]
     match_content: Option<String>,
 }
 
-/// Look for `words` in a `scope`: the newest messages that have them, or the
-/// newest before the one with the id `before`.
+/// Search a `scope` for `words`. Returns the newest results, or the newest ones
+/// before the message with the id `before`.
 pub async fn search(
     client: &zulip::Client,
     scope: &Scope,
     words: &str,
     before: Option<i64>,
 ) -> error::Result<Page> {
-    /// How many are asked for at once.
+    /// How many messages are requested for a page.
     const COUNT: &str = "25";
-    /// The first feature level that calls direct messages by this name.
+    /// The first feature level with the `dm` operator.
     const DIRECT: u64 = 177;
 
     let is_new = client.has(DIRECT);
@@ -103,7 +104,7 @@ pub async fn search(
         ("allow_empty_topic_name", "true"),
     ]);
     let content: Content = response::read(request).await?;
-    // The anchor itself comes along.
+    // The page includes the anchor, which was already in the page before.
     let raw = content.messages.into_iter().rev();
     let raw = raw.filter(|raw| before.is_none_or(|before| raw.message.id < before));
     let found = raw.map(
@@ -124,7 +125,7 @@ pub async fn search(
     })
 }
 
-/// A message as it was typed.
+/// The raw content of a message as one part, for when the server sent no HTML.
 fn read_plain(content: &str) -> Vec<Part> {
     vec![Part {
         text: content.to_owned(),
@@ -132,11 +133,12 @@ fn read_plain(content: &str) -> Vec<Part> {
     }]
 }
 
-/// Tell the parts of a text that are one of the `words` from the others.
+/// Split a text into parts that match one of the `words` and parts that don't.
+/// Case is ignored.
 fn mark(text: &str, words: &str) -> Vec<Part> {
     let is_same = |a: char, b: char| a.to_lowercase().eq(b.to_lowercase());
     let mut words: Vec<&str> = words.split_whitespace().collect();
-    // The longest one that fits is meant.
+    // Try longer words first, so that the longest one matches.
     words.sort_by_key(|word| std::cmp::Reverse(word.chars().count()));
     let characters: Vec<char> = text.chars().collect();
     let mut parts: Vec<Part> = Vec::new();
@@ -163,13 +165,14 @@ fn mark(text: &str, words: &str) -> Vec<Part> {
     parts
 }
 
-/// The words of a rendered message on one line, with the matches apart.
+/// The text of a rendered message on one line, with the matches as separate
+/// parts.
 fn read(html: &str) -> Vec<Part> {
-    // What the server shows of links and pictures comes last, and nobody
-    // wrote it.
+    // Previews of links and images are at the end. They are not part of what
+    // the sender wrote.
     let end = html.find("<div class=\"message_").unwrap_or(html.len());
     let mut parts = Vec::new();
-    // The spans that are open, and which of them are matches.
+    // The open `<span>`s, each with whether it marks a match.
     let mut spans: Vec<bool> = Vec::new();
     for (index, piece) in html[..end].split('<').enumerate() {
         let (tag, words) = match index {
@@ -192,7 +195,8 @@ fn read(html: &str) -> Vec<Part> {
             }
             "" if matches!(tag, "/a" | "/strong" | "/em" | "/code" | "/del" | "") => {}
             "a" | "strong" | "em" | "code" | "del" => {}
-            // A new line or paragraph.
+            // Any other tag starts a new line or paragraph, which becomes a
+            // space.
             _ => push(&mut parts, " ", false),
         }
         let is_match = spans.contains(&true);
@@ -205,7 +209,7 @@ fn read(html: &str) -> Vec<Part> {
     parts
 }
 
-/// Add words, with one space for all that are beside each other.
+/// Append text, with each run of whitespace collapsed to one space.
 fn push(parts: &mut Vec<Part>, words: &str, is_match: bool) {
     for character in words.chars() {
         let is_space = character.is_whitespace();

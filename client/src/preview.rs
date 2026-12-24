@@ -1,17 +1,17 @@
-//! What a server shows of the links in a message. It fetched the pages and
-//! their pictures, so that nobody else has to go there.
+//! Link previews in rendered messages. The server fetches the pages and their
+//! images, so the app doesn't contact other sites for these.
 
 use reqwest::Url;
 
 use crate::{address, upload};
 
-/// The host that Zulip Cloud passes the pictures of other sites through.
+/// The host where Zulip Cloud serves its copies of images from other sites.
 const CLOUD: &str = "uploads.zulipusercontent.net";
 
-/// A linked page, picture or video.
+/// The preview of a link to a page, an image or a video.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preview {
-    /// Where the link leads.
+    /// The address of the linked page.
     pub url: String,
     pub title: Option<String>,
     pub description: Option<String>,
@@ -19,13 +19,14 @@ pub struct Preview {
     pub is_video: bool,
 }
 
-/// Where a server has its copy of a picture from another site.
+/// The address of the server's copy of an image from another site.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Picture(Url);
 
 impl Picture {
-    /// The picture at a `link` in a message, if `server` has a copy of it.
-    /// Going to any other address would tell its owner who reads what.
+    /// Parse the address of an image in a message. `None` if it isn't a copy on
+    /// `server` or on Zulip Cloud, because loading it from any other host would
+    /// reveal to that host who reads the message.
     fn parse(server: &str, link: &str) -> Option<Self> {
         let home = address::resolve(server, "/")?;
         let url = address::resolve(server, link)?;
@@ -38,7 +39,7 @@ impl Picture {
         (is_copy && is_plain).then_some(Self(url))
     }
 
-    /// The host that has the copy.
+    /// The host that serves the copy.
     pub fn host(&self) -> &str {
         self.0.host_str().unwrap_or_default()
     }
@@ -48,14 +49,15 @@ impl Picture {
     }
 }
 
-/// The previews in a message as `server` rendered it. Uploaded files are left
-/// out, as they are known without it.
+/// The link previews in a message that `server` rendered as HTML. Uploaded
+/// files are left out, since they are read from the content of the message.
 pub fn parse(server: &str, html: &str) -> Vec<Preview> {
     const PAGE: &str = "message_embed";
     const FILE: &str = "message_inline_image";
 
     let mut previews = Vec::new();
-    // Each preview is a block that goes on to the next one.
+    // The HTML is split at each `<div `. A preview ends where the next one
+    // starts.
     let blocks: Vec<&str> = html.split("<div ").skip(1).collect();
     let mut rest = blocks.as_slice();
     while let Some((block, after)) = rest.split_first() {
@@ -63,7 +65,7 @@ pub fn parse(server: &str, html: &str) -> Vec<Preview> {
         let kinds = attribute(block, "class").unwrap_or_default();
         let is = |kind: &str| kinds.split_whitespace().any(|it| it == kind);
         if is(PAGE) {
-            // Its words are in blocks of their own.
+            // The title and the description are in the `<div>`s that follow.
             let mut preview = Preview {
                 url: String::new(),
                 title: None,
@@ -118,7 +120,7 @@ pub fn parse(server: &str, html: &str) -> Vec<Preview> {
 }
 
 impl Preview {
-    /// Take in the picture of a page and where it leads.
+    /// Read the address of the page and of its image.
     fn read(&mut self, server: &str, block: &str) {
         let Some(tag) = anchor(block) else { return };
         self.url = attribute(tag, "href").unwrap_or_default();
@@ -131,12 +133,12 @@ impl Preview {
     }
 }
 
-/// The first link of a block, from its attributes on.
+/// The first `<a>` tag of a block, starting at its attributes.
 fn anchor(block: &str) -> Option<&str> {
     block.split("<a ").nth(1)
 }
 
-/// What an attribute says in the tag that `rest` begins in.
+/// The value of an attribute. `rest` starts at the attributes of a tag.
 pub(crate) fn attribute(rest: &str, name: &str) -> Option<String> {
     let mut rest = rest.trim_start();
     while !rest.is_empty() && !rest.starts_with(['>', '/']) {
@@ -157,9 +159,9 @@ pub(crate) fn attribute(rest: &str, name: &str) -> Option<String> {
     None
 }
 
-/// The words of a title or a description, up to where its block ends. Many
-/// pages escape them once themselves, and Zulip escapes that again, as in
-/// `Metal&amp;#39;s`, so they are unescaped twice.
+/// The text of a title or a description, up to the closing `</div>`. Many pages
+/// already escape their text, and Zulip escapes it again, as in
+/// `Metal&amp;#39;s`, so it is unescaped twice.
 fn words(block: &str) -> Option<String> {
     let (_, inside) = block.split_once('>')?;
     let inside = inside.split("</div>").next()?;
@@ -173,9 +175,9 @@ fn words(block: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
-/// Put characters in place of their names in HTML.
+/// Replace character references such as `&amp;` with their characters.
 pub(crate) fn unescape(text: &str) -> String {
-    /// The longest name that is one.
+    /// The most bytes between the `&` and the `;` of a reference.
     const LONGEST: usize = 10;
 
     let mut out = String::with_capacity(text.len());
@@ -258,7 +260,7 @@ and more</div></div></div><p>after</p>"#;
         let page = &parse(SERVER, html)[0];
         assert_eq!(page.title.as_deref(), Some("Metal's & more"));
         assert_eq!(page.description.as_deref(), Some("It isn't 1 < 2"));
-        // Addresses are escaped only once, and so is everything else.
+        // Only titles and descriptions are unescaped twice.
         assert_eq!(page.url, "https://a.example/?b=1&amp=2");
         assert_eq!(unescape("&amp;lt;"), "&lt;");
     }

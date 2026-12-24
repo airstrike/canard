@@ -1,4 +1,4 @@
-//! Files that belong to messages.
+//! Uploading and downloading the files in messages.
 
 use serde::Deserialize;
 
@@ -6,11 +6,11 @@ use crate::api::file;
 use crate::error::{self, Error};
 use crate::{preview, response, timeout, upload, zulip};
 
-/// The size of the thumbnails that servers make. For any other, they pick the
-/// closest that they have.
+/// The size and format of thumbnails to request. A server that doesn't have it
+/// responds with the closest one.
 const THUMBNAIL: &str = "840x560.webp";
 
-/// Where a file is.
+/// The address of an uploaded file, from the response.
 ///
 /// Newer Zulip servers populate `url`; older servers populate `uri`.
 /// Exactly one of the two will be set on success.
@@ -41,17 +41,17 @@ pub async fn post(client: &zulip::Client, filename: &str, bytes: Vec<u8>) -> err
         .ok_or(Error::Missing("address"))
 }
 
-/// Download a small version of a picture. Servers before Zulip 9 have none.
+/// Download a thumbnail of an uploaded image. Servers before Zulip 9 have none.
 ///
-/// Like other files, it can be had with the credentials of the account at its
-/// usual address. Zulip's own apps rely on that too.
+/// Like other uploaded files, it is requested from its normal address with the
+/// credentials of the account. Zulip's own apps rely on that too.
 pub async fn thumbnail(client: &zulip::Client, path: &upload::Path) -> error::Result<Vec<u8>> {
     let path = format!("/user_uploads/thumbnail/{}/{THUMBNAIL}", path.as_str());
     file::read(client.get_direct(&path).send().await?).await
 }
 
-/// Download a picture as it was uploaded. The server gives an address for it
-/// that works for a minute and needs no credentials.
+/// Download an uploaded image in its original size. The server responds with a
+/// temporary address that works for a minute and needs no credentials.
 pub async fn original(client: &zulip::Client, path: &upload::Path) -> error::Result<Vec<u8>> {
     let request = client.get_direct(&format!("/api/v1/user_uploads/{}", path.as_str()));
     let location: Location = response::read(request).await?;
@@ -59,8 +59,8 @@ pub async fn original(client: &zulip::Client, path: &upload::Path) -> error::Res
     file::anonymous(client, &url).await
 }
 
-/// Download the server's copy of a picture from another site. Nobody is told
-/// who asks, and no other site is.
+/// Download the server's copy of an image from another site. The request has no
+/// credentials and follows no redirects, so the other site isn't contacted.
 pub async fn external(
     client: &zulip::Client,
     picture: &preview::Picture,

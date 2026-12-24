@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct Folder {
     pub id: i64,
     pub name: String,
-    /// Where it goes among the others. Servers before feature level 414 do
-    /// not send one, and then ids decide.
+    /// The position among the folders. Servers before feature level 414 don't
+    /// send it, so folders with the same order are sorted by id.
     #[serde(default)]
     pub order: i64,
     #[serde(default)]

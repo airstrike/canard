@@ -2,20 +2,20 @@
 
 use crate::address::resolve;
 
-/// The file extensions of pictures that can be drawn.
+/// The file extensions of images that the app can show.
 const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 /// The file extensions of videos.
 const VIDEOS: [&str; 5] = ["mp4", "mov", "webm", "mkv", "m4v"];
 
-/// Where an uploaded file is on its server: what follows `/user_uploads/` in
-/// its address, such as `2/ab/cat.png`.
+/// The path of an uploaded file on its server: the part of the address after
+/// `/user_uploads/`, such as `2/ab/cat.png`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Path(String);
 
 impl Path {
-    /// The file that a `link` in a message leads to, if that was uploaded to
-    /// this `server`.
+    /// Parse a `link` in a message. `None` if it isn't a file that was uploaded
+    /// to this `server`.
     pub fn parse(server: &str, link: &str) -> Option<Self> {
         let home = resolve(server, "/")?;
         let address = resolve(server, link)?;
@@ -26,7 +26,8 @@ impl Path {
             return None;
         }
         let path = address.path().strip_prefix("/user_uploads/")?;
-        // Thumbnails and temporary addresses have a word instead.
+        // An uploaded file has the id of the organization here. Thumbnails and
+        // temporary addresses have a word.
         let (organization, file) = path.split_once('/')?;
         let is_file = organization.bytes().all(|byte| byte.is_ascii_digit())
             && !organization.is_empty()
@@ -44,17 +45,17 @@ impl Path {
         self.0.rsplit('/').next().unwrap_or(&self.0)
     }
 
-    /// Whether the file is a picture, by its name.
+    /// Whether the file is an image, by its extension.
     pub fn is_picture(&self) -> bool {
         self.ends_with(&PICTURES)
     }
 
-    /// Whether the file is a video, by its name.
+    /// Whether the file is a video, by its extension.
     pub fn is_video(&self) -> bool {
         self.ends_with(&VIDEOS)
     }
 
-    /// Whether the file is of the kind that is mostly used for animations.
+    /// Whether the file is a GIF, by its extension.
     pub fn is_gif(&self) -> bool {
         self.ends_with(&["gif"])
     }
@@ -67,7 +68,8 @@ impl Path {
         })
     }
 
-    /// The address on the server, which asks who wants to see the file.
+    /// The address of the file, relative to the server. It needs the
+    /// credentials of an account.
     pub fn link(&self) -> String {
         format!("/user_uploads/{}", self.0)
     }

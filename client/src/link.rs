@@ -1,5 +1,5 @@
-//! Addresses of places on a server, as its own web app has them, and what they
-//! lead to.
+//! Creates and parses links to channels, topics, messages and users, in the
+//! format of Zulip's web app.
 
 use std::fmt::Write;
 
@@ -7,26 +7,26 @@ use canard_model::people::People;
 
 use crate::address;
 
-/// Where a channel is.
+/// The link to a channel.
 pub fn channel(server: &str, id: i64, name: &str) -> String {
     let name = name.replace(' ', "-");
     let server = server.trim_end_matches('/');
     format!("{server}/#narrow/channel/{id}-{}", encode(&name))
 }
 
-/// Where a topic is.
+/// The link to a topic.
 pub fn topic(server: &str, id: i64, channel: &str, topic: &str) -> String {
     let channel = self::channel(server, id, channel);
     format!("{channel}/topic/{}", encode(topic))
 }
 
-/// Where a message of a topic is.
+/// The link to a message in a topic.
 pub fn message(server: &str, id: i64, channel: &str, topic: &str, message: i64) -> String {
     let topic = self::topic(server, id, channel, topic);
     format!("{topic}/near/{message}")
 }
 
-/// Where a message of a direct conversation is.
+/// The link to a message in a direct conversation.
 pub fn direct(server: &str, people: &People, message: i64) -> String {
     let server = server.trim_end_matches('/');
     let ids: Vec<String> = people.ids().iter().map(i64::to_string).collect();
@@ -37,13 +37,13 @@ pub fn direct(server: &str, people: &People, message: i64) -> String {
     )
 }
 
-/// Who a person is.
+/// The link to the profile of a user.
 pub fn person(server: &str, id: i64) -> String {
     let server = server.trim_end_matches('/');
     format!("{server}/#user/{id}")
 }
 
-/// What an address on a server leads to.
+/// What a link to a server points to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Goal {
@@ -51,20 +51,20 @@ pub enum Goal {
     Topic {
         stream_id: i64,
         name: String,
-        /// One of its messages.
+        /// The message in the topic that the link points to, if any.
         message: Option<i64>,
     },
-    /// A direct conversation with these people.
+    /// The direct conversation between these people.
     Direct {
         people: Vec<i64>,
-        /// One of its messages.
+        /// The message in the conversation that the link points to, if any.
         message: Option<i64>,
     },
     Person(i64),
 }
 
 impl Goal {
-    /// The message that it leads to, if it is one.
+    /// The message that the link points to, if any.
     pub fn message(&self) -> Option<i64> {
         match self {
             Self::Topic { message, .. } | Self::Direct { message, .. } => *message,
@@ -72,8 +72,8 @@ impl Goal {
         }
     }
 
-    /// Read a `link` that was written on `server`. `None` if it leads
-    /// elsewhere, or to a page that only the web app has.
+    /// Parse a `link` from a message on `server`. `None` if it points to
+    /// another site, or to a page that only the web app has.
     pub fn parse(server: &str, link: &str) -> Option<Self> {
         let home = address::resolve(server, "/")?;
         let url = address::resolve(server, link)?;
@@ -91,7 +91,7 @@ impl Goal {
         let mut people = None;
         let mut message = None;
         while let (Some(kind), Some(value)) = (parts.next(), parts.next()) {
-            // What comes after an id is only for people to read.
+            // The text after the id is only there for readability.
             let id = value.split('-').next().unwrap_or(value);
             match kind {
                 "channel" | "stream" => channel = Some(id.parse().ok()?),
@@ -101,7 +101,9 @@ impl Goal {
                     people = Some(ids.collect::<Option<_>>()?);
                 }
                 "near" => message = Some(value.parse().ok()?),
-                // A message that says which topic it is by now.
+                // The id of a message that was in the topic when the link was
+                // made. The web app uses it to find the topic if that was
+                // renamed. It is ignored here.
                 "with" => {}
                 _ => return None,
             }
@@ -119,7 +121,8 @@ impl Goal {
     }
 }
 
-/// Undo [`encode`], also where a program put percent signs again.
+/// Reverse [`encode`]. Also accepts normal percent encoding, which some
+/// programs apply to the link.
 fn decode(text: &str) -> Option<String> {
     let mut bytes = text.bytes();
     let mut decoded = Vec::with_capacity(text.len());
@@ -135,8 +138,8 @@ fn decode(text: &str) -> Option<String> {
     String::from_utf8(decoded).ok()
 }
 
-/// Percent encoding with dots for percent signs, since browsers decode those
-/// after the `#`.
+/// Percent encoding with dots in place of percent signs, as Zulip does it,
+/// because browsers decode percent signs after the `#`.
 fn encode(text: &str) -> String {
     let mut encoded = String::with_capacity(text.len());
     for byte in text.bytes() {
