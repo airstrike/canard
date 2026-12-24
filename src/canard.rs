@@ -19,6 +19,7 @@ use crate::app::context::dialog;
 use crate::appearance;
 use crate::auth;
 use crate::cache;
+use crate::edition;
 use crate::embeds;
 use crate::home;
 use crate::menubar;
@@ -1055,7 +1056,11 @@ impl Canard {
         match &self.screen {
             Screen::Auth(auth) => {
                 let auth = auth.view().map(Message::Auth).boxed();
-                window::frame("Canard", None, self.with_update(self.with_trouble(auth)))
+                window::frame(
+                    edition::NAME,
+                    None,
+                    self.with_update(self.with_trouble(auth)),
+                )
             }
             Screen::Main => self.main(),
         }
@@ -1080,7 +1085,7 @@ impl Canard {
         let Some(org) = self.orgs.get(self.here()) else {
             let empty = notice::empty("No organizations", Some("Click + to add one."));
             return window::frame(
-                "Canard",
+                edition::NAME,
                 None,
                 self.with_dialogs(self.with_update(self.with_trouble(window::bare(rail(), empty)))),
             );
@@ -1118,7 +1123,7 @@ impl Canard {
         let (title, icon) = if is_home {
             (home::NAME, None)
         } else if org.info.name.is_empty() {
-            ("Canard", org.icon.as_ref())
+            (edition::NAME, org.icon.as_ref())
         } else {
             (org.info.name.as_str(), org.icon.as_ref())
         };

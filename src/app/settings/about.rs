@@ -7,6 +7,7 @@ use ui::component::{about, text};
 use ui::runtime::Task;
 
 use super::{Row, row};
+use crate::edition;
 use crate::menubar::PROJECT;
 
 /// Where to find who wrote the app.
@@ -81,8 +82,8 @@ pub(super) fn rows(state: &State) -> Vec<Row<'_, Message>> {
     ];
     let page = about::page(
         about::logo(state.quack.map(|_| "Quack!"), Message::Press),
-        "Canard",
-        concat!("Version ", env!("CARGO_PKG_VERSION")),
+        edition::NAME,
+        format!("Version {}", edition::version()),
         groups,
     );
     vec![row(

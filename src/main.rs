@@ -7,6 +7,7 @@ mod auth;
 mod cache;
 mod canard;
 mod directory;
+mod edition;
 mod embeds;
 #[cfg(test)]
 mod fixture;
@@ -38,7 +39,7 @@ fn main() -> runtime::Result {
 
     runtime::application(Canard::new, Canard::update, Canard::view)
         .subscription(Canard::subscription)
-        .title("Canard")
+        .title(edition::NAME)
         .theme(Canard::theme)
         .fonts(font::FILES)
         .font(font::BODY)

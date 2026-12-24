@@ -5,9 +5,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{directory, storage};
+use crate::{directory, edition, storage};
 
-/// The choices, as they are on disk. All of it is on at first.
+/// The choices, as they are on disk. All of it is on at first, except that
+/// "Canard Dev" shows no notifications.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -33,7 +34,8 @@ pub enum Change {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            is_on: true,
+            // Next to Canard, "Canard Dev" would show every notification twice.
+            is_on: !edition::IS_DEV,
             has_sound: true,
             shows_text: true,
             has_badge: true,
@@ -42,7 +44,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// What was saved. Without a file, or with a damaged one, all is on.
+    /// What was saved. Without a file, or with a damaged one, it is the default.
     pub fn load() -> Self {
         let Ok(text) = std::fs::read_to_string(path()) else {
             return Self::default();

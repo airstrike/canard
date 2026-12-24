@@ -1,11 +1,15 @@
 //! Where files are kept: in a `canard` folder where the platform has such
-//! files, such as `~/Library/Application Support/canard/...` on macOS.
+//! files, such as `~/Library/Application Support/canard/...` on macOS. "Canard
+//! Dev" uses `canard-dev` instead.
 //!
 //! Falls back to relative `./data` / `./config` / `./cache` when
 //! `BaseDirs::new()` returns `None`.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+
+#[cfg(not(test))]
+use crate::edition;
 
 #[cfg(not(test))]
 static BASE: LazyLock<Option<directories::BaseDirs>> = LazyLock::new(directories::BaseDirs::new);
@@ -21,7 +25,8 @@ fn under(_: impl FnOnce(&directories::BaseDirs) -> &Path, fallback: &'static str
 #[cfg(not(test))]
 fn under(pick: impl FnOnce(&directories::BaseDirs) -> &Path, fallback: &'static str) -> PathBuf {
     match BASE.as_ref() {
-        Some(b) => pick(b).join("canard"),
+        Some(b) => pick(b).join(edition::FOLDER),
+        None if edition::IS_DEV => Path::new(edition::FOLDER).join(fallback),
         None => PathBuf::from(fallback),
     }
 }

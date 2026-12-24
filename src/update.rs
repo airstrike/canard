@@ -18,6 +18,7 @@ use self::installation::{Error, Installation, Obstacle, Package, Release};
 use self::releases::Releases;
 use self::setting::Settings;
 use self::website::Website;
+use crate::edition;
 
 /// How long after one look for a new version the next one comes.
 const PAUSE: Duration = Duration::from_secs(4 * 60 * 60);
@@ -157,8 +158,12 @@ impl State {
         (state, task)
     }
 
-    /// Velopack only updates the app on macOS.
+    /// Velopack only updates the app on macOS. "Canard Dev" is updated with the
+    /// script that installs it.
     fn find() -> Result<Result<Source, Obstacle>, Error> {
+        if edition::IS_DEV {
+            return Ok(Err(Obstacle::Unmanaged));
+        }
         Ok(if cfg!(target_os = "macos") {
             Installation::find(Releases::new()?).map(Source::Installation)
         } else {

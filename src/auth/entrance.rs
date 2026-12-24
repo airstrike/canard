@@ -9,7 +9,7 @@ use canard_client::api::server::{Password, Server};
 use canard_client::{Client, Error, Secret, api, otp};
 
 use super::browse;
-use crate::{picture, session};
+use crate::{edition, picture, session};
 
 /// The name of the field for the email or the name of the person.
 const LOGIN: &str = "login";
@@ -69,11 +69,13 @@ pub enum Message {
     Back,
 }
 
-/// Whether this is a packaged app, which says on macOS that it opens
-/// `zulip://` addresses. Nothing says so elsewhere.
-fn is_packaged() -> bool {
+/// Whether macOS opens `zulip://` addresses with this app. It does for the
+/// packaged Canard, but not for "Canard Dev", so that they open in the released
+/// app. On Linux and Windows no app is registered for them.
+fn takes_links() -> bool {
     let program = std::env::current_exe();
     cfg!(target_os = "macos")
+        && !edition::IS_DEV
         && program.is_ok_and(|it| {
             it.parent()
                 .is_some_and(|folder| folder.ends_with("Contents/MacOS"))
@@ -101,7 +103,7 @@ impl State {
             error: None,
             page: Page::Ways,
             request: None,
-            takes_links: is_packaged(),
+            takes_links: takes_links(),
         };
         (state, picture)
     }
