@@ -1998,7 +1998,7 @@ dependencies = [
 [[package]]
 name = "iced"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "iced_core",
  "iced_debug",
@@ -2015,7 +2015,7 @@ dependencies = [
 [[package]]
 name = "iced_core"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "bitflags",
  "bytes",
@@ -2034,7 +2034,7 @@ dependencies = [
 [[package]]
 name = "iced_debug"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "iced_core",
  "iced_futures",
@@ -2044,7 +2044,7 @@ dependencies = [
 [[package]]
 name = "iced_futures"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "futures",
  "iced_core",
@@ -2058,7 +2058,7 @@ dependencies = [
 [[package]]
 name = "iced_graphics"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "bitflags",
  "bytemuck",
@@ -2079,7 +2079,7 @@ dependencies = [
 [[package]]
 name = "iced_highlighter"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "iced_core",
  "two-face",
@@ -2100,7 +2100,7 @@ dependencies = [
 [[package]]
 name = "iced_program"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "iced_graphics",
  "iced_runtime",
@@ -2109,7 +2109,7 @@ dependencies = [
 [[package]]
 name = "iced_renderer"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "iced_graphics",
  "iced_vello_cpu",
@@ -2121,7 +2121,7 @@ dependencies = [
 [[package]]
 name = "iced_runtime"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "bytes",
  "iced_core",
@@ -2134,7 +2134,7 @@ dependencies = [
 [[package]]
 name = "iced_selector"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "iced_core",
 ]
@@ -2142,7 +2142,7 @@ dependencies = [
 [[package]]
 name = "iced_test"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "iced_futures",
  "iced_program",
@@ -2158,7 +2158,7 @@ dependencies = [
 [[package]]
 name = "iced_vello_cpu"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "bytemuck",
  "iced_debug",
@@ -2173,7 +2173,7 @@ dependencies = [
 [[package]]
 name = "iced_wgpu"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "bitflags",
  "bytemuck",
@@ -2194,7 +2194,7 @@ dependencies = [
 [[package]]
 name = "iced_widget"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "iced_highlighter",
  "iced_renderer",
@@ -2211,7 +2211,7 @@ dependencies = [
 [[package]]
 name = "iced_winit"
 version = "0.15.0-dev"
-source = "git+https://github.com/airstrike/iced.git?branch=dev#f6aa7a3feab964a6214880a5f8b94ca73e821568"
+source = "git+https://github.com/airstrike/iced.git?branch=dev#882bab861f7bedd695edc03bff8f0fecf6962500"
 dependencies = [
  "arboard",
  "iced_debug",
@@ -2233,7 +2233,7 @@ dependencies = [
 [[package]]
 name = "icedcn"
 version = "0.1.0"
-source = "git+https://github.com/airstrike/icedcn?branch=master#e0871ee06b3da181e56f33f173a7733305a05375"
+source = "git+https://github.com/airstrike/icedcn?branch=master#2263d868471c5c9973d0f39ada58ab1c326bb927"
 dependencies = [
  "iced_core",
  "iced_widget",
@@ -2244,7 +2244,7 @@ dependencies = [
 [[package]]
 name = "icedcn_core"
 version = "0.1.0"
-source = "git+https://github.com/airstrike/icedcn?branch=master#e0871ee06b3da181e56f33f173a7733305a05375"
+source = "git+https://github.com/airstrike/icedcn?branch=master#2263d868471c5c9973d0f39ada58ab1c326bb927"
 dependencies = [
  "iced_core",
  "iced_widget",
@@ -2253,7 +2253,7 @@ dependencies = [
 [[package]]
 name = "icedcn_widget"
 version = "0.1.0"
-source = "git+https://github.com/airstrike/icedcn?branch=master#e0871ee06b3da181e56f33f173a7733305a05375"
+source = "git+https://github.com/airstrike/icedcn?branch=master#2263d868471c5c9973d0f39ada58ab1c326bb927"
 dependencies = [
  "chrono",
  "iced_core",
@@ -3538,7 +3538,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -6156,7 +6156,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]

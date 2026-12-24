@@ -311,6 +311,7 @@ pub fn nothing<'a, Message: 'a>() -> Element<'a, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::component::modal;
     use crate::testing;
 
     fn open<'a>(width: f32) -> testing::View<'a, String> {
@@ -373,5 +374,26 @@ mod tests {
         crate::testing::click(&mut ui, 900.0, row.y);
         let messages: Vec<_> = ui.into_messages().collect();
         assert_eq!(messages, ["bell true"]);
+    }
+
+    #[test]
+    fn a_section_is_drawn_again_when_the_pointer_enters_it() {
+        let dialog = || {
+            let content = || {
+                let person = Person {
+                    id: 1,
+                    name: "Ada Novak",
+                    picture: None,
+                };
+                let looks = section(icon::info, "Looks", false, "looks".to_owned());
+                window(person, "", |query| query, vec![looks], "Account", Vec::new)
+            };
+            modal::floating(modal::Size::Large, true, "close".to_owned(), content)
+        };
+        let size = (1200.0, 800.0);
+        let row = testing::plain(dialog(), size).find("Looks").unwrap();
+        let (x, y) = (row.bounds().center_x(), row.bounds().center_y());
+        assert!(testing::redraws(dialog(), size, (x, 5.0), (x, y)));
+        assert!(!testing::redraws(dialog(), size, (x, y), (x + 1.0, y)));
     }
 }

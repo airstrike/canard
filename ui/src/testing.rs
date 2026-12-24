@@ -680,6 +680,22 @@ pub fn interaction<'a, Message: 'a>(
     }
 }
 
+/// Whether a view is drawn again when the pointer moves between two points.
+pub fn redraws<'a, Message: 'a>(
+    element: Element<'a, Message>,
+    size: (f32, f32),
+    from: (f32, f32),
+    to: (f32, f32),
+) -> bool {
+    let mut stage = Stage::new(element, size, Some(from), WAIT);
+    let position = Point::from(to);
+    stage.cursor = mouse::Cursor::Available(position);
+    match stage.update(&[Event::Mouse(mouse::Event::CursorMoved { position })]) {
+        State::Updated { redraw_request, .. } => redraw_request != window::RedrawRequest::Wait,
+        State::Outdated => true,
+    }
+}
+
 /// A view after some time has passed, with its renderer.
 struct Stage<'a, Message> {
     interface: UserInterface<'a, Message, Theme, Renderer>,
@@ -729,19 +745,21 @@ impl<'a, Message: 'a> Stage<'a, Message> {
 
     /// The state of the widgets after these events.
     fn after(mut self, events: &[Event]) -> Cache {
-        self.update(events);
+        let _ = self.update(events);
         self.interface.into_cache()
     }
 
-    fn update(&mut self, events: &[Event]) {
-        let _ = self.interface.update(
-            &core::window::Headless,
-            &core::shell::Waker::noop(),
-            events,
-            self.cursor,
-            &mut self.renderer,
-            &mut core::shell::Bus::new(),
-        );
+    fn update(&mut self, events: &[Event]) -> State {
+        self.interface
+            .update(
+                &core::window::Headless,
+                &core::shell::Waker::noop(),
+                events,
+                self.cursor,
+                &mut self.renderer,
+                &mut core::shell::Bus::new(),
+            )
+            .0
     }
 
     fn with_cache(
