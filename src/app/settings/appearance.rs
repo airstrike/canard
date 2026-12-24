@@ -111,7 +111,7 @@ pub(super) fn rows<'a>(
     if family == Family::Canard || !query.is_empty() {
         rows.extend(Mode::ALL.map(|mode| {
             let custom = state.custom.get(mode);
-            let words = "accent gradient text status green yellow red reset hex";
+            let words = "second accent text status green yellow red reset hex";
             row(
                 format!("your own theme custom colors {} {words}", custom.name()),
                 own(state, opened, custom),
@@ -154,7 +154,7 @@ fn themes<'a>(state: &appearance::State, family: Family) -> [Row<'a, appearance:
         });
         let tiles = swatches(tiles.collect());
         row(
-            format!("{} {}", group.name(), words(state, family, &group.schemes)),
+            format!("{} {}", group.name(), words(family, &group.schemes)),
             match here {
                 Some(pick) => {
                     let customize = customize(state.custom.get(group.mode), pick);
@@ -189,13 +189,9 @@ fn customize<'a>(custom: Custom, pick: &Pick) -> Element<'a, appearance::Message
 }
 
 /// The text that a search matches for these themes.
-fn words(state: &appearance::State, family: Family, schemes: &[Scheme]) -> String {
-    let kind = state.has_gradient.then_some("gradient");
+fn words(family: Family, schemes: &[Scheme]) -> String {
     let names = schemes.iter().map(|scheme| scheme.name);
-    let words: Vec<&str> = std::iter::once(family.name())
-        .chain(kind)
-        .chain(names)
-        .collect();
+    let words: Vec<&str> = std::iter::once(family.name()).chain(names).collect();
     words.join(" ")
 }
 
@@ -399,6 +395,8 @@ mod tests {
             ("your own theme", 2),
             ("custom dark", 1),
             ("custom light", 1),
+            // Only the switch, not every theme that has a gradient.
+            ("gradient", 1),
         ] {
             let (sample, opened) = (Sample::default(), Opened::default());
             let rows = rows(&state, &opened, &sample, words).into_iter();

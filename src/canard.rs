@@ -2284,7 +2284,8 @@ mod tests {
         assert!(shows(&canard, "Dark Themes"));
         let search = |text: &str| settings(settings::Message::Search(text.into()));
         let _ = canard.update(search("gradient"));
-        assert!(shows(&canard, "Dark Themes"));
+        assert!(shows(&canard, "Apply Gradient"));
+        assert!(!shows(&canard, "Dark Themes"));
         assert!(!shows(&canard, "Same as Device"));
         assert!(!shows(&canard, "Account"));
         // The search opens the only section with a match.
@@ -2305,6 +2306,25 @@ mod tests {
         assert!(!shows(&canard, "Show Website Previews"));
         let _ = canard.update(search("zebra"));
         assert!(shows(&canard, "No results found."));
+    }
+
+    #[test]
+    fn a_search_opens_the_section_with_that_name() {
+        let mut canard = canard(vec![fixture::org()]);
+        let _ = canard.update(settings(settings::Message::Open));
+        press(&mut canard, "Notifications");
+        let search = |text: &str| settings(settings::Message::Search(text.into()));
+        let _ = canard.update(search("preview"));
+        assert!(shows(&canard, "Show Website Previews"));
+        assert!(!shows(&canard, "Show Message Text"));
+        // The other match opens when the user picks it.
+        press(&mut canard, "Notifications");
+        assert!(shows(&canard, "Show Message Text"));
+        // Without a search, the section that the user picked is open again.
+        let _ = canard.update(search("link"));
+        assert!(shows(&canard, "Show Website Previews"));
+        let _ = canard.update(search(""));
+        assert!(shows(&canard, "Show Message Text"));
     }
 
     #[test]

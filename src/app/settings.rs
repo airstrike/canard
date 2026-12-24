@@ -102,6 +102,11 @@ impl Section {
         }
     }
 
+    /// Whether the name of the section contains this lowercase text.
+    fn is_named(self, query: &str) -> bool {
+        self.name().to_lowercase().contains(query)
+    }
+
     /// The name of the section in saved files.
     pub fn id(self) -> &'static str {
         match self {
@@ -127,6 +132,8 @@ pub struct State {
     /// The section that was opened last.
     pub section: Option<Section>,
     query: String,
+    /// Whether the user opened a section after the last change of the search.
+    has_picked: bool,
     account: account::State,
     about: about::State,
     previews: previews::State,
@@ -161,10 +168,12 @@ impl State {
         self.is_open = false;
     }
 
-    /// The section that is open while these `sections` are shown.
+    /// The section that is open while these `sections` are shown. A search opens
+    /// the first one, unless the user picks another.
     fn open_among(&self, sections: &[Section]) -> Option<Section> {
         let last = self.section.unwrap_or_default();
-        let is_shown = sections.contains(&last);
+        let is_searching = !self.query.trim().is_empty();
+        let is_shown = sections.contains(&last) && (self.has_picked || !is_searching);
         let first = sections.first().copied();
         if is_shown { Some(last) } else { first }
     }
@@ -187,6 +196,7 @@ impl State {
             Message::Close => self.close(),
             Message::Select(section) => {
                 self.section = Some(section);
+                self.has_picked = true;
                 // The keyboard can leave the section while a color picker is
                 // open.
                 if self.appearance.picking.take().is_some() {
@@ -194,7 +204,10 @@ impl State {
                     return Action::instruction(Instruction::Appearance(released));
                 }
             }
-            Message::Search(query) => self.query = query,
+            Message::Search(query) => {
+                self.query = query;
+                self.has_picked = false;
+            }
             Message::Account(message) => match self.account.update(message) {
                 Some(account::Instruction::OpenInBrowser) => {
                     return Action::instruction(Instruction::OpenInBrowser);
@@ -359,18 +372,22 @@ fn found<'a>(
         Section::Appearance => appearance::rows(theme, &state.appearance, &state.sample, &query),
     };
     // If the search matches the name of a section, all of its rows are shown.
-    let is_named = section.name().to_lowercase().contains(&query);
+    let is_named = section.is_named(&query);
     rows.into_iter()
         .filter(|row| is_named || row.words.contains(&query))
         .collect()
 }
 
-/// The sections in which the search `found` something.
-fn shown<'a>(found: impl Fn(Section) -> Vec<Row<'a, Message>>) -> Vec<Section> {
+/// The sections in which the search `found` something. Those whose name matches
+/// the search come first.
+fn shown<'a>(state: &State, found: impl Fn(Section) -> Vec<Row<'a, Message>>) -> Vec<Section> {
+    let query = state.query.trim().to_lowercase();
     let sections = Section::ALL.into_iter();
-    sections
+    let mut sections: Vec<_> = sections
         .filter(|section| !found(*section).is_empty())
-        .collect()
+        .collect();
+    sections.sort_by_key(|section| !section.is_named(&query));
+    sections
 }
 
 /// The message that opens the previous or next section of those that are shown.
@@ -384,7 +401,9 @@ pub fn next(
     step: Step,
 ) -> Option<Message> {
     let user = org.self_user.as_ref().filter(|_| state.is_open)?;
-    let sections = shown(|it| found(state, org, user, theme, notification, update, it));
+    let sections = shown(state, |it| {
+        found(state, org, user, theme, notification, update, it)
+    });
     let open = state.open_among(&sections);
     let at = sections.iter().position(|it| Some(*it) == open);
     let next = shortcut::next(&vec![true; sections.len()], at, step)?;
@@ -400,7 +419,7 @@ fn window<'a>(
     update: &'a update::State,
 ) -> Element<'a, Message> {
     let found = move |section| found(state, org, user, theme, notification, update, section);
-    let sections = shown(found);
+    let sections = shown(state, found);
     let open = state.open_among(&sections);
     let list = sections
         .into_iter()
