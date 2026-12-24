@@ -58,7 +58,7 @@ const WORKSHOP: i64 = 1;
 const ON_THE_WATER: i64 = 2;
 const FRONT_DESK: i64 = 3;
 
-/// The folders, whose order is not that of their ids.
+/// The folders. Their order differs from the order of their ids.
 pub fn folders() -> Vec<Folder> {
     [
         (WORKSHOP, "Workshop", 1),

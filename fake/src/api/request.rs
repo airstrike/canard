@@ -1,4 +1,4 @@
-//! What several requests say in the same way.
+//! Parameters that several requests have in common.
 
 use serde_json::Value;
 
@@ -6,7 +6,7 @@ use crate::Error;
 use crate::fields::Fields;
 use crate::organization::{Organization, Place, View, topic};
 
-/// Read where a message or typing notice is going.
+/// Read the destination of a message or a typing notification.
 pub fn place(fields: &Fields, organization: &Organization, sender: i64) -> Result<Place, Error> {
     let kind = fields.required("type")?;
     let to = match (kind.as_str(), fields.json("stream_id")) {
@@ -15,7 +15,7 @@ pub fn place(fields: &Fields, organization: &Organization, sender: i64) -> Resul
     };
     match kind.as_str() {
         "stream" | "channel" => {
-            // The channel can come as a list of one.
+            // The channel can also be a list with one id.
             let to = to.get(0).unwrap_or(&to);
             let topic = fields
                 .text("topic")
@@ -52,7 +52,7 @@ pub fn place(fields: &Fields, organization: &Organization, sender: i64) -> Resul
     }
 }
 
-/// How a request wants its messages.
+/// The format in which a request wants its messages.
 pub fn view(fields: &Fields, person: i64) -> View {
     View {
         person,

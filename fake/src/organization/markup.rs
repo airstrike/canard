@@ -43,7 +43,7 @@ pub fn html(content: &str, organization: &Organization) -> String {
     out.trim_end().to_string()
 }
 
-/// Mark the bare addresses in a line as links, as Zulip does.
+/// Turn the plain addresses in a line into links, as Zulip does.
 fn linked(line: &str) -> String {
     let words = line.split(' ').map(|word| {
         if word.starts_with("https://") {
@@ -80,7 +80,7 @@ fn flush(plain: &mut String, out: &mut String, organization: &Organization) {
                 Event::InlineHtml(emoji(&escape(&text)).into())
             }
             Event::SoftBreak => Event::HardBreak,
-            // Zulip shows HTML as the text it is.
+            // Zulip shows HTML as plain text.
             Event::Html(text) | Event::InlineHtml(text) => Event::Text(text),
             event => event,
         }
@@ -93,8 +93,8 @@ fn flush(plain: &mut String, out: &mut String, organization: &Organization) {
     plain.clear();
 }
 
-/// What Zulip appends for a link it can show: an uploaded image, or the
-/// summary of a page.
+/// The preview that Zulip appends for some links: an uploaded image, or the
+/// title and description of a page.
 fn preview(url: &str) -> String {
     if url.starts_with("/user_uploads/") && url.ends_with(".png") {
         return format!(
@@ -132,12 +132,12 @@ fn preview(url: &str) -> String {
     )
 }
 
-/// Where the server has its copy of a picture from another site.
+/// The address of the server's copy of a picture from another website.
 fn external(name: &str) -> String {
     format!("/external_content/f00d/{name}")
 }
 
-/// Replace `:name:` with a span for each emoji there is.
+/// Replace `:name:` with a span if there is an emoji of that name.
 fn emoji(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -210,7 +210,7 @@ fn names(html: &str, organization: &Organization) -> String {
     out
 }
 
-/// Whether a mention tells the person that it names.
+/// Whether a mention notifies the person.
 #[derive(Clone, Copy)]
 enum Volume {
     Loud,
@@ -261,7 +261,7 @@ fn channel(name: &str, organization: &Organization) -> Option<String> {
     })
 }
 
-/// Make text safe inside HTML.
+/// Escape text for HTML.
 pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

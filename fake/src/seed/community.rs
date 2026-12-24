@@ -1,4 +1,4 @@
-//! The communities as a whole.
+//! The invented communities, each as a complete organization.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
@@ -20,7 +20,7 @@ pub enum Community {
 }
 
 impl Community {
-    /// Build it afresh, with history that ends about now.
+    /// Create the organization, with a message history that ends about now.
     pub(crate) fn organization(self, url: &str) -> Organization {
         let (name, description, people, channels, folders, talks, muted_topics) = match self {
             Self::Tidepool => (
@@ -68,8 +68,9 @@ impl Community {
     }
 }
 
-/// The files seeded messages link to. They are drawn once: each test starts a
-/// server, and drawing them took most of its time.
+/// The files that seeded messages link to. They are only drawn once, because
+/// each test starts a server, and drawing takes longer than the rest of most
+/// tests.
 fn files() -> HashMap<String, Vec<u8>> {
     static FILES: LazyLock<HashMap<String, Vec<u8>>> = LazyLock::new(draw_files);
     FILES.clone()
@@ -87,7 +88,8 @@ fn draw_files() -> HashMap<String, Vec<u8>> {
         ("ladder.png", 7, 300, 2400),
         ("dot.png", 4, 12, 12),
         ("clock.png", 7, 1200, 630),
-        // Decoders go by what is in a file.
+        // A PNG despite its name. Image decoders detect the format from the
+        // content.
         ("sweep.gif", 3, 640, 480),
         ("launch.png", 1, 1280, 720),
     ] {

@@ -17,7 +17,7 @@ use crate::organization::{Queue, View, channel, now};
 use crate::reply::Reply;
 use crate::server::Shared;
 
-/// Open a queue and describe the organization as it is now.
+/// Register an event queue, and return the current state of the organization.
 pub async fn register(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -212,7 +212,7 @@ pub async fn register(
             state["max_message_id"] =
                 json!(organization.messages.keys().next_back().unwrap_or(&-1));
         }
-        // The real one also leaves it out without both of these.
+        // The real server also leaves it out if one of these is missing.
         if wants("message") && wants("update_message_flags") {
             state["unread_msgs"] = organization.unread(view);
         }
@@ -242,7 +242,7 @@ pub async fn register(
     })
 }
 
-/// Every slim presence record there is, by id.
+/// The slim presence records of all people who have one, by id.
 pub fn presences(people: &[Person]) -> Value {
     people
         .iter()
@@ -251,7 +251,7 @@ pub fn presences(people: &[Person]) -> Value {
         .collect()
 }
 
-/// Wait for events after the last one the client saw.
+/// Wait for events after the last one that the client has received.
 pub async fn poll(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -268,8 +268,8 @@ pub async fn poll(
         if conditions.borrow_and_update().offline {
             return Ok(trouble::broken());
         }
-        // Reading a queue is no news to the other clients, so this goes
-        // around the wake-up that comes with a change.
+        // Reading a queue changes nothing for other clients. So this uses
+        // `poll`, which doesn't wake them as `change` does.
         let waiting = shared.poll(|organization| {
             let queue = organization
                 .queues
@@ -296,7 +296,7 @@ pub async fn poll(
     }
 }
 
-/// Close a queue.
+/// Delete a queue.
 pub async fn forget(
     State(shared): State<Shared>,
     Caller(me): Caller,

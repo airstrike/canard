@@ -1,18 +1,19 @@
-//! Writing, changing and deleting messages.
+//! Sending, editing and deleting messages.
 
 use super::*;
 
-/// The most characters a message can have.
+/// The maximum length of a message, in characters.
 const MAX_MESSAGE_LENGTH: usize = 10_000;
 
-/// Something that may be said where it is going.
+/// The place and the text of a message that passed
+/// [`check`](Organization::check).
 struct Checked {
     place: Place,
     content: String,
 }
 
 impl Organization {
-    /// What someone wants to say, if it may be said there.
+    /// Return an error if `sender` may not send this message there.
     fn check(&self, sender: i64, place: Place, content: &str) -> Result<Checked, Error> {
         if content.trim().is_empty() {
             return Err(Error::bad("Message must not be empty"));
@@ -55,7 +56,7 @@ impl Organization {
         }
     }
 
-    /// Add a message and tell everyone it reaches.
+    /// Add a message, and tell everyone who receives it.
     pub fn send(
         &mut self,
         sender: i64,
@@ -102,8 +103,8 @@ impl Organization {
         Ok(id)
     }
 
-    /// Change a message's words, its topic, or both. A new topic applies to
-    /// the messages within its reach.
+    /// Edit the text of a message, its topic or channel, or both. A new topic
+    /// applies to all messages within the `reach` of the edit.
     pub fn edit(&mut self, person: i64, id: i64, edit: Edit<'_>) -> Result<(), Error> {
         let Edit {
             content,
@@ -208,7 +209,7 @@ impl Organization {
         Ok(())
     }
 
-    /// Remove a message. Only its sender and administrators can.
+    /// Delete a message. Only its sender and administrators may do that.
     pub fn delete(&mut self, person: i64, id: i64) -> Result<(), Error> {
         let message = self.message(id, person)?.clone();
         let runs = self

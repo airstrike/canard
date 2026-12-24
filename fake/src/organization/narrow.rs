@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::{Organization, Place, message};
 use crate::Error;
 
-/// Conditions a message must meet, all of them.
+/// The filters of a request. A message must match all of them.
 #[derive(Debug, Clone, Default)]
 pub struct Narrow(Vec<Term>);
 
@@ -47,8 +47,8 @@ impl Narrow {
         terms.map(Self)
     }
 
-    /// Read it as a server where every topic has a name, so that an empty one
-    /// in `value` finds nothing.
+    /// Filter as an older server does, on which every topic has a name: if
+    /// `value` asks for the empty name, nothing matches.
     pub fn naming_topics(mut self, value: Option<&Value>) -> Self {
         let asks_unnamed = |term: &Value| {
             term["operator"] == "topic" && term["operand"].as_str().is_some_and(str::is_empty)
@@ -63,7 +63,7 @@ impl Narrow {
         self
     }
 
-    /// Whether a message meets every condition for this viewer.
+    /// Whether a message matches all filters for this viewer.
     pub fn admits(
         &self,
         message: &message::Message,
@@ -75,7 +75,7 @@ impl Narrow {
             .all(|term| term.test.admits(message, organization, viewer) != term.negated)
     }
 
-    /// The words searched for.
+    /// The search terms.
     pub fn words(&self) -> Vec<&str> {
         self.0
             .iter()

@@ -1,16 +1,16 @@
-//! Describing messages and conversations to a client.
+//! The JSON of messages and conversations for a client.
 
 use serde_json::{Value, json};
 
 use super::{Organization, Person, Place, Queue, Reaction, markup, message, topic};
 
-/// How a client wants its messages.
+/// The format in which a client wants its messages.
 #[derive(Debug, Clone, Copy)]
 pub struct View {
     pub person: i64,
-    /// Send HTML in place of Markdown.
+    /// Send HTML instead of Markdown.
     pub markdown: bool,
-    /// Leave the unnamed topic empty.
+    /// Send an empty name for the topic without a name, not "general chat".
     pub empty_topics: bool,
 }
 
@@ -133,8 +133,8 @@ impl Organization {
     }
 }
 
-/// The `edit_history` of the API, the latest change first. What the words were
-/// before is not kept.
+/// The `edit_history` of the API, latest change first. It doesn't have the
+/// earlier texts, since the server doesn't store them.
 fn history(message: &message::Message, view: View) -> Vec<Value> {
     let moves = message.moves.iter().map(|it| {
         let mut change = json!({"timestamp": it.timestamp});

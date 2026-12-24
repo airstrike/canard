@@ -1,31 +1,31 @@
-//! A place to talk.
+//! Channels, their folders, and the user groups.
 
 use serde_json::{Value, json};
 
-/// A channel everyone is subscribed to, unless it is private.
+/// A channel. Everyone is subscribed to it, unless it is private.
 #[derive(Debug, Clone)]
 pub struct Channel {
     pub id: i64,
     pub name: &'static str,
     pub description: &'static str,
     pub color: &'static str,
-    /// Who can see it. `None` is everyone.
+    /// The people who can see it. `None` means everyone.
     pub members: Option<Vec<i64>>,
-    /// Who left it. They can not see it any more either.
+    /// The people who unsubscribed. They can't see it any more either.
     pub left: Vec<i64>,
     pub muted: bool,
     pub pinned: bool,
-    /// Whether every message in it is worth a notification, for everyone, if
-    /// anyone chose that.
+    /// The setting to notify of every message, for everyone. `None` if nobody
+    /// has changed it.
     pub notifies_all: Option<bool>,
-    /// The same for messages that mention everyone at once.
+    /// The same setting for messages that mention everyone, such as `@all`.
     pub notifies_mentions_of_all: Option<bool>,
     pub topics: Topics,
     /// The folder it is in.
     pub folder: Option<i64>,
-    /// Nothing can be written in it any more.
+    /// Whether it is archived, so nobody can send messages to it.
     pub archived: bool,
-    /// Only administrators can write in it.
+    /// Whether only administrators can send messages to it.
     pub restricted: bool,
 }
 
@@ -53,12 +53,13 @@ impl Folder {
     }
 }
 
-/// The groups that may write in a channel, as `realm_user_groups` lists them.
+/// The user groups that can be allowed to send messages to a channel, as
+/// `realm_user_groups` lists them.
 pub const EVERYONE: (i64, &str) = (71, "role:everyone");
 pub const ADMINISTRATORS: (i64, &str) = (72, "role:administrators");
 pub const NOBODY: (i64, &str) = (73, "role:nobody");
 
-/// The groups that people made, with those who are in them.
+/// The custom user groups, with the ids of their members.
 pub const CREWS: [(i64, &str, &[i64]); 5] = [
     (81, "boat crew", &[8, 9, 10, 15]),
     (82, "firmware", &[8, 10, 13]),
@@ -67,14 +68,14 @@ pub const CREWS: [(i64, &str, &[i64]); 5] = [
     (85, "lunch club", &[10, 12, 13, 20]),
 ];
 
-/// Which topics a channel takes.
+/// The setting for topics without a name in a channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Topics {
-    /// Whatever the organization allows.
+    /// The default of the organization.
     Inherit,
-    /// A name is required, which makes the channel a forum.
+    /// Every topic must have a name, so Canard shows the channel as a forum.
     Named,
-    /// Everything goes in the one unnamed topic.
+    /// All messages are in the one topic without a name.
     Unnamed,
 }
 

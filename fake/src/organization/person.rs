@@ -1,4 +1,4 @@
-//! Someone in the organization.
+//! A person or a bot in the organization.
 
 use serde_json::{Value, json};
 
@@ -10,12 +10,12 @@ pub struct Person {
     pub email: String,
     pub role: Role,
     pub presence: Presence,
-    /// Whether they uploaded a picture. The others show as initials.
+    /// Whether they have an avatar. The others are shown with their initials.
     pub picture: bool,
     pub timezone: &'static str,
 }
 
-/// What a person may do.
+/// The role of a person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Owner,
@@ -24,31 +24,31 @@ pub enum Role {
     Member,
     Guest,
     Bot,
-    /// A member whose account was turned off.
+    /// A deactivated account.
     Deactivated,
 }
 
-/// When a person was last around, in seconds before now.
+/// How recently a person used a client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Presence {
-    /// Using a client.
+    /// Active right now.
     Active,
-    /// Connected but away for a while.
+    /// Connected, but idle for a while.
     Idle,
-    /// Gone for some hours. Zulip still reports when they were last active.
+    /// Offline for some hours. Zulip still reports when they were last active.
     Away,
-    /// Not seen for weeks, so Zulip reports nothing.
+    /// Offline for weeks, so Zulip reports nothing.
     Unseen,
 }
 
 impl Person {
-    /// The key their client signs requests with. Always 32 characters, as
-    /// the one-time pad of a browser login expects.
+    /// The API key of their client. Always 32 characters, as the one-time pad
+    /// of a browser sign-in needs.
     pub fn api_key(&self) -> String {
         format!("fa4e{:028x}", self.id)
     }
 
-    /// Their name without the family name, lowercase, as seeds refer to them.
+    /// Their first name in lowercase, which the seeds use to refer to them.
     pub fn handle(&self) -> String {
         self.name
             .split(' ')
@@ -57,18 +57,19 @@ impl Person {
             .to_lowercase()
     }
 
-    /// Whether messages reach them.
+    /// Whether the account can receive messages.
     pub fn is_active(&self) -> bool {
         self.role != Role::Deactivated
     }
 
-    /// The address of their picture, if they have one.
+    /// The address of their avatar, if they have one.
     pub fn avatar_url(&self) -> Option<String> {
         self.picture
             .then(|| format!("/user_avatars/2/{}.png?version=2", self.id))
     }
 
-    /// What they say about themselves. Programs and guests say nothing.
+    /// Their custom profile fields. Empty for bots, guests and deactivated
+    /// accounts.
     fn profile(&self) -> Value {
         if matches!(self.role, Role::Bot | Role::Guest | Role::Deactivated) {
             return json!({});
@@ -119,7 +120,8 @@ impl Person {
         })
     }
 
-    /// The slim presence record, or `None` if there is nothing to report.
+    /// The slim presence record of the API, or `None` if there is nothing to
+    /// report.
     pub fn slim_presence(&self, now: i64) -> Option<Value> {
         match self.presence {
             Presence::Active => {

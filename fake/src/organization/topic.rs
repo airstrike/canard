@@ -1,8 +1,9 @@
-//! The topics of a channel, and what they are called.
+//! The topics of a channel, and their names.
 
 use super::*;
 
-/// The name a topic is stored under. The unnamed topic has two stand-ins.
+/// The name that a topic is stored under. Clients can use two other names for
+/// the topic without a name, which is stored as an empty string.
 pub fn name(written: &str) -> String {
     match written.trim() {
         "general chat" | "(no topic)" => String::new(),
@@ -10,7 +11,8 @@ pub fn name(written: &str) -> String {
     }
 }
 
-/// What a topic is called for a client, which may not know the unnamed one.
+/// The name of a topic for a client. Without the `empty_topic_name` capability,
+/// a client gets "general chat" for the topic without a name.
 pub(super) fn shown(topic: &str, empty_topics: bool) -> &str {
     if topic.is_empty() && !empty_topics {
         "general chat"

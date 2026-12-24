@@ -1,4 +1,4 @@
-//! Everything the server knows, and what can happen to it.
+//! The state of the server, and the changes to it.
 
 pub mod channel;
 pub mod direct;
@@ -37,12 +37,12 @@ use crate::Error;
 use channel::Topics;
 use person::Role;
 
-/// An organization and the events its clients are waiting for.
+/// An organization and the event queues of its clients.
 #[derive(Debug, Clone)]
 pub struct Organization {
     pub name: &'static str,
     pub description: &'static str,
-    /// The address clients reach it at, without a slash at the end.
+    /// The address of the server, without a slash at the end.
     pub url: String,
     pub topics: Topics,
     pub people: Vec<Person>,
@@ -51,24 +51,26 @@ pub struct Organization {
     pub messages: BTreeMap<i64, message::Message>,
     /// Uploaded files, by the part of their address after `/user_uploads/`.
     pub files: HashMap<String, Vec<u8>>,
-    /// The files that were asked for by an address without credentials. The
-    /// address names the position in here.
+    /// The files that have a temporary address. The number in the address is
+    /// the position in this list.
     pub links: Vec<String>,
-    /// How much is heard of single topics, for everyone: the channel, the name
-    /// and the number of the policy.
+    /// The visibility policies of topics: the channel, the topic and the number
+    /// of the policy. They apply to everyone.
     pub topic_policies: Vec<(i64, String, i64)>,
-    /// The ids of the own emoji that can no longer be chosen.
+    /// The ids of the custom emoji that are deactivated.
     pub retired_emoji: Vec<&'static str>,
-    /// Who may write direct messages.
+    /// Who may send direct messages.
     pub direct: direct::Policy,
-    /// The settings that are not as they were at first: whose, and which.
+    /// The settings that differ from their default, as the id of the person and
+    /// the name of the setting.
     pub switched: BTreeSet<(i64, String)>,
     pub queues: Vec<Queue>,
     pub opened: i64,
 }
 
 impl Organization {
-    /// Tell every client whose version of the event `describe` makes.
+    /// Add an event to the queues of all clients. `describe` returns the events
+    /// for one queue, which can be none.
     fn publish(&mut self, kind: &str, describe: impl Fn(&Self, &Queue) -> Vec<Value>) {
         let mut queues = std::mem::take(&mut self.queues);
         for queue in &mut queues {
@@ -80,7 +82,7 @@ impl Organization {
     }
 }
 
-/// Seconds since the epoch.
+/// The current time, in seconds since the Unix epoch.
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

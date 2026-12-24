@@ -1,4 +1,4 @@
-//! Who is here, and who is typing.
+//! Presence and typing notifications.
 
 use serde_json::json;
 
@@ -6,7 +6,7 @@ use super::person::{Presence, Role};
 
 use super::{Error, Organization, Place, now, topic};
 
-/// What someone did at their keyboard.
+/// Whether someone started or stopped typing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Typing {
     Started,
@@ -14,7 +14,8 @@ pub enum Typing {
 }
 
 impl Organization {
-    /// Tell the others that someone started or stopped typing.
+    /// Tell the others in a conversation that someone started or stopped
+    /// typing.
     pub fn typing(&mut self, person: i64, place: &Place, typing: Typing) -> Result<(), Error> {
         let sender = self
             .person(person)
@@ -55,7 +56,7 @@ impl Organization {
         Ok(())
     }
 
-    /// Record that someone came or went, and tell everyone.
+    /// Set the presence of a person, and tell all clients.
     pub fn arrive(&mut self, person: i64, presence: Presence) {
         let Some(found) = self.people.iter_mut().find(|other| other.id == person) else {
             return;

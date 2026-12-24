@@ -1,4 +1,4 @@
-//! Signing in.
+//! Signing in, and the settings of an account.
 
 use axum::extract::State;
 use axum::response::{Html, IntoResponse, Response};
@@ -11,10 +11,10 @@ use crate::fields::Fields;
 use crate::reply::Reply;
 use crate::server::Shared;
 
-/// The password no account accepts, to see a login fail.
+/// The password that every account rejects, to test a failed sign-in.
 const WRONG: &str = "wrong";
 
-/// What a client can know before signing in.
+/// The server settings that a client can read before signing in.
 pub async fn settings(State(shared): State<Shared>) -> Reply {
     let entrance = shared.conditions().borrow().entrance;
     let has_password = entrance != Entrance::Browser;
@@ -60,7 +60,8 @@ pub async fn settings(State(shared): State<Shared>) -> Reply {
     })
 }
 
-/// The settings of a person that the server has, all of them on or off.
+/// The settings of an account that this server supports. All of them are
+/// booleans.
 pub const SETTINGS: [&str; 7] = [
     "send_private_typing_notifications",
     "send_stream_typing_notifications",
@@ -71,8 +72,8 @@ pub const SETTINGS: [&str; 7] = [
     "enable_offline_push_notifications",
 ];
 
-/// Change settings of the caller. Those that the server does not have are
-/// named in the answer, which is a success in any case.
+/// Change settings of the caller. The response lists the names of unsupported
+/// settings, and is a success in any case.
 pub async fn change_settings(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -95,7 +96,7 @@ pub async fn change_settings(
     Ok(json!({"ignored_parameters_unsupported": ignored}).into())
 }
 
-/// Trade an email and password for an API key.
+/// Return the API key for an email and a password.
 pub async fn fetch_api_key(State(shared): State<Shared>, fields: Fields) -> Result<Reply, Error> {
     if shared.conditions().borrow().entrance == Entrance::Browser {
         return Err(Error::NoPasswords);
@@ -119,10 +120,10 @@ pub async fn fetch_api_key(State(shared): State<Shared>, fields: Fields) -> Resu
     })
 }
 
-/// The communities on the page that stands in for the one on zulip.com. None
-/// of them exist, and the last ones are not as they should be. Each has an
-/// address, a name, a description and the address of a picture, which some
-/// lack.
+/// The communities on the page that stands in for the one on zulip.com, each
+/// with an address, a name, a description and the address of a picture. Some
+/// have no picture. None of the communities exist, and the last few entries are
+/// invalid on purpose.
 const COMMUNITIES: [(&str, &str, &str, &str); 9] = [
     (
         "https://driftwood.example",
@@ -170,7 +171,7 @@ const COMMUNITIES: [(&str, &str, &str, &str); 9] = [
     ("https://nameless.example", "", "", ""),
 ];
 
-/// Communities to find, in the form of the page on zulip.com.
+/// The page of communities, in the same HTML as the one on zulip.com.
 pub async fn communities() -> Html<String> {
     let links = COMMUNITIES.map(|(address, name, words, icon)| {
         format!(
@@ -192,8 +193,9 @@ pub async fn communities() -> Html<String> {
     ))
 }
 
-/// Pretend that GitHub vouched for the first owner, and hand the key back to
-/// the app through a `zulip://` address, encrypted with its one-time pad.
+/// Pretend that GitHub has confirmed the first owner, and redirect to the app
+/// with the API key in a `zulip://` address, encrypted with the app's one-time
+/// pad.
 pub async fn browser_login(
     State(shared): State<Shared>,
     fields: Fields,

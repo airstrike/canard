@@ -1,4 +1,4 @@
-//! Files and pictures.
+//! Uploaded files, thumbnails and pictures.
 
 use axum::extract::{FromRequestParts, Multipart, Path, Request, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
@@ -12,7 +12,7 @@ use crate::reply::Reply;
 use crate::server::Shared;
 use crate::{Error, picture};
 
-/// Keep a file.
+/// Store an uploaded file.
 pub async fn post(
     State(shared): State<Shared>,
     _: Caller,
@@ -44,7 +44,7 @@ pub async fn post(
     Ok(json!({"url": url, "uri": url, "filename": name}).into())
 }
 
-/// An address for a file that works without a key.
+/// Create a temporary address for a file, which works without an API key.
 pub async fn link(
     State(shared): State<Shared>,
     _: Caller,
@@ -65,7 +65,7 @@ pub async fn link(
     })
 }
 
-/// A file, by the address that [`link`] gave.
+/// A file, by a temporary address from [`link`].
 pub async fn temporary(
     State(shared): State<Shared>,
     Path((token, _)): Path<(usize, String)>,
@@ -76,7 +76,7 @@ pub async fn temporary(
     serve(&shared, &path)
 }
 
-/// A small version of a picture, for the caller's credentials.
+/// A thumbnail of a picture. It needs the caller's credentials.
 pub async fn thumbnail(
     State(shared): State<Shared>,
     _: Caller,
@@ -93,7 +93,7 @@ pub async fn thumbnail(
     Ok(([(CONTENT_TYPE, "image/png")], small).into_response())
 }
 
-/// A file. It takes the caller's key, as credentials or in the address.
+/// A file. It needs the caller's API key, as credentials or in the address.
 pub async fn file(
     State(shared): State<Shared>,
     Path((realm, path)): Path<(String, String)>,
@@ -113,8 +113,8 @@ pub async fn file(
     serve(&shared, &format!("{realm}/{path}"))
 }
 
-/// The copy of a picture from another site. Anyone who knows its address can
-/// see it.
+/// The server's copy of a picture from another website. It needs no
+/// credentials.
 pub async fn external(
     State(shared): State<Shared>,
     Path((_, name)): Path<(String, String)>,
@@ -137,12 +137,14 @@ fn serve(shared: &Shared, path: &str) -> Result<Response, Error> {
     Ok(([(CONTENT_TYPE, kind)], bytes).into_response())
 }
 
-/// The one emoji that comes with Zulip.
+/// The picture of the `:zulip:` emoji, the only custom emoji that comes with
+/// Zulip.
 pub async fn zulip() -> Response {
     ([(CONTENT_TYPE, "image/png")], picture::badge(5, 64)).into_response()
 }
 
-/// An avatar, a custom emoji or the organization's icon. Anyone can see these.
+/// An avatar, a custom emoji or the organization's icon. They need no
+/// credentials.
 pub async fn picture(
     State(shared): State<Shared>,
     Path((_, path)): Path<(String, String)>,
@@ -170,7 +172,7 @@ pub async fn picture(
     Ok((headers, bytes).into_response())
 }
 
-/// The picture of a community that is only listed.
+/// The picture of a community on the page of communities.
 pub async fn community(Path(name): Path<String>) -> Result<Response, Error> {
     let seed = name.strip_suffix(".png").and_then(|it| it.parse().ok());
     let seed = seed.ok_or(Error::NotFound)?;

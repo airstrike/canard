@@ -1,4 +1,4 @@
-//! Addresses that change how the server behaves while it runs.
+//! Requests that change the server's behavior while it runs.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -16,10 +16,10 @@ use crate::reply::Reply;
 use crate::seed::chatter;
 use crate::server::Shared;
 
-/// How long someone types when nobody says otherwise.
+/// How long someone types if the request has no `seconds`.
 const TYPING_SECONDS: u64 = 10;
 
-/// Everything under `/fake`.
+/// All routes under `/fake`.
 pub fn router(shared: Shared) -> Router {
     Router::new()
         .route("/fake", get(status))
@@ -36,7 +36,7 @@ pub fn router(shared: Shared) -> Router {
         .with_state(shared)
 }
 
-/// Change one setting: a condition, or how often `chatter` arrives.
+/// Change one setting: a condition, or the interval of `chatter`.
 pub fn set(shared: &Shared, name: &str, value: &str) -> Result<(), Error> {
     if name == "chatter" {
         let seconds: Option<f32> = value.parse().ok();
@@ -53,7 +53,8 @@ pub fn set(shared: &Shared, name: &str, value: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Send the seeded lines around forever, typing before each.
+/// Send the lines of [`chatter`] over and over, each after a typing
+/// notification.
 async fn chat(shared: Shared, every: Duration) {
     for line in chatter::LINES.iter().cycle() {
         let target = shared.read(|organization| {
@@ -75,7 +76,8 @@ async fn chat(shared: Shared, every: Duration) {
             Some((sender, place))
         });
         let Some((sender, place)) = target else {
-            // Not everyone belongs to every community.
+            // This community doesn't have the sender or the channel of the
+            // line.
             tokio::time::sleep(Duration::from_millis(20)).await;
             continue;
         };
@@ -134,7 +136,8 @@ async fn expire(State(shared): State<Shared>) -> Reply {
     Reply::done()
 }
 
-/// `from` says `content`, in a `channel` and `topic` or directly `to` someone.
+/// Send a message from `from` with this `content`, to a `channel` and `topic`
+/// or directly `to` someone.
 async fn message(State(shared): State<Shared>, fields: Fields) -> Result<Reply, Error> {
     let content = fields.required("content")?;
     let (sender, place) = scene(&shared, &fields)?;
@@ -142,7 +145,7 @@ async fn message(State(shared): State<Shared>, fields: Fields) -> Result<Reply, 
     Ok(json!({"id": id}).into())
 }
 
-/// `from` types for some `seconds`, then stops.
+/// Show `from` as typing for some `seconds`.
 async fn typing(State(shared): State<Shared>, fields: Fields) -> Result<Reply, Error> {
     let (sender, place) = scene(&shared, &fields)?;
     let seconds = fields
@@ -157,7 +160,7 @@ async fn typing(State(shared): State<Shared>, fields: Fields) -> Result<Reply, E
     Ok(Reply::done())
 }
 
-/// `from` becomes `active` or `idle`.
+/// Set the presence of `from` to `active` or `idle`.
 async fn presence(State(shared): State<Shared>, fields: Fields) -> Result<Reply, Error> {
     let status = match fields.required("status")?.as_str() {
         "active" => Presence::Active,
@@ -173,7 +176,8 @@ async fn presence(State(shared): State<Shared>, fields: Fields) -> Result<Reply,
     })
 }
 
-/// `from` becomes `owner`, `admin`, `moderator`, `member` or `guest`.
+/// Set the role of `from` to `owner`, `admin`, `moderator`, `member` or
+/// `guest`.
 async fn role(State(shared): State<Shared>, fields: Fields) -> Result<Reply, Error> {
     let role = match fields.required("role")?.as_str() {
         "owner" => Role::Owner,
@@ -196,8 +200,8 @@ async fn role(State(shared): State<Shared>, fields: Fields) -> Result<Reply, Err
     })
 }
 
-/// Who may `start` direct conversations, and who has to be in one (`with`):
-/// `everyone`, `admins` or `nobody`.
+/// Set who may `start` direct conversations, and who must be part of each one
+/// (`with`): `everyone`, `admins` or `nobody`.
 async fn direct(State(shared): State<Shared>, fields: Fields) -> Result<Reply, Error> {
     let group = |name: &str, now: i64| match fields.text(name).as_deref() {
         None => Ok(now),
@@ -215,7 +219,7 @@ async fn direct(State(shared): State<Shared>, fields: Fields) -> Result<Reply, E
     })
 }
 
-/// The account of `from` is turned off.
+/// Deactivate the account of `from`.
 async fn deactivate(State(shared): State<Shared>, fields: Fields) -> Result<Reply, Error> {
     let from = fields.required("from")?;
     shared.change(|organization| {
@@ -227,7 +231,7 @@ async fn deactivate(State(shared): State<Shared>, fields: Fields) -> Result<Repl
     })
 }
 
-/// `from` turns one of their own settings on or off.
+/// Turn one of the settings of `from` on or off.
 async fn setting(State(shared): State<Shared>, fields: Fields) -> Result<Reply, Error> {
     let name = fields.required("name")?;
     let value = fields.flag("value").ok_or(Error::Missing("value"))?;

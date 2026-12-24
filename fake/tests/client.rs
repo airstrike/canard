@@ -1,4 +1,4 @@
-//! Canard's own client, against the fake server.
+//! Tests of Canard's own client with the fake server.
 
 use std::time::Duration;
 
@@ -49,7 +49,7 @@ async fn connected(signals: &mut (impl Sipper<sipper::Never, Signal> + Unpin)) -
     }
 }
 
-/// The next event that `pick` takes.
+/// Wait for the next event for which `pick` returns a value.
 async fn event<T>(
     signals: &mut (impl Sipper<sipper::Never, Signal> + Unpin),
     pick: impl Fn(Event) -> Option<T>,
@@ -63,7 +63,8 @@ async fn event<T>(
     }
 }
 
-/// A request about a message from Wren, for what the client can't ask yet.
+/// A request about a message, signed by Wren, for requests that Canard's client
+/// doesn't support yet.
 fn plainly(server: &Server, method: Method, message: i64) -> reqwest::RequestBuilder {
     reqwest::Client::new()
         .request(
@@ -196,7 +197,7 @@ async fn a_sent_message_reaches_everyone_connected() {
     api::reaction::remove(&ines, id, &tada).await.unwrap();
     let ducky = emoji("ducky", "3", Kind::Custom);
     api::reaction::add(&ines, id, &ducky).await.unwrap();
-    // A name with the code of something else is refused, as Zulip does.
+    // Like Zulip, the server rejects a name with the code of another emoji.
     let mixed = emoji("tada", "1f44d", Kind::Unicode);
     assert!(api::reaction::add(&ines, id, &mixed).await.is_err());
     for expected in ["Add", "Remove"] {
@@ -367,7 +368,8 @@ async fn links_come_with_what_the_server_shows_of_them() {
     }
     let one_by_one = api::message::previews(&client, &ids).await.unwrap();
 
-    // Once it is known what the server can do, they come together.
+    // Once connected, the client knows what the server supports, and fetches
+    // all messages with one request.
     let mut signals = connect(client.clone()).pin();
     let _ = connected(&mut signals).await;
     let together = api::message::previews(&client, &ids).await.unwrap();
@@ -666,7 +668,7 @@ async fn messages_are_found_by_their_words_newest_first() {
         assert!(!found.text.iter().any(|part| part.text.contains('<')));
     }
 
-    // Everything, a page at a time.
+    // All results, one page at a time.
     let mut ids: Vec<i64> = Vec::new();
     loop {
         let page = api::search::search(&wren, &Scope::Channels, "a", ids.last().copied()).await;
@@ -744,7 +746,7 @@ async fn what_is_unread_is_known_from_the_start_and_followed() {
     let again = event(&mut signals, change).await;
     assert_eq!(again, unread::Change::Unread(vec![expected]));
 
-    // A direct message names everyone in it.
+    // The event of a direct message lists everyone in the conversation.
     let sent = reqwest::Client::new()
         .post(format!("{}/api/v1/messages", server.url()))
         .basic_auth(ines.email(), Some("fa4e0000000000000000000000000009"))
@@ -811,7 +813,7 @@ async fn a_direct_conversation_is_read_written_and_marked() {
         let own = own.unwrap();
         let found = api::message::find_own(&wren, "Hush", id).await.unwrap();
         assert!(found.iter().any(|it| it.id == own && it.is_with(&people)));
-        // Notes to oneself have nobody else in them.
+        // A conversation with oneself has no other people in it.
         let notes = People::new([WREN]);
         api::message::send_direct(&wren, &notes, "Milk")
             .await

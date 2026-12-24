@@ -1,4 +1,4 @@
-//! Pages of another site, for what links lead to. They need no key.
+//! Pages of another website, to test link previews. They need no API key.
 
 use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RETRY_AFTER};
@@ -17,8 +17,8 @@ const ALMANAC: &str = r#"<!DOCTYPE html>
 <meta property="og:image" content="pictures/harbour.png">
 </head><body><h1>Tide tables</h1></body></html>"#;
 
-/// A page that says a lot of itself, or one that says nothing, or one of those
-/// that are not simply there.
+/// One page: with full preview data, without any, with a redirect, or with
+/// another special response, such as a 503.
 pub async fn one(
     State(shared): State<Shared>,
     Path(name): Path<String>,
@@ -34,7 +34,7 @@ pub async fn one(
         "almanac" => Html(ALMANAC).into_response(),
         "bare" => Html("<h1>Nothing to see here</h1>").into_response(),
         "moved" => onward("almanac"),
-        // These two lead to each other.
+        // These two redirect to each other.
         "circle" => onward("round"),
         "round" => onward("circle"),
         "busy" => (StatusCode::SERVICE_UNAVAILABLE, [(RETRY_AFTER, "7200")]).into_response(),
@@ -59,7 +59,7 @@ pub async fn one(
     })
 }
 
-/// The picture of a page.
+/// The preview image of a page.
 pub async fn picture(Path(_): Path<String>) -> impl IntoResponse {
     let picture = picture::landscape(4, 800, 420);
     ([(CONTENT_TYPE, "image/png")], picture)

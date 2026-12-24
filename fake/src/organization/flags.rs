@@ -1,4 +1,4 @@
-//! What each person has read, starred and been mentioned in.
+//! The flags of messages: read, starred and mentioned, for each person.
 
 use super::*;
 
@@ -80,7 +80,7 @@ impl Organization {
         })
     }
 
-    /// Set or clear a flag on messages. Returns the ones that changed.
+    /// Set or clear a flag on messages. Returns the ids of those that changed.
     pub fn flag(
         &mut self,
         person: i64,
@@ -122,7 +122,8 @@ impl Organization {
                 "all": false,
             });
             if flag == "read" && change == Change::Remove {
-                // Enough to count them as unread without fetching them.
+                // Lets a client count these messages as unread without fetching
+                // them.
                 event["message_details"] = changed
                     .iter()
                     .filter_map(|id| organization.messages.get(id))
@@ -135,7 +136,8 @@ impl Organization {
         Ok(changed)
     }
 
-    /// Mark everything as read. The event names no messages then.
+    /// Mark all messages as read. The event for this has an empty list of
+    /// messages.
     pub fn read_all(&mut self, person: i64) {
         for message in self.messages.values_mut() {
             message.unread.remove(&person);
@@ -154,7 +156,8 @@ impl Organization {
         });
     }
 
-    /// Where a message is, and whether it mentions the one who listens.
+    /// The place of a message, and whether it mentions the person of this
+    /// queue.
     fn locate(&self, message: &message::Message, queue: &Queue) -> Value {
         let mut place = match &message.place {
             Place::Channel { id, topic } => json!({

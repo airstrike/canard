@@ -1,4 +1,4 @@
-//! People and channels with the usual settings.
+//! Creates people and channels with default settings.
 
 use crate::organization::channel::{Channel, Topics};
 use crate::organization::person::{Person, Presence, Role};

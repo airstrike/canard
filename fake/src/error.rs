@@ -20,16 +20,16 @@ pub enum Error {
     /// The email and password do not match an account.
     #[error("Your username or password is incorrect")]
     WrongPassword,
-    /// Nobody signs in with a password here.
+    /// Signing in with a password is disabled.
     #[error("Password authentication is disabled in this organization")]
     NoPasswords,
     /// The event queue has expired or never existed.
     #[error("Bad event queue ID: {0}")]
     NoQueue(String),
-    /// Nothing lives at this address.
+    /// This address doesn't exist.
     #[error("Not found")]
     NotFound,
-    /// A failure asked for through [`Conditions`](crate::Conditions).
+    /// A fault that was requested through [`Conditions`](crate::Conditions).
     #[error("Internal server error")]
     Simulated,
 }

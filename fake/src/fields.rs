@@ -24,7 +24,7 @@ impl Fields {
         )
     }
 
-    /// Give a parameter a value if it has none.
+    /// Set a parameter if it is missing.
     pub fn default(&mut self, name: &str, value: &str) {
         self.0
             .entry(name.to_string())
@@ -42,7 +42,7 @@ impl Fields {
         Some(serde_json::from_str::<String>(raw).unwrap_or_else(|_| raw.clone()))
     }
 
-    /// The text of a parameter that must be there.
+    /// The text of a required parameter.
     pub fn required(&self, name: &'static str) -> Result<String, Error> {
         self.text(name).ok_or(Error::Missing(name))
     }

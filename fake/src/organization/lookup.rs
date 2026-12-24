@@ -1,4 +1,4 @@
-//! Finding people, channels and messages, and who can see them.
+//! Finding people, channels and messages, and checking who can see them.
 
 use super::*;
 
@@ -47,7 +47,7 @@ impl Organization {
             .ok_or_else(|| Error::bad("Invalid message(s)"))
     }
 
-    /// A message this person can see, to change it.
+    /// A message this person can see, to be changed.
     pub(super) fn message_mut(
         &mut self,
         id: i64,
@@ -70,7 +70,7 @@ impl Organization {
         }
     }
 
-    /// Everyone a message at this place reaches.
+    /// The ids of everyone who receives a message at this place.
     pub(super) fn audience(&self, place: &Place) -> Vec<i64> {
         self.people
             .iter()

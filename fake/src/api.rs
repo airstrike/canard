@@ -1,4 +1,4 @@
-//! The parts of Zulip's API that Canard uses or is about to.
+//! The parts of Zulip's API that Canard uses or will use soon.
 
 mod account;
 mod caller;

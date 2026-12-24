@@ -1,5 +1,5 @@
-//! How Canard's client polls, against a server that sends whatever a test
-//! tells it to and counts the requests.
+//! Tests of how Canard's client polls for events, with a server that sends
+//! whatever a test tells it to and counts the requests.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -15,14 +15,15 @@ use sipper::Sipper;
 use tokio::net::TcpListener;
 use tokio::time::{sleep, timeout};
 
-/// How the server answers a poll.
+/// How the server responds to a poll.
 #[derive(Clone, Copy, PartialEq)]
 enum Manner {
-    /// With the events after the last one seen, or not at all.
+    /// With the events after the last one the client has seen. Without new
+    /// events it never responds.
     Proper,
-    /// With every event, whatever was seen.
+    /// With all events, even those that the client has seen.
     Repeating,
-    /// With no events, at once.
+    /// With an empty list of events, immediately.
     Empty,
     /// With an error.
     Failing,
@@ -37,7 +38,7 @@ struct Script {
 }
 
 impl Script {
-    /// The first few of them, which is enough to see a loop.
+    /// The first five polls, which is enough to detect a loop.
     fn first_polls(&self) -> Vec<i64> {
         self.polls.lock().unwrap().iter().take(5).copied().collect()
     }
@@ -101,7 +102,7 @@ async fn serve(manner: Manner, mut events: Vec<Value>) -> (Arc<Script>, Client) 
     (script, Client::new(url, "wren@tidepool.test", "key"))
 }
 
-/// The events that the client passes on in this time.
+/// The events that the client passes on within this time.
 async fn listen(client: Client, time: Duration) -> Vec<Event> {
     let mut signals = connect(client).pin();
     let mut events = Vec::new();
@@ -169,7 +170,7 @@ async fn a_server_that_answers_with_nothing_is_asked_less_and_less() {
 async fn failing_polls_do_not_make_the_client_register_in_a_loop() {
     let (script, client) = serve(Manner::Failing, Vec::new()).await;
     listen(client, MOMENT).await;
-    // Leave time for a request that was on its way.
+    // Wait for a request that may already have been sent.
     sleep(Duration::from_millis(50)).await;
     let registrations = *script.registrations.lock().unwrap();
     assert!((2..=4).contains(&registrations), "{registrations}");

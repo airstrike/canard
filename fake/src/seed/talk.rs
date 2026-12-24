@@ -1,4 +1,4 @@
-//! A conversation, written down the way a script is.
+//! A builder for the messages of a seeded conversation, written like a script.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -6,10 +6,10 @@ use serde_json::json;
 
 use crate::organization::{Emoji, Organization, Place, Reaction, hash_encode, message, now};
 
-/// Messages that follow each other in one place.
+/// Messages in one conversation, in order.
 pub struct Talk {
     place: Setting,
-    /// Seconds before now that it starts.
+    /// How long ago it starts, in seconds.
     ago: i64,
     lines: Vec<Line>,
     client: &'static str,
@@ -23,11 +23,11 @@ enum Setting {
 
 struct Line {
     sender: &'static str,
-    /// Seconds since the start.
+    /// Seconds since the start of the conversation.
     at: i64,
     words: String,
     client: &'static str,
-    /// The earlier line this one answers.
+    /// The index of the line that this one replies to.
     answers: Option<usize>,
     reactions: Vec<(&'static str, &'static [&'static str])>,
     is_edited: bool,
@@ -35,12 +35,12 @@ struct Line {
     is_starred: bool,
 }
 
-/// A conversation in a topic that began this long ago.
+/// A conversation in a topic, which started this long ago.
 pub fn topic(channel: &'static str, topic: &'static str, days: i64, minutes: i64) -> Talk {
     Talk::new(Setting::Topic(channel, topic), days, minutes)
 }
 
-/// A conversation between people that began this long ago.
+/// A direct conversation, which started this long ago.
 pub fn direct(people: &'static [&'static str], days: i64, minutes: i64) -> Talk {
     Talk::new(Setting::Direct(people), days, minutes)
 }
@@ -56,7 +56,7 @@ impl Talk {
         }
     }
 
-    /// Say something, this many minutes after the last line.
+    /// Add a message, `after` minutes after the previous one.
     pub fn say(mut self, sender: &'static str, after: i64, words: impl Into<String>) -> Self {
         let at = self.lines.last().map_or(0, |last| last.at) + after * 60;
         self.lines.push(Line {
@@ -73,7 +73,7 @@ impl Talk {
         self
     }
 
-    /// Answer the line `back` lines before this one, quoting it.
+    /// Reply to the message `back` lines before this one, with a quote.
     pub fn reply(
         mut self,
         back: usize,
@@ -86,28 +86,28 @@ impl Talk {
         self.with(|line| line.answers = answers)
     }
 
-    /// React to the last line.
+    /// Add a reaction to the last message.
     pub fn react(self, emoji: &'static str, people: &'static [&'static str]) -> Self {
         self.with(|line| line.reactions.push((emoji, people)))
     }
 
-    /// Mark the last line as changed after it was sent.
+    /// Mark the last message as edited.
     pub fn edited(self) -> Self {
         self.with(|line| line.is_edited = true)
     }
 
-    /// Star the last line for the first person in the organization.
+    /// Star the last message for the first person in the organization.
     pub fn starred(self) -> Self {
         self.with(|line| line.is_starred = true)
     }
 
-    /// Send the lines from here on with this client.
+    /// Set the client that sends the following messages.
     pub fn client(mut self, name: &'static str) -> Self {
         self.client = name;
         self
     }
 
-    /// Leave the lines from here on unread.
+    /// Leave the following messages unread.
     pub fn unread(mut self) -> Self {
         self.is_unread = true;
         self
@@ -120,7 +120,8 @@ impl Talk {
         self
     }
 
-    /// Put every conversation in order and number the messages.
+    /// Merge the conversations into one history by time, and number the
+    /// messages.
     pub fn arrange(
         talks: Vec<Self>,
         organization: &Organization,
@@ -205,7 +206,7 @@ impl Talk {
     }
 }
 
-/// Quote a line the way Zulip's own apps do.
+/// Quote a message in the way that Zulip's own apps do.
 fn quote(
     answered: &Line,
     place: &Setting,

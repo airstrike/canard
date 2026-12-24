@@ -1,17 +1,17 @@
-//! What is said on a timer.
+//! The messages of the `chatter` setting, which are sent on a timer.
 
-/// Something said on the timer.
+/// A message that is sent on the timer.
 #[derive(Debug, Clone, Copy)]
 pub struct Line {
     pub sender: &'static str,
-    /// Empty for a direct message to whoever is signed in.
+    /// Empty for a direct message to someone who is signed in.
     pub channel: &'static str,
     pub topic: &'static str,
     pub words: &'static str,
 }
 
-/// What `chatter` sends, over and over. Lines whose sender or channel a
-/// community doesn't have are skipped there.
+/// The messages of `chatter`, which are sent over and over. A community without
+/// the sender or the channel of a message skips it.
 pub const LINES: &[Line] = &[
     line(
         "ines",

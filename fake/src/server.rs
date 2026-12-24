@@ -1,4 +1,4 @@
-//! The listening server.
+//! The HTTP server.
 
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -11,7 +11,7 @@ use tokio::task::JoinHandle;
 use crate::organization::Organization;
 use crate::{Community, Conditions, Error, api, control};
 
-/// One community, being served. Dropping it stops the server.
+/// A server for one community. Dropping it stops the server.
 #[derive(Debug)]
 pub struct Server {
     shared: Shared,
@@ -19,7 +19,7 @@ pub struct Server {
     listening: JoinHandle<()>,
 }
 
-/// What every request works with.
+/// The state that all request handlers share.
 #[derive(Debug, Clone)]
 pub struct Shared(Arc<Inner>);
 
@@ -27,12 +27,12 @@ pub struct Shared(Arc<Inner>);
 struct Inner {
     organization: Mutex<Organization>,
     conditions: watch::Sender<Conditions>,
-    /// Marked changed whenever there may be new events.
+    /// Notifies polls that there may be new events.
     events: watch::Sender<()>,
     /// The task that sends messages on a timer.
     chatter: Mutex<Option<JoinHandle<()>>>,
     beat: Duration,
-    /// What was asked for, as the method and the path.
+    /// The requests so far, as method and path.
     requests: Mutex<Vec<String>>,
 }
 
@@ -43,7 +43,8 @@ impl Server {
         Self::beating(community, port, Duration::from_secs(50)).await
     }
 
-    /// The same, with a sign of life sent to idle clients this often.
+    /// Like [`start`](Self::start), with this interval between the heartbeats
+    /// for idle clients.
     pub async fn beating(community: Community, port: u16, beat: Duration) -> io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", port)).await?;
         let url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
@@ -73,21 +74,21 @@ impl Server {
         &self.url
     }
 
-    /// Change one thing about how the server behaves, with the names and
-    /// values of the control requests.
+    /// Change one setting of the server, with the names and values of the
+    /// control requests.
     pub fn set(&self, name: &str, value: &str) -> Result<(), Error> {
         control::set(&self.shared, name, value)
     }
 
-    /// The requests since this was last asked, each as its method, a space and
-    /// its path. After those that are answered with 304 comes `unchanged` with
-    /// the path.
+    /// Take the requests since the last call, each as a method, a space and a
+    /// path. A request that gets a 304 response is followed by an entry with
+    /// `unchanged` and its path.
     pub fn requests(&self) -> Vec<String> {
         let requests = self.shared.0.requests.lock();
         std::mem::take(&mut requests.unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Forget every event queue, so that clients have to register again.
+    /// Delete all event queues, so that clients have to register again.
     pub fn expire_queues(&self) {
         self.shared
             .change(|organization| organization.queues.clear());
@@ -102,7 +103,7 @@ impl Drop for Server {
 }
 
 impl Shared {
-    /// Note what is asked for.
+    /// Add an entry to the log of requests.
     pub fn note(&self, request: String) {
         let requests = self.0.requests.lock();
         requests
@@ -110,7 +111,7 @@ impl Shared {
             .push(request);
     }
 
-    /// Look at the organization.
+    /// Read from the organization.
     pub fn read<T>(&self, look: impl FnOnce(&Organization) -> T) -> T {
         look(&self.lock())
     }
@@ -122,12 +123,12 @@ impl Shared {
         result
     }
 
-    /// Change something no waiting client needs to hear about.
+    /// Change the organization without waking the clients that wait for events.
     pub fn poll<T>(&self, change: impl FnOnce(&mut Organization) -> T) -> T {
         change(&mut self.lock())
     }
 
-    /// Get told when there may be new events.
+    /// Notifies the receiver when there may be new events.
     pub fn events(&self) -> watch::Receiver<()> {
         self.0.events.subscribe()
     }
@@ -137,12 +138,12 @@ impl Shared {
         &self.0.conditions
     }
 
-    /// How often idle clients get a sign of life.
+    /// The interval between heartbeats for idle clients.
     pub fn beat(&self) -> Duration {
         self.0.beat
     }
 
-    /// Stop the timed messages, and start these instead.
+    /// Replace the task that sends messages on a timer. `None` only stops it.
     pub fn replace_chatter(&self, chatter: Option<JoinHandle<()>>) {
         let mut current = self
             .0

@@ -1,4 +1,4 @@
-//! Which address does what.
+//! The routes of the API.
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -9,7 +9,7 @@ use super::{account, channel, event, message, page, trouble, upload, user};
 use crate::Error;
 use crate::server::Shared;
 
-/// Everything under the server's address except the controls.
+/// All routes of the server except the controls.
 pub fn router(shared: Shared) -> Router {
     let v1 = Router::new()
         .route("/server_settings", get(account::settings))

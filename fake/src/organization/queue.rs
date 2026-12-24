@@ -1,13 +1,13 @@
-//! Events waiting for one client.
+//! The event queue of a client.
 
 use serde_json::{Value, json};
 
-/// An event queue and what its client asked for.
+/// An event queue, and what its client asked for.
 #[derive(Debug, Clone)]
 pub struct Queue {
     pub id: String,
     pub person: i64,
-    /// The kinds of event it gets. `None` is every kind.
+    /// The event types that it receives. `None` means all.
     pub kinds: Option<Vec<String>>,
     pub markdown: bool,
     pub capabilities: Capabilities,
@@ -15,18 +15,19 @@ pub struct Queue {
     next: i64,
 }
 
-/// What a client declared it can handle. Zulip sends older forms of events,
-/// or none, to a client that doesn't declare them.
+/// The `client_capabilities` of a client. For a capability that a client
+/// doesn't declare, Zulip sends an older form of the events, or none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Capabilities {
-    /// Deletions name `message_ids`; otherwise there is one event for each
-    /// message, with `message_id`.
+    /// Deletions have a list of `message_ids`. Without this, there is one event
+    /// for each message, with a `message_id`.
     pub bulk_deletion: bool,
-    /// Typing in channels is reported at all.
+    /// The client receives typing notifications in channels.
     pub channel_typing: bool,
-    /// The unnamed topic is empty; otherwise it is called "general chat".
+    /// A topic without a name has an empty name. Without this, it is called
+    /// "general chat".
     pub empty_topics: bool,
-    /// Archived channels are listed at all.
+    /// The client receives archived channels.
     pub archived_channels: bool,
 }
 
@@ -62,26 +63,26 @@ impl Queue {
         }
     }
 
-    /// Get only events of these kinds, if any are named.
+    /// Only receive events of these types. `None` means all.
     pub fn kinds(mut self, kinds: Option<Vec<String>>) -> Self {
         self.kinds = kinds;
         self
     }
 
-    /// Whether messages come as HTML in place of Markdown.
+    /// Whether messages are sent as HTML instead of Markdown.
     pub fn markdown(mut self, markdown: bool) -> Self {
         self.markdown = markdown;
         self
     }
 
-    /// Whether it gets events of this kind.
+    /// Whether it receives events of this type.
     pub fn takes(&self, kind: &str) -> bool {
         self.kinds
             .as_ref()
             .is_none_or(|kinds| kinds.iter().any(|wanted| wanted == kind))
     }
 
-    /// Add an event of this kind, if the queue takes them.
+    /// Add an event, if the queue receives events of this type.
     pub fn push(&mut self, kind: &str, mut event: Value) {
         if !self.takes(kind) {
             return;
@@ -90,12 +91,12 @@ impl Queue {
         self.append(event);
     }
 
-    /// Add a sign of life, which every client gets.
+    /// Add a heartbeat, which every client receives.
     pub fn beat(&mut self) {
         self.append(json!({"type": "heartbeat"}));
     }
 
-    /// The events after `last`. Those up to it are forgotten.
+    /// The events after the id `last`. The earlier ones are deleted.
     pub fn after(&mut self, last: i64) -> Vec<Value> {
         self.waiting.retain(|(id, _)| *id > last);
         self.waiting

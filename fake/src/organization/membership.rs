@@ -1,4 +1,4 @@
-//! The roles people have, and how they keep their channels.
+//! The roles of people, and their channel settings.
 
 use serde_json::json;
 
@@ -6,7 +6,7 @@ use super::channel::ADMINISTRATORS;
 use super::person::Role;
 use super::{Error, Organization, topic};
 
-/// One of the settings a person has for a channel.
+/// A change to one of a person's settings for a channel.
 #[derive(Debug, Clone, Copy)]
 pub struct Setting<'a> {
     pub channel: i64,
@@ -15,7 +15,7 @@ pub struct Setting<'a> {
 }
 
 impl Organization {
-    /// Give someone another role, and tell everyone.
+    /// Change the role of a person, and tell all clients.
     pub fn promote(&mut self, person: i64, role: Role) -> Result<(), Error> {
         let found = self
             .people
@@ -45,7 +45,7 @@ impl Organization {
         Ok(())
     }
 
-    /// Choose how much is heard of a topic, for everyone.
+    /// Set the visibility policy of a topic. It applies to everyone.
     pub fn set_topic(
         &mut self,
         person: i64,
@@ -76,7 +76,7 @@ impl Organization {
         Ok(())
     }
 
-    /// Change one of the settings a person has for a channel.
+    /// Change one of a person's settings for a channel.
     pub fn set_subscription(&mut self, person: i64, setting: Setting<'_>) -> Result<(), Error> {
         let Setting {
             channel: id,
@@ -114,7 +114,7 @@ impl Organization {
         Ok(())
     }
 
-    /// Give a channel another name.
+    /// Rename a channel.
     pub fn rename_channel(&mut self, person: i64, id: i64, name: String) -> Result<(), Error> {
         self.open_channel(&json!(id), person)?;
         if self.channels.iter().any(|channel| channel.name == name) {
@@ -123,7 +123,8 @@ impl Organization {
             )));
         }
         for channel in self.channels.iter_mut().filter(|it| it.id == id) {
-            // It happens rarely, and the process does not live long.
+            // Leaks the name. Renames are rare, and the process doesn't run for
+            // long.
             channel.name = name.clone().leak();
         }
         self.publish("stream", |organization, queue| {
@@ -140,7 +141,8 @@ impl Organization {
         Ok(())
     }
 
-    /// Take someone out of channels, by their names. Returns those they left.
+    /// Unsubscribe someone from channels, by their names. Returns the channels
+    /// they were subscribed to.
     pub fn leave(&mut self, person: i64, names: &[String]) -> Result<Vec<String>, Error> {
         let mut left = Vec::new();
         for name in names {

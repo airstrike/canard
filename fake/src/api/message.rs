@@ -1,4 +1,4 @@
-//! Messages, and what people do with them.
+//! Messages, their reactions and flags, and typing notifications.
 
 use axum::extract::{Path, State};
 use serde_json::json;
@@ -13,7 +13,7 @@ use crate::organization::{
 use crate::reply::Reply;
 use crate::server::Shared;
 
-/// The messages around an anchor, as positions in the narrowed history.
+/// The messages around an anchor, as positions in the filtered history.
 struct Page {
     ids: Vec<i64>,
     anchor: i64,
@@ -43,7 +43,7 @@ impl Page {
             .filter(|message| organization.message(message.id, me).is_ok())
             .filter(|message| narrow.admits(message, organization, me))
             .collect();
-        // The largest anchor Zulip takes, meaning the newest message.
+        // The largest anchor that Zulip accepts. It means the newest message.
         const LARGE: i64 = 10_000_000_000_000_000;
         let anchor = match fields.required("anchor")?.as_str() {
             "newest" => LARGE,
@@ -75,7 +75,7 @@ impl Page {
     }
 }
 
-/// History, narrowed and paged.
+/// A page of message history, filtered by a narrow.
 pub async fn list(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -111,7 +111,7 @@ pub async fn list(
                 let mut value = organization.describe(message, view);
                 value["flags"] = json!(organization.flags(message, me));
                 if !words.is_empty() {
-                    // In HTML, also for one who asked for Markdown.
+                    // Always HTML, even if the client asked for Markdown.
                     let content = markup::html(&message.content, organization);
                     let topic = value["subject"].as_str().unwrap_or_default();
                     let marked = (highlight(&content, &words), highlight(topic, &words));
@@ -133,7 +133,7 @@ pub async fn list(
     })
 }
 
-/// Mark the searched words in text, leaving HTML tags alone.
+/// Mark the search terms in a text, but not within HTML tags.
 fn highlight(text: &str, words: &[&str]) -> String {
     let mut out = String::new();
     let mut in_tag = false;
@@ -181,7 +181,7 @@ pub async fn one(
     })
 }
 
-/// Say something.
+/// Send a message.
 pub async fn send(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -196,7 +196,7 @@ pub async fn send(
     })
 }
 
-/// Change a message's words or topic.
+/// Edit the text or the topic of a message.
 pub async fn edit(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -218,7 +218,7 @@ pub async fn edit(
     })
 }
 
-/// Remove a message.
+/// Delete a message.
 pub async fn delete(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -240,7 +240,7 @@ pub async fn react(
     Ok(Reply::done())
 }
 
-/// Take a reaction back.
+/// Remove a reaction.
 pub async fn unreact(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -252,8 +252,8 @@ pub async fn unreact(
     Ok(Reply::done())
 }
 
-/// Read an emoji. A code that comes along has to be that of the name. One with
-/// a name the server does not know is taken as it is.
+/// Read the emoji of a request. If it has a code, it must match the name. An
+/// emoji whose name the server doesn't know is accepted as it is.
 fn emoji(fields: &Fields) -> Result<Emoji, Error> {
     let name = fields.required("emoji_name")?;
     let code = fields.text("emoji_code");
@@ -275,7 +275,7 @@ fn emoji(fields: &Fields) -> Result<Emoji, Error> {
     }
 }
 
-/// Set or clear a flag on messages named by id.
+/// Set or clear a flag on messages, by their ids.
 pub async fn flag(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -290,7 +290,7 @@ pub async fn flag(
     Ok(json!({"messages": changed, "ignored_because_not_subscribed_channels": []}).into())
 }
 
-/// Set or clear a flag on a page of narrowed history.
+/// Set or clear a flag on a page of filtered history.
 pub async fn flag_narrow(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -397,7 +397,7 @@ pub async fn typing(
     })
 }
 
-/// Preview a message.
+/// Render the Markdown of a message for a preview.
 pub async fn render(
     State(shared): State<Shared>,
     _: Caller,

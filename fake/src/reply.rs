@@ -1,4 +1,4 @@
-//! A successful answer.
+//! A successful response.
 
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 pub struct Reply(Value);
 
 impl Reply {
-    /// Success with nothing more to say.
+    /// A success without any data.
     pub fn done() -> Self {
         Self(json!({}))
     }

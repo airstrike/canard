@@ -1,4 +1,4 @@
-//! People, their presence and the emoji they use.
+//! People, their presence and the organization's emoji.
 
 use axum::extract::{Path, State};
 use axum::http::header::CONTENT_TYPE;
@@ -14,7 +14,7 @@ use crate::organization::{Person, now, unicode_names};
 use crate::reply::Reply;
 use crate::server::Shared;
 
-/// Everyone, including bots and closed accounts.
+/// All accounts, including bots and deactivated ones.
 pub async fn list(State(shared): State<Shared>, _: Caller) -> Reply {
     shared.read(|organization| {
         let members: Vec<_> = organization.people.iter().map(Person::to_value).collect();
@@ -37,7 +37,7 @@ pub async fn one(
     Ok(json!({"user": user}).into())
 }
 
-/// When one person was last around.
+/// When one person was last active or idle.
 pub async fn presence(
     State(shared): State<Shared>,
     _: Caller,
@@ -59,7 +59,7 @@ pub async fn presence(
     })
 }
 
-/// When everyone was last around.
+/// When each person was last active or idle.
 pub async fn presences(State(shared): State<Shared>, _: Caller) -> Reply {
     shared.read(|organization| {
         json!({
@@ -70,7 +70,7 @@ pub async fn presences(State(shared): State<Shared>, _: Caller) -> Reply {
     })
 }
 
-/// Note that the caller is active or idle.
+/// Set the caller's presence to active or idle.
 pub async fn report_presence(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -91,12 +91,12 @@ pub async fn report_presence(
     }))
 }
 
-/// The organization's own emoji.
+/// The organization's custom emoji.
 pub async fn emoji(State(shared): State<Shared>, _: Caller) -> Reply {
     shared.read(|organization| json!({"emoji": organization.custom_emoji()}).into())
 }
 
-/// Let an emoji of the organization no longer be chosen.
+/// Deactivate a custom emoji.
 pub async fn retire_emoji(
     State(shared): State<Shared>,
     _: Caller,
@@ -106,7 +106,7 @@ pub async fn retire_emoji(
     Ok(Reply::done())
 }
 
-/// The names of Unicode's emoji. Like the real file, it needs no key.
+/// The names of all Unicode emoji. Like the real file, it needs no API key.
 pub async fn emoji_names() -> impl IntoResponse {
     ([(CONTENT_TYPE, "application/json")], unicode_names())
 }

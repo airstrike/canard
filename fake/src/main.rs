@@ -55,8 +55,8 @@
 //!
 //! | Setting | Effect |
 //! |---|---|
-//! | `delay=800` | Every answer takes this many milliseconds longer |
-//! | `sends=ok`, `once`, `fail` or `lost` | Sending fails never, the next time or always, or the next one arrives without an answer |
+//! | `delay=800` | Every response takes this many milliseconds longer |
+//! | `sends=ok`, `once`, `fail` or `lost` | Sending always works, fails once, always fails, or works once without a response |
 //! | `loads=…` | The same for history and topic lists |
 //! | `uploads=…` | The same for files |
 //! | `pictures=…` | The same for thumbnails, logos of listed communities and pictures from other sites, which are refused with a 400 |
@@ -67,22 +67,22 @@
 //! | `entrance=any`, `password` or `browser` | Which ways in the server offers: a password and GitHub, only a password, or only GitHub and GitLab |
 //! | `offline=true` | Every connection breaks, polls included |
 //! | `old=true` | The server is from before topics without a name: it says so, and finds nothing under an empty name |
-//! | `chatter=5` | Someone types and then writes, every so many seconds; 0 stops it |
+//! | `chatter=5` | Someone types and then sends a message, every this many seconds; 0 stops it |
 //!
 //! The rest are requests under `http://127.0.0.1:9991/fake`:
 //!
 //! | Request | Effect |
 //! |---|---|
 //! | `GET /fake` | Show the state, the logins and the channels |
-//! | `POST /fake/reset` | Put all settings back |
-//! | `POST /fake/expire` | Forget the event queues, so clients register again |
-//! | `POST /fake/message?from=ines&channel=general&content=Hi` | Say something; `topic` is optional |
-//! | `POST /fake/message?from=ines&to=wren&content=Hi` | The same, directly; `to=wren,bram` makes a group |
-//! | `POST /fake/typing?from=ines&to=wren&seconds=10` | Type for a while; also takes `channel` and `topic` |
-//! | `POST /fake/presence?from=ines&status=idle` | Come or go; `active` or `idle` |
+//! | `POST /fake/reset` | Reset all settings |
+//! | `POST /fake/expire` | Delete the event queues, so clients register again |
+//! | `POST /fake/message?from=ines&channel=general&content=Hi` | Send a message; `topic` is optional |
+//! | `POST /fake/message?from=ines&to=wren&content=Hi` | Send a direct message; `to=wren,bram` makes a group |
+//! | `POST /fake/typing?from=ines&to=wren&seconds=10` | Show someone as typing; also takes `channel` and `topic` |
+//! | `POST /fake/presence?from=ines&status=idle` | Change someone's presence; `active` or `idle` |
 //! | `POST /fake/role?from=ines&role=moderator` | Change a role; `owner`, `admin`, `moderator`, `member` or `guest` |
-//! | `POST /fake/direct?start=admins&with=everyone` | Who may start direct conversations, and who has to be in one; `everyone`, `admins` or `nobody` |
-//! | `POST /fake/deactivate?from=ines` | Turn an account off |
+//! | `POST /fake/direct?start=admins&with=everyone` | Set who may start direct conversations, and who must be part of each one; `everyone`, `admins` or `nobody` |
+//! | `POST /fake/deactivate?from=ines` | Deactivate an account |
 //! | `POST /fake/setting?from=wren&name=send_private_typing_notifications&value=false` | Change one of someone's own settings |
 //!
 //! # Where it is strict

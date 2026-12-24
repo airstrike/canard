@@ -1,4 +1,4 @@
-//! Emoji by the names Zulip gives them.
+//! Emoji and their names in Zulip.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::Organization;
 use crate::Error;
 
-/// An emoji a message can be answered with.
+/// An emoji for reactions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Emoji {
     pub name: String,
@@ -16,15 +16,15 @@ pub struct Emoji {
     pub custom: bool,
 }
 
-/// The organization's own emoji, by id.
+/// The organization's custom emoji, by id.
 pub const CUSTOM: &[(&str, &str)] = &[("1", "lantern"), ("2", "tide"), ("3", "ducky")];
 
-/// The names that Zulip has for Unicode's emoji, as in the file that its
+/// Zulip's names of the Unicode emoji, in the format of the file that its
 /// servers offer. They come from `emoji_names.py` in Zulip's repository, which
 /// is under the Apache License 2.0.
 const NAMES: &str = include_str!("emoji.json");
 
-/// The code of each name.
+/// The code of each emoji, by its names.
 static CODES: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     let mut file: Value = serde_json::from_str(NAMES).expect("the file is JSON");
     let names: HashMap<String, Vec<String>> =
@@ -36,7 +36,7 @@ static CODES: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
 });
 
 impl Emoji {
-    /// Look an emoji up by name.
+    /// Find an emoji by name.
     pub fn named(name: &str) -> Option<Self> {
         if let Some((code, name)) = CUSTOM.iter().find(|(_, found)| *found == name) {
             return Some(Self {
@@ -52,7 +52,7 @@ impl Emoji {
         })
     }
 
-    /// The kind of emoji, as the API names it.
+    /// The `reaction_type` of the API.
     pub fn kind(&self) -> &'static str {
         if self.custom {
             "realm_emoji"
@@ -79,7 +79,7 @@ impl Organization {
         CUSTOM.iter().map(describe).collect()
     }
 
-    /// Let an emoji of the organization no longer be chosen.
+    /// Deactivate a custom emoji.
     pub fn retire_emoji(&mut self, name: &str) -> Result<(), Error> {
         let (id, _) = CUSTOM
             .iter()
@@ -93,7 +93,7 @@ impl Organization {
     }
 }
 
-/// The file at `server_emoji_data_url`: every name of every code.
+/// The file at `server_emoji_data_url`: all names of each code.
 pub fn unicode_names() -> &'static str {
     NAMES
 }

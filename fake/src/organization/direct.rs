@@ -1,4 +1,5 @@
-//! Who may write to whom, and who may know that someone is typing.
+//! Who may send direct messages to whom, and whose typing notifications are
+//! sent.
 
 use serde_json::json;
 
@@ -6,12 +7,12 @@ use super::channel::{ADMINISTRATORS, EVERYONE, NOBODY};
 use super::person::Role;
 use super::{Error, Organization, Place};
 
-/// The groups that decide about direct messages, by their ids.
+/// The user groups that restrict direct messages, by their ids.
 #[derive(Debug, Clone, Copy)]
 pub struct Policy {
-    /// Who may start a conversation.
+    /// The group whose members may start a direct conversation.
     pub start: i64,
-    /// Of whom one has to be in each conversation.
+    /// The group that must have a member in each direct conversation.
     pub with: i64,
 }
 
@@ -24,7 +25,8 @@ impl Default for Policy {
     }
 }
 
-/// The setting for typing notices at such a place.
+/// The setting that controls typing notifications in a channel or a direct
+/// conversation.
 fn typing_setting(place: &Place) -> &'static str {
     match place {
         Place::Direct(_) => "send_private_typing_notifications",
@@ -33,7 +35,7 @@ fn typing_setting(place: &Place) -> &'static str {
 }
 
 impl Organization {
-    /// Whether someone is in one of the groups for everyone's roles.
+    /// Whether someone is in one of the system groups.
     pub fn is_in(&self, person: i64, group: i64) -> bool {
         let person = self.person(person);
         person.is_some_and(|person| match group {
@@ -43,7 +45,8 @@ impl Organization {
         })
     }
 
-    /// Refuse what a person may not write to these people.
+    /// Return an error if `sender` may not send a direct message to these
+    /// people.
     pub(super) fn check_direct(&self, sender: i64, people: &[i64]) -> Result<(), Error> {
         let others = people.iter().filter(|id| **id != sender);
         let others: Vec<_> = others.filter_map(|id| self.person(*id)).collect();
@@ -76,7 +79,7 @@ impl Organization {
         Ok(())
     }
 
-    /// Decide who may write direct messages, and tell everyone.
+    /// Set who may send direct messages, and tell all clients.
     pub fn set_direct(&mut self, policy: Policy) {
         self.direct = policy;
         self.publish("realm", |_, _| {
@@ -87,15 +90,15 @@ impl Organization {
         });
     }
 
-    /// Whether one of someone's own settings is on.
+    /// Whether a setting of a person is on.
     pub fn setting(&self, person: i64, name: &str) -> bool {
-        /// The settings that are off at first, as on a new server.
+        /// The settings that are off by default, as on a new server.
         const OFF: [&str; 1] = ["enable_stream_desktop_notifications"];
 
         OFF.contains(&name) == self.switched.contains(&(person, name.to_owned()))
     }
 
-    /// Change one of someone's own settings, and tell their clients.
+    /// Change a setting of a person, and tell their clients.
     pub fn set(&mut self, person: i64, name: &str, value: bool) {
         if self.setting(person, name) != value {
             let key = (person, name.to_owned());
@@ -111,7 +114,7 @@ impl Organization {
         });
     }
 
-    /// Refuse typing notices of someone who does not send any.
+    /// Return an error if this person has typing notifications turned off.
     pub fn check_typing(&self, person: i64, place: &Place) -> Result<(), Error> {
         if self.setting(person, typing_setting(place)) {
             Ok(())
@@ -120,7 +123,7 @@ impl Organization {
         }
     }
 
-    /// Turn an account off, and tell everyone.
+    /// Deactivate an account, and tell all clients.
     pub fn deactivate(&mut self, person: i64) -> Result<(), Error> {
         let found = self.people.iter_mut().find(|other| other.id == person);
         found.ok_or_else(|| Error::bad("No such user"))?.role = Role::Deactivated;

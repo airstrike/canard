@@ -1,4 +1,4 @@
-//! Who a request is from.
+//! The account that sends a request.
 
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
@@ -7,7 +7,7 @@ use axum::http::request::Parts;
 use crate::Error;
 use crate::server::Shared;
 
-/// The person whose email and key signed the request.
+/// The person whose email and API key the request has.
 #[derive(Debug, Clone, Copy)]
 pub struct Caller(pub i64);
 

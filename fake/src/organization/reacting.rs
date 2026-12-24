@@ -1,9 +1,9 @@
-//! Adding reactions and taking them back.
+//! Adding and removing reactions.
 
 use super::*;
 
 impl Organization {
-    /// Add a reaction, or take it back.
+    /// Add or remove a reaction.
     pub fn react(
         &mut self,
         person: i64,
@@ -18,7 +18,7 @@ impl Organization {
                 .iter()
                 .any(|id| *id == reaction.emoji.code);
         let message = self.message_mut(id, person)?;
-        // One emoji can go by several names.
+        // The same emoji can have several names.
         let position = message
             .reactions
             .iter()

@@ -1,4 +1,5 @@
-//! How well the server behaves.
+//! Faults and other behavior of the server that tests and developers can turn
+//! on.
 
 use std::time::Duration;
 
@@ -9,36 +10,37 @@ use crate::Error;
 /// Faults the server produces on purpose. All off by default.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Conditions {
-    /// How long every request waits before it is answered. Event polls,
-    /// which wait anyway, are left alone.
+    /// How long every request waits before the server responds. Event polls
+    /// have no delay, since they wait anyway.
     pub delay: Duration,
-    /// What happens to sent messages.
+    /// Whether sending messages works.
     pub sends: Outcome,
-    /// What happens to message history and topic lists.
+    /// Whether loading message history and topic lists works.
     pub loads: Outcome,
-    /// What happens to file uploads.
+    /// Whether file uploads work.
     pub uploads: Outcome,
-    /// What happens to thumbnails and to copies of pictures from other sites.
+    /// Whether thumbnails and copies of pictures from other websites load.
     pub pictures: Outcome,
-    /// What happens to the pages of another site.
+    /// Whether the pages of another website load.
     pub pages: Outcome,
-    /// Which edition of its paper that site has, and the first one if it is 0.
+    /// Which version of `/pages/edition` is served: the first one for 0 and 1,
+    /// and the second one for all others.
     pub edition: u32,
-    /// What happens to edits, deletions, reactions, flags and settings.
+    /// Whether edits, deletions, reactions, flags and settings work.
     pub changes: Outcome,
-    /// What happens to the page of communities.
+    /// Whether the page of communities loads.
     pub communities: Outcome,
-    /// How one can sign in.
+    /// The sign-in methods that the server offers.
     pub entrance: Entrance,
-    /// Whether every connection breaks before it gets an answer.
+    /// Whether every connection breaks before the server responds.
     pub offline: bool,
-    /// Whether it is a server from before topics could have no name. Asking
-    /// for the topic with an empty name finds nothing there, and it has no
-    /// policy about topics.
+    /// Whether this is an older server, on which every topic has a name. A
+    /// search for the empty name finds nothing, and the server doesn't report a
+    /// setting for topics without a name.
     pub old: bool,
 }
 
-/// The ways to sign in.
+/// The sign-in methods that a server can offer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Entrance {
@@ -113,7 +115,7 @@ impl Conditions {
         Ok(())
     }
 
-    /// Every condition, in the words [`set`](Self::set) takes.
+    /// All conditions, with the names and values that [`set`](Self::set) takes.
     pub(crate) fn describe(&self) -> Value {
         json!({
             "delay": u64::try_from(self.delay.as_millis()).unwrap_or(u64::MAX),
@@ -156,7 +158,8 @@ impl Outcome {
         }
     }
 
-    /// Decide one request. What happens only once is spent by it.
+    /// The outcome for one request. An outcome for the next request only is
+    /// reset to [`Succeed`](Self::Succeed).
     pub(crate) fn take(&mut self) -> Self {
         match self {
             Self::Succeed | Self::Fail => *self,

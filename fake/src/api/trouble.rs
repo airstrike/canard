@@ -1,4 +1,4 @@
-//! What goes wrong on purpose.
+//! Faults that the server produces on purpose.
 
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -68,7 +68,8 @@ pub async fn misbehave(State(shared): State<Shared>, request: Request, next: Nex
             next.run(request).await;
             broken()
         }
-        // As Camo does when a site has something else there by now.
+        // What Camo, Zulip's image proxy, responds when the address no longer
+        // leads to an image.
         Outcome::FailOnce | Outcome::Fail if is_picture => {
             Error::bad("Unsupported content-type returned").into_response()
         }
@@ -76,7 +77,7 @@ pub async fn misbehave(State(shared): State<Shared>, request: Request, next: Nex
     }
 }
 
-/// An answer that breaks off, as when the connection is lost.
+/// A response that breaks off, as when the connection is lost.
 pub fn broken() -> Response {
     let lost = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
     Response::new(Body::from_stream(stream::iter([Err::<Vec<u8>, _>(lost)])))

@@ -1,4 +1,4 @@
-//! Pictures drawn on the spot, so that nothing is fetched or copied.
+//! Pictures that are drawn by code, so nothing has to be downloaded or copied.
 
 use std::io::Cursor;
 
@@ -6,7 +6,7 @@ use image::{ImageFormat, Rgb, RgbImage};
 
 type Color = [f32; 3];
 
-/// Pairs that sit well together: a deep tone and a light one.
+/// Color pairs for the pictures: a dark and a light color each.
 const TONES: [(Color, Color); 8] = [
     ([38.0, 70.0, 83.0], [233.0, 196.0, 106.0]),
     ([109.0, 40.0, 78.0], [244.0, 162.0, 97.0]),
@@ -71,7 +71,8 @@ pub fn landscape(seed: i64, width: u32, height: u32) -> Vec<u8> {
     })
 }
 
-/// The picture in a file, no larger than this, or `None` if there is none.
+/// Decode an image file and scale it down to fit this size. `None` if it isn't
+/// an image.
 pub fn shrink(bytes: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     let mut picture = image::load_from_memory(bytes).ok()?;
     if picture.width() > width || picture.height() > height {

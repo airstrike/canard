@@ -1,4 +1,5 @@
-//! What Canard's client doesn't ask for yet, over plain HTTP.
+//! Tests with plain HTTP requests, for features that Canard's client doesn't
+//! use yet.
 
 use fake::{Community, Server};
 use reqwest::Method;
@@ -13,11 +14,11 @@ struct Account {
 
 const WREN: (&str, &str) = ("wren@tidepool.test", "fa4e0000000000000000000000000008");
 const INES: (&str, &str) = ("ines@tidepool.test", "fa4e0000000000000000000000000009");
-/// A plain member, where Ines is an administrator.
+/// A member without special rights, while Ines is an administrator.
 const NOA: (&str, &str) = ("noa@tidepool.test", "fa4e0000000000000000000000000014");
 const ALL: &str = r#"{"notification_settings_null": true, "bulk_message_deletion": true, "stream_typing_notifications": true,
     "empty_topic_name": true}"#;
-/// The least that a client may declare.
+/// The minimum of capabilities that a client can declare.
 const NONE: &str = r#"{"notification_settings_null": false}"#;
 
 impl Account {
@@ -60,7 +61,7 @@ impl Account {
             .await
     }
 
-    /// The events waiting in a queue, of one kind.
+    /// The events of one type that are waiting in a queue.
     async fn events(&self, queue: &Value, kind: &str) -> Vec<Value> {
         let id = queue["queue_id"].as_str().unwrap();
         let body = self

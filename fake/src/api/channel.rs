@@ -34,8 +34,8 @@ pub async fn topics(
     })
 }
 
-/// Mute or pin channels, or choose what they notify of. Like the real one it
-/// takes no null, although it sends it.
+/// Mute or pin channels, or change their notification settings. Like the real
+/// server, it rejects null as a value, although it sends null itself.
 pub async fn set_properties(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -66,7 +66,7 @@ pub async fn set_properties(
     })
 }
 
-/// Give a channel another name. Here everyone may do that.
+/// Rename a channel. Here everyone may do that.
 pub async fn rename(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -78,7 +78,7 @@ pub async fn rename(
     Ok(Reply::done())
 }
 
-/// Leave channels, by their names.
+/// Unsubscribe the caller from channels, by their names.
 pub async fn leave(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -91,7 +91,7 @@ pub async fn leave(
     Ok(json!({"removed": removed, "not_removed": []}).into())
 }
 
-/// Choose how much is heard of a topic.
+/// Set the visibility policy of a topic: muted, unmuted or followed.
 pub async fn set_topic(
     State(shared): State<Shared>,
     Caller(me): Caller,
@@ -110,7 +110,8 @@ pub async fn set_topic(
     })
 }
 
-/// Mute a topic or not, as clients did before topics had policies.
+/// Mute or unmute a topic, with the request that clients used before topics had
+/// visibility policies.
 pub async fn mute_topic(
     State(shared): State<Shared>,
     Caller(me): Caller,
