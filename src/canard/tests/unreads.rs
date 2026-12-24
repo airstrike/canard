@@ -375,3 +375,28 @@ async fn a_muted_organization_has_counts_and_no_other_marks() {
     receive(&mut canard, Signal::Dispatch(Event::Message(message))).await;
     assert_eq!(canard.orgs[0].personal(), everyone + 1);
 }
+
+#[tokio::test]
+async fn the_line_above_new_messages_has_the_date_when_a_new_day_starts_there() {
+    let (_server, mut canard) = session().await;
+    finish(&mut canard, Message::Focused(true)).await;
+    visit(&mut canard, GENERAL).await;
+    draw(&mut canard, WINDOW).await;
+    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, Message::Focused(false)).await;
+    canard.now += 24 * 60 * 60;
+    arrive(&mut canard, LATER, GENERAL, "", "ahoy").await;
+    draw(&mut canard, WINDOW).await;
+    let height = |canard: &Canard, words: &str| {
+        let mut ui = testing::view(canard.view(), WINDOW);
+        ui.find(words).ok().map(|text| text.bounds().center_y())
+    };
+    let new = height(&canard, "NEW").unwrap();
+    let date = height(&canard, "Today").unwrap();
+    assert!((new - date).abs() < 2.0, "{new} and {date}");
+
+    // Without the line, the date is still there.
+    finish(&mut canard, app(app::Message::Escape)).await;
+    assert_eq!(height(&canard, "NEW"), None);
+    assert!(height(&canard, "Today").is_some());
+}
