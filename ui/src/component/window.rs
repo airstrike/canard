@@ -1,4 +1,4 @@
-//! The frame of the whole window: the strip along its top, and the panes
+//! The layout of the whole window: the title bar at the top, and the panes
 //! below it.
 
 use iced::widget::image;
@@ -16,11 +16,11 @@ use super::{Tone, View, column, container, divider, row, scroll_area, text};
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Widget, layout, padding, theme};
 
-/// Whether the app draws the strip that holds the window's own buttons.
+/// Whether the app draws its own title bar, behind the window buttons.
 pub(crate) const HAS_TITLE_BAR: bool = cfg!(target_os = "macos");
 
-/// Put `content` below a strip that names what is open. The strip is only
-/// there when the window's own buttons sit on top of the app.
+/// Put `content` below a title bar with the name of what is open. The bar only
+/// exists on macOS, where the window buttons are drawn over the app.
 pub fn frame<'a, Message: 'a>(
     title: &'a str,
     picture: Option<&'a Handle>,
@@ -47,20 +47,20 @@ pub fn frame<'a, Message: 'a>(
     floor(window).boxed()
 }
 
-/// A page of its own in place of a conversation.
+/// A page that shows in the place of a conversation.
 pub fn page<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     pane(Pane::Page, content)
 }
 
-/// Lay out an organization: the rail and the sidebar with the user bar below
-/// both, then the conversation.
+/// The layout for an organization: the rail and the sidebar with the user bar
+/// below both, then the conversation.
 pub fn panes<'a, Message: 'a>(
     rail: Element<'a, Message>,
     sidebar: Element<'a, Message>,
     user_bar: Element<'a, Message>,
     conversation: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    // The sidebar goes on behind the user bar.
+    // The background of the sidebar continues behind the user bar.
     let ground = row![
         layout::space().width(theme::RAIL).boxed(),
         ground(Pane::Sidebar, theme::RADIUS_PANEL)
@@ -88,7 +88,7 @@ pub fn panes<'a, Message: 'a>(
     .into()
 }
 
-/// Draw the edge of the panel around what is at its corner.
+/// Put the content on the panel, inside its border.
 fn panel<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     let content = container(content).padding(padding::left(1).top(1));
     layout::stack![
@@ -100,17 +100,18 @@ fn panel<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message>
     .boxed()
 }
 
-/// Lay out the rail beside `content` that is not an organization.
+/// The layout for a page without an organization: only the rail and `content`.
 pub fn bare<'a, Message: 'a>(
     rail: Element<'a, Message>,
     content: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    // Within the edge, which is a pixel wide.
+    // The border is one pixel wide, so the content's corner is that much
+    // smaller.
     let content = cornered(Pane::Page, theme::RADIUS_PANEL - 1.0, content);
     row![rail, panel(content)].width(Fill).height(Fill).into()
 }
 
-/// The channel sidebar: the `heading` of the organization above rows that
+/// The channel sidebar: the `heading` with the organization, above `rows` that
 /// scroll.
 pub fn sidebar<'a, Message: 'a>(
     heading: Element<'a, Message>,
@@ -124,17 +125,17 @@ pub fn sidebar<'a, Message: 'a>(
 const SIDEBAR: Id = Id::new("sidebar");
 const OPEN: Id = Id::new("open in the sidebar");
 
-/// The row of the sidebar that is open, for [`reveal_open`].
+/// Marks the open row of the sidebar, so that [`reveal_open`] can find it.
 pub fn open_row<'a, Message: 'a>(row: Element<'a, Message>) -> Element<'a, Message> {
     container(row).id(OPEN).width(Fill).into()
 }
 
-/// Scroll the sidebar to the row that is open, if it is out of sight.
+/// Scroll the sidebar to the open row, if it isn't visible.
 pub fn reveal_open<Message: Send + 'static>() -> Task<Message> {
     reveal::row(SIDEBAR, OPEN)
 }
 
-/// A sidebar with a `list` that scrolls on its own below the `heading`.
+/// A sidebar with a `heading` above a `list` that does its own scrolling.
 pub fn listed<'a, Message: 'a>(
     heading: Element<'a, Message>,
     list: Element<'a, Message>,
@@ -145,17 +146,17 @@ pub fn listed<'a, Message: 'a>(
         .into()
 }
 
-/// Where the members are shown.
+/// Where the member list shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Room {
-    /// On the right of the conversation.
+    /// At the right of the conversation.
     Beside,
-    /// On top of a conversation that has no room for them beside it, for a
-    /// moment.
+    /// On top of the conversation, in a window too narrow to show both. It
+    /// closes on a press beside it.
     Over,
 }
 
-/// Put a conversation below its header.
+/// Put the messages of a conversation below its header.
 pub fn below<'a, Message: 'a>(
     header: Element<'a, Message>,
     messages: Element<'a, Message>,
@@ -164,23 +165,29 @@ pub fn below<'a, Message: 'a>(
     column![header, messages].width(Fill).height(Fill).into()
 }
 
-/// A second conversation, at the right of the first.
+/// A second conversation at the right of the first, such as a thread.
 pub struct Beside<'a, Message> {
-    /// Builds it, given whether it is all that the window has room for.
+    /// Builds it. The argument is whether it covers the first conversation,
+    /// because the window has no room for both.
     pub view: Box<dyn Fn(bool) -> Element<'a, Message> + 'a>,
-    /// How wide the person made it, if they did.
+    /// The width that the user dragged it to, if they did.
     pub width: Option<f32>,
-    /// Published while they do.
+    /// Published while the user resizes it.
     pub on_drag: fn(Drag) -> Message,
-    /// Closes it.
+    /// Published when Escape is pressed, to close it.
     pub on_leave: Message,
 }
 
-/// The conversation below its header, which is told how high something can be
-/// that hangs from it without reaching the composer. Then come the `members`
-/// where the window has room for them, if they are shown there. `on_leave`
-/// closes those on top.
-/// Another conversation can be `beside` it, or cover it in a narrow window.
+/// A conversation: the `header` above the `messages`, with the `members` beside
+/// or on top of them.
+///
+/// `header` gets where the member list goes, and the maximum height of a
+/// popover that opens below the header without covering the composer. `members`
+/// returns `None` while the list is hidden. `on_leave` is published to close
+/// the list while it is on top.
+///
+/// The second conversation in `beside` is at the right, or covers the first one
+/// in a narrow window.
 pub fn conversation<'a, Message: Clone + 'static>(
     header: impl Fn(Room, f32) -> Element<'a, Message> + 'a,
     messages: impl Fn() -> Element<'a, Message> + 'a,
@@ -213,8 +220,8 @@ pub fn conversation<'a, Message: Clone + 'static>(
             .width(Fill)
             .height(Fill);
 
-        // The first conversation is at the same place in the tree with and
-        // without another, so it stays where it was scrolled.
+        // The first conversation has the same place in the widget tree with and
+        // without a second one, so it keeps its scroll position.
         let mut panes: Vec<View<'a, Message>> = vec![main.into()];
         let mut cover = None;
         if let Some(beside) = &beside {
@@ -248,18 +255,19 @@ pub fn conversation<'a, Message: Clone + 'static>(
     pane(Pane::Page, content.boxed())
 }
 
-/// How high something is at most that hangs from the header of a conversation
-/// and leaves its composer in sight.
+/// The maximum height of a popover that opens below the header of a
+/// conversation without covering its composer.
 fn most_below(height: f32) -> f32 {
-    /// Below that it is of no use, and covers the composer.
+    /// Lower than this it would be useless, so it covers the composer instead.
     const LEAST: f32 = 240.0;
-    /// The space around it.
+    /// The space around the popover.
     const AROUND: f32 = 5.0 * theme::MARGIN;
 
     (height - theme::HEADER - theme::DOCK - AROUND).max(LEAST)
 }
 
-/// Members at the right edge, which a press beside them or Escape closes.
+/// The member list on top of the conversation. A press beside it or Escape
+/// closes it.
 fn over<'a, Message: Clone + 'static>(
     members: Element<'a, Message>,
     on_leave: Message,
@@ -367,7 +375,7 @@ mod tests {
         let drags = [Drag::To(450.0), Drag::To(1000.0 - 1.0 - least), Drag::Done];
         let messages: Vec<_> = ui.into_messages().collect();
         assert_eq!(messages, drags.map(Event::Drag));
-        // Elsewhere nothing is dragged.
+        // A drag that starts anywhere else does nothing.
         let mut ui = testing::view(two(Some(400.0)), (1000.0, 400.0));
         testing::drag(&mut ui, [(300.0, 200.0), (200.0, 200.0)]);
         assert_eq!(ui.into_messages().count(), 0);

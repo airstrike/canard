@@ -1,4 +1,4 @@
-//! Choosing one of many emoji.
+//! The emoji picker: a search field above a grid of emoji.
 
 use std::rc::Rc;
 
@@ -13,28 +13,28 @@ use crate::component::{Tone, View, column, container, entry, row, scroll_area, t
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Widget, layout, padding, theme};
 
-/// The width of the panel around a picker.
+/// The width of the panel that holds the picker.
 pub(in crate::component) const WIDTH: f32 = grid::WIDTH + 2.0 * PADDING + 2.0;
-/// What the panel leaves around the picker.
+/// The padding of that panel.
 const PADDING: f32 = 10.0;
-/// The picker is lower in a window without room for it.
+/// The height of the picker. It is lower in a window without room for it.
 const HEIGHT: f32 = 400.0;
 
-/// The field to search for an emoji.
+/// The id of the search field.
 const FIELD: &str = "emoji";
-/// What it found, to scroll.
+/// The id of the list of emoji.
 const LIST: &str = "emoji found";
 
-/// An emoji to choose, and what it is called.
+/// An emoji in the picker, with its name.
 #[derive(Debug, Clone)]
 pub struct Choice<'a> {
-    /// What tells it from the others where it is chosen.
+    /// Identifies the emoji to the code that uses the picker.
     pub id: usize,
     pub name: &'a str,
     pub symbol: Symbol<'a>,
 }
 
-/// Emoji below a heading, which is empty where there is nothing to say.
+/// Emoji below a heading. The heading isn't shown if its title is empty.
 #[derive(Debug, Clone)]
 pub struct Section<'a> {
     pub title: &'a str,
@@ -51,9 +51,10 @@ pub struct Picker<'a, Message> {
     on_select: Rc<dyn Fn(usize) -> Message + 'a>,
 }
 
-/// Offer the emoji of these `sections`, which the `query` found. `on_select`
-/// is published with the id of the one that is pressed, or of the first with
-/// Enter. `on_hover` is published with the place of the one under the pointer.
+/// A picker with the emoji of these `sections`, which are the results for the
+/// `query`. `on_select` is published with the id of the emoji that is pressed.
+/// Enter in the search field selects the first one. `on_hover` is published
+/// with the index of the hovered emoji.
 pub fn picker<'a, Message>(
     sections: Vec<Section<'a>>,
     query: &'a str,
@@ -71,17 +72,17 @@ pub fn picker<'a, Message>(
     }
 }
 
-/// Move the focus to the field to search in.
+/// Focus the search field.
 pub fn focus<Message: Send + 'static>() -> Task<Message> {
     operation::focus(Id::new(FIELD))
 }
 
-/// Show the first of what was found.
+/// Scroll the list of emoji to its start.
 pub fn scroll_to_start<Message: Send + 'static>() -> Task<Message> {
     operation::scrollable::snap_to(Id::new(LIST), RelativeOffset::START, Animation::Instant)
 }
 
-// Not derived, which would ask for a message that can be cloned.
+// Not derived, since that would require `Message: Clone`.
 impl<Message> Clone for Picker<'_, Message> {
     fn clone(&self) -> Self {
         Self {
@@ -96,7 +97,7 @@ impl<Message> Clone for Picker<'_, Message> {
 }
 
 impl<'a, Message> Picker<'a, Message> {
-    /// The emoji under the pointer, whose name is told.
+    /// Set the index of the hovered emoji. Its name shows at the bottom.
     pub fn hovered(mut self, hovered: Option<usize>) -> Self {
         self.hovered = hovered;
         self

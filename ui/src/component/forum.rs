@@ -1,5 +1,5 @@
-//! A forum: its posts, one card for each, below the box that finds and writes
-//! them.
+//! A forum: a list or a gallery of posts, below the box for finding and
+//! creating posts.
 
 mod cover;
 
@@ -24,22 +24,23 @@ pub use cover::{Corners, Cover, MOST, corners, cover};
 
 /// The space around the posts.
 const INSET: f32 = 16.0;
-/// Every card is this high, so that the list holds still while cards load.
+/// The height of every card. It is fixed so that the list doesn't jump while
+/// cards load.
 const CARD: f32 = 98.0;
 
-/// The field that filters posts and names a new one.
+/// The id of the field that filters posts and holds the title of a new post.
 const TITLE: &str = "post title";
-/// The text of a new post.
+/// The id of the editor for the text of a new post.
 const BODY: &str = "post body";
 
-/// A field of the new post.
+/// A field of the form for a new post.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Title,
     Text,
 }
 
-/// Move the focus to a field of the new post.
+/// Focus a field of the form for a new post.
 pub fn focus<Message: Send + 'static>(field: Field) -> iced::Task<Message> {
     let id = match field {
         Field::Title => TITLE,
@@ -48,7 +49,7 @@ pub fn focus<Message: Send + 'static>(field: Field) -> iced::Task<Message> {
     iced::widget::operation::focus(Id::new(id))
 }
 
-/// Put the `top` box above posts that scroll.
+/// A list of `posts` that scrolls, with the `top` box above them.
 pub fn list<'a, Message: 'a>(
     top: impl Into<View<'a, Message>>,
     posts: Vec<Element<'a, Message>>,
@@ -56,8 +57,8 @@ pub fn list<'a, Message: 'a>(
     page(top, column(posts).spacing(10).width(Fill).into())
 }
 
-/// Put the `top` box above a grid of [`cover`]s that scrolls: one to three
-/// beside each other, by the room there is.
+/// A grid of [`cover`]s that scrolls, with the `top` box above them. It has one
+/// to three columns, depending on the width.
 pub fn gallery<'a, Message: 'a>(
     top: impl Into<View<'a, Message>>,
     covers: Vec<Element<'a, Message>>,
@@ -91,8 +92,8 @@ fn page<'a, Message: 'a>(
     .into()
 }
 
-/// The box above the posts. It filters them by title, and grows into a form
-/// for a new post with that title.
+/// The box above the posts. It filters them by title, and turns into a form for
+/// creating a post with that title.
 pub struct Finder<'a, Message> {
     title: input::Input<'a, Message>,
     action: Option<Button<'a, Message>>,
@@ -108,17 +109,18 @@ struct Draft<'a, Message> {
     error: Option<Cow<'a, str>>,
 }
 
-/// How a channel is laid out.
+/// The views of a channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
-    /// No posts, but one chat.
+    /// One chat, without posts.
     Chat,
     List,
     Gallery,
 }
 
-/// Edit the `title` to find or create, with a `hint` in its place while there
-/// is none. `on_new` starts a post, and is `None` where nobody can.
+/// The field with the `title` to find or create, and a `hint` as its
+/// placeholder. `on_new` starts a new post, and is `None` if the user can't
+/// post.
 pub fn finder<'a, Message: Clone + 'static>(
     hint: &'a str,
     title: &'a str,
@@ -143,15 +145,16 @@ pub fn finder<'a, Message: Clone + 'static>(
 }
 
 impl<'a, Message: Clone + 'static> Finder<'a, Message> {
-    /// Offer another layout, after those before it. `on_switch` is published to
-    /// have it.
+    /// Add a button that switches to another layout, after the ones added
+    /// before. Pressing it publishes `on_switch`.
     pub fn switch(mut self, to: Layout, on_switch: Message) -> Self {
         self.switches.push((to, on_switch));
         self
     }
 
-    /// Write the text of a new post. `on_post` is `None` while it can not be
-    /// sent, and `error` says why if that needs saying.
+    /// Show the form for a new post, with its text in `content`. `on_post` is
+    /// `None` while the post can't be sent. `error` says why, if the user needs
+    /// to know.
     pub fn draft(
         mut self,
         content: &'a Content,
@@ -250,7 +253,8 @@ impl<'a, Message: Clone + 'static> Finder<'a, Message> {
 
 super::element!(Finder);
 
-/// Enter breaks the line in a post, and sends it with the command key.
+/// Enter starts a new line in a post. Cmd+Enter on macOS, or Ctrl+Enter
+/// elsewhere, sends it.
 fn post_with_command<Message>(
     key_press: KeyPress,
     on_post: Option<Message>,
@@ -263,7 +267,7 @@ fn post_with_command<Message>(
     }
 }
 
-/// What the first message of a post says.
+/// The preview of a post's first message.
 enum Preview<'a> {
     Loading,
     Message {
@@ -274,7 +278,7 @@ enum Preview<'a> {
     Missing,
 }
 
-/// A post to open.
+/// A post in the list.
 pub struct Card<'a, Message> {
     title: Cow<'a, str>,
     preview: Preview<'a>,
@@ -288,7 +292,8 @@ pub struct Card<'a, Message> {
     on_press: Message,
 }
 
-/// The card of the post with this title, while its first message loads.
+/// The card for the post with this title. It shows a placeholder for the first
+/// message, which is still loading.
 pub fn card<'a, Message>(title: impl Into<Cow<'a, str>>, on_press: Message) -> Card<'a, Message> {
     Card {
         title: title.into(),
@@ -305,8 +310,8 @@ pub fn card<'a, Message>(title: impl Into<Cow<'a, str>>, on_press: Message) -> C
 }
 
 impl<'a, Message> Card<'a, Message> {
-    /// Show who wrote the first message, with the `tone` of their name, and
-    /// what it says in one line.
+    /// Show the first message on one line, with the name of its author in this
+    /// `tone`.
     pub fn preview(
         mut self,
         author: impl Into<Cow<'a, str>>,
@@ -321,7 +326,7 @@ impl<'a, Message> Card<'a, Message> {
         self
     }
 
-    /// Say that the first message could not be loaded.
+    /// Say that the first message couldn't be loaded.
     pub fn missing(mut self) -> Self {
         self.preview = Preview::Missing;
         self
@@ -339,31 +344,31 @@ impl<'a, Message> Card<'a, Message> {
         self
     }
 
-    /// Say how many answers there are.
+    /// Show the number of replies.
     pub fn answers(mut self, count: Option<String>) -> Self {
         self.answers = count;
         self
     }
 
-    /// Whether something in it is unread, which makes its title stand out.
+    /// Whether the post has unread messages, which makes its title stand out.
     pub fn unread(mut self, is_unread: bool) -> Self {
         self.is_unread = is_unread;
         self
     }
 
-    /// Say how many unread messages mention the signed-in person.
+    /// Set how many unread messages mention the signed-in user.
     pub fn mentions(mut self, count: usize) -> Self {
         self.mentions = count;
         self
     }
 
-    /// Mark the post as the one that is open.
+    /// Whether this post is open, which highlights its card.
     pub fn open(mut self, is_open: bool) -> Self {
         self.is_open = is_open;
         self
     }
 
-    /// Say when something was last written.
+    /// Set how long ago the last message was written.
     pub fn activity(mut self, ago: Option<String>) -> Self {
         self.activity = ago;
         self
@@ -432,7 +437,7 @@ pub const PICTURE: f32 = 72.0;
 
 const LINE: f32 = 20.0;
 
-/// The title of a post, which stands out while something in it is unread.
+/// The title of a post. It stands out while the post has unread messages.
 fn title<'a, Message: 'a>(
     title: Cow<'a, str>,
     size: f32,
@@ -451,7 +456,7 @@ fn title<'a, Message: 'a>(
     }
 }
 
-/// How many answers a post has.
+/// The number of replies to a post, with an icon.
 fn answers<'a, Message: 'a>(count: String) -> View<'a, Message> {
     let count = text::role(count, theme::TEXT_BASE, Weight::Medium, Tone::Muted);
     row![
@@ -463,21 +468,21 @@ fn answers<'a, Message: 'a>(count: String) -> View<'a, Message> {
     .into()
 }
 
-/// The outline of a line of text.
+/// A placeholder for a line of text.
 fn bar<'a, Message: 'a>(width: f32) -> View<'a, Message> {
     container(skeleton().width(Fill).height(12).radius(6.0))
         .width(Fill.max(width))
         .into()
 }
 
-/// The heading above posts that went quiet.
+/// The heading above posts without recent messages.
 pub fn older<'a, Message: 'a>() -> Element<'a, Message> {
     container(text::label("Older posts"))
         .padding(padding::top(14).bottom(2))
         .into()
 }
 
-/// The outlines of cards, while the names of the posts are not known.
+/// Placeholders for cards, while the list of posts loads.
 pub fn loading<'a, Message: 'a>() -> Vec<Element<'a, Message>> {
     [180.0, 260.0, 140.0, 220.0]
         .into_iter()
@@ -496,7 +501,7 @@ pub fn loading<'a, Message: 'a>() -> Vec<Element<'a, Message>> {
         .collect()
 }
 
-/// The outlines of covers, while the names of the posts are not known.
+/// Placeholders for covers, while the list of posts loads.
 pub fn loading_covers<'a, Message: Clone + 'static>() -> Vec<Element<'a, Message>> {
     let outline = || {
         container(skeleton().width(Fill).height(Fill).radius(theme::RADIUS))
@@ -509,7 +514,7 @@ pub fn loading_covers<'a, Message: Clone + 'static>() -> Vec<Element<'a, Message
     (0..6).map(|_| outline()).collect()
 }
 
-/// Why there are no posts to show.
+/// Text that says why there are no posts.
 pub fn nothing<'a, Message: 'a>(words: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     let words: Cow<'a, str> = words.into();
     container(text::body(words).style(Tone::Muted))
@@ -546,7 +551,7 @@ mod tests {
 
         let card = || Element::from(card("Rust on the hull", ()));
         let size = (400.0, CARD);
-        // Beside the words, too.
+        // Also in the empty space beside the text.
         for x in [20.0, 390.0] {
             let pointer = crate::testing::interaction(card(), size, (x, 90.0));
             assert_eq!(pointer, iced::mouse::Interaction::Pointer);

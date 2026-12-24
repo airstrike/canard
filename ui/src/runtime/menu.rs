@@ -6,7 +6,7 @@ use iced::{Event, Subscription, event, window};
 pub use iced::menu::description;
 pub use iced::menu::{Bar, Entry, Item, Menu, Role, edit, item, separator};
 
-/// A menu bar of these menus. Only macOS has one, and it is empty elsewhere.
+/// A menu bar with these menus. Only macOS has one. Elsewhere it is empty.
 pub fn bar<Message>(menus: impl IntoIterator<Item = Menu<Message>>) -> Bar<Message> {
     if cfg!(target_os = "macos") {
         Bar::new(menus)
@@ -15,13 +15,14 @@ pub fn bar<Message>(menus: impl IntoIterator<Item = Menu<Message>>) -> Bar<Messa
     }
 }
 
-/// An item that opens the settings, with the shortcut they have everywhere.
+/// The menu item that opens the settings, with the usual shortcut (Cmd+, or
+/// Ctrl+,).
 pub fn settings<Message>(title: &str) -> Item<Message> {
     item(title).shortcut(Modifiers::COMMAND, ',')
 }
 
-/// Hear the shortcut of [`settings`] where there is no menu bar to hear it,
-/// so that it always counts once.
+/// Listens for the shortcut of [`settings`] on systems without a menu bar. On
+/// macOS the menu bar handles it, so it never fires twice.
 pub fn settings_shortcut() -> Subscription<()> {
     if cfg!(target_os = "macos") {
         Subscription::none()
@@ -30,7 +31,8 @@ pub fn settings_shortcut() -> Subscription<()> {
     }
 }
 
-/// Whatever has the focus, since no field has a use for this key.
+/// Ignores the event status: the shortcut works even while a text field has the
+/// focus, since no field uses this key.
 fn opens_settings(event: Event, _status: event::Status, _window: window::Id) -> Option<()> {
     let Event::Keyboard(keyboard::Event::KeyPressed {
         key: key::Key::Character(character),

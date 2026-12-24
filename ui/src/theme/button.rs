@@ -1,4 +1,4 @@
-//! What can be pressed.
+//! Button styles.
 
 use iced::border;
 use iced::widget::button::{Status, Style};
@@ -8,7 +8,7 @@ use crate::theme::contrast;
 use crate::theme::scheme::{HOVER, Mode};
 use crate::{Theme, theme};
 
-/// How much of the text color the open section takes on.
+/// The opacity of the text color in the background of the selected [`section`].
 const SELECTED: f32 = 0.12;
 
 /// The main action of a form.
@@ -17,7 +17,7 @@ pub fn primary(theme: &Theme, status: Status) -> Style {
     solid(role.base, role.foreground, away(role.foreground), status)
 }
 
-/// Another way to go on.
+/// The secondary button, next to a primary one.
 pub fn secondary(theme: &Theme, status: Status) -> Style {
     let ink = theme.neutral.foreground;
     solid(theme.muted.base, ink, ink, status)
@@ -29,7 +29,7 @@ pub fn danger(theme: &Theme, status: Status) -> Style {
     solid(role.base, role.foreground, away(role.foreground), status)
 }
 
-/// A list to show, by its name alone. The one in view is `active`.
+/// A tab, which shows only its name. The selected one is `active`.
 pub fn tab(active: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         let ink = if active {
@@ -43,7 +43,7 @@ pub fn tab(active: bool) -> impl Fn(&Theme, Status) -> Style {
     }
 }
 
-/// A round action at the end of a row.
+/// The round icon button at the end of a row in a list of people.
 pub fn round(theme: &Theme, status: Status) -> Style {
     let ink = theme.neutral.foreground;
     let (strength, ink) = if is_lit(status) {
@@ -54,8 +54,8 @@ pub fn round(theme: &Theme, status: Status) -> Style {
     surface(theme.neutral.foreground.alpha(strength), ink, 100.0)
 }
 
-/// A button for leaving what a bar tells of. It is a disc in the color of text
-/// under the pointer.
+/// The x in the "Replying to" and "Editing message" bar. On hover it is a disc
+/// in the text color.
 pub fn dismiss(theme: &Theme, status: Status) -> Style {
     let (fill, ink) = if is_lit(status) {
         (theme.neutral.foreground, theme.neutral.base)
@@ -65,20 +65,20 @@ pub fn dismiss(theme: &Theme, status: Status) -> Style {
     surface(fill, ink, 100.0)
 }
 
-/// Something new that is there to be had.
+/// The button that shows a new version is available.
 pub fn offer(theme: &Theme, status: Status) -> Style {
     let ink = theme.success.base;
     let strength = if is_lit(status) { 0.28 } else { 0.18 };
     surface(ink.alpha(strength), ink, 100.0)
 }
 
-/// A round button on a colored band.
+/// The round menu button on the colored band of a profile card.
 pub fn veiled(_theme: &Theme, status: Status) -> Style {
     let strength = if is_lit(status) { 0.55 } else { 0.35 };
     surface(Color::BLACK.alpha(strength), Color::WHITE, 100.0)
 }
 
-/// An action whose surface only shows under the pointer.
+/// A button that only has a background on hover and press.
 pub fn quiet(theme: &Theme, status: Status) -> Style {
     let strength = match status {
         Status::Active | Status::Disabled => 0.0,
@@ -92,12 +92,12 @@ pub fn quiet(theme: &Theme, status: Status) -> Style {
     )
 }
 
-/// No surface at all. Its content shows what it is.
+/// A button without a background, which only shows its content.
 pub fn bare(theme: &Theme, _status: Status) -> Style {
     surface(Color::TRANSPARENT, theme.neutral.foreground, theme::RADIUS)
 }
 
-/// A row to open. The open one is `active`.
+/// A row of the sidebar or of the direct messages. The open one is `active`.
 pub fn row(active: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         if active {
@@ -109,15 +109,17 @@ pub fn row(active: bool) -> impl Fn(&Theme, Status) -> Style {
     }
 }
 
-/// A section to open, listed on a floating panel. The open one is `active`.
+/// A row to select in a dialog or a floating panel, such as a section of the
+/// settings. The selected one is `active`.
 ///
-/// The sidebar's own color for an open [`row`] is mixed for the sidebar. On a
-/// panel, which is lighter, it would hardly show in the dark themes.
+/// It doesn't use the sidebar's color for a selected [`row`], which is chosen
+/// to fit the sidebar. A panel is lighter, so in the dark themes that color
+/// would hardly show.
 pub fn section(active: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         if active {
             let ink = theme.neutral.foreground;
-            // A strong color could be as light as the panel once they mix.
+            // A strong accent, once blended in, could be as light as the panel.
             let wash = Color {
                 c: ink.c.min(0.05),
                 ..ink
@@ -129,7 +131,7 @@ pub fn section(active: bool) -> impl Fn(&Theme, Status) -> Style {
     }
 }
 
-/// An item of a menu. The keyboard lights it up as the pointer does.
+/// An item of a menu. Selecting it with the keyboard looks like hovering it.
 pub fn menu_item(is_danger: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         let (wash, hovered) = if is_danger {
@@ -159,7 +161,7 @@ pub fn menu_item(is_danger: bool) -> impl Fn(&Theme, Status) -> Style {
     }
 }
 
-/// A word that does something, among other small words.
+/// A small text button, such as "Retry" below a message that failed to send.
 pub fn word(theme: &Theme, status: Status) -> Style {
     let ink = match status {
         Status::Active => theme.primary.tint_text,
@@ -169,7 +171,7 @@ pub fn word(theme: &Theme, status: Status) -> Style {
     surface(Color::TRANSPARENT, ink, theme::RADIUS)
 }
 
-/// The heading of a group of rows, which has no surface of its own.
+/// The heading of a section in the sidebar, which has no background.
 pub fn heading(theme: &Theme, _status: Status) -> Style {
     surface(Color::TRANSPARENT, theme.muted.foreground, theme::RADIUS)
 }
@@ -186,7 +188,8 @@ pub fn tile(active: bool) -> impl Fn(&Theme, Status) -> Style {
     }
 }
 
-/// [`tile`] around an icon, which is a little fainter than letters at rest.
+/// [`tile`] around an icon. The icon is a little fainter than initials when the
+/// tile is neither hovered nor active.
 pub fn icon_tile(active: bool) -> impl Fn(&Theme, Status) -> Style {
     const REST: f32 = 0.7;
 
@@ -207,7 +210,7 @@ pub fn add_tile(theme: &Theme, status: Status) -> Style {
     icon_tile(false)(theme, status)
 }
 
-/// A tile that a picture covers.
+/// A tile that is covered by a picture.
 pub fn picture_tile(theme: &Theme, _status: Status) -> Style {
     surface(
         Color::TRANSPARENT,
@@ -216,7 +219,8 @@ pub fn picture_tile(theme: &Theme, _status: Status) -> Style {
     )
 }
 
-/// A reaction. `own` ones include the signed-in person's.
+/// A reaction to a message. `own` means that the signed-in user reacted with
+/// it.
 pub fn reaction(own: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         let (base, ink, rest) = if own {
@@ -242,7 +246,7 @@ pub fn add_reaction(theme: &Theme, status: Status) -> Style {
     reaction(false)(theme, status)
 }
 
-/// A post of a forum, to open. Only its edge lights up.
+/// A card of a post or a thread. Hovering it only changes its border.
 pub fn post(is_open: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         let role = &theme.card;
@@ -257,17 +261,19 @@ pub fn post(is_open: bool) -> impl Fn(&Theme, Status) -> Style {
     }
 }
 
-/// A post that is not open anywhere.
+/// A [`post`] that isn't open, and a search result.
 pub fn closed_post(theme: &Theme, status: Status) -> Style {
     post(false)(theme, status)
 }
 
-/// The ring around the tile of a theme. The one in use is `active`.
+/// The ring around the tile of a theme in the settings. The selected theme is
+/// `active`.
 pub fn swatch(active: bool) -> impl Fn(&Theme, Status) -> Style {
     ring(active, theme::RADIUS + 4.0)
 }
 
-/// The ring around the chip of a color, whose panel `is_open`.
+/// The ring around the round chip of a color. `is_open` while its color picker
+/// is open.
 pub fn color(is_open: bool) -> impl Fn(&Theme, Status) -> Style {
     ring(is_open, 18.0)
 }
@@ -289,20 +295,21 @@ fn ring(active: bool, radius: f32) -> impl Fn(&Theme, Status) -> Style {
     }
 }
 
-/// The name of a topic within a conversation.
+/// The button with the name of a topic, in a conversation and in the composer.
 pub fn topic(theme: &Theme, status: Status) -> Style {
     edged(quiet(theme, status), theme.secondary.border)
 }
 
-/// The bar that tells of new messages, below the header it hangs from. It is
-/// the same under the pointer.
+/// The bar with the number of new messages, below the header of a conversation.
+/// It doesn't change on hover.
 pub fn news_bar(theme: &Theme, _status: Status) -> Style {
     let mut style = surface(theme.primary.base, theme.primary.foreground, 0.0);
     style.border.radius = iced::border::bottom(theme::RADIUS);
     style
 }
 
-/// What can be done in that bar.
+/// The button in the bar with the number of new messages, such as "Mark as
+/// Read".
 pub fn news(theme: &Theme, status: Status) -> Style {
     let ink = theme.primary.foreground;
     let strength = if is_lit(status) { 0.12 } else { 0.0 };
@@ -313,7 +320,8 @@ fn is_lit(status: Status) -> bool {
     matches!(status, Status::Hovered | Status::Pressed)
 }
 
-/// The shade that keeps `ink` readable: the end it is not at.
+/// Black or white, whichever is further from `ink`. Shading a background with
+/// it keeps `ink` readable.
 fn away(ink: Color) -> Color {
     if ink.l > 0.5 {
         Color::BLACK
@@ -322,7 +330,7 @@ fn away(ink: Color) -> Color {
     }
 }
 
-/// A filled surface that takes on a little of `shade` under the pointer.
+/// A filled button that is mixed with a little of `shade` on hover.
 fn solid(fill: Color, ink: Color, shade: Color, status: Status) -> Style {
     let (strength, opacity) = match status {
         Status::Active => (0.0, 1.0),

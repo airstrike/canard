@@ -1,4 +1,4 @@
-//! Renderers that the views of a test use one after the other.
+//! Renderers that the views of a test reuse.
 
 use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
@@ -11,26 +11,26 @@ use iced_test::futures::futures::executor;
 use crate::Renderer;
 
 thread_local! {
-    /// The renderers that no view has now. Each test runs on its own thread,
-    /// so no test sees what another one left.
+    /// The renderers that no view uses at the moment. Each test runs on its own
+    /// thread, so tests don't share renderers.
     static IDLE: RefCell<Vec<Renderer>> = const { RefCell::new(Vec::new()) };
 }
 
-/// A renderer without a window, which goes to a later view of the same test.
+/// A renderer without a window, which later views of the same test can reuse.
 ///
-/// Making one takes longer than laying out most views. To lay out a view and
-/// to have it hear of events only asks a renderer to measure things, so it is
-/// as good as new after that. Drawing leaves layers and atlases with pictures
-/// in them, where the next one could land elsewhere than in new ones. So a
-/// renderer that has drawn is dropped with its view.
+/// Creating one takes longer than the layout of most views. Layout and events
+/// only use a renderer to measure text, so it can be reused after that. Drawing
+/// leaves layers and image atlases in it, where the next picture could end up
+/// at another position than in a new renderer. So a renderer that has drawn is
+/// dropped with its view.
 pub struct Loan {
-    /// Only the drop takes it out.
+    /// `Some` until the drop.
     renderer: Option<Renderer>,
     has_drawn: bool,
 }
 
 impl Loan {
-    /// Take a renderer with this default font, or make one if all are in use.
+    /// Take an idle renderer with this default font, or create one.
     pub fn new(font: Font) -> Self {
         let idle = IDLE.with_borrow_mut(|idle| {
             let position = idle.iter().position(|it| it.settings().font == font)?;
@@ -51,7 +51,7 @@ impl Loan {
         }
     }
 
-    /// The renderer to draw with, which no other view gets after that.
+    /// The renderer to draw with. It isn't reused after that.
     pub fn draw(&mut self) -> &mut Renderer {
         self.has_drawn = true;
         self

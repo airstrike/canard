@@ -1,4 +1,4 @@
-//! What the dialog with all reactions to a message holds.
+//! The content of the Reactions dialog, with all reactions to a message.
 
 use icedcn::Weight;
 
@@ -6,12 +6,12 @@ use crate::component::emoji::{Size, Symbol};
 use crate::component::{Tone, View, button, column, container, divider, row, scroll_area, text};
 use crate::{Center, Element, Fill, Shrink, icon, padding, theme};
 
-/// The height of the lists, where the window has room for it.
+/// The height of the lists, in a window with enough room.
 const HEIGHT: f32 = 420.0;
-/// The width of the list of emoji.
+/// The width of the column of emoji.
 const EMOJI: f32 = 76.0;
 
-/// An emoji that people reacted with, to see who they are.
+/// An emoji in the column. Pressing it shows who reacted with it.
 pub struct Tab<'a, Message> {
     pub symbol: Symbol<'a>,
     pub count: usize,
@@ -19,7 +19,7 @@ pub struct Tab<'a, Message> {
     pub on_press: Message,
 }
 
-/// Lay out the emoji beside the `people` who chose the open one.
+/// Lay out the emoji beside the `people` who reacted with the open one.
 pub fn details<'a, Message: Clone + 'static>(
     tabs: Vec<Tab<'a, Message>>,
     people: Vec<Element<'a, Message>>,
@@ -72,7 +72,7 @@ pub fn details<'a, Message: Clone + 'static>(
     .into()
 }
 
-/// Someone who reacted.
+/// A person who reacted.
 pub fn person<'a, Message: 'a>(
     portrait: Element<'a, Message>,
     name: &'a str,

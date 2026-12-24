@@ -13,21 +13,22 @@ use iced::{Event, Size, Subscription, Task, event};
 pub use iced::window::{Id, close};
 pub use placement::{Mode, Placement};
 
-/// The logo, for the systems that show it on a window.
+/// The logo, shown as the window icon on Windows and Linux.
 const ICON: &[u8] = include_bytes!("../../assets/logo/window.png");
 
-/// The size of a window that was never open before.
+/// The size of the window when no earlier size was saved.
 const SIZE: Size = Size::new(1280.0, 860.0);
-/// The size that a window has at least.
+/// The minimum size of the window.
 const LEAST: Size = Size::new(720.0, 480.0);
 
-/// How long a window has to be left alone before it counts as placed.
+/// How long a window must stop moving and resizing before [`settled`] reports
+/// it.
 const STILL: Duration = Duration::from_millis(150);
 
-/// The window the app opens in: where it was `last`, as far as that can be
-/// reached. [`arrange`] has to follow once it is open, and [`closing`] says
-/// when to [`close`] it. On macOS its content reaches the top edge, below the
-/// window's own buttons.
+/// The settings of the app's window. It opens at the `last` placement, adjusted
+/// to the connected screens. Call [`arrange`] once it is open, and [`close`]
+/// when [`closing`] reports that the user wants to close it. On macOS the
+/// content extends under the title bar, below the window's own buttons.
 pub fn settings(last: Option<Placement>) -> Settings {
     let last = last.map(|it| it.fitted(LEAST));
     let position = last.and_then(|it| it.point(it.scale));
@@ -35,7 +36,8 @@ pub fn settings(last: Option<Placement>) -> Settings {
     let settings = Settings {
         size: last.map_or(SIZE, |it| it.size.into()),
         position: position.map_or(Position::Default, Position::Specific),
-        // winit would maximize a window first and move it then.
+        // On macOS, winit would maximize the window before it moves it. So the
+        // window starts hidden, and `arrange` shows it.
         visible: !(cfg!(target_os = "macos") && is_maximized),
         exit_on_close_request: false,
         min_size: Some(LEAST),
@@ -64,7 +66,7 @@ pub fn settings(last: Option<Placement>) -> Settings {
     settings
 }
 
-/// On macOS the icon belongs to the app, and not to its windows.
+/// The window icon. `None` on macOS, where only the app has an icon.
 fn icon() -> Option<Icon> {
     if cfg!(target_os = "macos") {
         return None;
@@ -72,8 +74,8 @@ fn icon() -> Option<Icon> {
     window::icon::from_file_data(ICON, None).ok()
 }
 
-/// Finish what [`settings`] began for a window that is open now, and whose
-/// points have `scale` pixels.
+/// Apply the parts of the placement that [`settings`] can't, once the window is
+/// open. `scale` is the number of pixels per point in that window.
 pub fn arrange<Message: Send + 'static>(
     Opened { id, scale }: Opened,
     last: Option<Placement>,
@@ -81,7 +83,8 @@ pub fn arrange<Message: Send + 'static>(
     let Some(last) = last.map(|it| it.fitted(LEAST)) else {
         return Task::none();
     };
-    // It opened with the scale of another screen, and so in another place.
+    // The window opened with the scale of another screen, so its position is
+    // wrong.
     let is_off = placement::unit(scale) != placement::unit(last.scale);
     let moved = match last.point(scale).filter(|_| is_off) {
         Some(position) => window::move_to(id, position),
@@ -98,7 +101,8 @@ pub fn arrange<Message: Send + 'static>(
     moved.chain(filled)
 }
 
-/// Find out where the window is. While it is out of view that is nothing.
+/// Get the current placement of the window. `None` while it is minimized or
+/// hidden.
 pub fn placement() -> Task<Option<Placement>> {
     window::latest().then(|id| match id {
         Some(id) => window::is_minimized(id).then(move |is_minimized| {
@@ -141,15 +145,15 @@ fn shown(id: Id) -> Task<Option<Placement>> {
     })
 }
 
-/// A window that opened.
+/// A window that has just opened.
 #[derive(Debug, Clone, Copy)]
 pub struct Opened {
     id: Id,
-    /// How many pixels a point has in it.
+    /// The number of pixels per point in this window.
     scale: f32,
 }
 
-/// Hear of a window that opened.
+/// Sends each window that opens.
 pub fn opened() -> Subscription<Opened> {
     event::listen_with(|event, _status, id| match event {
         Event::Window(window::Event::Opened { scale_factor, .. }) => Some(Opened {
@@ -160,12 +164,12 @@ pub fn opened() -> Subscription<Opened> {
     })
 }
 
-/// Hear that someone wants to close a window.
+/// Sends the id of a window when the user asks to close it.
 pub fn closing() -> Subscription<Id> {
     window::close_requests()
 }
 
-/// Hear that a window was moved or got another size, once it is still.
+/// Sends once a window was moved or resized and then stayed still for `STILL`.
 pub fn settled() -> Subscription<()> {
     subscription::from_recipe(Settled)
 }
@@ -196,14 +200,14 @@ impl Recipe for Settled {
     }
 }
 
-/// Put the window away in the Dock or the task bar.
+/// Minimize the window to the Dock or the task bar.
 pub fn minimize<Message: Send + 'static>() -> Task<Message> {
     window::latest()
         .and_then(|id| window::minimize::<()>(id, true))
         .discard()
 }
 
-/// Bring the window to the front, wherever it was put away.
+/// Restore the window if it is minimized, and give it the focus.
 pub fn present<Message: Send + 'static>() -> Task<Message> {
     window::latest()
         .and_then(|id| {
@@ -213,15 +217,15 @@ pub fn present<Message: Send + 'static>() -> Task<Message> {
         .discard()
 }
 
-/// Let the window fill the screen, or give it its size back.
+/// Maximize the window, or restore its previous size.
 pub fn zoom<Message: Send + 'static>() -> Task<Message> {
     window::latest()
         .and_then(window::toggle_maximize::<()>)
         .discard()
 }
 
-/// Hear whether the window has the keyboard, each time that changes. It is
-/// told right after the window opened, too.
+/// Whether the window has the keyboard focus. Sent at every change, and right
+/// after the window opened.
 pub fn focus() -> Subscription<bool> {
     event::listen_with(|event, _status, _window| match event {
         Event::Window(window::Event::Focused) => Some(true),

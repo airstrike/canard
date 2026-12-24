@@ -1,11 +1,12 @@
-//! Where several lines are written.
+//! Styles of text fields with several lines.
 
 use iced::widget::text_editor::{Status, Style};
 use iced::{Border, Color};
 
 use crate::{Theme, theme};
 
-/// The composer's text. Its surface belongs to the box around it.
+/// The text of the composer. It is transparent, since the card around it has
+/// the background and the border.
 pub fn message(theme: &Theme, _status: Status) -> Style {
     Style {
         background: Color::TRANSPARENT.into(),

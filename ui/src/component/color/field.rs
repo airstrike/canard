@@ -1,5 +1,5 @@
-//! All colors of one hue: the stronger the further right, and the lighter the
-//! further up.
+//! The area in the color picker that shows all colors of one hue. Strength
+//! increases to the right, lightness to the top.
 
 use iced::advanced::widget::{Meta, Tree, tree};
 use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, renderer};
@@ -12,14 +12,15 @@ use crate::theme::scheme::Tint;
 use crate::{Renderer, Theme, theme};
 
 const HEIGHT: f32 = 144.0;
-/// How many strips of one lightness there are, each a gradient of strengths.
+/// How many horizontal strips the area is drawn with. Each has one lightness
+/// and is a gradient of strengths.
 const STRIPS: u8 = 144;
-/// The stops of such a gradient, without the first.
+/// The number of color stops in the gradient of a strip, without the first.
 const STOPS: u8 = 4;
-/// The radius of the ring around the color that is chosen.
+/// The radius of the ring around the current color.
 const RING: f32 = 9.0;
 
-/// The colors to choose from, with a ring around the one of now.
+/// The area of colors, with a ring around the current one.
 pub(super) struct Field {
     tint: Tint,
     strips: Vec<Linear>,
@@ -29,7 +30,8 @@ pub(super) struct Field {
 pub(super) fn field(tint: Tint) -> Field {
     let strip = |index: u8| {
         let lightness = 1.0 - f32::from(index) / f32::from(STRIPS - 1);
-        // The strongest color is the costly part, and it is the same for all.
+        // Finding the strongest color is expensive, so it is done once per
+        // strip and the stops are scaled from it.
         let strongest = tint.with_strength(1.0).with_lightness(lightness).color();
         (0..=STOPS).fold(Linear::new(std::f32::consts::FRAC_PI_2), |strip, stop| {
             let part = f32::from(stop) / f32::from(STOPS);
@@ -47,7 +49,7 @@ pub(super) fn field(tint: Tint) -> Field {
 }
 
 impl Field {
-    /// The color at a point, or the closest one.
+    /// The color at a point. Outside the area it is the closest one.
     fn at(&self, bounds: Rectangle, point: Point) -> Tint {
         self.tint
             .with_strength((point.x - bounds.x) / bounds.width)
@@ -89,14 +91,15 @@ impl Widget<Change, Theme, Renderer> for Field {
         _cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        /// How far around the field its corners are covered.
+        /// The width of the frame that covers the square corners of the area.
         const FRAME: f32 = 4.0;
 
         let bounds = layout.bounds();
         let height = bounds.height / f32::from(STRIPS);
         for (index, strip) in (0..STRIPS).zip(&self.strips) {
             let top = height * f32::from(index);
-            // Each goes on below the next, so that nothing shows between them.
+            // Each strip extends under the next one, so that no gaps show
+            // between them.
             let bounds = Rectangle {
                 y: bounds.y + top,
                 height: (2.0 * height).min(bounds.height - top),
@@ -110,7 +113,8 @@ impl Widget<Change, Theme, Renderer> for Field {
                 strip.clone(),
             );
         }
-        // The strips have no round corners, so the panel goes over them.
+        // The strips have square corners, so a frame in the color of the panel
+        // is drawn over them.
         let frames = [
             (FRAME, FRAME, theme.popover.base),
             (0.0, 1.0, theme.neutral.foreground.alpha(0.16)),
@@ -138,7 +142,8 @@ impl Widget<Change, Theme, Renderer> for Field {
             center - Vector::new(RING, RING),
             Size::new(2.0 * RING, 2.0 * RING),
         );
-        // Above the colors, and over their edge.
+        // The ring goes above the colors, and may extend past the edge of the
+        // area.
         let Some(visible) = bounds.expand(RING + 2.0).intersection(viewport) else {
             return;
         };
@@ -225,7 +230,7 @@ mod tests {
     fn a_drag_goes_through_the_colors_and_stops_at_their_edge() {
         let mut ui = testing::view(crate::Widget::boxed(field(TINT)), (200.0, 300.0));
         testing::drag(&mut ui, [(50.0, 36.0), (150.0, 108.0), (900.0, 280.0)]);
-        // What is outside when it is pressed does nothing.
+        // A drag that starts outside the area does nothing.
         testing::drag(&mut ui, [(50.0, 200.0), (60.0, 60.0)]);
         let to = |strength, lightness| Change::To(Tint::new(250.0, strength, lightness));
         let changes: Vec<_> = ui.into_messages().collect();

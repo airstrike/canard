@@ -16,7 +16,7 @@ pub mod content;
 pub mod font;
 /// Lucide icons as text glyphs, generated from `assets/fonts/icons.toml`.
 pub mod icon;
-/// Focus, pointer handling and visibility.
+/// Focus operations and visibility sensors.
 pub mod interaction;
 /// Containers that arrange other widgets.
 mod layout;

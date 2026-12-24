@@ -14,10 +14,10 @@ use super::{
 };
 use crate::{Center, Element, Fill, Theme, Widget, icon, layout, padding, theme};
 
-/// The space below the initials of a tile that also shows a count.
+/// How far to raise the initials of a tile that also has a badge.
 const ROOM: f32 = 6.0;
 
-/// An organization to switch to.
+/// A tile in the rail, such as an organization to switch to.
 pub struct Tile<'a, Message> {
     name: Cow<'a, str>,
     mark: Mark<'a>,
@@ -27,12 +27,12 @@ pub struct Tile<'a, Message> {
     on_press: Option<Message>,
 }
 
-/// What is on a tile.
+/// What a tile shows.
 enum Mark<'a> {
     Initials,
     Picture(&'a Handle),
     Icon(Text<'a, Theme>),
-    /// The round picture of someone.
+    /// The avatar of a person or a group.
     Portrait(Avatar<'a>),
 }
 
@@ -41,12 +41,12 @@ pub fn tile<'a, Message>(name: impl Into<Cow<'a, str>>) -> Tile<'a, Message> {
     Tile::new(Mark::Initials, name.into())
 }
 
-/// The tile of a place that belongs to no organization.
+/// A tile that belongs to no organization, such as "Direct Messages".
 pub fn place<'a, Message>(icon: Text<'a, Theme>, name: &'a str) -> Tile<'a, Message> {
     Tile::new(Mark::Icon(icon), name.into())
 }
 
-/// A conversation with something unread, among the tiles.
+/// The tile of a direct conversation with unread messages.
 pub fn conversation<'a, Message>(
     portrait: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
@@ -54,7 +54,7 @@ pub fn conversation<'a, Message>(
     Tile::new(Mark::Portrait(portrait), name.into())
 }
 
-/// The icon of a tile, in the color that the tile gives it.
+/// The icon of a tile. It inherits the color of the tile's button.
 fn tile_icon(icon: Text<'_, Theme>) -> Glyph<'_> {
     glyph(icon).size(22.0).tone(Tone::Inherit)
 }
@@ -69,8 +69,8 @@ pub fn add<'a, Message: Clone + 'static>(on_press: Message) -> Element<'a, Messa
         .into()
 }
 
-/// Stack tiles in the rail: those of `places` above a line, and `add` below
-/// the others.
+/// The rail: the tiles of `places`, a divider, the other `tiles`, and the `add`
+/// button.
 pub fn rail<'a, Message: 'a>(
     places: impl IntoIterator<Item = Element<'a, Message>>,
     tiles: impl IntoIterator<Item = Element<'a, Message>>,
@@ -89,8 +89,8 @@ pub fn rail<'a, Message: 'a>(
         .into()
 }
 
-/// The name of the open organization at the top of the sidebar, which opens a
-/// menu of `groups`. It steps back if the organization `is_muted`.
+/// The name of the open organization at the top of the sidebar. Pressing it
+/// opens a menu of `groups`. The name is dimmed if the organization `is_muted`.
 pub fn heading<'a, Message: Clone + 'static>(
     name: &'a str,
     is_muted: bool,
@@ -132,25 +132,27 @@ impl<'a, Message> Tile<'a, Message> {
         }
     }
 
-    /// Show the organization's icon in place of its initials.
+    /// Show the icon of the organization. Without one, its initials show.
     pub fn picture(mut self, picture: Option<&'a Handle>) -> Self {
         self.mark = picture.map_or(Mark::Initials, Mark::Picture);
         self
     }
 
-    /// Whether this is the open organization, which gets a bar on its left.
+    /// Whether this tile is open, which shows a bar at its left.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
     }
 
-    /// Whether something in it is unread, which a small bar shows.
+    /// Whether this has unread messages, which shows a small bar at its left.
     pub fn unread(mut self, is_unread: bool) -> Self {
         self.is_unread = is_unread;
         self
     }
 
-    /// Say how many unread messages mention the signed-in person.
+    /// Set the number on the badge. For an organization, that is how many
+    /// unread messages mention the signed-in user. For direct messages, it is
+    /// how many are unread.
     pub fn mentions(mut self, count: usize) -> Self {
         self.mentions = count;
         self
@@ -179,8 +181,8 @@ impl<'a, Message: Clone + 'static> Tile<'a, Message> {
             Mark::Initials => {
                 let initials = text::initials(&self.name, 3);
                 let text = text::role(initials, theme::TEXT_BODY, Weight::Medium, Tone::Inherit);
-                // The count takes the lower corner. The letters rise only so
-                // far that the last of them can be told.
+                // The badge covers the lower corner. The initials move up just
+                // enough to keep the last letter readable.
                 let room = if self.mentions > 0 { ROOM } else { 0.0 };
                 (container(text).padding(padding::bottom(room)).into(), false)
             }
@@ -200,7 +202,7 @@ impl<'a, Message: Clone + 'static> Tile<'a, Message> {
 
         let tile = match unread::badge(self.mentions) {
             Some(count) => {
-                // At the corner of the tile, and a little over its edge.
+                // Put the badge at the corner of the tile, a bit over its edge.
                 let count = container(count)
                     .padding(3)
                     .style(theme::container::cutout(theme::container::Ground::Page));
@@ -295,7 +297,7 @@ mod tests {
         const SIZE: (f32, f32) = (theme::RAIL, theme::TILE);
 
         let theme = crate::testing::theme();
-        // Its lines cross in the middle.
+        // The lines of the plus cross in the middle.
         let middle = |pointer| {
             let shown = crate::testing::picture(add(()), SIZE, pointer, &theme, 1.0);
             let start = (shown.width * (shown.height / 2) + shown.width / 2) as usize * 4;

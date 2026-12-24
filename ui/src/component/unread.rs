@@ -1,4 +1,4 @@
-//! The marks of what is unread.
+//! The markers for unread messages.
 
 use iced::advanced::widget::{Meta, Tree};
 use iced::advanced::{Layout, Renderer as _, Widget, layout, renderer};
@@ -8,22 +8,23 @@ use icedcn::Weight;
 use super::{Tone, View, container, text};
 use crate::{Element, Renderer, Theme, padding, theme};
 
-/// How high the bar beside something unread is.
+/// The height of the bar beside an unread row or tile.
 pub(super) const DOT: f32 = 8.0;
-/// The width and height of the count of a single digit.
+/// The height of a badge, and the width of one with a single digit.
 const BADGE: f32 = 16.0;
 
-/// How much of the bar is to be seen.
+/// The width of the bar.
 const BAR: f32 = 4.0;
 
-/// The bar at the left edge of a pane, beside a row or a tile. It is flat at
-/// the edge and round at the other side.
+/// The bar at the left edge of a pane, beside a row or a tile. Its left side is
+/// flat and its right side is rounded.
 pub(super) fn edge<'a, Message: 'a>(height: f32) -> Element<'a, Message> {
     crate::layout::center_y(crate::Widget::boxed(Edge { height })).into()
 }
 
-/// The right half of a bar with round ends, as if the other was beyond the
-/// edge. Corners as round as a whole bar is wide don't exist in iced.
+/// The right half of a bar with rounded ends. The left half is clipped at the
+/// edge. It is drawn this way since iced doesn't support corners whose radius
+/// is the whole width of a bar.
 #[derive(Debug, Clone, Copy)]
 struct Edge {
     height: f32,
@@ -69,7 +70,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Edge {
     }
 }
 
-/// How many messages mention the signed-in person, unless none does.
+/// A badge with a number, or `None` for 0. It counts the messages that mention
+/// the signed-in user, or the unread ones of a direct conversation.
 pub(super) fn badge<'a, Message: 'a>(count: usize) -> Option<View<'a, Message>> {
     const MOST: usize = 99;
 
@@ -78,7 +80,7 @@ pub(super) fn badge<'a, Message: 'a>(count: usize) -> Option<View<'a, Message>> 
         1..=MOST => count.to_string(),
         _ => format!("{MOST}+"),
     };
-    // A single digit gets a disc, and more of them a pill.
+    // A single digit gets a round badge, a longer number a pill.
     let side = if count < 10 { 0.0 } else { 5.0 };
     let words = text::role(words, theme::TEXT_TINY, Weight::Bold, Tone::Inherit);
     let badge = container(words)
@@ -103,7 +105,7 @@ mod tests {
         for height in [DOT, theme::TILE / 2.0, theme::TILE] {
             let bar = edge::<()>(height);
             let picture = testing::picture(bar, (8.0, height), None, &theme, 1.0);
-            // How dark it is there.
+            // How dark the pixel at this position is.
             let at =
                 |x: usize, y: usize| 255 - picture.pixels[(y * picture.width as usize + x) * 4];
             let bottom = picture.height as usize - 1;

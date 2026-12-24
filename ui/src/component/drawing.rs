@@ -1,4 +1,4 @@
-//! A drawing in one color.
+//! An SVG drawn in a single color.
 
 use iced::advanced::svg::{Handle, Renderer as _, Svg};
 use iced::advanced::widget::{Meta, Tree};
@@ -8,14 +8,14 @@ use iced::{Color, Length, Rectangle, Size, mouse};
 use super::Tone;
 use crate::{Renderer, Theme};
 
-/// A square picture that takes the color of its tone.
+/// A square SVG in the color of its tone.
 pub struct Drawing {
     handle: Handle,
     size: f32,
     tone: Tone,
 }
 
-/// Draw `handle` as wide and high as `size`.
+/// Draw `handle` with this width and height.
 pub fn drawing(handle: Handle, size: f32, tone: Tone) -> Drawing {
     Drawing { handle, size, tone }
 }
@@ -42,7 +42,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawing {
         viewport: &Rectangle,
     ) {
         let color: Color = self.tone.color(theme).map_or(style.text_color, Into::into);
-        // The renderers leave out how opaque the color of a drawing is.
+        // The renderers ignore the alpha of an SVG's color, so it is passed as
+        // the opacity.
         let drawing = Svg::new(self.handle.clone()).color(color).opacity(color.a);
         renderer.draw_svg(drawing, layout.bounds(), *viewport);
     }
@@ -57,7 +58,7 @@ mod tests {
     #[test]
     fn a_faint_drawing_is_lighter_than_a_muted_one() {
         let theme = Theme::from(&theme::scheme::LIGHT);
-        // How bright it is inside the upper edge of the mark.
+        // How bright a pixel just inside the upper edge of the mark is.
         let [muted, faint] = [Tone::Muted, Tone::Faint].map(|tone| {
             let mark: Element<'_, ()> = mark::mark(64.0, tone).boxed();
             let picture = testing::picture(mark, (64.0, 64.0), None, &theme, 1.0);
@@ -66,14 +67,15 @@ mod tests {
         assert!(faint > muted + 40, "{faint} beside {muted}");
     }
 
-    /// Which pixels to look at: a row or a column, at a part of the size.
+    /// Which line of pixels to look at: a row or a column, at a fraction of the
+    /// size.
     #[derive(Clone, Copy)]
     enum Line {
         Row(f32),
         Column(f32),
     }
 
-    /// How bright the pixels of a line through a drawing are.
+    /// The brightness of the pixels on a line through a drawing.
     fn line(drawing: Element<'_, ()>, size: f32, line: Line, scale: f32) -> Vec<u8> {
         let theme = Theme::from(&theme::scheme::LIGHT);
         let picture = testing::picture(drawing, (size, size), None, &theme, scale);
@@ -88,7 +90,7 @@ mod tests {
             .collect()
     }
 
-    /// If all of these pixels are either full or empty.
+    /// Whether all of these pixels are either full or empty.
     fn is_sharp(line: &[u8]) -> bool {
         let darkest = *line.iter().min().expect("a line has pixels");
         let lightest = *line.iter().max().expect("a line has pixels");
@@ -139,7 +141,8 @@ mod tests {
                 line(glyph.into(), 14.0, through, scale)
             };
             let crown = rank(Rank::Owner, Line::Column(0.3));
-            // The points of the crown slope, and what is below them does not.
+            // The points of the crown are slanted, so only the part below them
+            // is checked.
             assert!(is_sharp(&crown[crown.len() / 2..]), "{scale}: {crown:?}");
             let shield = rank(Rank::Administrator, Line::Row(0.4));
             assert!(is_sharp(&shield), "{scale}: {shield:?}");

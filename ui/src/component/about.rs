@@ -1,4 +1,4 @@
-//! The page about the app: its logo, who made it and where to find it.
+//! The About page in the settings: the logo, who made the app and links.
 
 use std::borrow::Cow;
 
@@ -11,11 +11,11 @@ use crate::{Center, Element, Fill, Widget, layout, padding, theme};
 
 /// The size of the logo.
 const LOGO: f32 = 112.0;
-/// The logo with the room beside it for what it says.
+/// The width of the logo with room at the right for its speech bubble.
 const STAGE: f32 = 272.0;
 
-/// The logo, and what it `says` at the moment. Nothing shows that `on_press`
-/// is published for it.
+/// The logo, with the text `says` in a speech bubble beside it. Pressing the
+/// logo publishes `on_press`, but nothing in the interface hints at that.
 pub fn logo<'a, Message: Clone + 'static>(
     says: Option<&'a str>,
     on_press: Message,
@@ -38,12 +38,12 @@ pub fn logo<'a, Message: Clone + 'static>(
     container(layers.boxed()).width(STAGE).into()
 }
 
-/// An address to open.
+/// A link that shows its address.
 pub fn link<'a, Message: 'a>(address: &'a str) -> Button<'a, Message> {
     button::bare(text::body(address).style(Tone::Accent))
 }
 
-/// Lines that belong together.
+/// Centered lines that belong together, such as a label and its link.
 pub fn group<'a, Message: 'a>(
     lines: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Element<'a, Message> {

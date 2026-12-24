@@ -1,5 +1,5 @@
-//! Canard's controls. icedcn's components come with Canard's design, and the
-//! pieces of the app are built from them.
+//! Canard's UI components. icedcn's components come with Canard's design, and
+//! the parts of the app are built from them.
 //!
 //! A component is a builder that converts into an [`Element`](crate::Element)
 //! or a [`View`]. This module's `row!`, `column!` and `container` take either,
@@ -99,7 +99,7 @@ pub(crate) use icedcn::widget::container::Container;
 use icedcn::widget::skeleton;
 use scroll_area::scroll_area;
 
-/// Let a component stand wherever an element or a view is expected.
+/// Implements the conversions from a component to an `Element` and a `View`.
 macro_rules! element {
     ($component:ident) => {
         impl<'a, Message: Clone + 'static> From<$component<'a, Message>>
@@ -118,7 +118,7 @@ macro_rules! element {
             }
         }
     };
-    // Components that publish nothing fit any message.
+    // For components that publish no messages, so they fit any message type.
     (silent $component:ident) => {
         impl<'a, Message: 'a> From<$component<'a>> for $crate::Element<'a, Message> {
             fn from(component: $component<'a>) -> Self {

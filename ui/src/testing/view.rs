@@ -1,4 +1,4 @@
-//! A view that tests look at and act on.
+//! A view under test.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -16,10 +16,10 @@ use iced_test::{Error, Selector, simulator};
 use super::{Loan, Picture};
 use crate::{Element, Renderer, Theme};
 
-/// A view being tested.
+/// A view under test.
 ///
-/// It does what `iced_test::Simulator` does, but that one always makes a
-/// renderer of its own.
+/// It works like `iced_test::Simulator`, but that one always creates its own
+/// renderer, and this one can reuse one.
 pub struct View<'a, Message> {
     interface: UserInterface<'a, Message, Theme, Renderer>,
     renderer: Loan,
@@ -40,7 +40,7 @@ impl<'a, Message: 'a> View<'a, Message> {
         }
     }
 
-    /// Find what this selector describes.
+    /// Find the element that matches this selector.
     pub fn find<S>(&mut self, selector: S) -> Result<S::Output, Error>
     where
         S: Selector + Send,
@@ -57,17 +57,17 @@ impl<'a, Message: 'a> View<'a, Message> {
         }
     }
 
-    /// Put the pointer at a point, without an event that says so.
+    /// Set the position of the pointer, without sending an event.
     pub fn point_at(&mut self, position: impl Into<Point>) {
         self.cursor = mouse::Cursor::Available(position.into());
     }
 
-    /// Apply an operation to the widgets.
+    /// Run an operation on the widgets.
     pub fn operate(&mut self, operation: &mut dyn Operation) {
         self.interface.operate(&self.renderer, operation);
     }
 
-    /// Click the middle of what this selector describes.
+    /// Click the center of the element that matches this selector.
     pub fn click<S>(&mut self, selector: S) -> Result<S::Output, Error>
     where
         S: Selector + Send,
@@ -84,7 +84,7 @@ impl<'a, Message: 'a> View<'a, Message> {
         Ok(target)
     }
 
-    /// Press a key and let it go.
+    /// Press and release a key.
     pub fn tap_key(&mut self, key: impl Into<keyboard::Key>) -> Status {
         let statuses = self.simulate(simulator::tap_key(key, None));
         statuses.first().copied().unwrap_or(Status::Ignored)
@@ -96,7 +96,7 @@ impl<'a, Message: 'a> View<'a, Message> {
         statuses.into_iter().fold(Status::Ignored, Status::merge)
     }
 
-    /// Have the view hear of these events.
+    /// Send these events to the view.
     pub fn simulate(&mut self, events: impl IntoIterator<Item = Event>) -> Vec<Status> {
         let events: Vec<Event> = events.into_iter().collect();
         let (_, statuses) = self.interface.update(
@@ -110,7 +110,7 @@ impl<'a, Message: 'a> View<'a, Message> {
         statuses
     }
 
-    /// Draw the view as it is now.
+    /// Draw the view in its current state.
     pub fn draw(&mut self, theme: &Theme) {
         let now = window::Event::RedrawRequested(Instant::now());
         self.simulate([Event::Window(now)]);
@@ -121,7 +121,7 @@ impl<'a, Message: 'a> View<'a, Message> {
         self.interface.draw(renderer, theme, &style, self.cursor);
     }
 
-    /// Draw the view as a display with twice the pixels shows it.
+    /// Draw the view at a scale of 2.
     pub fn snapshot(&mut self, theme: &Theme) -> Picture {
         self.draw(theme);
         let scale = 2.0;
@@ -137,12 +137,12 @@ impl<'a, Message: 'a> View<'a, Message> {
         }
     }
 
-    /// Take what the view has published so far.
+    /// Take the messages that the view has published so far.
     pub fn drain(&mut self) -> impl Iterator<Item = Message> {
         self.messages.drain().map(|(message, _)| message)
     }
 
-    /// What the view has published.
+    /// The messages that the view has published.
     pub fn into_messages(self) -> impl Iterator<Item = Message> + use<Message> {
         self.messages.into_iter()
     }

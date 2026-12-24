@@ -25,12 +25,12 @@ use look::Look;
 pub use super::tint::Tint;
 pub use family::{Entry, Family, Group, find, latest};
 
-/// How much of the text color lies on what is under the pointer in a menu.
+/// The opacity of the text color in the background of a hovered menu item.
 pub(super) const HOVER: f32 = 0.08;
 
-/// What messages need against their background.
+/// The minimum contrast of message text with its background.
 const BODY: f32 = 7.0;
-/// What a dot or a bar needs to be seen.
+/// The minimum contrast of a dot or a bar with its background.
 const MARK: f32 = 2.5;
 
 /// Whether a theme is light or dark.
@@ -42,32 +42,31 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// Both, in the order that themes are offered in.
+    /// Both modes, in the order that the settings list them in.
     pub const ALL: [Self; 2] = [Self::Dark, Self::Light];
 }
 
 /// The short description of a theme.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scheme {
-    /// Names it in saved settings.
+    /// Identifies the theme in the saved settings.
     pub id: Cow<'static, str>,
     pub name: &'static str,
     pub mode: Mode,
-    /// One color for the whole window, or the stops of a gradient.
+    /// The color of the whole window, or the stops of its gradient.
     window: Cow<'static, [Color]>,
     direction: Direction,
     veils: Veils,
-    /// Whether that gradient was made from its one color.
+    /// Whether the gradient was generated from a single color.
     is_blended: bool,
     accent: Color,
     marks: Marks,
     code: code::Colors,
-    /// What it has beyond that.
+    /// More colors, for a theme that is copied from elsewhere.
     look: Option<Look>,
 }
 
-/// The colors of text and of what stands for something, where a theme of one's
-/// own has others than usual.
+/// The text and status colors of a custom theme. `None` uses the default.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Marks {
     text: Option<Color>,
@@ -85,7 +84,7 @@ impl Marks {
     };
 }
 
-/// The usual colors for that.
+/// The default status colors.
 const GREEN: Color = oklch(0.633, 0.137, 149.0);
 const YELLOW: Color = oklch(0.755, 0.139, 74.0);
 const RED: Color = oklch(0.56, 0.2, 24.5);
@@ -97,7 +96,7 @@ fn text(mode: Mode) -> Color {
     }
 }
 
-/// What stays in the background.
+/// The default color of muted text.
 fn muted(mode: Mode) -> Color {
     match mode {
         Mode::Dark => oklch(0.65, 0.013, 283.0),
@@ -105,8 +104,8 @@ fn muted(mode: Mode) -> Color {
     }
 }
 
-/// The colors of code: keywords, functions, types, strings and values, and
-/// comments in one that goes with the text around them.
+/// The default colors of code: keywords, functions, types, strings, values, and
+/// `comments`, which have the color of muted text.
 fn swatches(mode: Mode, comments: Color) -> Swatches {
     let [keywords, functions, types, strings, values] = match mode {
         Mode::Dark => [
@@ -132,7 +131,7 @@ fn swatches(mode: Mode, comments: Color) -> Swatches {
 }
 
 impl Entry {
-    /// The theme of this name with these colors.
+    /// Build the scheme of this entry from its colors.
     fn wearing(self, look: Look) -> Scheme {
         Scheme {
             id: self.id,
@@ -153,16 +152,19 @@ impl Entry {
     }
 }
 
-/// The colors of a window that gets darker from the top to the bottom as that
-/// of [`CANARD`] does, and the veils on it. `ground` is the one color it has
-/// otherwise. In the middle the page keeps its color.
+/// Generate a gradient that gets darker from the top to the bottom, like that
+/// of [`CANARD`], and the veils over it. `ground` is the color of the window
+/// without a gradient. In the middle of the gradient the page keeps the color
+/// `page`.
 fn blend(ground: Color, page: Color, mode: Mode) -> (Vec<Color>, Veils) {
-    /// How much of the steps of a dark window a light one takes. They show more
-    /// there, and names need the ground to stay light.
+    /// The size of the gradient's steps in a light window, relative to a dark
+    /// one. Steps are easier to see in a light window, and the names on it need
+    /// a light background.
     const LIGHT_STEP: f32 = 0.45;
-    /// How much lighter the middle of a light window is, for the same reason.
+    /// How much lighter the middle of a light window gets, also for the names
+    /// on it.
     const LIFT: f32 = 0.017;
-    /// How light the top of a dark window may get for them.
+    /// The maximum lightness at the top of a dark window, for the names on it.
     const TOP: f32 = 0.413;
 
     let (middle, veils, step, top) = match mode {
@@ -191,11 +193,12 @@ fn blend(ground: Color, page: Color, mode: Mode) -> (Vec<Color>, Veils) {
     (CANARD.window.iter().map(shade).collect(), veils)
 }
 
-/// The veil that turns `ground` into `page`. It is as thin as that allows, so
-/// a page that is far from the window, such as a white one, has a thicker one.
+/// The semi-transparent color that turns `ground` into `page`. Its opacity is
+/// as low as possible, so it is higher for a page that differs much from the
+/// window, such as a white one.
 fn veil(ground: Color, page: Color) -> Color {
     const STRENGTHS: [f32; 6] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
-    /// How far the page may be from its color.
+    /// How much the lightness of the page may differ from the intended one.
     const NEAR: f32 = 0.025;
 
     STRENGTHS
@@ -210,7 +213,7 @@ fn veil(ground: Color, page: Color) -> Color {
         .unwrap_or(page.alpha(0.8))
 }
 
-/// The color that turns into `page` under a `veil`.
+/// The color that looks like `page` with `veil` over it.
 fn beneath(veil: Color, page: Color) -> Color {
     let part = |page: f32, over: f32| ((page - veil.a * over) / (1.0 - veil.a)).clamp(0.0, 1.0);
     let [page, over] = [page, veil.alpha(1.0)].map(iced::Color::from);
@@ -221,35 +224,35 @@ fn beneath(veil: Color, page: Color) -> Color {
     ))
 }
 
-/// What a theme of one's own is made of.
+/// The colors that the user picks for a custom theme.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Custom {
-    /// Follows from how light the window is.
+    /// Computed from the lightness of the window.
     pub mode: Mode,
     pub first: Tint,
-    /// With a second color the window is a gradient.
+    /// If set, the window is a gradient from `first` to `second`.
     pub second: Option<Tint>,
-    /// Without one it goes with the first color.
+    /// `None` uses an accent that goes with the first color.
     pub accent: Option<Tint>,
-    /// These are the usual ones unless they are set.
+    /// For this and the colors below, `None` uses the default.
     pub text: Option<Tint>,
     pub green: Option<Tint>,
     pub yellow: Option<Tint>,
     pub red: Option<Tint>,
 }
 
-/// Where a color of a theme of one's own goes.
+/// A part of a custom theme that has its own color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     First,
     Second,
     Accent,
     Text,
-    /// For who is online.
+    /// The online dot.
     Green,
-    /// For who is idle, and for mentions.
+    /// The idle dot, and the highlight of mentions.
     Yellow,
-    /// For failures, and for what destroys something.
+    /// Errors and destructive actions.
     Red,
 }
 
@@ -270,11 +273,13 @@ impl Default for Custom {
 }
 
 impl Custom {
-    /// The colors of a theme, to go on from. It looks as close to that as the
-    /// few colors here can tell, above all on the page.
+    /// A copy of a built-in theme, for the user to change. A custom theme has
+    /// fewer colors, so it only comes close to the original. The page matches
+    /// best.
     pub fn of(scheme: &Scheme) -> Self {
         let own = veils(scheme.mode).page;
-        // What has to be under the veil of a theme of one's own.
+        // The window color that gives the same page as `scheme`, with the veil
+        // of a custom theme over it.
         let under = |window: &Color| Tint::of(beneath(own, scheme.veils.page.over(*window)));
         let window = &scheme.window;
         let look = scheme.look;
@@ -291,8 +296,8 @@ impl Custom {
         }
     }
 
-    /// Whether it is as it was at first, or as it came from a theme. Then there
-    /// is no work in it that could be lost.
+    /// Whether this is the default or an unmodified copy of a built-in theme.
+    /// Replacing it then loses no work of the user.
     pub fn is_untouched(&self) -> bool {
         static COPIES: LazyLock<Vec<Custom>> = LazyLock::new(|| {
             let built_in = Family::ALL.into_iter().flat_map(Family::schemes);
@@ -305,7 +310,8 @@ impl Custom {
         *self == Self::default() || COPIES.contains(self)
     }
 
-    /// The color of a part. One that was not chosen goes with the first.
+    /// The color of a part. If the user hasn't set it, it is the default, or a
+    /// color that goes with the first one.
     pub fn tint(&self, part: Part) -> Tint {
         match part {
             Part::First => self.first,
@@ -320,7 +326,7 @@ impl Custom {
         }
     }
 
-    /// Whether a part has a color that was chosen for it.
+    /// Whether the user has set the color of a part.
     pub fn is_set(&self, part: Part) -> bool {
         match part {
             Part::First => self.first != Self::default().first,
@@ -333,13 +339,12 @@ impl Custom {
         }
     }
 
-    /// Give a part another color. The mode follows from it.
+    /// Set the color of a part, and update the mode.
     pub fn set(&mut self, part: Part, tint: Tint) {
         self.put(part, Some(tint));
     }
 
-    /// Go back to how a part starts: the second color to none, and the others
-    /// to one that goes with the rest.
+    /// Reset a part: the second color to none, and the others to their default.
     pub fn reset(&mut self, part: Part) {
         self.put(part, None);
     }
@@ -357,8 +362,9 @@ impl Custom {
         self.settle();
     }
 
-    /// Turn light or dark once the window is clearly so. In between it stays as
-    /// it is, or it would flicker while a color is dragged there.
+    /// Update the mode from the lightness of the window. Between the two limits
+    /// the mode doesn't change, or the app would flicker while the user drags a
+    /// color there.
     fn settle(&mut self) {
         const DARK: f32 = 0.6;
         const LIGHT: f32 = 0.68;
@@ -373,7 +379,7 @@ impl Custom {
     }
 }
 
-/// How much darker the panes of a dark theme are than its window.
+/// The veils of a dark theme, which make the panes darker than the window.
 const DEEP_VEILS: Veils = Veils {
     sidebar: oklch_alpha(0.0, 0.0, 0.0, 0.13),
     page: oklch_alpha(0.0, 0.0, 0.0, 0.235),
@@ -381,7 +387,7 @@ const DEEP_VEILS: Veils = Veils {
 
 const INDIGO: Color = oklch(0.576, 0.209, 273.9);
 
-/// A conversation over a gradient.
+/// The veils over a gradient for a conversation.
 const DARK_VEIL: Color = oklch_alpha(0.0, 0.0, 0.0, 0.3);
 const LIGHT_VEIL: Color = oklch_alpha(1.0, 0.0, 0.0, 0.55);
 
@@ -414,14 +420,14 @@ pub const MIDNIGHT: Scheme = solid(
     oklch(0.13, 0.004, 285.0),
 );
 
-/// The theme with the name of the app.
+/// Canard's own theme.
 pub static CANARD: Scheme = deep(
     "canard",
     "Canard",
     &[oklch(0.2954, 0.0447, 236.07), oklch(0.2019, 0.0238, 220.34)],
 );
 
-/// The themes without a color of their own.
+/// The themes in neutral colors.
 pub static DEFAULTS: [Scheme; 4] = [ASH, DARK, MIDNIGHT, LIGHT];
 
 /// The other themes with a gradient.
@@ -570,7 +576,7 @@ const fn deep(id: &'static str, name: &'static str, window: &'static [Color]) ->
     scheme
 }
 
-/// The theme for a device that is set to `mode`.
+/// The default theme for when the operating system is set to `mode`.
 pub fn device(mode: Mode) -> Scheme {
     match mode {
         Mode::Light => LIGHT,
@@ -578,7 +584,7 @@ pub fn device(mode: Mode) -> Scheme {
     }
 }
 
-/// What lies on the window of a theme of one's own.
+/// The veils of a custom theme.
 const fn veils(mode: Mode) -> Veils {
     match mode {
         Mode::Light => Veils {
@@ -590,13 +596,14 @@ const fn veils(mode: Mode) -> Veils {
 }
 
 impl From<Custom> for Scheme {
-    /// The colors stay as they were chosen, unless no text could be read on
-    /// them: a dark theme then darkens them, and a light one lightens them.
+    /// The colors stay as the user picked them, unless text would be unreadable
+    /// on them. Then a dark theme gets darker, and a light one lighter.
     fn from(custom: Custom) -> Self {
         let mut window = vec![custom.first.color()];
         window.extend(custom.second.map(Tint::color));
         Self {
-            // Tells two of them apart, for what is remembered by theme.
+            // A different id for each set of colors, because caches use it as
+            // their key.
             id: format!("custom {custom:?}").into(),
             name: "Custom",
             mode: custom.mode,
@@ -617,12 +624,13 @@ impl From<Custom> for Scheme {
     }
 }
 
-/// `window`, only as much darker or lighter as it takes to read text on it.
+/// `window`, made darker or lighter by just enough for text to be readable on
+/// it.
 fn legible(window: Vec<Color>, mode: Mode) -> Vec<Color> {
     const STEPS: u8 = 50;
 
-    // More than the text needs, since boxes and shades lie in between, and
-    // names keep a color of their own.
+    // More contrast than the text itself needs, since cards and hovered rows
+    // lie in between, and names have colors of their own.
     let (ink, veil, needed) = match mode {
         Mode::Light => (Color::BLACK, Color::WHITE, 13.0),
         Mode::Dark => (Color::WHITE, Color::BLACK, 9.0),
@@ -648,7 +656,8 @@ impl From<&Scheme> for code::Inks {
     }
 }
 
-/// How much ink each kind of surface and line has over what is behind it.
+/// The opacity of the overlay that each kind of surface and border puts on the
+/// background.
 struct Lifts {
     ink: Color,
     card: Color,
@@ -696,25 +705,26 @@ impl Lifts {
     }
 }
 
-/// The colors that mean something, before they are put to use.
+/// The colors of a theme by purpose, before they are assigned to the design.
 struct Roles {
     body: Color,
     title: Color,
     muted: Color,
     link: Color,
     focus: Color,
-    /// The main action, and the text on it.
+    /// The background of the main button, and the text on it.
     primary: (Color, Color),
     danger: (Color, Color),
     danger_text: Color,
     success: Color,
     warning: Color,
-    /// Behind code.
+    /// The background of code.
     code: Color,
     swatches: Swatches,
 }
 
-/// The places where text sits, opaque, at every point of the gradient.
+/// All backgrounds that text can have, as opaque colors, sampled along the
+/// gradient.
 pub(super) struct Grounds {
     pub(super) sidebar: Vec<Color>,
     pub(super) page: Vec<Color>,
@@ -722,17 +732,17 @@ pub(super) struct Grounds {
 }
 
 impl Scheme {
-    /// The colors of the window, first to last.
+    /// The colors of the window's gradient, first to last, or its only color.
     pub(crate) fn window(&self) -> &[Color] {
         &self.window
     }
 
-    /// Which way they run, in radians.
+    /// The direction of the gradient, in radians.
     pub(crate) fn angle(&self) -> f32 {
         self.direction.angle()
     }
 
-    /// What it is called.
+    /// The id and the name of this theme.
     fn entry(&self) -> Entry {
         Entry {
             id: self.id.clone(),
@@ -740,22 +750,22 @@ impl Scheme {
         }
     }
 
-    /// Whether its window has more than one color.
+    /// Whether the window has a gradient.
     pub fn is_gradient(&self) -> bool {
         self.window.len() > 1
     }
 
-    /// Whether that was made from its one color.
+    /// Whether the gradient was generated from a single color.
     pub(crate) fn is_blended(&self) -> bool {
         self.is_blended
     }
 
-    /// The color of a conversation, at the start where there is a gradient.
+    /// The background of a conversation. For a gradient, where it starts.
     pub(crate) fn page(&self) -> Color {
         self.veils.page.over(self.window[0])
     }
 
-    /// The color of the main action, and of the text on it.
+    /// The background of the main button, and the text on it.
     pub(crate) fn primary(&self) -> (Color, Color) {
         match self.look {
             Some(look) => contrast::filled(look.accent, [look.page, look.text]),
@@ -763,7 +773,7 @@ impl Scheme {
         }
     }
 
-    /// The color of text on a conversation.
+    /// The text color in a conversation.
     pub(crate) fn ink(&self) -> Color {
         self.look.map_or(self.lifts().ink, |look| look.text)
     }
@@ -773,8 +783,8 @@ impl Scheme {
         if is_on { self.blended() } else { self.flat() }
     }
 
-    /// One that has no gradient gets it from lighter and darker shades of its
-    /// own ground, and nothing else changes.
+    /// A theme without a gradient gets one from lighter and darker shades of
+    /// its window color. Nothing else changes.
     fn blended(mut self) -> Self {
         if self.is_gradient() {
             return self;
@@ -784,7 +794,7 @@ impl Scheme {
         self.direction = CANARD.direction;
         self.veils = veils;
         self.is_blended = true;
-        // Boxes let the gradient through.
+        // Semi-transparent, so that the gradient shows through cards.
         if let Some(look) = &mut self.look {
             look.card = match self.mode {
                 Mode::Light => Color::WHITE.alpha(0.45),
@@ -794,7 +804,7 @@ impl Scheme {
         self
     }
 
-    /// One that has a gradient gets the color of its middle.
+    /// A theme with a gradient gets the color in the middle of it.
     fn flat(mut self) -> Self {
         if self.is_gradient() {
             let ground = backdrop::middle(&self.window);
@@ -808,13 +818,13 @@ impl Scheme {
         self
     }
 
-    /// The colors of code that it brings along.
+    /// The code colors that come with a theme copied from elsewhere.
     #[cfg(test)]
     pub(in crate::theme) fn swatches(&self) -> Option<Swatches> {
         self.look.map(|look| look.swatches)
     }
 
-    /// The same theme with these colors for code.
+    /// The same theme with other colors for code.
     pub fn with_code(mut self, colors: code::Colors) -> Self {
         self.code = colors;
         self
@@ -868,7 +878,7 @@ impl Scheme {
         let muted = read(muted, contrast::TEXT);
         let red = marks.danger.unwrap_or(RED);
         let seen = |color| contrast::readable(color, &grounds.page, self.mode, MARK);
-        // The same hues as text.
+        // The same hue, with a lightness that is readable as text.
         let as_text = |color: Color| {
             let start = Color {
                 l: if is_dark { 0.735 } else { 0.5 },
@@ -881,7 +891,7 @@ impl Scheme {
             title,
             muted,
             link: as_text(primary.0),
-            // Focus takes the accent color.
+            // The border of a focused control has the accent color.
             focus: primary.0,
             primary,
             danger: match marks.danger {
@@ -900,9 +910,9 @@ impl Scheme {
         self.mode == Mode::Dark
     }
 
-    /// Every color that text can lie on, from the window up to a popover.
+    /// All backgrounds that text can have, from the window to a popover.
     pub(super) fn grounds(&self) -> Grounds {
-        /// The strongest shade that a row or a message has under the pointer.
+        /// The highest opacity in the background of a hovered row or message.
         const HOVER: f32 = 0.06;
 
         let lifts = self.lifts();
@@ -923,13 +933,13 @@ impl Scheme {
         Grounds { sidebar, page, all }
     }
 
-    /// Work out every color from the description but those of
+    /// Compute all colors of the design, but not the word colors of
     /// [code](code::Inks).
     pub fn design(&self) -> Design {
         self.colors().0
     }
 
-    /// What the app is drawn with, and what the words of code are drawn with.
+    /// The theme to draw the app with, and the word colors to draw code with.
     pub fn wear(&self) -> (Theme, code::Inks) {
         let (design, inks) = self.colors();
         (design.into(), inks)
@@ -942,7 +952,8 @@ impl Scheme {
         let is_solid = self.window.len() == 1 && self.veils.page.a == 1.0;
         let middle = |points: &[Color]| points[points.len() / 2];
         let (sidebar, page) = (middle(&grounds.sidebar), middle(&grounds.page));
-        // Over a gradient the surfaces let it through.
+        // Over a gradient, surfaces stay semi-transparent, so that it shows
+        // through.
         let on = |color: Color, ground: Color| if is_solid { color.over(ground) } else { color };
         let ink = |strength: f32| lifts.ink.alpha(strength);
         let roles = self.roles(&grounds);
@@ -959,7 +970,7 @@ impl Scheme {
             .with_font_mono(crate::font::MONO);
         backdrop::set(&mut design, &self.window, self.direction, self.veils);
 
-        // The conversation, as an opaque color.
+        // The background of a conversation, as an opaque color.
         paint(&mut design.neutral, page, body, on(ink(lifts.line), page));
         // Floating boxes on the page: the composer, the user bar, the sign-in card.
         paint(
@@ -982,23 +993,23 @@ impl Scheme {
             body,
             on(ink(lifts.line * 1.2), page),
         );
-        // Controls under the pointer, and text that stays in the background.
+        // Hovered controls, and muted text.
         paint(
             &mut design.muted,
             on(ink(lifts.muted), page),
             muted,
             on(ink(lifts.card_line), page),
         );
-        // What is under the pointer in a menu, a list or a dialog.
+        // Hovered items of a menu, a list or a dialog.
         paint(
             &mut design.accent,
             ink(HOVER),
             body,
             ink(lifts.popover_line),
         );
-        // Something the signed-in person chose. No role of icedcn is meant for
-        // it, and this pair belongs to a sidebar of its own that Canard has no
-        // use for.
+        // What the signed-in user selected, such as their own reaction. icedcn
+        // has no role for that, so it uses `sidebar.primary`, which Canard has
+        // no other use for.
         let accent = roles.primary.0;
         let own = accent.alpha(if is_dark { 0.28 } else { 0.14 });
         let own_grounds: Vec<Color> = grounds.all.iter().map(|under| own.over(*under)).collect();
@@ -1021,7 +1032,8 @@ impl Scheme {
         for (role, (color, ink)) in [
             (&mut design.primary, roles.primary),
             (&mut design.destructive, roles.danger),
-            // These two only mark a presence or a mention.
+            // These two are only used for dots and highlights, never below
+            // text.
             (&mut design.success, (roles.success, Color::WHITE)),
             (&mut design.warning, (roles.warning, Color::WHITE)),
         ] {
@@ -1033,7 +1045,7 @@ impl Scheme {
 
         design.sidebar.background = sidebar;
         design.sidebar.foreground = title;
-        // The selected row.
+        // The selected row of the sidebar.
         design.sidebar.accent.base = on(ink(lifts.selected), sidebar);
         design.sidebar.accent.foreground = title;
         design.sidebar.border = on(ink(lifts.line), sidebar);
@@ -1041,15 +1053,15 @@ impl Scheme {
 
         self.code.dress(&mut design, &roles.swatches);
         if self.code != code::Colors::NONE {
-            // Code within a line that was colored once stays so for a theme of
-            // the same name.
+            // icedcn caches highlighted inline code by the name of the theme,
+            // so the name has to change with the colors of code.
             design.name = format!("{} {:?}", self.id, design.code);
         }
         let inks = self
             .code
             .inks(&design, &roles.swatches, &grounds.page, self.mode);
 
-        // A light accent behind light text has to stay faint.
+        // A light accent behind light text needs a low opacity.
         let selection = (0..=9_u8)
             .map(|step| accent.alpha(if is_dark { 0.45 } else { 0.25 } - 0.03 * f32::from(step)))
             .find(|wash| contrast::ratio(body, wash.over(page)) >= contrast::TEXT)
@@ -1061,7 +1073,7 @@ impl Scheme {
         });
         design.controls = Some(Controls {
             shadow: Color::BLACK.alpha(if is_dark { 0.35 } else { 0.16 }),
-            // Behind a dialog.
+            // The overlay behind a dialog.
             scrim: Color::BLACK.alpha(if is_dark { 0.6 } else { 0.4 }),
             selection,
             on_action_hover: design.primary.foreground,

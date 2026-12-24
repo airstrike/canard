@@ -1,27 +1,28 @@
-//! What a word of code is, as finely as the themes for code tell it.
+//! The kinds of words in code, as finely as any of the published themes colors
+//! them.
 
 /// The kinds of words that have a color of their own in some theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// Whatever has no other kind.
+    /// Any text without another kind.
     Plain,
     Comment,
     Keyword,
-    /// A word that says what is declared: `let`, `struct`, `enum`.
+    /// A keyword that starts a declaration: `let`, `struct`, `enum`.
     Storage,
     /// `const` and `static`.
     Const,
-    /// `pub`, and what other languages have for it.
+    /// `pub`, and similar keywords of other languages.
     Pub,
     Mut,
     Fn,
     /// `use`.
     Import,
-    /// A word that decides what runs next: `if`, `for`, `return`.
+    /// A keyword for control flow: `if`, `for`, `return`.
     Control,
     Function,
     Macro,
-    /// The words of an attribute.
+    /// The names in an attribute.
     Attribute,
     /// The `#` of an attribute.
     Hash,
@@ -30,41 +31,42 @@ pub(crate) enum Kind {
     Type,
     /// The name of a type where it is declared.
     Declared,
-    /// A trait that is derived.
+    /// A trait in a `derive`.
     Derived,
-    /// A type from the library of the language, such as `String`.
+    /// A type of the standard library, such as `String`.
     Library,
-    /// A type that is a word of the language, such as `u8`.
+    /// A primitive type, such as `u8`.
     Primitive,
     /// `Self`.
     SelfType,
     Variant,
-    /// A variant that is followed by its fields in parentheses.
+    /// An enum variant that is followed by fields in parentheses.
     Filled,
     /// `Some`, `None`, `Ok` and `Err`.
     Prelude,
     Namespace,
-    /// The name of a lifetime.
+    /// The name of a lifetime, without the `'`.
     Lifetime,
-    /// The mark before that name.
+    /// The `'` of a lifetime.
     Tick,
     /// `self`.
     Receiver,
-    /// What other languages have for `self`.
+    /// The equivalent of `self` in other languages, such as `this`.
     This,
     String,
-    /// The marks around a string.
+    /// The quotation marks around a string.
     Quote,
     Escape,
-    /// What an escape starts with.
+    /// The backslash of an escape sequence.
     Backslash,
     Number,
-    /// The point and the `0x` of a number, where they come apart from it.
+    /// The decimal point and the `0x` of a number, where a theme colors them
+    /// differently.
     Radix,
     Boolean,
     Constant,
     Operator,
-    /// An operator that compares, or combines what was compared.
+    /// A comparison or logical operator, such as `==` and `&&`.
     Comparison,
     /// The `&` of a reference.
     Borrow,
@@ -73,28 +75,28 @@ pub(crate) enum Kind {
     Path,
     /// `:` and `.`.
     Colon,
-    /// What is around the parameters of a closure.
+    /// The `|` on both sides of a closure's parameters.
     Bar,
-    /// Brackets, and other punctuation that has no kind of its own.
+    /// Brackets, and any punctuation without another kind.
     Punctuation,
-    /// The brackets around parameters of a type.
+    /// The angle brackets around type parameters.
     Angle,
     /// `,` and `;`.
     Separator,
     Variable,
     Parameter,
-    /// A field where it is declared or set.
+    /// A field in a declaration or a struct literal.
     Field,
-    /// A field that is read from something.
+    /// A field that is accessed, as in `value.field`.
     Access,
-    /// What the language doesn't allow.
+    /// Invalid syntax.
     Invalid,
 }
 
 impl Kind {
     pub(crate) const COUNT: usize = Self::ALL.len();
 
-    /// In the order they are declared in.
+    /// All kinds, in the order they are declared in.
     pub(crate) const ALL: [Self; 52] = [
         Self::Plain,
         Self::Comment,
@@ -150,9 +152,9 @@ impl Kind {
         Self::Invalid,
     ];
 
-    /// The kind whose color it has in a theme that doesn't name it. The first
-    /// ones of these chains are the parts of [`Part`](super::Part), and what
-    /// looks like text.
+    /// The kind whose color this one gets in a theme that has none for it.
+    /// These chains end at the kinds of [`Part`](super::Part), at `Plain` or at
+    /// `Invalid`.
     pub(super) fn broader(self) -> Option<Self> {
         Some(match self {
             Self::Plain
@@ -199,7 +201,7 @@ impl Kind {
         })
     }
 
-    /// The last of the kinds that [`broader`](Self::broader) leads to.
+    /// The last kind in the chain of [`broader`](Self::broader) kinds.
     pub(super) fn broadest(self) -> Self {
         std::iter::successors(Some(self), |kind| kind.broader())
             .last()

@@ -1,4 +1,4 @@
-//! Who is writing something, between the messages and the composer.
+//! The typing indicator, between the messages and the composer.
 
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
@@ -11,10 +11,11 @@ use icedcn::Weight;
 use super::{Tone, container, row, text};
 use crate::{Center, Element, Fill, Renderer, Theme, Widget as _, padding, theme};
 
-/// The height of the line, which is there while nobody writes as well.
+/// The height of the line. It keeps its space while nobody is typing.
 pub(super) const HEIGHT: f32 = 22.0;
 
-/// Say that someone is writing: `who`, and what they do in plain letters.
+/// Say that `who` is typing. `what` is the rest of the sentence, in regular
+/// weight.
 pub fn typing<'a, Message: 'a>(
     who: impl Into<Cow<'a, str>>,
     what: &'a str,
@@ -35,26 +36,27 @@ pub fn typing<'a, Message: 'a>(
     .into()
 }
 
-/// Three dots that swell one after the other.
+/// Three dots that grow and shrink one after the other.
 struct Dots;
 
-/// How long it takes for all of them to do so.
+/// The duration of one round of the animation.
 const PERIOD: Duration = Duration::from_millis(1_200);
-/// The time between two pictures.
+/// The time between two frames of the animation.
 const FRAME: Duration = Duration::from_millis(33);
-/// The width of a dot at its largest, and the distance to the next.
+/// The diameter of a dot at its largest. `STEP` is the distance from one dot to
+/// the next.
 const DOT: f32 = 6.0;
 const STEP: f32 = 9.0;
 const WIDTH: f32 = 2.0 * STEP + DOT;
 
-/// When they started, and how far they are.
+/// When the animation started, and how long it has been running.
 #[derive(Default)]
 struct State {
     start: Option<Instant>,
     passed: Duration,
 }
 
-/// How far a dot is swollen, from 0 to 1.
+/// How large a dot is at this time, from 0 to 1.
 fn swelling(index: u8, passed: Duration) -> f32 {
     let turn = passed.as_secs_f32() / PERIOD.as_secs_f32() - f32::from(index) / 6.0;
     let wave = (turn * std::f32::consts::TAU).sin();

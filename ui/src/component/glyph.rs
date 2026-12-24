@@ -13,10 +13,10 @@ use crate::{Element, Theme, Widget, icon};
 enum Mark<'a> {
     /// A character of the icon font.
     Icon(Text<'a, Theme>),
-    /// Canard's own drawing, for what the font has no filled icon of.
+    /// Canard's own SVG, for icons that the font has no filled version of.
     Drawing(&'static LazyLock<Handle>),
-    /// A drawing with straight edges, which are sharp only at the size that it
-    /// was made for: one for 18 pixels, and one for 20.
+    /// An SVG with straight edges, which are only sharp at the size it was made
+    /// for. There is one for 18 pixels and one for 20.
     Fitted(&'static [LazyLock<Handle>; 2]),
 }
 
@@ -55,7 +55,7 @@ pub fn glyph<'a>(icon: Text<'a, Theme>) -> Glyph<'a> {
     Glyph::new(Mark::Icon(icon))
 }
 
-/// The mark of those who run the organization, each a filled drawing.
+/// The icon for an owner, an administrator or a moderator.
 pub(super) fn rank<'a>(rank: Rank) -> Glyph<'a> {
     Glyph::new(Mark::Drawing(match rank {
         Rank::Owner => &OWNER,
@@ -64,7 +64,8 @@ pub(super) fn rank<'a>(rank: Rank) -> Glyph<'a> {
     }))
 }
 
-/// The mark of a kind of channel: a hash, or a filled drawing as heavy as one.
+/// The icon for a kind of channel. The filled icons look as heavy as the hash
+/// of a public channel.
 pub(super) fn channel<'a>(channel: Channel) -> Glyph<'a> {
     Glyph::new(match channel {
         Channel::Public => Mark::Icon(icon::hash()),

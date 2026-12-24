@@ -4,17 +4,17 @@
 use iced::Task;
 use std::fmt;
 
-/// A task for the runtime, and what the parent is to do.
+/// A task for the runtime and an optional instruction for the parent.
 #[must_use = "`Action.task` must be returned to the runtime to take effect; normally in your `update` or `new` functions."]
 pub struct Action<I, Message> {
-    /// What the parent is to do, if anything.
+    /// The instruction for the parent, if any.
     pub instruction: Option<I>,
-    /// What the runtime is to run.
+    /// The task for the runtime.
     pub task: Task<Message>,
 }
 
 impl<I, Message> Action<I, Message> {
-    /// Nothing to do.
+    /// Neither a task nor an instruction.
     pub fn none() -> Self {
         Self {
             instruction: None,
@@ -22,7 +22,7 @@ impl<I, Message> Action<I, Message> {
         }
     }
 
-    /// Only something for the parent.
+    /// Only an instruction for the parent.
     pub fn instruction(instruction: impl Into<I>) -> Self {
         Self {
             instruction: Some(instruction.into()),
@@ -30,7 +30,7 @@ impl<I, Message> Action<I, Message> {
         }
     }
 
-    /// Only something for the runtime.
+    /// Only a task for the runtime.
     pub fn task(task: Task<Message>) -> Self {
         Self {
             instruction: None,
@@ -62,7 +62,7 @@ impl<I, Message> Action<I, Message> {
         }
     }
 
-    /// The same task, with this for the parent.
+    /// Set the instruction for the parent.
     pub fn with_instruction(mut self, instruction: I) -> Self {
         self.instruction = Some(instruction);
         self

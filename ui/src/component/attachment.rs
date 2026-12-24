@@ -1,4 +1,4 @@
-//! A picture that is waiting to be sent.
+//! A picture attached to a message that isn't sent yet.
 
 use std::borrow::Cow;
 
@@ -12,15 +12,15 @@ use crate::{ContentFit, Element, Widget, icon, layout, padding, theme};
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum State<'a> {
-    /// On its way to the server.
+    /// Uploading to the server.
     Uploading,
-    /// Ready to be sent.
+    /// Uploaded, so the message can be sent.
     Ready,
-    /// Not uploaded, for this reason.
+    /// The upload failed, for this reason.
     Failed(Cow<'a, str>),
 }
 
-/// A preview with its name and a button to take it out.
+/// A preview of the picture with its name and a button to remove it.
 pub struct Attachment<'a, Message> {
     picture: &'a Handle,
     name: Cow<'a, str>,

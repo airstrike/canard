@@ -1,5 +1,5 @@
-//! One message of a conversation: who wrote it and when, what it replies to,
-//! its text, and what can be done with it.
+//! One message of a conversation: its author and time, the message it replies
+//! to, its text, and its actions.
 
 mod stage;
 
@@ -25,7 +25,7 @@ use crate::{Alignment, Center, Element, Fill, Theme, Widget, layout, padding, th
 
 pub use stage::{Failure, Stage};
 
-/// Who wrote a group of messages, and when.
+/// The author of a group of messages, and the time.
 pub struct Author<'a, Message> {
     name: Cow<'a, str>,
     avatar: Element<'a, Message>,
@@ -36,8 +36,8 @@ pub struct Author<'a, Message> {
     on_press: Option<Rc<dyn Fn(Reach) -> Message + 'a>>,
 }
 
-/// Head a group of messages with a name, an avatar and the `time` of the
-/// first one.
+/// The heading of a group of messages, with the author's name and avatar and
+/// the `time` of the first message.
 pub fn author<'a, Message>(
     name: impl Into<Cow<'a, str>>,
     avatar: Element<'a, Message>,
@@ -61,7 +61,7 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
         self
     }
 
-    /// Whether a program wrote this.
+    /// Whether the author is a bot, which shows an "APP" tag.
     pub fn app(mut self, is_app: bool) -> Self {
         self.is_app = is_app;
         self
@@ -79,7 +79,7 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
         self
     }
 
-    /// What goes in the gutter, and the line above the text.
+    /// The avatar for the gutter, and the line with the name above the text.
     fn parts(self) -> (View<'a, Message>, View<'a, Message>) {
         let (on_menu, on_press) = (self.on_menu, self.on_press);
         let with_menu = |part: Element<'a, Message>| {
@@ -118,7 +118,7 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
     }
 }
 
-/// A message, on its own or below others by the same person.
+/// A message, the first of a group or a later one.
 pub struct Post<'a, Message> {
     body: Element<'a, Message>,
     pictures: Option<Element<'a, Message>>,
@@ -134,7 +134,8 @@ pub struct Post<'a, Message> {
     stage: Stage<'a, Message>,
 }
 
-/// Show `body`, below the message before it.
+/// A message with this `body`, which continues the group of the message before
+/// it.
 pub fn post<'a, Message>(body: Element<'a, Message>) -> Post<'a, Message> {
     Post {
         body,
@@ -153,76 +154,78 @@ pub fn post<'a, Message>(body: Element<'a, Message>) -> Post<'a, Message> {
 }
 
 impl<'a, Message> Post<'a, Message> {
-    /// Start a group with who wrote it.
+    /// Start a new group, with the author's name and avatar.
     pub fn author(mut self, author: Author<'a, Message>) -> Self {
         self.author = Some(author);
         self
     }
 
-    /// Quote the message that this one replies to above it. A press on the
-    /// quote publishes `on_press`, where it leads anywhere.
+    /// Show a quote of the message that this one replies to, above it. Pressing
+    /// the quote publishes `on_press`, to go to the original message. It is
+    /// `None` if that isn't possible.
     pub fn reply(mut self, quote: reply::Quote<'a>, on_press: Option<Message>) -> Self {
         self.reply = Some((quote, on_press));
         self
     }
 
-    /// Show its pictures below the text.
+    /// Show the pictures of the message below its text.
     pub fn pictures(mut self, pictures: Option<Element<'a, Message>>) -> Self {
         self.pictures = pictures;
         self
     }
 
-    /// Show where its links lead below that.
+    /// Show the link previews of the message below its pictures.
     pub fn links(mut self, links: Option<Element<'a, Message>>) -> Self {
         self.links = links;
         self
     }
 
-    /// Show reactions below the text.
+    /// Show the reactions below everything else.
     pub fn reactions(mut self, reactions: Vec<Element<'a, Message>>) -> Self {
         self.reactions = reactions;
         self
     }
 
-    /// Float these actions over the message while the pointer is over it.
+    /// Show this toolbar over the message on hover.
     pub fn actions(mut self, actions: Toolbar<'a, Message>) -> Self {
         self.actions = Some(actions);
         self
     }
 
-    /// Keep an emoji picker open over the message. `on_close` is published
-    /// when it is dismissed.
+    /// Show the emoji picker over the message. It stays open until `on_close`
+    /// is handled, which is published when the picker is dismissed.
     pub fn picker(mut self, picker: emoji::Picker<'a, Message>, on_close: Message) -> Self {
         self.picker = Some((picker, on_close));
         self
     }
 
-    /// Whether someone was just led to this message.
+    /// Highlight the message, since the user just jumped to it.
     pub fn found(mut self, is_found: bool) -> Self {
         self.is_found = is_found;
         self
     }
 
-    /// Whether a reply to it is being written.
+    /// Highlight the message, since the user is writing a reply to it.
     pub fn answered(mut self, is_answered: bool) -> Self {
         self.is_answered = is_answered;
         self
     }
 
-    /// Say how far it got on its way to the server.
+    /// Set whether the message was sent, is being sent or failed. The default is
+    /// that it was sent.
     pub fn stage(mut self, stage: Stage<'a, Message>) -> Self {
         self.stage = stage;
         self
     }
 
-    /// Whether the message mentions the signed-in person.
+    /// Highlight the message if it mentions the signed-in user.
     pub fn mention(mut self, mention: bool) -> Self {
         self.mention = mention;
         self
     }
 }
 
-/// How far the actions and the picker sit in from the right edge.
+/// The distance of the toolbar and the emoji picker from the right edge.
 const INSET: f32 = 16.0;
 
 impl<'a, Message: Clone + 'static> Post<'a, Message> {
@@ -253,7 +256,8 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
         let post = container(post)
             .width(Fill)
             .padding(padding::vertical(2).right(48));
-        // What someone is doing now comes before what the message always is.
+        // Highlights for what the user is doing go before the one for a
+        // mention.
         let mut post: Element<'a, Message> = if self.is_found {
             use theme::container::{found, found_edge};
             highlighted(post.into(), found, found_edge)
@@ -275,7 +279,7 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
                 .width(Fill)
                 .boxed();
         }
-        // The gap is no part of the message, so its actions don't show there.
+        // The gap is outside the hover area, so the toolbar doesn't show there.
         let gap = if starts_group { theme::GROUP_GAP } else { 0.0 };
         container(post)
             .width(Fill)
@@ -284,7 +288,7 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
     }
 }
 
-/// Show `actions` at the top right of a row while the pointer is on it.
+/// Show `actions` at the top right of a row on hover.
 pub(super) fn with_actions<'a, Message: Clone + 'static>(
     row: Element<'a, Message>,
     actions: Toolbar<'a, Message>,
@@ -293,7 +297,7 @@ pub(super) fn with_actions<'a, Message: Clone + 'static>(
     passing(actions).boxed()
 }
 
-/// A quote, joined to the avatar below it.
+/// The quote above a reply, with a line that connects it to the avatar below.
 fn quoted<'a, Message: Clone + 'static>(
     quote: reply::Quote<'a>,
     on_press: Option<Message>,
@@ -318,7 +322,7 @@ fn quoted<'a, Message: Clone + 'static>(
     .into()
 }
 
-/// A tint and a bar at the edge, for a message that asks for attention.
+/// Highlight a message with a tint and a bar at the left edge.
 fn highlighted<'a, Message: 'a>(
     post: Element<'a, Message>,
     tint: fn(&Theme) -> Style,
@@ -331,7 +335,7 @@ fn highlighted<'a, Message: 'a>(
         .boxed()
 }
 
-/// The emoji picker, open beside the place where the actions appear.
+/// The open emoji picker, at the place of the toolbar.
 fn floating<'a, Message: Clone + 'static>(
     picker: emoji::Picker<'a, Message>,
     on_close: Message,
@@ -342,7 +346,8 @@ fn floating<'a, Message: Clone + 'static>(
             |_| layout::space().width(1).height(1),
             move |_| {
                 let on_close = on_leave.clone();
-                // Also Escape in the field, which takes it for itself.
+                // This includes Escape in the search field, although the field
+                // captures it.
                 listener(picker.clone().into(), move |event, _| {
                     (is_escape(event) || is_focus_change(event)).then(|| on_close.clone())
                 })
@@ -377,7 +382,7 @@ mod tests {
         super::super::avatar(7, "Ada Lovelace").into()
     }
 
-    /// A quote of what Bo wrote.
+    /// A quote of a message by Bo.
     fn said<'a>(words: &str) -> reply::Quote<'a> {
         let words = reply::Piece::Words(words.into());
         reply::quote("Bo", [words], &crate::testing::theme())
@@ -421,7 +426,8 @@ mod tests {
         let messages: Vec<&str> = ui.into_messages().collect();
         assert_eq!(messages, ["retry", "edit", "discard"]);
 
-        // It can't be sent as it is, and something else is being written.
+        // Without `on_retry` there is no Retry button. Without `on_edit` the
+        // Edit button is disabled.
         let mut ui = failed(None, None);
         assert!(ui.find("Retry").is_err());
         ui.click("Edit").unwrap();
@@ -442,7 +448,7 @@ mod tests {
             let post = post(body).stage(stage);
             crate::testing::picture(post.into(), (300.0, 160.0), None, &theme, 1.0).pixels
         };
-        // How much light a pixel has.
+        // The brightness of each pixel.
         let light = |pixels: &[u8]| -> Vec<u32> {
             let pixels = pixels.chunks(4);
             pixels
@@ -454,7 +460,7 @@ mod tests {
         assert_ne!(sending, arrived);
         let is_dimmer = |(sending, arrived): (&u32, &u32)| sending <= arrived;
         assert!(sending.iter().zip(&arrived).all(is_dimmer));
-        // Nothing in it is as bright as text.
+        // Even its brightest pixel is dimmer than normal text.
         let most = |light: &[u32]| light.iter().copied().max().unwrap();
         assert!(most(&sending) * 4 < most(&arrived) * 3);
     }
@@ -555,7 +561,7 @@ mod tests {
                 .into()
         };
         let reply = crate::testing::symbol("reply");
-        // The pointer is in the middle, on the message.
+        // The pointer is in the middle of the view, over the message.
         let mut frames = crate::testing::Frames::new((600.0, 190.0));
         frames.point_at_middle::<&str>(view(0.0));
         let mut place = |height| frames.show::<&str>(view(height), 0.0, reply);
@@ -578,7 +584,8 @@ mod tests {
         };
         let (still, hovered) = (draw(None), draw(Some((200.0, 120.0))));
         assert_ne!(still.pixels, hovered.pixels, "the toolbar shows");
-        // Everything but the corner with the toolbar and its shadow.
+        // Everything outside the corner with the toolbar and its shadow is
+        // unchanged.
         for (index, (before, after)) in still.pixels.iter().zip(&hovered.pixels).enumerate() {
             if index / 4 % 600 < 480 {
                 assert_eq!(before, after, "at {}", index / 4);

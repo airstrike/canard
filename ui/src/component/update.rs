@@ -1,4 +1,4 @@
-//! The mark of a new version of the app, and of how much of it is there.
+//! The button for a new version of the app, and the progress of its download.
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -11,13 +11,14 @@ use super::tooltip::{Side, tooltip};
 use super::{Tone, button, container, glyph};
 use crate::{Element, Fill, Renderer, Theme, Widget, icon, layout, padding, theme};
 
-/// The width and height of the mark, whatever it shows.
+/// The width and height of the button and of the ring.
 const SIZE: f32 = 28.0;
 const ICON: f32 = 16.0;
-/// How thick the ring is.
+/// The thickness of the ring.
 const THICKNESS: f32 = 2.0;
 
-/// Something new to be had with a press, which `words` name.
+/// The button that shows that a new version is available or ready. `words` is
+/// its tooltip.
 pub fn offer<'a, Message: Clone + 'static>(
     words: impl Into<Cow<'a, str>>,
     on_press: Message,
@@ -29,7 +30,8 @@ pub fn offer<'a, Message: Clone + 'static>(
     tooltip(button, Side::Top, words)
 }
 
-/// It is on its way, and so many `percent` are there. It takes no press.
+/// The download icon in a ring that shows the progress in `percent`. It can't
+/// be pressed.
 pub fn arrival<'a, Message: 'a>(
     words: impl Into<Cow<'a, str>>,
     percent: u8,
@@ -43,7 +45,8 @@ pub fn arrival<'a, Message: 'a>(
     tooltip(Element::from(mark.boxed()), Side::Top, words)
 }
 
-/// Lay the `mark` over the corner of a page that has no bar to hold it.
+/// Show the `mark` in the bottom right corner of a page, for pages without a
+/// user bar to put it in.
 pub fn corner<'a, Message: 'a>(
     mark: Option<Element<'a, Message>>,
     content: Element<'a, Message>,
@@ -58,12 +61,13 @@ pub fn corner<'a, Message: 'a>(
         .boxed()
 }
 
-/// A circle that fills clockwise from the top.
+/// A ring that fills clockwise from the top.
 struct Ring {
     percent: u8,
 }
 
-/// What was drawn, and the ring it shows.
+/// The cached drawing of the ring, and the percentage and colors it was drawn
+/// with.
 #[derive(Default)]
 struct Drawn {
     cache: Cache,
@@ -131,7 +135,7 @@ mod tests {
     #[test]
     fn the_ring_fills_clockwise_from_the_top() {
         let theme = testing::theme();
-        // Halfway along each quarter, on the line.
+        // The points on the ring in the middle of each quarter.
         let along = |percent| {
             let mark = arrival::<()>("Coming", percent);
             let shown = testing::picture(mark, (SIZE, SIZE), None, &theme, 2.0);

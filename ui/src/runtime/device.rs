@@ -1,15 +1,17 @@
-//! What the device is set to.
+//! The light or dark setting of the operating system.
 
 use iced::{Subscription, Task, system, theme};
 
 use crate::theme::scheme::Mode;
 
-/// Whether it is set to light or dark, if it says so.
+/// Whether the operating system is set to light or dark, or `None` if it
+/// doesn't say.
 pub fn mode() -> Task<Option<Mode>> {
     system::theme().map(translate)
 }
 
-/// Hear of it when it changes between light and dark.
+/// Sends the new setting whenever the operating system switches between light
+/// and dark.
 pub fn mode_changes() -> Subscription<Option<Mode>> {
     system::theme_changes().map(translate)
 }

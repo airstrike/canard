@@ -1,4 +1,4 @@
-//! How a list has to scroll for a row of it to be seen.
+//! Finds where a list has to scroll to show one of its rows.
 
 use std::any::Any;
 
@@ -7,29 +7,30 @@ use iced::advanced::widget::{Id, Operation, operate};
 use iced::{Rectangle, Size, Task, Vector};
 use icedcn::widget::scroller::Target;
 
-/// How much of what is before a row is in view with it.
+/// How many pixels of the earlier messages stay visible above a row that the
+/// list scrolls to.
 pub(super) const MARGIN: f32 = 96.0;
 
-/// The name of the row with this key.
+/// The id of the row with this key.
 pub(super) fn row(key: u64) -> Id {
     Id::from(format!("row {key}"))
 }
 
-/// Find where the list with this name has to go for its row with this key to
-/// be seen, if it is not in view. As much as `covered` of the list is behind
-/// something at its top.
+/// Find where the list with this id has to scroll to show the row with this
+/// key. Yields nothing if the row is already visible. The top `covered` pixels
+/// of the list are behind a bar.
 pub(super) fn way(list: Id, key: u64, covered: f32) -> Task<Target> {
     operate(Way::new(list, key, covered))
 }
 
-/// The part of a list that is in view.
+/// The visible part of a list.
 #[derive(Debug, Clone, Copy)]
 struct View {
-    /// Where the list is in the window.
+    /// The top of the list in the window.
     start: f32,
     top: f32,
     height: f32,
-    /// How high all of its rows are.
+    /// The height of all rows together.
     whole: f32,
 }
 
@@ -74,7 +75,8 @@ impl Operation<Target> for Way {
         translation: Vector,
         _state: &mut dyn Scrollable,
     ) {
-        // What scrolls within a row comes later.
+        // Only the first scrollable is the list. Later ones are inside its
+        // rows.
         if self.is_inside && self.view.is_none() {
             self.view = Some(View {
                 start: bounds.y,
@@ -90,11 +92,13 @@ impl Operation<Target> for Way {
             return;
         };
         let top = bounds.y - view.start;
-        // Nothing is before the first row that could be in front of it.
+        // At the top of the list there is less above a row that the bar can
+        // cover.
         let covered = self.covered.min(top);
         let is_seen = top >= view.top + covered && top + bounds.height <= view.top + view.height;
         self.target = (!is_seen).then_some(if view.whole - top <= view.height {
-            // There is nothing to fill the view with below the end.
+            // Less than a full view is left from the row on, so the list can
+            // only scroll to its end.
             Target::End
         } else {
             Target::Item(self.key)
@@ -126,7 +130,7 @@ mod tests {
             has_button: false,
         };
         let list = list("list", rows, Opening::Row(50), end, |_| (), |_| (), ());
-        // It shows from 1404 to 1704.
+        // The visible part is from 1404 to 1704.
         let mut ui = testing::view(list.boxed(), (400.0, 300.0));
         testing::redraw(&mut ui);
         let mut way = |key, covered| {

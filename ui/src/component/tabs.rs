@@ -1,4 +1,4 @@
-//! Lists to switch between, by their names on a line.
+//! Tabs: the names of several lists in a row, to switch between them.
 
 mod keys;
 
@@ -7,15 +7,15 @@ use icedcn::Weight;
 use super::{Tone, View, button, column, container, divider, row, text};
 use crate::{Element, Fill, layout, padding, theme};
 
-/// The height of a tab above what it belongs to.
+/// The height of a row of tabs above its content.
 const HEIGHT: f32 = 36.0;
-/// The line below the open one.
+/// The height of the line below the open tab.
 const LINE: f32 = 2.0;
-/// At both sides of a name, where it can be pressed too.
+/// The padding at both sides of a tab's name. It is part of the button.
 const INSET: f32 = 10.0;
 
-/// Tabs on a line across the content below. Each has a name, whether it is the
-/// open one, and what it publishes.
+/// A row of tabs, with a divider between it and the content below. Each tab has
+/// a name, whether it is open, and the message it publishes.
 pub fn tabs<'a, Message: Clone + 'static>(
     tabs: impl IntoIterator<Item = (&'a str, bool, Message)>,
 ) -> Element<'a, Message> {
@@ -26,7 +26,7 @@ pub fn tabs<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// The same for a bar of this height that has a line of its own.
+/// [`tabs`] without the divider, for a bar of this height that has its own.
 pub(super) fn strip<'a, Message: Clone + 'static>(
     tabs: impl IntoIterator<Item = (&'a str, bool, Message)>,
     height: f32,
@@ -36,7 +36,7 @@ pub(super) fn strip<'a, Message: Clone + 'static>(
     for (name, active, on_press) in tabs {
         messages.push(on_press.clone());
         let name = text::role(name, theme::TEXT_BODY, Weight::Medium, Tone::Inherit);
-        // In the middle of the bar, as if there was no line.
+        // Center the name in the bar, regardless of the line below it.
         let name = container(name)
             .padding(padding::top(LINE))
             .center_y(height - LINE);
@@ -51,7 +51,7 @@ pub(super) fn strip<'a, Message: Clone + 'static>(
             .on_press(on_press);
         buttons.push(button.into());
     }
-    // The first name starts where the content does.
+    // Left-align the name of the first tab with the content.
     let row = container(row(buttons)).padding(padding::horizontal(-INSET));
     keys::arrows(row.into(), messages)
 }

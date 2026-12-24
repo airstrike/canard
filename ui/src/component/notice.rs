@@ -1,5 +1,4 @@
-//! What is happening, what went wrong, and what to do when there is nothing
-//! to show.
+//! Loading screens, errors, and what shows when there is no content.
 
 use std::borrow::Cow;
 
@@ -9,12 +8,12 @@ use icedcn::widget::spinner::spinner;
 use super::{Tone, View, button, column, container, glyph, mark, row, text};
 use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
 
-/// The size of the mark while something is on its way.
+/// The size of the logo on a loading screen.
 const BUSY: f32 = 68.0;
-/// The size of the mark where there is nothing else to see.
+/// The size of the logo on an empty screen or an error screen.
 const QUIET: f32 = 84.0;
 
-/// A box that says what went wrong.
+/// A box with an error.
 pub fn error<'a, Message: 'a>(words: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     let words: Cow<'a, str> = words.into();
     container(
@@ -33,8 +32,8 @@ pub fn error<'a, Message: 'a>(words: impl Into<Cow<'a, str>>) -> Element<'a, Mes
     .into()
 }
 
-/// Put what went wrong on a strip above `content`, with a button to close it.
-/// The content keeps its state when the strip comes and goes.
+/// Show an error on a strip above `content`, with a button to close it. The
+/// content keeps its state when the strip appears or disappears.
 pub fn above<'a, Message: Clone + 'static>(
     problem: Option<(&'a str, Message)>,
     content: Element<'a, Message>,
@@ -62,7 +61,7 @@ pub fn above<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// A box that says what went wrong, with a button to try again.
+/// A box with an error, and a button to retry.
 pub fn problem<'a, Message: Clone + 'static>(
     words: impl Into<Cow<'a, str>>,
     on_retry: Message,
@@ -73,7 +72,7 @@ pub fn problem<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// A screen that is waiting for something.
+/// A loading screen.
 pub fn busy<'a, Message: 'a>(
     title: impl Into<Cow<'a, str>>,
     words: impl Into<Cow<'a, str>>,
@@ -89,8 +88,7 @@ pub fn busy<'a, Message: 'a>(
     )
 }
 
-/// A screen with nothing on it yet, and what to do about that if it is not
-/// plain.
+/// An empty screen. `words` say what to do about it, if that isn't obvious.
 pub fn empty<'a, Message: 'a>(
     title: impl Into<Cow<'a, str>>,
     words: Option<&'a str>,
@@ -103,7 +101,7 @@ pub fn empty<'a, Message: 'a>(
     )
 }
 
-/// A screen that could not show what it is for, with a button to try again.
+/// A screen for content that couldn't be loaded, with a button to retry.
 pub fn failed<'a, Message: Clone + 'static>(
     title: impl Into<Cow<'a, str>>,
     on_retry: Message,

@@ -1,4 +1,4 @@
-//! Long lists of rows with one height, of which only those in view are built.
+//! Long lists of rows with the same height. Only the visible rows are built.
 
 use std::rc::Rc;
 
@@ -10,11 +10,11 @@ use super::{View, column, scroll_area};
 use crate::runtime::Task;
 use crate::{Element, Fill, Widget, layout};
 
-/// How many rows are built beyond each end of what is in view, so that there
-/// is something to scroll to.
+/// How many extra rows are built above and below the visible ones, so that
+/// there is something to show when the list scrolls.
 const MORE: usize = 4;
 
-/// A list to scroll. It fills its place.
+/// A list that scrolls and fills the available space.
 pub struct Lines<'a, Message> {
     count: usize,
     height: f32,
@@ -26,13 +26,14 @@ pub struct Lines<'a, Message> {
     id: Option<&'static str>,
 }
 
-/// Go to the start of the list with this name.
+/// Scroll the list with this id to its start.
 pub fn to_top<Message: Send + 'static>(id: &'static str) -> Task<Message> {
     operation::scrollable::snap_to(Id::new(id), RelativeOffset::START, Animation::Instant)
 }
 
-/// List `count` rows that are `height` high. `row` builds one of them, and
-/// `on_scroll` tells how far the list was `scrolled`.
+/// A list of `count` rows that are `height` high. `row` builds the row at an
+/// index. `on_scroll` is published with the scroll position in pixels, which
+/// has to be passed back as `scrolled`.
 pub fn lines<'a, Message>(
     count: usize,
     height: f32,
@@ -53,13 +54,13 @@ pub fn lines<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'static> Lines<'a, Message> {
-    /// Name the list, for [`to_top`].
+    /// Set the id of the list, for [`to_top`].
     pub fn id(mut self, id: &'static str) -> Self {
         self.id = Some(id);
         self
     }
 
-    /// Put something of this height above the rows, which scrolls with them.
+    /// Put content with this height above the rows. It scrolls with them.
     pub fn above(mut self, height: f32, content: impl Fn() -> Element<'a, Message> + 'a) -> Self {
         self.top = height;
         self.above = Some(Box::new(content));
@@ -68,7 +69,8 @@ impl<'a, Message: Clone + 'static> Lines<'a, Message> {
 
     fn element(self) -> Element<'a, Message> {
         layout::responsive(move |size| -> Element<'a, Message> {
-            // The list can have become shorter than where it was scrolled to.
+            // The list can have become shorter since it was scrolled, so limit
+            // the position.
             let whole = self.top + self.height * self.count as f32;
             let scrolled = self.scrolled.min(whole - size.height).max(0.0);
             let at = |y: f32| ((y - self.top) / self.height).max(0.0);
@@ -136,7 +138,8 @@ mod tests {
         assert!(count < 100, "{count}");
         let (_, words) = list(5_000.0);
         assert!(words.contains(&"row 100".into()) && !words.contains(&"row 0".into()));
-        // The end is there even if it was longer before.
+        // A position past the end, from when the list was longer, shows the
+        // end.
         let (_, words) = list(9_000_000.0);
         assert!(words.contains(&"row 9999".into()));
     }

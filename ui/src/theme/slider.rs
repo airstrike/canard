@@ -1,14 +1,14 @@
-//! Sliders.
+//! Slider styles.
 
 use iced::{Background, Color};
 use icedcn::widget::slider::{Catalog, HandleShape, Status, Style};
 
 use crate::Theme;
 
-/// How thick the strip of colors under a slider is.
+/// The height of the strip of colors behind a slider, in pixels.
 pub(crate) const RAIL: f32 = 8.0;
 
-/// A handle alone, over a strip of the colors it chooses from.
+/// A slider that only shows its handle, over a strip of colors.
 pub fn over_colors(theme: &Theme, status: Status) -> Style {
     let mut style = Catalog::style(theme, &<Theme as Catalog>::default(), status);
     let clear = Background::Color(Color::TRANSPARENT);

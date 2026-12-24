@@ -1,9 +1,9 @@
-//! The measurements that components share.
+//! Sizes that several components share.
 
 use iced::Em;
 
 // Type scale
-/// Time in the gutter.
+/// Unread counts, the "NEW" tag and the shortcuts in a menu.
 pub const TEXT_TINY: f32 = 11.0;
 /// Times, captions and dividers.
 pub const TEXT_SMALL: f32 = 12.0;
@@ -21,13 +21,13 @@ pub const TEXT_POST: f32 = 17.0;
 pub const TEXT_TITLE: f32 = 20.0;
 /// Welcome and sign-in titles.
 pub const TEXT_DISPLAY: f32 = 26.0;
-/// How much closer than usual the letters of the interface font are. Code,
-/// icons and emoji keep their own distance.
+/// The letter spacing of the interface font. Code, icons and emoji keep the
+/// spacing of their own fonts.
 pub(crate) const TRACKING: Em = Em(-0.01);
 
-/// Line height of labels and names.
+/// The relative line height of labels and names.
 pub const LEADING: f32 = 1.3;
-/// The line pitch of a message, in pixels.
+/// The line height of a message, in pixels.
 pub const LINE: f32 = 22.0;
 
 /// The corner radius of rows, controls and panels.
@@ -38,49 +38,52 @@ pub const RADIUS_TILE: f32 = 12.0;
 pub const RADIUS_PANEL: f32 = 12.0;
 
 // Layout
-/// The strip at the top of the window that holds its controls.
+/// The height of the bar at the top of the window that holds the window's own
+/// buttons.
 pub const TITLE_BAR: f32 = 32.0;
-/// The rail of organizations.
+/// The width of the rail, the bar of organizations at the left edge.
 pub const RAIL: f32 = 72.0;
-/// An organization's tile.
+/// The size of an organization's tile.
 pub const TILE: f32 = 40.0;
-/// The channel sidebar.
+/// The width of the channel sidebar.
 pub const SIDEBAR: f32 = 264.0;
-/// The member list.
+/// The width of the member list.
 pub const MEMBERS: f32 = 240.0;
-/// The card of a person beside the conversation with them.
+/// The width of a profile card, and of the profile beside a direct message.
 pub const PROFILE: f32 = 300.0;
-/// A conversation narrower than this leaves the member list out.
+/// If a conversation is narrower than this, the member list doesn't fit beside
+/// it.
 pub const MEMBERS_BREAKPOINT: f32 = 860.0;
-/// The least that a conversation needs when there is another beside it.
+/// The minimum width of each of two conversations side by side.
 pub const CONVERSATION_LEAST: f32 = 370.0;
-/// The headers of the sidebar and the conversation.
+/// The height of the headers of the sidebar and the conversation.
 pub const HEADER: f32 = 48.0;
-/// The composer with one line of text, and the user bar.
+/// The height of the user bar, and of the composer with one line of text.
 pub const DOCK: f32 = 56.0;
-/// Space around floating boxes and rows.
+/// The space around floating panels and rows.
 pub const MARGIN: f32 = 8.0;
-/// One row of the sidebar, with the space between rows.
+/// The height of a row of the sidebar, with the space between rows.
 pub const ROW: f32 = 34.0;
-/// One item of a menu.
+/// The height of a menu item.
 pub const MENU_ITEM: f32 = 32.0;
-/// Where the name in a sidebar row starts, measured from its surface.
+/// The distance from the left edge of a sidebar row's background to the name in
+/// it.
 pub const ROW_LABEL: f32 = 34.0;
 
 // People
-/// The avatar beside a message.
+/// The size of the avatar beside a message.
 pub const AVATAR: f32 = 40.0;
-/// The avatar in the member list and the user bar.
+/// The size of the avatar in the member list and the user bar.
 pub const AVATAR_ROW: f32 = 32.0;
-/// The avatar beside a quoted message.
+/// The size of the avatar beside a quoted message.
 pub const AVATAR_QUOTE: f32 = 16.0;
-/// How much people who are offline fade.
+/// The opacity of people who are offline.
 pub const OFFLINE_OPACITY: f32 = 0.4;
 
 // Messages
-/// Space on both sides of a message's avatar.
+/// The space on each side of a message's avatar.
 pub const GUTTER_INSET: f32 = 16.0;
-/// Where a message's text starts.
+/// The distance from the left edge of a message to its text.
 pub const GUTTER: f32 = GUTTER_INSET + AVATAR + GUTTER_INSET;
-/// Space above the first message of a group.
+/// The space above the first message of a group.
 pub const GROUP_GAP: f32 = 15.0;

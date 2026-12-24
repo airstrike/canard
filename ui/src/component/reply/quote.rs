@@ -1,4 +1,4 @@
-//! The line above a message that quotes what it replies to.
+//! The line above a reply that quotes the original message.
 
 use std::borrow::Cow;
 
@@ -11,16 +11,16 @@ use crate::component::{Avatar, Tone, View, avatar, row, text};
 use crate::content::markdown::Uri;
 use crate::{Center, Element, Fill, Theme, theme};
 
-/// A part of what is quoted.
+/// A part of the quoted text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Piece {
     Words(String),
-    /// What stands for an address. It looks like a link and is none, as the
-    /// line as a whole leads to the message.
+    /// The text of a link. It has the color of a link but can't be pressed
+    /// itself, since pressing the line goes to the original message.
     Link(String),
 }
 
-/// The message that a reply quotes, on one line above it.
+/// The quoted message, on one line above the reply.
 pub struct Quote<'a> {
     tone: Tone,
     sender: Cow<'a, str>,
@@ -28,8 +28,8 @@ pub struct Quote<'a> {
     avatar: Option<Avatar<'a>>,
 }
 
-/// Quote the start of what `sender` wrote, with its links in the color that
-/// they have in `theme`.
+/// Quote the start of a message by `sender`. Its links have the link color of
+/// `theme`.
 pub fn quote<'a>(
     sender: impl Into<Cow<'a, str>>,
     preview: impl IntoIterator<Item = Piece>,
@@ -53,8 +53,7 @@ pub fn quote<'a>(
 }
 
 impl<'a> Quote<'a> {
-    /// Show whose words these are: the `tone` of their name and their
-    /// `picture`.
+    /// Show the `picture` of the sender, and their name in this `tone`.
     pub fn person(
         mut self,
         id: i64,

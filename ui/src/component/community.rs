@@ -1,4 +1,5 @@
-//! Choosing a place to sign in to, in a list below a field.
+//! The list of communities (Zulip servers) to sign in to, below the field for
+//! the address.
 
 use std::borrow::Cow;
 
@@ -11,16 +12,16 @@ use super::{Tone, View, button, column, container, notice, row, scroll_area, tex
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Widget, layout, padding, theme};
 
-/// The name of the list.
+/// The id of the list.
 const LIST: &str = "communities";
 /// The height of a row.
 const ROW: f32 = 52.0;
-/// The side of a logo, or of the tile with the initials.
+/// The width and height of a logo, or of the tile with the initials.
 const MARK: f32 = 36.0;
-/// The height of the list, which stays while its rows come and go.
+/// The height of the list. It is fixed, whatever the number of rows.
 const HEIGHT: f32 = 4.0 * ROW;
 
-/// A place to sign in to.
+/// A community in the list.
 pub struct Choice<'a, Message> {
     name: Cow<'a, str>,
     detail: Cow<'a, str>,
@@ -29,7 +30,7 @@ pub struct Choice<'a, Message> {
     on_press: Option<Message>,
 }
 
-/// The place with this name, and its address in the `detail` below.
+/// A row with the name of a community, and its address as the `detail` below.
 pub fn choice<'a, Message>(
     name: impl Into<Cow<'a, str>>,
     detail: impl Into<Cow<'a, str>>,
@@ -44,13 +45,13 @@ pub fn choice<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'static> Choice<'a, Message> {
-    /// Show its logo in place of its initials.
+    /// Show the logo. Without one, the initials of the name show.
     pub fn picture(mut self, picture: Option<&'a Handle>) -> Self {
         self.picture = picture;
         self
     }
 
-    /// Whether Enter would choose this one.
+    /// Whether this row is selected, so that Enter chooses it.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
@@ -90,7 +91,7 @@ impl<'a, Message: Clone + 'static> Choice<'a, Message> {
 
 super::element!(Choice);
 
-/// The first letters of a name on a tile, in place of a picture.
+/// The initials of a name on a tile, for a community without a logo.
 pub(super) fn monogram<'a, Message: 'a>(name: &str, size: f32, letters: f32) -> View<'a, Message> {
     let initials = text::initials(name, 2);
     let initials = text::role(initials, letters, icedcn::Weight::Medium, Tone::Inherit);
@@ -100,17 +101,17 @@ pub(super) fn monogram<'a, Message: 'a>(name: &str, size: f32, letters: f32) -> 
         .into()
 }
 
-/// What the list says below its rows.
+/// What shows below the rows of the list.
 pub enum Note<'a, Message> {
     None,
-    /// More may come.
+    /// The list is still loading, so more rows can follow.
     Searching,
     Words(&'a str),
-    /// What went wrong, and the message that tries again.
+    /// An error, and the message that the button to retry publishes.
     Problem(&'a str, Message),
 }
 
-/// The places to choose from, and a `note`.
+/// The list of communities, with a `note` below them.
 pub fn list<'a, Message: Clone + 'static>(
     rows: impl IntoIterator<Item = Choice<'a, Message>>,
     note: Note<'a, Message>,
@@ -124,7 +125,7 @@ pub fn list<'a, Message: Clone + 'static>(
                 .padding(padding::vertical(16))
                 .into(),
         ),
-        // Nothing else is there.
+        // Without rows, the text is in the middle of the list.
         Note::Words(words) if is_alone => {
             let words = text::small(words).align_x(Center);
             return container(words)
@@ -146,7 +147,7 @@ pub fn list<'a, Message: Clone + 'static>(
         ),
     };
     let rows = rows.map(|it| View::from(it.element()));
-    // The bar of the list has its own place beside the rows.
+    // Leave room for the scrollbar beside the rows.
     let rows = column(rows.chain(note))
         .width(Fill)
         .padding(padding::right(10));
@@ -154,7 +155,7 @@ pub fn list<'a, Message: Clone + 'static>(
     container(list).width(Fill).height(HEIGHT).into()
 }
 
-/// Bring the row at this position into view.
+/// Scroll the list to the row at this position.
 pub fn reveal<Message: Send + 'static>(position: usize) -> Task<Message> {
     let above = position.saturating_sub(2) as f32 * ROW;
     let offset = scrollable::AbsoluteOffset { x: 0.0, y: above };

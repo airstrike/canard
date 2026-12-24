@@ -1,4 +1,4 @@
-//! What a text or icon's color means.
+//! The colors of text and icons, by their meaning.
 
 use iced::widget::text::{Style, StyleFn};
 use icedcn::Color;
@@ -6,39 +6,39 @@ use icedcn::Color;
 use super::Rank;
 use crate::{Theme, theme};
 
-/// The role a color plays in text and icons.
+/// The meaning of a color in text and icons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Tone {
-    /// Headings.
+    /// Headings, and the names of unread or open conversations.
     Title,
-    /// The color of the control or the disc around it.
+    /// The text color of the button or the container around it.
     Inherit,
     /// Ordinary text.
     #[default]
     Body,
-    /// Text that stays in the background.
+    /// Secondary text.
     Muted,
-    /// What the person does not want to hear of.
+    /// Muted channels and conversations, and the logo on empty screens.
     Faint,
     /// Links.
     Accent,
-    /// Something the signed-in person chose.
+    /// The count on a reaction chip that includes the signed-in user.
     Own,
     /// Failures.
     Danger,
-    /// Something new that is there to be had.
+    /// Something positive, such as the button for a new version of the app.
     Success,
-    /// Ordinary text among many others of its kind.
+    /// Ordinary names in the member list, between `Body` and `Muted`.
     Soft,
-    /// The name and the mark of someone with this rank.
+    /// The name and the icon of someone with this rank.
     Rank(Rank),
-    /// The color that belongs to the person with this id.
+    /// The color of the person with this id, which is always the same.
     Peer(i64),
 }
 
 impl Tone {
-    /// The color in this theme, or `None` for the one that surrounds it.
+    /// The color in this theme. `None` for [`Tone::Inherit`].
     pub(crate) fn color(self, theme: &Theme) -> Option<Color> {
         Some(match self {
             Self::Inherit => return None,
@@ -57,7 +57,8 @@ impl Tone {
     }
 }
 
-/// Lets a text role take a tone: `text::caption("Idle").style(Tone::Body)`.
+/// Lets text take a tone as its style:
+/// `text::caption("Idle").style(Tone::Body)`.
 impl<'a> From<Tone> for StyleFn<'a, Theme> {
     fn from(tone: Tone) -> Self {
         Box::new(move |theme| Style {

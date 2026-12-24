@@ -1,4 +1,5 @@
-//! Something that is pressed, and what opens beside it.
+//! Content that can be pressed, and the card that opens beside it, such as the
+//! profile card beside a person's name.
 
 use iced::advanced::widget::{Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, overlay, renderer};
@@ -12,7 +13,7 @@ use super::layer::above;
 use super::listener::{Reception, is_escape, is_focus_change, listener};
 use crate::{Element, Renderer, Theme, theme};
 
-/// How far what was pressed reaches from the pointer to each side.
+/// The distances from the pointer to each edge of the content that was pressed.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Reach {
     pub left: f32,
@@ -22,7 +23,8 @@ pub struct Reach {
 }
 
 impl Reach {
-    /// About as far as a word in a text, where only the pointer tells.
+    /// Roughly the size of a word. For links in a text, where only the position
+    /// of the pointer is known.
     pub const WORD: Self = Self {
         left: 8.0,
         right: 8.0,
@@ -31,15 +33,15 @@ impl Reach {
     };
 }
 
-/// Content that can be pressed as a whole.
+/// Content that can be pressed anywhere.
 pub struct Pressable<'a, Message> {
     content: Element<'a, Message>,
     on_press: Box<dyn Fn(Reach) -> Message + 'a>,
     is_row: bool,
 }
 
-/// Publish `on_press` for a left press on `content`. The Tab key passes it by,
-/// as there can be hundreds in a list.
+/// Publish `on_press` for a left press on `content`. The Tab key skips it,
+/// since a list can have hundreds of these.
 pub fn pressable<'a, Message>(
     content: impl Into<Element<'a, Message>>,
     on_press: impl Fn(Reach) -> Message + 'a,
@@ -52,14 +54,14 @@ pub fn pressable<'a, Message>(
 }
 
 impl<Message> Pressable<'_, Message> {
-    /// Light it up under the pointer, as a row of a list.
+    /// Highlight it on hover, like a row of a list.
     pub fn row(mut self) -> Self {
         self.is_row = true;
         self
     }
 }
 
-/// Whether the pointer was over it when it was drawn last.
+/// Whether the pointer was over it in the last frame that was drawn.
 #[derive(Default)]
 struct State {
     is_lit: bool,
@@ -217,25 +219,30 @@ fn is_press(event: &Event) -> bool {
     matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_)))
 }
 
-/// Show a `card` over `content`, if there is one, beside what was pressed there
-/// last. It is at the right of that, or where there is no room at the left.
-/// `on_close` is published when something else is pressed, which hears of that
-/// too, and `on_escape` for the Escape key.
+/// Show a `card` over `content`, if there is one, next to what was last pressed
+/// there. The card opens on the right, or on the left where the right has no
+/// room.
+///
+/// `on_close` is published for a press outside the card, which still reaches
+/// what is pressed, and when the window gains or loses focus. `on_escape` is
+/// published for the Escape key.
 pub fn beside<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
     card: Option<(Reach, Element<'a, Message>)>,
     on_close: Message,
     on_escape: Message,
 ) -> Element<'a, Message> {
-    /// The space between the card and what it is for, and around it.
+    /// The gap between the card and what was pressed, and the least distance to
+    /// the edges of the window.
     const GAP: f32 = 8.0;
 
     let (reach, card) = card.map_or((Reach::default(), None), |(reach, it)| (reach, Some(it)));
     let card = match card {
         None => crate::Widget::boxed(crate::layout::space()),
         Some(card) => {
-            // An open menu of the card has its events first, and they are not
-            // heard here. Escape is, also from the field that takes it.
+            // Events that an open menu of the card captures don't get here.
+            // Escape does get here from the text field on the card, although
+            // the field captures it.
             let card = listener(card, move |event, reception| {
                 let is_outside = reception == Reception::Outside && is_press(event);
                 if is_escape(event) {
@@ -280,7 +287,7 @@ mod tests {
         Chosen,
     }
 
-    /// Two people at both sides of the window, and a card.
+    /// Two names at opposite sides of the window, and a card.
     fn view(reach: Option<Reach>) -> Element<'static, Message> {
         let person = |name: &'static str| {
             let name = container(text::body(name)).width(100).height(40);
@@ -332,7 +339,8 @@ mod tests {
         // On the card itself nothing closes.
         press(&mut frames, false, 30.0, 25.0);
         assert_eq!(press(&mut frames, true, 150.0, 60.0), []);
-        // Someone else opens theirs at once.
+        // Pressing another name closes the card and opens the other one at
+        // once.
         let other = press(&mut frames, true, 650.0, 25.0);
         assert!(matches!(other[..], [Message::Close, Message::Open(_)]));
     }

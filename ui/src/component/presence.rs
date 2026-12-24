@@ -1,10 +1,10 @@
-//! Whether a person is around.
+//! Whether a person is online, idle or offline.
 
 use super::{View, container};
 use crate::theme::container::Ground;
 use crate::{layout, theme};
 
-/// Whether a person is around.
+/// Whether a person is online, idle or offline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Presence {
     /// Using Zulip now.
@@ -17,7 +17,7 @@ pub enum Presence {
 }
 
 impl Presence {
-    /// The word shown for this presence.
+    /// The label of this presence.
     pub fn label(self) -> &'static str {
         match self {
             Self::Active => "Online",
@@ -26,8 +26,8 @@ impl Presence {
         }
     }
 
-    /// The mark on an avatar: a full dot, a crescent or a ring, so the shape
-    /// says as much as the color.
+    /// The dot on an avatar: a full dot, a crescent or a ring. The shapes
+    /// differ so that the color isn't needed to tell them apart.
     pub(super) fn mark<'a, Message: 'a>(self, ground: Ground, size: f32) -> View<'a, Message> {
         let (dot, bite, gap) = if size < theme::AVATAR_ROW {
             (8.0, 5.0, 2.0)

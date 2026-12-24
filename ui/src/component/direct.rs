@@ -1,4 +1,4 @@
-//! Direct conversations: their rows in the sidebar, and how they start.
+//! Direct messages: the conversations in the sidebar, and the start of one.
 
 use std::borrow::Cow;
 use std::iter;
@@ -13,13 +13,13 @@ use super::{Avatar, Tone, View, button, column, container, divider, glyph, heade
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Theme, Widget, icon, layout, padding, theme};
 
-/// What the list of conversations is called.
+/// The id of the list of conversations.
 pub const LIST: &str = "conversations";
 
-/// The height of a row, with the space to the next one.
+/// The height of a row, including the gap to the next one.
 pub const HEIGHT: f32 = 44.0;
 
-/// A conversation to open.
+/// A direct conversation in the sidebar.
 pub struct Row<'a, Message> {
     portrait: Avatar<'a>,
     name: Cow<'a, str>,
@@ -29,7 +29,7 @@ pub struct Row<'a, Message> {
     on_press: Message,
 }
 
-/// Scroll the list to the row at this position, if it is out of sight.
+/// Scroll the list to the row at this position, if it isn't visible.
 pub fn reveal<Message: Send + 'static>(position: usize) -> Task<Message> {
     let top = ABOVE + position as f32 * HEIGHT;
     reveal::span(Id::new(LIST), top, HEIGHT)
@@ -52,19 +52,19 @@ pub fn conversation<'a, Message>(
 }
 
 impl<'a, Message> Row<'a, Message> {
-    /// Say more in a second line.
+    /// Show a second line below the name.
     pub fn detail(mut self, detail: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.detail = detail.map(Into::into);
         self
     }
 
-    /// Whether this is the open conversation.
+    /// Whether this conversation is open, which highlights its row.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
     }
 
-    /// Say how many messages in it are unread, which makes it stand out.
+    /// Set the number of unread messages. If there are any, the row stands out.
     pub fn unread(mut self, count: usize) -> Self {
         self.count = count;
         self
@@ -109,7 +109,8 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
 
 super::element!(Row);
 
-/// The heading above the conversations. `on_add` starts another one.
+/// The heading above the conversations. Its plus button publishes `on_add`, to
+/// start a new one.
 pub fn heading<'a, Message: Clone + 'static>(
     name: &'a str,
     on_add: Message,
@@ -126,7 +127,7 @@ pub fn heading<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// The top of the sidebar: a button to find someone to write to.
+/// The button at the top of the sidebar for finding or starting a conversation.
 pub fn finder<'a, Message: Clone + 'static>(
     label: &'a str,
     on_press: Message,
@@ -142,7 +143,7 @@ pub fn finder<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// A page to open above the conversations.
+/// A row above the conversations that opens a page, such as "People".
 pub fn page<'a, Message: Clone + 'static>(
     mark: Text<'a, Theme>,
     name: &'a str,
@@ -169,13 +170,14 @@ pub fn above<'a, Message: 'a>(parts: [Element<'a, Message>; 2]) -> Element<'a, M
     column(parts).width(Fill).into()
 }
 
-/// What is above the conversations: a [`page`] and their [`heading`].
+/// The height of everything above the conversations: a [`page`] and the
+/// [`heading`].
 pub const ABOVE: f32 = PAGE + theme::MARGIN + HEADING;
 /// The height of a page's row.
 const PAGE: f32 = 42.0;
 /// The height of the heading, with the space above it.
 const HEADING: f32 = 44.0;
-/// The height of the button in it.
+/// The height of the plus button in the heading.
 const ADD: f32 = 24.0;
 
 /// The start of a conversation, above its first message.

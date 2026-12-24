@@ -22,8 +22,8 @@ use crate::{Element, Renderer, Theme, font, icon, theme};
 use loan::Loan;
 pub use view::View;
 
-/// The height of the strip that only some systems have along the top, for tests
-/// that click at a place below it.
+/// The height of the title bar that only macOS has, for tests that click at a
+/// position below it.
 pub const TITLE_BAR: f32 = if HAS_TITLE_BAR { theme::TITLE_BAR } else { 0.0 };
 
 /// Lay out `element` in a window of this size, with the app's fonts and
@@ -33,8 +33,8 @@ pub fn view<'a, Message: 'a>(element: Element<'a, Message>, size: (f32, f32)) ->
     View::new(element, size.into(), font::BODY)
 }
 
-/// The same with the font that iced has by itself, for the parts that get no
-/// font from the app.
+/// Like [`view`], but with iced's own default font, for components that don't
+/// use the app's default font.
 #[cfg(test)]
 pub(crate) fn plain<'a, Message: 'a>(
     element: impl Into<Element<'a, Message>>,
@@ -43,8 +43,8 @@ pub(crate) fn plain<'a, Message: 'a>(
     View::new(element.into(), size.into(), Font::DEFAULT)
 }
 
-/// Load the app's fonts and icons, unless they are there. All renderers share
-/// them.
+/// Load the app's fonts and icons, unless they are loaded already. All
+/// renderers share them.
 fn load_fonts() {
     let mut system = font_system().write().expect("the fonts are not poisoned");
     for file in font::FILES {
@@ -52,7 +52,7 @@ fn load_fonts() {
     }
 }
 
-/// The theme that tests draw with where it does not matter.
+/// The theme for tests in which the theme doesn't matter.
 pub fn theme() -> Theme {
     Theme::from(&theme::scheme::DARK)
 }
@@ -62,7 +62,7 @@ pub fn inks() -> theme::code::Inks {
     (&theme::scheme::DARK).into()
 }
 
-/// The text of a named icon, to find it in a view.
+/// The text of an icon, to find it in a view by its name.
 pub fn symbol(name: &str) -> &'static str {
     icon::ALL_ICONS
         .iter()
@@ -70,7 +70,7 @@ pub fn symbol(name: &str) -> &'static str {
         .expect("the icon is listed in icons.toml")
 }
 
-/// A picture of one pixel, as if it was copied.
+/// An image of one pixel, like one from the clipboard.
 pub fn bitmap() -> iced::clipboard::Image {
     iced::clipboard::Image {
         rgba: vec![0; 4].into(),
@@ -85,19 +85,18 @@ pub fn hover<'a, Message: 'a>(view: &mut View<'a, Message>, x: f32, y: f32) {
     let _ = view.simulate([Event::Mouse(mouse::Event::CursorMoved { position })]);
 }
 
-/// Turn the wheel where the pointer is, by a number of lines.
+/// Scroll by a number of lines at the position of the pointer.
 pub fn scroll<'a, Message: 'a>(view: &mut View<'a, Message>, lines: f32) {
     let delta = mouse::ScrollDelta::Lines { x: 0.0, y: lines };
     let _ = view.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta })]);
 }
 
-/// Paste, as the menu bar asks for it.
+/// Paste, with the event that the menu bar sends.
 pub fn paste<'a, Message: 'a>(view: &mut View<'a, Message>) {
     let _ = view.simulate([Event::Edit(edit::Command::Paste)]);
 }
 
-/// Someone presses the key with this character, as it is on the keyboard of
-/// the United States.
+/// A key press of the key with this character on a US keyboard.
 pub fn press(modifiers: keyboard::Modifiers, character: char) -> Event {
     use keyboard::key::{Code, Physical};
 
@@ -121,7 +120,7 @@ pub fn press(modifiers: keyboard::Modifiers, character: char) -> Event {
     })
 }
 
-/// Someone presses a key that has a name.
+/// A key press of a named key, such as Enter.
 pub fn press_named(modifiers: keyboard::Modifiers, name: keyboard::key::Named) -> Event {
     let key = keyboard::Key::Named(name);
     Event::Keyboard(keyboard::Event::KeyPressed {
@@ -137,19 +136,20 @@ pub fn press_named(modifiers: keyboard::Modifiers, name: keyboard::key::Named) -
     })
 }
 
-/// Draw a frame, which is when a view notices what scrolled into sight.
+/// Draw a frame. Only then does a view notice what has become visible by
+/// scrolling.
 pub fn redraw<'a, Message: 'a>(view: &mut View<'a, Message>) {
     let now = Instant::now();
     let _ = view.simulate([Event::Window(window::Event::RedrawRequested(now))]);
 }
 
-/// The text in a view, in the order it is laid out.
+/// All texts in a view, in layout order.
 pub fn words<'a, Message: 'a>(view: &mut View<'a, Message>) -> Vec<String> {
     texts(view).into_iter().map(|(words, _)| words).collect()
 }
 
-/// Click the last text with these words, such as the button of a dialog that
-/// has the same title.
+/// Click the last text with these words, such as the button of a dialog whose
+/// title has the same words.
 pub fn click_last<'a, Message: 'a>(view: &mut View<'a, Message>, words: &str) {
     let texts = texts(view);
     let last = texts.iter().rfind(|(text, _)| text == words);
@@ -176,7 +176,7 @@ impl Operation for Words {
     }
 }
 
-/// Give what opens and closes the time it takes.
+/// Let the animations of opening and closing finish.
 pub fn settle<'a, Message: 'a>(view: &mut View<'a, Message>) {
     let start = Instant::now();
     for after in [0, 1, 2] {
@@ -185,11 +185,11 @@ pub fn settle<'a, Message: 'a>(view: &mut View<'a, Message>) {
     }
 }
 
-/// How long the pointer rests before what waits for that opens.
+/// Longer than the delay of anything that opens on hover, such as a tooltip.
 const REST: Duration = Duration::from_millis(300);
 
-/// Move the pointer to a point of the view, and let it rest there. That goes by
-/// the clock.
+/// Move the pointer to a point of the view and wait until everything that opens
+/// on hover is open. This takes real time.
 pub fn rest<'a, Message: 'a>(view: &mut View<'a, Message>, x: f32, y: f32) {
     hover(view, x, y);
     std::thread::sleep(REST);
@@ -202,12 +202,12 @@ pub fn click<'a, Message: 'a>(view: &mut View<'a, Message>, x: f32, y: f32) {
     let _ = view.simulate(iced_test::simulator::click());
 }
 
-/// What a click is made of, for [`Frames::send_at`].
+/// The events of a click, for [`Frames::send_at`].
 pub fn left_click() -> impl IntoIterator<Item = Event> {
     iced_test::simulator::click()
 }
 
-/// Press the right button on the last text in sight with these words.
+/// Right-click the last visible text with these words.
 pub fn click_right<'a, Message: 'a>(view: &mut View<'a, Message>, words: &str) {
     let mut find = Selector::find_all(words);
     view.operate(&mut operation::black_box(&mut find));
@@ -224,7 +224,7 @@ fn right_press() -> Event {
     Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
 }
 
-/// Press at the first of these points, and let go at the last.
+/// Press at the first of these points, and release at the last.
 pub fn drag<'a, Message: 'a, const N: usize>(
     view: &mut View<'a, Message>,
     points: [(f32, f32); N],
@@ -240,8 +240,8 @@ pub fn drag<'a, Message: 'a, const N: usize>(
     let _ = view.simulate([button(mouse::Event::ButtonReleased)]);
 }
 
-/// One window through several states of the app, as when it runs: what widgets
-/// remember goes on from each view to the next.
+/// One window that shows several states of the app in a row. As in the app,
+/// widgets keep their state from one view to the next.
 pub struct Frames {
     renderer: Loan,
     cache: Cache,
@@ -258,8 +258,9 @@ impl Frames {
         }
     }
 
-    /// Show a view, and scroll it up by some lines of 30 pixels in its middle.
-    /// Returns how far down the last of these words are, if they are in sight.
+    /// Show a view, and scroll it up by a number of lines of 30 pixels, with
+    /// the pointer in its middle. Returns the y position of the last text with
+    /// these words, if it is visible.
     pub fn show<Message: 'static>(
         &mut self,
         view: Element<'_, Message>,
@@ -277,7 +278,7 @@ impl Frames {
             .map(|bounds| bounds.y)
     }
 
-    /// Show a view, and press the right button at a point of it.
+    /// Show a view, and right-click at a point of it.
     pub fn right_press<Message: 'static>(
         &mut self,
         view: Element<'_, Message>,
@@ -287,14 +288,14 @@ impl Frames {
     }
 
     /// Show a view, and move the pointer to its middle, where [`Self::show`]
-    /// has it too.
+    /// has it as well.
     pub fn point_at_middle<Message: 'static>(&mut self, view: Element<'_, Message>) {
         let position = Point::new(self.size.width / 2.0, self.size.height / 2.0);
         let moved = Event::Mouse(mouse::Event::CursorMoved { position });
         self.frame(view, Some(moved), position, "");
     }
 
-    /// Show a view, and return where the last of these words are.
+    /// Show a view, and return the bounds of the last text with these words.
     pub fn find<Message: 'static>(
         &mut self,
         view: Element<'_, Message>,
@@ -303,7 +304,7 @@ impl Frames {
         self.frame(view, None, Point::ORIGIN, words)
     }
 
-    /// Show a view and have it hear of these events. Returns what it publishes.
+    /// Show a view and send it these events. Returns the messages it publishes.
     pub fn send<Message: 'static>(
         &mut self,
         view: Element<'_, Message>,
@@ -312,7 +313,7 @@ impl Frames {
         self.look(view, events, Point::ORIGIN, |_, _| ()).0
     }
 
-    /// The same with the pointer at a point of the view.
+    /// Like [`Self::send`], with the pointer at a point of the view.
     pub fn send_at<Message: 'static>(
         &mut self,
         view: Element<'_, Message>,
@@ -322,8 +323,8 @@ impl Frames {
         self.look(view, events, pointer, |_, _| ()).0
     }
 
-    /// Show a view, and move the focus to the widget at this position among
-    /// those that can have it.
+    /// Show a view, and focus one of its widgets. `position` counts only the
+    /// widgets that can have the focus.
     pub fn focus<Message: 'static>(&mut self, view: Element<'_, Message>, position: usize) {
         let focus = |ui: &mut UserInterface<'_, Message, Theme, Renderer>, renderer: &Renderer| {
             ui.operate(renderer, &mut operation::focusable::unfocus());
@@ -334,8 +335,8 @@ impl Frames {
         self.look(view, [], Point::ORIGIN, focus);
     }
 
-    /// Show a view, and do what a task asks of its widgets. Returns what it
-    /// publishes.
+    /// Run a task to its end, and apply its operations to the widgets of a
+    /// view. Returns the messages it publishes.
     pub async fn run<'a, Message: 'static>(
         &mut self,
         view: impl Fn() -> Element<'a, Message>,
@@ -348,7 +349,7 @@ impl Frames {
         while let Some(action) = actions.next().await {
             match action {
                 iced_test::runtime::Action::Output(message) => messages.push(message),
-                // The task waits for each of them.
+                // The task waits for the result of each operation.
                 iced_test::runtime::Action::Widget(operation) => {
                     self.look(view(), [], Point::ORIGIN, |ui, renderer| {
                         chain(operation, |operation| ui.operate(renderer, operation));
@@ -360,7 +361,7 @@ impl Frames {
         messages
     }
 
-    /// Show a view, and return whether the widget with this name has the focus.
+    /// Show a view, and return whether the widget with this id has the focus.
     pub fn is_focused<Message: 'static>(
         &mut self,
         view: Element<'_, Message>,
@@ -393,7 +394,7 @@ impl Frames {
         found.last()?.visible_bounds()
     }
 
-    /// Show a view, have it hear of these events, and look for something in it.
+    /// Show a view, send it these events, and then run `find` on it.
     fn look<Message: 'static, T>(
         &mut self,
         view: Element<'_, Message>,
@@ -429,7 +430,7 @@ fn advance(operate: impl FnMut(&mut dyn Operation)) {
     chain(Box::new(operation::focusable::focus_next::<()>()), operate);
 }
 
-/// Do an operation, and all that follow from it.
+/// Run an operation, and all operations that it chains.
 fn chain(first: Box<dyn Operation>, mut operate: impl FnMut(&mut dyn Operation)) {
     let mut next = Some(first);
     while let Some(mut operation) = next.take() {
@@ -440,8 +441,8 @@ fn chain(first: Box<dyn Operation>, mut operate: impl FnMut(&mut dyn Operation))
     }
 }
 
-/// Run a task to its end and collect the messages it published. What it asks
-/// of widgets or of the window is dropped.
+/// Run a task to its end and collect the messages it publishes. Its operations
+/// on widgets and on the window are ignored.
 pub async fn finish<Message: 'static>(task: Task<Message>) -> Vec<Message> {
     let Some(mut actions) = task::into_stream(task) else {
         return Vec::new();
@@ -455,7 +456,7 @@ pub async fn finish<Message: 'static>(task: Task<Message>) -> Vec<Message> {
     messages
 }
 
-/// Run a task up to the first message it publishes.
+/// Run a task and return the first message it publishes.
 pub async fn first<Message: 'static>(task: Task<Message>) -> Option<Message> {
     let mut actions = task::into_stream(task)?;
     while let Some(action) = actions.next().await {
@@ -466,7 +467,7 @@ pub async fn first<Message: 'static>(task: Task<Message>) -> Option<Message> {
     None
 }
 
-/// A drawn view, as rows of red, green, blue and opacity.
+/// A drawn view, as rows of pixels with red, green, blue and alpha.
 pub struct Picture {
     pub pixels: Vec<u8>,
     pub width: u32,
@@ -474,9 +475,9 @@ pub struct Picture {
 }
 
 impl Picture {
-    /// Where the bars are at the edge of messages that are answered, in a
-    /// picture with a scale of 1: how far from the left, and from where to
-    /// where.
+    /// Find the bars at the left edge of messages that are being replied to, in
+    /// a picture with a scale of 1. Returns the x position and the vertical
+    /// range of each.
     pub fn answered(&self, theme: &Theme) -> Vec<(u32, std::ops::Range<u32>)> {
         const LEAST: u32 = 20;
 
@@ -510,8 +511,8 @@ impl Picture {
     }
 }
 
-/// Draw a view with the pointer at a point of it, as a display of this
-/// `scale` shows it. Borders, icons and emoji can look different at each.
+/// Draw a view with the pointer at a point of it, at the `scale` of a display.
+/// Borders, icons and emoji can look different at each scale.
 pub fn picture<'a, Message: 'a>(
     element: Element<'a, Message>,
     size: (f32, f32),
@@ -523,7 +524,8 @@ pub fn picture<'a, Message: 'a>(
     stage.draw(size, theme, scale)
 }
 
-/// The same once the pointer has rested there for as long as in [`rest`].
+/// Like [`picture`], after the pointer has stayed there for as long as in
+/// [`rest`].
 pub fn picture_rested<'a, Message: 'a>(
     element: Element<'a, Message>,
     size: (f32, f32),
@@ -540,7 +542,7 @@ pub fn picture_rested<'a, Message: 'a>(
     stage.draw(size, theme, scale)
 }
 
-/// The picture of a view that follows on a right press at a point of the view
+/// The picture of `after`, once the user has right-clicked at a point of
 /// `before`.
 pub fn picture_after<'a, Message: 'a>(
     before: Element<'a, Message>,
@@ -553,7 +555,7 @@ pub fn picture_after<'a, Message: 'a>(
     after_press(right_press(), [before, after], size, point, theme, scale)
 }
 
-/// The same for a left press.
+/// Like [`picture_after`], with a left click.
 pub fn picture_opened<'a, Message: 'a>(
     before: Element<'a, Message>,
     after: Element<'a, Message>,
@@ -581,7 +583,7 @@ fn after_press<'a, Message: 'a>(
 }
 
 /// The picture of a view after a click at each of these points. The pointer
-/// stays at the last.
+/// stays at the last one.
 pub fn picture_clicked<'a, Message: 'a>(
     element: Element<'a, Message>,
     size: (f32, f32),
@@ -603,10 +605,10 @@ pub fn picture_clicked<'a, Message: 'a>(
     stage.draw(size, theme, 1.0)
 }
 
-/// A view, and where the pointer is meanwhile.
+/// A view, and the position of the pointer over it.
 pub type Turn<'a, Message> = (Element<'a, Message>, Option<(f32, f32)>);
 
-/// The picture of the last of some views that take each other's place.
+/// Show some views one after the other, and return the picture of the last one.
 pub fn picture_in_turn<'a, Message: 'a, const N: usize>(
     views: [Turn<'a, Message>; N],
     size: (f32, f32),
@@ -618,7 +620,7 @@ pub fn picture_in_turn<'a, Message: 'a, const N: usize>(
     for (view, pointer) in views {
         stage = Stage::with_cache(view, size, pointer, SETTLED, stage.after(&[]));
         for _ in 0..2 {
-            // What fades out goes by the clock.
+            // Fade-out animations take real time.
             std::thread::sleep(Duration::from_millis(200));
             let now = Event::Window(window::Event::RedrawRequested(Instant::now()));
             stage.update(&[now]);
@@ -627,8 +629,9 @@ pub fn picture_in_turn<'a, Message: 'a, const N: usize>(
     stage.draw(size, theme, 1.0)
 }
 
-/// The picture of a view after a click at a point of it, as when the text there
-/// gets the focus. The cursor there blinks, and this is before it goes away.
+/// The picture of a view after a click at a point of it, for example to focus a
+/// text field. The text cursor blinks, and the picture is taken while it is
+/// visible.
 pub fn picture_focused<'a, Message: 'a>(
     element: Element<'a, Message>,
     size: (f32, f32),
@@ -649,7 +652,7 @@ pub fn picture_focused<'a, Message: 'a>(
     stage.draw(size, theme, 1.0)
 }
 
-/// Draw a view this long `after` the pointer came to a point of it.
+/// Draw a view when the pointer has been at a point of it for the time `after`.
 pub fn moment<'a, Message: 'a>(
     element: Element<'a, Message>,
     size: (f32, f32),
@@ -660,10 +663,10 @@ pub fn moment<'a, Message: 'a>(
     Stage::new(element, size, pointer, after).draw(size, theme, 1.0)
 }
 
-/// Long enough for what fades in to be there.
+/// Long enough for all fade-in animations to finish.
 const SETTLED: Duration = Duration::from_secs(2);
 
-/// What the pointer looks like at a point of a view.
+/// The mouse cursor at a point of a view.
 pub fn interaction<'a, Message: 'a>(
     element: Element<'a, Message>,
     size: (f32, f32),
@@ -677,7 +680,7 @@ pub fn interaction<'a, Message: 'a>(
     }
 }
 
-/// A view that had some time to change, with its renderer.
+/// A view after some time has passed, with its renderer.
 struct Stage<'a, Message> {
     interface: UserInterface<'a, Message, Theme, Renderer>,
     renderer: Loan,
@@ -702,7 +705,8 @@ impl<'a, Message: 'a> Stage<'a, Message> {
             (size.0 * scale).round() as u32,
             (size.1 * scale).round() as u32,
         );
-        // Images are uploaded beside the first frame, and show in a later one.
+        // Images are uploaded during the first frame, and only visible in a
+        // later one.
         interface.draw(renderer, theme, &style, *cursor);
         let _ = renderer.screenshot(physical, scale, base.background_color);
         std::thread::sleep(Duration::from_millis(50));
@@ -723,7 +727,7 @@ impl<'a, Message: 'a> Stage<'a, Message> {
         Self::with_cache(element, size, pointer, time, Cache::default())
     }
 
-    /// What the widgets remember after these events.
+    /// The state of the widgets after these events.
     fn after(mut self, events: &[Event]) -> Cache {
         self.update(events);
         self.interface.into_cache()

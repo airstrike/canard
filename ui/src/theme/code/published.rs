@@ -1,38 +1,42 @@
-//! The colors that known themes give to code, read where their makers keep them.
+//! The code colors of well-known themes, copied from the files of their
+//! authors.
 
 use icedcn::Color;
 
 use super::{Kind, rgb};
 use crate::theme::scheme::Mode;
 
-/// A theme for code that is known from editors, with the colors that its
-/// makers published.
+/// The code colors of a well-known editor theme, as its authors published them.
 #[derive(Debug, PartialEq)]
 pub struct Published {
-    /// Names it in saved settings.
+    /// Identifies the theme in the saved settings.
     pub id: &'static str,
     pub name: &'static str,
     pub mode: Mode,
     pub(super) background: u32,
     pub(super) text: u32,
-    /// In the order of [`Part`](super::Part), up to the comments.
+    /// One color per part, in the order of [`Part`](super::Part), without the
+    /// background.
     pub(super) inks: [u32; 6],
-    /// The kinds that differ from the [broader](Kind::broader) one.
+    /// The kinds whose color differs from that of the [broader](Kind::broader)
+    /// kind.
     pub(super) finer: &'static [(Kind, u32)],
 }
 
 impl Published {
-    /// What it has behind code, and behind a page that goes with it.
+    /// The background of code, and of the page in the app theme of the same
+    /// name.
     pub(in crate::theme) fn background(&self) -> Color {
         rgb(self.background)
     }
 
-    /// What it has for text without a color of its own.
+    /// The color of text without a color of its own.
     pub(in crate::theme) fn text(&self) -> Color {
         rgb(self.text)
     }
 
-    /// The color of a kind, or `None` for the one kind that no theme has here.
+    /// The color of a kind. `None` only for [`Kind::Invalid`], which these
+    /// themes don't have here.
     pub(crate) fn ink(&self, kind: Kind) -> Option<u32> {
         let [keywords, functions, types, strings, values, comments] = self.inks;
         if let Some((_, ink)) = self.finer.iter().find(|(finer, _)| *finer == kind) {
@@ -51,23 +55,23 @@ impl Published {
     }
 }
 
-/// The themes to choose from for code. All were read in December 2026, as Rust
-/// looks in the editor that is named: in VS Code with the words that
-/// rust-analyzer adds, if the theme turns those on, and in Neovim with
-/// Tree-sitter and rust-analyzer. What is known only there, such as whether a
-/// function is from a library, has the color of one's own.
+/// The themes that the user can choose for code. All colors were read in
+/// December 2026, from how the named editor shows Rust: VS Code with the
+/// semantic colors of rust-analyzer if the theme enables them, and Neovim with
+/// Tree-sitter and rust-analyzer. Distinctions that only rust-analyzer makes,
+/// such as a function from a library, have the color of the project's own
+/// items.
 ///
 /// - Catppuccin: `catppuccin/vscode` 3.19.0
 /// - Dracula: `dracula/visual-studio-code` 2.25.1
 /// - Gruvbox: `morhetz/gruvbox` at `ef8864b`, in Vim with its own `rust.vim`
 /// - Kanagawa: `rebelot/kanagawa.nvim` at `bb85e4b`
-/// - Monokai, Solarized: `microsoft/vscode` at `74c7aba`, the themes that it
-///   comes with
+/// - Monokai, Solarized: `microsoft/vscode` at `74c7aba`, its built-in themes
 /// - Nord: `nordtheme/visual-studio-code` 0.19.0
 /// - One: `atom/atom` at `1c3bd35`, with its grammar for Rust
 /// - Tokyo City: `huytd/vscode-tokyo-city` 0.2.4
-/// - Tokyo Night: `tokyo-night/tokyo-night-vscode-theme` 1.1.2, which leaves
-///   the words of rust-analyzer out
+/// - Tokyo Night: `tokyo-night/tokyo-night-vscode-theme` 1.1.2, which has no
+///   semantic colors
 /// - Tokyo Night Ultra: `huanamigo/tokyo-night-ultra` 0.0.2
 pub static PUBLISHED: [Published; 16] = [
     Published {
@@ -452,10 +456,11 @@ pub static PUBLISHED: [Published; 16] = [
     },
 ];
 
-/// More themes that the app itself can wear, and that code only has with them.
-/// The sources of those above hold for them too, and
+/// Code colors of further themes of the app. Code only has them together with
+/// the theme, so the user can't choose them separately. They were read in the
+/// same way as [`PUBLISHED`], from the same sources and these:
 ///
-/// - Ferra: `helix-editor/helix` at `ffcec2e`, where its maker has it
+/// - Ferra: `helix-editor/helix` at `ffcec2e`, where its author maintains it
 /// - Moonfly: `bluz71/vim-moonfly-colors` at `2b11ac6`
 /// - Nightfly: `bluz71/vim-nightfly-colors` at `8bcfc07`
 /// - Oxocarbon: `nyoom-engineering/oxocarbon-vscode` 1.3.1
@@ -677,12 +682,12 @@ static CLASSIC: [Published; 9] = [
     },
 ];
 
-/// The published theme with this id, among those to choose from.
+/// Find a theme by id, among those that the user can choose for code.
 pub fn find(id: &str) -> Option<&'static Published> {
     PUBLISHED.iter().find(|it| it.id == id)
 }
 
-/// The one with this id among all.
+/// Find a theme by id, among all of them.
 pub(crate) fn known(id: &str) -> Option<&'static Published> {
     find(id).or_else(|| CLASSIC.iter().find(|it| it.id == id))
 }

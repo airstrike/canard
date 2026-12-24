@@ -1,5 +1,6 @@
-//! Previews that a press can remove. Whether to ask first depends on the Shift
-//! key, which a press of the pointer does not tell.
+//! Link previews with a button to remove them. The Shift key decides whether to
+//! ask first. Mouse events don't include the modifier keys, so this widget
+//! keeps track of them.
 
 use iced::advanced::widget::{Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Shell, Widget, layout, renderer, shell};
@@ -8,21 +9,21 @@ use iced::{Event, Length, Rectangle, Size, mouse};
 
 use crate::{Element, Renderer, Theme};
 
-/// What the content publishes.
+/// The messages of the content: the remove button, or anything else.
 #[derive(Debug, Clone)]
 pub(super) enum Press<Message> {
     Remove,
     Other(Message),
 }
 
-/// Content with something in it to remove it.
+/// Content that has a remove button.
 pub(super) struct Removable<'a, Message> {
     content: Element<'a, Press<Message>>,
     on_remove: Box<dyn Fn(bool) -> Message + 'a>,
 }
 
-/// Publish what `on_remove` returns when the content is to be removed. It gets
-/// whether the Shift key is held.
+/// Publish the message of `on_remove` when the remove button is pressed. It
+/// gets whether the Shift key is held.
 pub(super) fn removable<'a, Message>(
     content: Element<'a, Press<Message>>,
     on_remove: impl Fn(bool) -> Message + 'a,

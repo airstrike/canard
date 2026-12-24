@@ -1,4 +1,4 @@
-//! The card over a reaction that tells who it is from.
+//! The card above a reaction that shows who reacted.
 
 use std::time::Duration;
 
@@ -18,17 +18,18 @@ use crate::component::{Tone, View, button, column, container, glyph, row, text};
 use crate::content::markdown::Uri;
 use crate::{Center, Element, Fill, Shrink, Theme, Widget, font, icon, padding, theme};
 
-/// The widest that the card gets.
+/// The maximum width of the card.
 const WIDTH: f32 = 320.0;
-/// Between the card and the chip.
+/// The gap between the card and the chip.
 const GAP: f32 = 6.0;
-/// How long the pointer rests on a chip before the card opens. None opens on
-/// the way to something else.
+/// How long a chip has to be hovered before the card opens. This keeps cards
+/// closed when the pointer only passes over a chip.
 const OPENS: Duration = Duration::from_millis(250);
-/// How long the card stays while the pointer is on its way there.
+/// How long the card stays open after the pointer leaves the chip, so that the
+/// pointer can reach the card.
 const CLOSES: Duration = Duration::from_millis(200);
 
-/// Who reacted with an emoji.
+/// The people who reacted with an emoji.
 pub struct Who<'a, Message> {
     symbol: Symbol<'a>,
     emoji: String,
@@ -37,9 +38,9 @@ pub struct Who<'a, Message> {
     link: Option<Color>,
 }
 
-/// Tell that the people with these `names` reacted with the emoji of this
-/// name. Where they are too many for that, `on_details` is published to see
-/// them all.
+/// Say that the people with these `names` reacted with this `emoji`, given by
+/// its name. With more than three people, the card counts the others and has a
+/// button for seeing everyone, which publishes `on_details`.
 pub fn who<'a, Message>(
     symbol: Symbol<'a>,
     emoji: &str,
@@ -57,7 +58,7 @@ pub fn who<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'static> Who<'a, Message> {
-    /// Show the card above `chip` while the pointer is on either.
+    /// Show the card above `chip` while either of them is hovered.
     pub(super) fn above(self, chip: Element<'a, Message>) -> Element<'a, Message> {
         let card = Anchored::new(chip, self.card())
             .side(Side::Top)
@@ -86,7 +87,7 @@ impl<'a, Message: Clone + 'static> Who<'a, Message> {
             .line_height(LineHeight::Relative(theme::LEADING))
             .wrapping(Wrapping::WordOrGlyph)
             .boxed();
-        // An emoji without a picture is among the words already.
+        // Without a picture, the name of the emoji is already in the text.
         let symbol = match self.symbol {
             Symbol::Name(_) => None,
             symbol => Some(symbol.view(Size::Huge)),
@@ -103,7 +104,7 @@ impl<'a, Message: Clone + 'static> Who<'a, Message> {
     }
 }
 
-/// The button that shows everyone.
+/// The button that opens the Reactions dialog.
 fn details<'a, Message: Clone + 'static>(on_press: Message) -> button::Button<'a, Message> {
     let words = text::role(
         "See emoji details",
@@ -120,7 +121,8 @@ fn details<'a, Message: Clone + 'static>(on_press: Message) -> button::Button<'a
         .on_press(on_press)
 }
 
-/// What the card says, and the others at the end of that, if there are any.
+/// The text of the card, and its end such as "2 others", if there are more than
+/// three people.
 fn sentence(emoji: &str, names: &[&str]) -> (String, Option<String>) {
     let (list, others) = match names {
         [] => (String::new(), None),

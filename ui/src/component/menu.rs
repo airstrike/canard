@@ -1,4 +1,4 @@
-//! The menu that every dropdown of the app is.
+//! The dropdown menu that the whole app uses.
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -19,18 +19,18 @@ use super::tooltip::{Side, tooltip};
 use super::{Tone, View, button, column, container, divider, glyph, row, text};
 use crate::{Center, Element, Fill, Shrink, Theme, Widget, icon, layout, padding, theme};
 
-/// The least width of a menu.
+/// The minimum width of a menu.
 const LEAST: f32 = 188.0;
-/// Between the edge of a menu and its items.
+/// The space between the edge of a menu and its items.
 const INSET: f32 = 4.0;
-/// The most room that the words of an item get. What is longer is cut.
+/// The maximum width of an item's text. Longer text is cut off.
 const LABEL_MOST: f32 = 240.0;
 
-/// A line of a menu.
+/// An item of a menu.
 #[derive(Clone)]
 pub struct Item<'a, Message> {
     content: Content<'a, Message>,
-    /// More about it, in small words below the label.
+    /// A second line in small text below the label.
     detail: Option<Cow<'a, str>>,
     mark: Option<Mark>,
     is_danger: bool,
@@ -43,28 +43,28 @@ enum Content<'a, Message> {
         label: Cow<'a, str>,
         on_select: Message,
     },
-    /// Another menu, which opens beside the line.
+    /// A submenu, which opens beside the item.
     Submenu {
         icon: fn() -> Text<'a, Theme>,
         label: Cow<'a, str>,
         groups: Vec<Vec<Item<'a, Message>>>,
     },
-    /// Words that nothing happens with.
+    /// Text that can't be pressed.
     Note(Cow<'a, str>),
-    /// Emoji beside each other.
+    /// A row of emoji.
     Emoji(Vec<(Symbol<'a>, Message)>),
 }
 
-/// What an item shows at its end.
+/// The control at the end of an item.
 #[derive(Debug, Clone, Copy)]
 enum Mark {
-    /// A box that is checked or not.
+    /// A checkbox.
     Check(bool),
-    /// A circle that is filled for the one choice that was made.
+    /// A radio button.
     Choice(bool),
 }
 
-/// Offer an action, with an icon in front.
+/// An item with an icon that publishes `on_select`.
 pub fn item<'a, Message>(
     icon: fn() -> Text<'a, Theme>,
     label: impl Into<Cow<'a, str>>,
@@ -77,7 +77,7 @@ pub fn item<'a, Message>(
     })
 }
 
-/// Offer an action without an icon, in a menu where none has one.
+/// An item without an icon, for a menu where no item has one.
 pub fn plain<'a, Message>(label: impl Into<Cow<'a, str>>, on_select: Message) -> Item<'a, Message> {
     Item::new(Content::Action {
         icon: None,
@@ -86,7 +86,7 @@ pub fn plain<'a, Message>(label: impl Into<Cow<'a, str>>, on_select: Message) ->
     })
 }
 
-/// Offer another menu with these `groups`, which opens beside the item.
+/// An item that opens a submenu with these `groups` beside it.
 pub fn submenu<'a, Message>(
     icon: fn() -> Text<'a, Theme>,
     label: impl Into<Cow<'a, str>>,
@@ -99,13 +99,13 @@ pub fn submenu<'a, Message>(
     })
 }
 
-/// Say something about what the menu is for.
+/// Text in a menu that can't be pressed.
 pub fn note<'a, Message>(words: impl Into<Cow<'a, str>>) -> Item<'a, Message> {
     Item::new(Content::Note(words.into()))
 }
 
-/// Offer emoji beside each other. A press on one does not close the menu by
-/// itself.
+/// A row of emoji. Pressing one publishes its message, but doesn't close the
+/// menu.
 pub fn emoji<'a, Message>(
     choices: impl IntoIterator<Item = (Symbol<'a>, Message)>,
 ) -> Item<'a, Message> {
@@ -122,7 +122,7 @@ impl<'a, Message> Item<'a, Message> {
         }
     }
 
-    /// Have the item publish what `f` makes of its message.
+    /// Convert the message of the item with `f`.
     pub fn map<B>(self, f: impl Fn(Message) -> B) -> Item<'a, B> {
         self.convert(&f)
     }
@@ -171,26 +171,26 @@ impl<'a, Message> Item<'a, Message> {
         }
     }
 
-    /// Say more in small words below the label.
+    /// Show a second line in small text below the label.
     pub fn detail(mut self, detail: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.detail = detail.map(Into::into);
         self
     }
 
-    /// Show a box at the end that is checked or not.
+    /// Show a checkbox at the end of the item.
     pub fn checked(mut self, checked: bool) -> Self {
         self.mark = Some(Mark::Check(checked));
         self
     }
 
-    /// Show a circle at the end, which is filled for the one item of its group
-    /// that is `chosen`.
+    /// Show a radio button at the end of the item. It is filled if this is the
+    /// `chosen` item of its group.
     pub fn chosen(mut self, chosen: bool) -> Self {
         self.mark = Some(Mark::Choice(chosen));
         self
     }
 
-    /// Warn that this signs out or destroys something.
+    /// Style the item as a warning, since it signs out or deletes something.
     pub fn danger(mut self) -> Self {
         self.is_danger = true;
         self
@@ -210,7 +210,7 @@ impl<'a, Message: Clone + 'static> Item<'a, Message> {
                 label,
                 groups,
             } => {
-                // The item of icedcn has some of the space already.
+                // The submenu item of icedcn already has some of the padding.
                 let trigger = line(Some(icon), label, self.detail, None, theme::MENU_ITEM - 8.0);
                 let trigger = container(trigger).padding(padding::horizontal(2));
                 let groups = View::from(items(&groups));
@@ -226,7 +226,8 @@ impl<'a, Message: Clone + 'static> Item<'a, Message> {
         let content = line(icon, label, self.detail, self.mark, theme::MENU_ITEM);
         let look = theme::button::menu_item(self.is_danger);
         let style: StyleFn<'a, Theme> = Box::new(move |theme, status| {
-            // The arrow keys light it up as the pointer does.
+            // An item that is focused with the arrow keys looks like a hovered
+            // one.
             let status = match status {
                 Status::Focused { .. } => Status::Hovered,
                 status => status,
@@ -244,7 +245,7 @@ impl<'a, Message: Clone + 'static> Item<'a, Message> {
     }
 }
 
-/// What an item says, at least `height` high.
+/// The content of an item, at least `height` high.
 fn line<'a, Message: Clone + 'static>(
     icon: Option<fn() -> Text<'a, Theme>>,
     label: Cow<'a, str>,
@@ -252,7 +253,7 @@ fn line<'a, Message: Clone + 'static>(
     mark: Option<Mark>,
     height: f32,
 ) -> Element<'a, Message> {
-    /// How much higher a second line makes an item.
+    /// How much higher an item with a second line is.
     const DETAIL: f32 = 14.0;
 
     let height = detail.as_ref().map_or(height, |_| height + DETAIL);
@@ -290,7 +291,7 @@ fn emoji_row<'a, Message: Clone + 'static>(
     row(choices).width(Fill).into()
 }
 
-/// The box of an item that is on or off.
+/// A checkbox.
 pub(super) fn check<'a, Message: 'a>(checked: bool) -> View<'a, Message> {
     const BOX: f32 = 18.0;
 
@@ -305,7 +306,7 @@ pub(super) fn check<'a, Message: 'a>(checked: bool) -> View<'a, Message> {
         .into()
 }
 
-/// The circle of an item that is one of several to choose from.
+/// A radio button.
 fn choice<'a, Message: 'a>(chosen: bool) -> View<'a, Message> {
     const CIRCLE: f32 = 18.0;
     const DOT: f32 = 8.0;
@@ -323,9 +324,9 @@ fn choice<'a, Message: 'a>(chosen: bool) -> View<'a, Message> {
         .into()
 }
 
-/// A button, which `trigger` builds knowing whether the menu is open, and the
-/// `groups` of items below it. The menu closes with Escape, a press outside
-/// and a choice.
+/// A button with a menu below it. `trigger` builds the button, and gets whether
+/// the menu is open. `groups` are the items, with a divider between the groups.
+/// The menu closes on Escape, on a press outside and when an item is chosen.
 pub fn menu<'a, Message: Clone + 'static>(
     trigger: impl Fn(bool) -> Button<'a, Message> + 'a,
     groups: Vec<Vec<Item<'a, Message>>>,
@@ -333,14 +334,14 @@ pub fn menu<'a, Message: Clone + 'static>(
     below(move |is_open| trigger(is_open).into(), groups)
 }
 
-/// The same with a hint that says what the button is for.
+/// A [`menu`] whose button has a tooltip.
 pub(super) fn hinted<'a, Message: Clone + 'static>(
     trigger: impl Fn(bool) -> Button<'a, Message> + 'a,
     words: &'a str,
     groups: Vec<Vec<Item<'a, Message>>>,
 ) -> Element<'a, Message> {
-    // The hint is within what opens the menu: two that show something above
-    // the window can not be the other way around.
+    // The tooltip has to be inside the trigger of the menu. The two widgets
+    // with overlays don't work when they are nested the other way around.
     let trigger = move |is_open| tooltip(trigger(is_open), Side::Bottom, words).into();
     below(trigger, groups)
 }
@@ -363,8 +364,8 @@ fn below<'a, Message: Clone + 'static>(
     .boxed()
 }
 
-/// A menu that something else opened, at a point without a button. `on_close`
-/// is published when it is dismissed and after a choice.
+/// A context menu, which opens where it is placed and has no button. `on_close`
+/// is published when it is dismissed and after an item is chosen.
 pub(super) fn floating<'a, Message: Clone + 'static>(
     groups: Vec<Vec<Item<'a, Message>>>,
     on_close: Message,
@@ -374,7 +375,8 @@ pub(super) fn floating<'a, Message: Clone + 'static>(
         |_| layout::space().width(1).height(1),
         move |_| {
             let on_leave = on_leave.clone();
-            // What the menu is for goes away when it is scrolled.
+            // Close the menu when the content below it scrolls, since the item
+            // it is for moves away.
             listener(items(&groups), move |event, reception| {
                 let is_scroll = matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. }));
                 let is_scroll = is_scroll && reception == Reception::Outside;
@@ -450,14 +452,14 @@ mod tests {
 
     #[test]
     fn a_menu_is_as_wide_as_its_words_within_limits() {
-        // How wide the fill of the item under the pointer is.
+        // The width of the background of the hovered item.
         let width = |label: &'static str| {
             const SIZE: (f32, f32) = (600.0, 100.0);
             let theme = crate::testing::theme();
             let menu = || floating(vec![vec![item(icon::copy, label, ())]], ());
             let draw = |pointer| crate::testing::picture(menu(), SIZE, pointer, &theme, 1.0);
             let (lit, idle) = (draw(Some((60.0, 20.0))), draw(None));
-            // Below its round corners and above its words.
+            // A row of pixels below the rounded corners and above the text.
             let start = 12 * lit.width as usize * 4;
             let row = start..start + lit.width as usize * 4;
             let pixels = lit.pixels[row.clone()].chunks(4);
@@ -470,7 +472,7 @@ mod tests {
         assert!(fitting > least + 10.0, "{fitting}");
         let most = LABEL_MOST + 40.0;
         let long = width("Remove the Reaction of Someone With a Name That Does Not End");
-        // It ends after the last letter that fits.
+        // The text is cut after the last letter that fits.
         assert!(long > most - 12.0 && long <= most, "{long}");
     }
 
@@ -507,7 +509,7 @@ mod tests {
         assert_eq!(messages, ["sink"]);
     }
 
-    /// A menu near the left edge of a window, or near its right one.
+    /// A menu near the left or the right edge of a window.
     fn harbor<'a>(is_right: bool) -> Element<'a, &'static str> {
         let berths = vec![
             vec![

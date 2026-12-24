@@ -60,32 +60,32 @@ pub fn line(text: Text<'_>) -> Text<'_> {
         .ellipsis(Ellipsis::End)
 }
 
-/// Break `text` within its words too, where one of them is wider than the room.
+/// Allow line breaks inside a word that is wider than the available space.
 pub fn broken(text: Text<'_>) -> Text<'_> {
     text.wrapping(Wrapping::WordOrGlyph)
 }
 
-/// Keep `text` on one line at its own width, and end it in an ellipsis where
-/// even that does not fit.
+/// Keep `text` on one line. It is only as wide as its content, and ends in an
+/// ellipsis if that doesn't fit.
 pub(super) fn snug(text: Text<'_>) -> Text<'_> {
     line(text).width(own())
 }
 
-/// The width of the content, or what is available where that is less. A row
-/// needs it as well where text in it is to be [`snug`].
+/// As wide as the content, or the available width if that is less. A row that
+/// contains a [`snug`] text needs this width too.
 pub(super) fn own() -> Length {
     // This is `Length::Fluid(Constraint::Max)`, whose parts iced keeps private.
     Length::Fit.stack(Fill.max(0))
 }
 
-/// The first letters of a name in capitals, for up to `most` of its words.
+/// The first letters of up to `most` words of a name, in capitals.
 pub(super) fn initials(name: &str, most: usize) -> String {
     let words = name.split_whitespace();
     let letters = words.filter_map(|word| word.chars().find(|it| it.is_alphanumeric()));
     letters.take(most).collect::<String>().to_uppercase()
 }
 
-/// Text of this size, weight and tone, for one role in the design.
+/// Text with this size, weight and tone.
 pub(crate) fn role<'a>(
     content: impl IntoFragment<'a>,
     size: f32,

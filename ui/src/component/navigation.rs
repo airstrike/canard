@@ -14,7 +14,7 @@ enum Kind {
     Topic(Place),
 }
 
-/// A channel, forum or topic to open.
+/// A channel or a topic in the sidebar.
 pub struct Row<'a, Message> {
     kind: Kind,
     name: Cow<'a, str>,
@@ -26,17 +26,17 @@ pub struct Row<'a, Message> {
     on_press: Option<Message>,
 }
 
-/// A channel, with the mark of its kind.
+/// The row of a channel, with the icon for its kind.
 pub fn channel<'a, Message>(kind: Channel, name: impl Into<Cow<'a, str>>) -> Row<'a, Message> {
     Row::new(Kind::Channel(kind), name.into())
 }
 
-/// A topic at this place among those of its channel, joined to that by a line.
+/// The row of a topic below its channel. A line connects it to the channel.
 pub fn topic<'a, Message>(name: impl Into<Cow<'a, str>>, place: Place) -> Row<'a, Message> {
     Row::new(Kind::Topic(place), name.into())
 }
 
-/// Where a topic is among those that its channel shows.
+/// The position of a topic among the visible topics of its channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {
     index: usize,
@@ -44,12 +44,12 @@ pub struct Place {
 }
 
 impl Place {
-    /// The one with this `index` out of `count`.
+    /// The topic at this `index` out of `count`.
     pub fn new(index: usize, count: usize) -> Self {
         Self { index, count }
     }
 
-    /// Whether no other topic follows.
+    /// Whether this is the last topic.
     fn is_last(self) -> bool {
         self.index + 1 >= self.count
     }
@@ -69,31 +69,31 @@ impl<'a, Message> Row<'a, Message> {
         }
     }
 
-    /// Whether this is the open conversation.
+    /// Whether this conversation is open, which highlights its row.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
     }
 
-    /// Whether this is open beside the active one.
+    /// Whether this is open in a second pane beside the active conversation.
     pub fn open(mut self, open: bool) -> Self {
         self.open = open;
         self
     }
 
-    /// Whether the signed-in person does not want to hear of it.
+    /// Whether this is muted, which dims its row.
     pub fn muted(mut self, muted: bool) -> Self {
         self.muted = muted;
         self
     }
 
-    /// Whether something in it is unread, which makes it stand out.
+    /// Whether this has unread messages, which makes its row stand out.
     pub fn unread(mut self, is_unread: bool) -> Self {
         self.is_unread = is_unread;
         self
     }
 
-    /// Say how many unread messages mention the signed-in person.
+    /// Set how many unread messages mention the signed-in user.
     pub fn mentions(mut self, count: usize) -> Self {
         self.mentions = count;
         self
@@ -138,7 +138,7 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
             Weight::Medium
         };
         let name = text::mixed(self.name, size, weight, tone);
-        // Only the name of what is unread stands out, and not its mark.
+        // An unread row has a bright name, but its icon stays muted.
         let mark_tone = if self.active || !self.is_unread {
             tone
         } else {
@@ -167,8 +167,9 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
 
         let row: View<'a, Message> = match self.kind {
             Kind::Topic(place) => {
-                // The line runs down in the middle of the channel's icon, from
-                // below the channel's surface to where the topic's starts.
+                // The line runs down from the middle of the channel's icon. It
+                // starts below the background of the channel's row and ends
+                // where the background of the topic's row starts.
                 let gutter = theme::ROW_LABEL;
                 let x = theme::MARGIN + theme::MARGIN + ICON / 2.0 - 1.0;
                 row![
@@ -258,7 +259,7 @@ mod tests {
             &picture.pixels[start..start + 4]
         };
         let row = theme::ROW as usize;
-        // In the middle of the icon, and beside that.
+        // One column in the middle of the icon, and one beside it.
         let (line, beside) = (25, 36);
         for y in row - 6..row {
             assert_eq!(at(line, y), at(beside, y), "nothing is on the surface");
@@ -266,7 +267,7 @@ mod tests {
         for y in row..2 * row + row / 2 - 6 {
             assert_ne!(at(line, y), at(4, y), "the line has no gap at {y}");
         }
-        // The surface of a topic is all of one color too.
+        // The background of a topic's row has the same color everywhere too.
         let middle = row + row / 2;
         let inside = theme::ROW_LABEL as usize + 1;
         assert_eq!(at(inside, middle), at(150, middle));

@@ -1,33 +1,35 @@
-//! Where a window is, and where it can be on the screens there are.
+//! The saved position and size of a window, and how they are adjusted to the
+//! connected screens.
 
 mod screens;
 
 use iced::{Point, Rectangle, Size, Vector};
 
-/// The least of the top of a window that has to be on a screen, so that it can
-/// be taken hold of and moved.
+/// How much of the top of a window must be on a screen, so that the user can
+/// grab the title bar and move the window.
 const GRIP: Size = Size::new(120.0, 32.0);
 
-/// No screen is this large, not even several side by side.
+/// Larger than any screen, and than several side by side.
 const LARGEST: f32 = 30_000.0;
 
-/// Where a window is and how it fills the screen.
+/// The position and size of a window, and whether it fills the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Placement {
-    /// The top left corner as the system counts it over all screens: in points
-    /// on macOS, and in pixels elsewhere. Wayland tells nobody.
+    /// The top left corner, as the system reports it across all screens: in
+    /// points on macOS, in pixels elsewhere. `None` on Wayland, which doesn't
+    /// report it.
     pub position: Option<(f32, f32)>,
     /// The width and the height in points.
     pub size: (f32, f32),
-    /// How many pixels a point has there.
+    /// The number of pixels per point in the window.
     pub scale: f32,
     pub mode: Mode,
 }
 
-/// How a window fills the screen.
+/// Whether a window fills the screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Mode {
-    /// It has a size of its own.
+    /// Neither maximized nor full screen.
     #[default]
     Normal,
     Maximized,
@@ -35,8 +37,9 @@ pub enum Mode {
 }
 
 impl Placement {
-    /// Whether a window can be so. Windows moves one that is minimized far
-    /// away, and a file can say anything.
+    /// Whether these values are possible for a window. Windows reports a
+    /// minimized window at a position far off the screens, and the file can
+    /// contain anything.
     pub fn is_sound(&self) -> bool {
         let (width, height) = self.size;
         let is_near = |(x, y): (f32, f32)| x.abs() < LARGEST && y.abs() < LARGEST;
@@ -46,10 +49,10 @@ impl Placement {
             && (0.25..=16.0).contains(&self.scale)
     }
 
-    /// The nearest to this that can be reached on the screens there are now,
-    /// and is at least as large as `least`.
+    /// The closest placement that the user can reach on the connected screens,
+    /// with a size of at least `least`.
     pub(super) fn fitted(self, least: Size) -> Self {
-        // Nothing is asked where the answer has no use.
+        // Without a position, the screens aren't needed.
         let screens = self.position.map(|_| screens::all()).unwrap_or_default();
         self.within(&screens, least)
     }
@@ -66,7 +69,8 @@ impl Placement {
         };
         let window = Rectangle::new(Point::new(x, y), size * unit);
         let Some(screen) = nearest(window, screens) else {
-            // Nobody knows whether it would be in view there.
+            // The screens are unknown, so the position could be off all of
+            // them.
             return Self {
                 position: None,
                 size: (size.width, size.height),
@@ -81,14 +85,14 @@ impl Placement {
         }
     }
 
-    /// The position in points of a window whose points have `scale` pixels.
+    /// The position in points, for a window with `scale` pixels per point.
     pub(super) fn point(&self, scale: f32) -> Option<Point> {
         let unit = unit(scale);
         self.position.map(|(x, y)| Point::new(x / unit, y / unit))
     }
 }
 
-/// The length of a point in what the system counts positions in.
+/// The length of a point in the unit that the system uses for positions.
 pub(super) fn unit(scale: f32) -> f32 {
     if cfg!(target_os = "macos") {
         1.0
@@ -97,7 +101,8 @@ pub(super) fn unit(scale: f32) -> f32 {
     }
 }
 
-/// The screen that shows the most of a window, or the one closest to it.
+/// The screen that shows the largest part of a window, or the one closest to
+/// it.
 fn nearest(window: Rectangle, screens: &[Rectangle]) -> Option<Rectangle> {
     let distance = |screen: &Rectangle| {
         let (from, to) = (window.center(), screen.center());
@@ -111,17 +116,18 @@ fn nearest(window: Rectangle, screens: &[Rectangle]) -> Option<Rectangle> {
     })
 }
 
-/// How much of a window is on a screen.
+/// The area of a window that is on a screen.
 fn shown(window: Rectangle, screen: Rectangle) -> f32 {
     window.intersection(&screen).map_or(0.0, |it| it.area())
 }
 
-/// Leave a window where it is if its top can be reached, even where a part of
-/// it is off the screens, and move it onto `screen` otherwise.
+/// Keep the position of a window if the user can reach its top, even when a
+/// part of it is off the screens. Otherwise move it onto `screen`.
 fn fit(window: Rectangle, screens: &[Rectangle], screen: Rectangle, least: Size) -> Rectangle {
     let in_view: f32 = screens.iter().map(|it| shown(window, *it)).sum();
     let size = if in_view + 1.0 < window.area() {
-        // Its edges could not be reached to make it smaller.
+        // The user couldn't reach the edges of a larger window to make it
+        // smaller.
         Size::new(
             window.width.min(screen.width).max(least.width),
             window.height.min(screen.height).max(least.height),
@@ -160,7 +166,7 @@ mod tests {
         width: 1728.0,
         height: 1117.0,
     };
-    /// To the left of the main one, and higher.
+    /// A second screen, to the left of the main one and higher.
     const SECOND: Rectangle = Rectangle {
         x: -2560.0,
         y: -300.0,
@@ -184,7 +190,7 @@ mod tests {
             // On the second screen, and across both.
             at((-2400.0, -250.0), (1280.0, 860.0)),
             at((-900.0, 40.0), (1800.0, 860.0)),
-            // Pushed over the right and the lower edge.
+            // Moved past the right and the bottom edge.
             at((1500.0, 1000.0), (1280.0, 860.0)),
         ] {
             assert_eq!(window.within(&[MAIN, SECOND], LEAST), window);
@@ -247,7 +253,8 @@ mod tests {
             Point::new(200.0, 100.0)
         };
         assert_eq!(window.point(2.0), Some(expected));
-        // It is 900 points wide, which only fit where a point is a pixel.
+        // The window is 900 points wide, which only fits at one pixel per
+        // point.
         let screen = Rectangle::with_size(Size::new(1500.0, 1117.0));
         let placed = window.within(&[screen], LEAST);
         let width = if cfg!(target_os = "macos") {

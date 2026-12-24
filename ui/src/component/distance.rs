@@ -1,4 +1,4 @@
-//! Hearing of how far a list is scrolled from its end.
+//! Reports whether a list is scrolled far from its end.
 
 use std::slice;
 
@@ -8,18 +8,20 @@ use iced::{Event, Length, Rectangle, Size, Vector, mouse, window};
 
 use crate::{Element, Renderer, Theme};
 
-/// Content that scrolls, which tells when its end is far off or near again.
+/// Scrolling content that reports when its end gets far away or near.
 pub(super) struct Distance<'a, Message> {
     content: Element<'a, Message>,
     opening: Option<u64>,
     on_change: Box<dyn Fn(bool) -> Message + 'a>,
 }
 
-/// Publish with `on_change` whether the end of what scrolls in `content` is
-/// further below its view than the view is high, at first and each time
-/// that changes. A list that opens at another row than before, its `opening`,
-/// is a new one: what is kept of the old one says nothing about where it
-/// starts.
+/// Publish `on_change` with whether the end of the list in `content` is further
+/// below the visible part than the list is high. It is published once at first,
+/// and then each time that changes.
+///
+/// `opening` is the row that the list opens at. When it changes to another row,
+/// the list is a new one. The state of the old one is dropped, since it says
+/// nothing about where the new one starts.
 pub(super) fn distance<'a, Message>(
     content: Element<'a, Message>,
     opening: Option<u64>,
@@ -34,12 +36,12 @@ pub(super) fn distance<'a, Message>(
 
 #[derive(Default)]
 struct State {
-    /// What was told last.
+    /// The value that was published last.
     is_far: Option<bool>,
     opening: Option<u64>,
 }
 
-/// Finds whether the end of the outermost list is far.
+/// Measures whether the end of the outermost list is far away.
 #[derive(Default)]
 struct Measure {
     is_far: Option<bool>,

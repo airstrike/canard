@@ -57,7 +57,7 @@ pub(super) fn dark() -> Look {
     }
 }
 
-/// The surfaces of the components themselves, whose page is the darkest.
+/// The colors of icedcn's own components, with a darker page than [`dark`].
 pub(super) fn darker() -> Look {
     let design = Design::dark();
     Look {

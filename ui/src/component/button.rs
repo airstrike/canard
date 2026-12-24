@@ -1,4 +1,4 @@
-//! Everything that can be pressed is one of these shapes.
+//! The buttons of the app, in all their shapes and styles.
 
 use std::borrow::Cow;
 
@@ -18,7 +18,7 @@ pub fn primary<'a, Message: 'a>(label: &'a str) -> Button<'a, Message> {
     labeled(label, Tone::Inherit).style(theme::button::primary)
 }
 
-/// Another way to go on.
+/// The secondary button, next to a primary one.
 pub fn secondary<'a, Message: 'a>(label: impl Into<Cow<'a, str>>) -> Button<'a, Message> {
     labeled(label, Tone::Inherit).style(theme::button::secondary)
 }
@@ -28,12 +28,12 @@ pub fn danger<'a, Message: 'a>(label: &'a str) -> Button<'a, Message> {
     labeled(label, Tone::Inherit).style(theme::button::danger)
 }
 
-/// A button without a surface, for leaving a form.
+/// A button without a background, for leaving a form or a dialog.
 pub fn cancel<'a, Message: 'a>(label: &'a str) -> Button<'a, Message> {
     labeled(label, Tone::Muted).style(theme::button::quiet)
 }
 
-/// An action beside what it acts on.
+/// A smaller secondary button, placed beside the thing it acts on.
 pub fn small<'a, Message: 'a>(label: &'a str) -> Button<'a, Message> {
     let label = text::role(label, theme::TEXT_BASE, Weight::Medium, Tone::Inherit);
     chip(label)
@@ -52,7 +52,7 @@ pub fn icon<'a, Message: 'a>(icon: Text<'a, Theme>) -> Button<'a, Message> {
     square(glyph(icon).size(18.0).tone(Tone::Muted), ICON)
 }
 
-/// A button that looks like its content and nothing more.
+/// A button without a background or padding, such as a link.
 pub(super) fn bare<'a, Message: 'a>(content: impl Into<View<'a, Message>>) -> Button<'a, Message> {
     button(content.into())
         .width(Shrink)
@@ -63,7 +63,7 @@ pub(super) fn bare<'a, Message: 'a>(content: impl Into<View<'a, Message>>) -> Bu
         .style(theme::button::bare)
 }
 
-/// The width and height of a button with an icon.
+/// The width and height of an icon button.
 pub(super) const ICON: f32 = 32.0;
 
 /// A square button of a given size.

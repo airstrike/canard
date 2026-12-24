@@ -1,4 +1,4 @@
-//! The list of a channel's threads, which hangs from the header.
+//! The list of a channel's threads, which opens below the button in the header.
 
 use std::borrow::Cow;
 
@@ -16,16 +16,17 @@ use crate::component::{
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
 
-/// How wide the list is, where the window has room for that.
+/// The width of the list, in a window with enough room.
 pub(in crate::component) const WIDTH: f32 = 600.0;
-/// Every card is this high, so that the list holds still while cards load.
+/// The height of every card. It is fixed so that the list doesn't jump while
+/// cards load.
 const CARD: f32 = 72.0;
-/// The width of the portraits on a card.
+/// The width and height of the avatars on a card.
 pub const FACE: f32 = 24.0;
-/// The field that filters the threads.
+/// The id of the search field.
 const FIELD: &str = "thread name to find";
 
-/// The threads of a channel, with a field to filter them.
+/// The list of a channel's threads, with a search field.
 pub struct List<'a, Message> {
     words: &'a str,
     on_input: Box<dyn Fn(String) -> Message + 'a>,
@@ -38,8 +39,8 @@ pub struct List<'a, Message> {
     height: f32,
 }
 
-/// List `rows` below a field that holds the `words` to filter them by, with
-/// this `height`. Escape publishes `on_close`.
+/// A list of `rows` with this `height`, below a search field that contains
+/// `words`. Escape publishes `on_close`.
 pub fn list<'a, Message>(
     words: &'a str,
     on_input: impl Fn(String) -> Message + 'a,
@@ -61,25 +62,27 @@ pub fn list<'a, Message>(
 }
 
 impl<'a, Message> List<'a, Message> {
-    /// Set the message published for Enter in the field.
+    /// Set the message published for Enter in the search field.
     pub fn on_enter(mut self, on_enter: Option<Message>) -> Self {
         self.on_enter = on_enter;
         self
     }
 
-    /// Offer to start a thread, unless the person can't.
+    /// Show a button for creating a thread. `None` if the user can't create
+    /// one.
     pub fn on_create(mut self, on_create: Option<Message>) -> Self {
         self.on_create = on_create;
         self
     }
 
-    /// Offer to show the channel as posts, by a quiet button.
+    /// Show an icon button that shows the channel as posts instead.
     pub fn on_posts(mut self, on_posts: Message) -> Self {
         self.on_posts = Some(on_posts);
         self
     }
 
-    /// Say why there are no rows, below a picture.
+    /// Show this text instead of rows. If the search field is empty, an icon, a
+    /// title and a button for creating a thread show too.
     pub fn nothing(mut self, words: impl Into<Cow<'a, str>>) -> Self {
         self.nothing = Some(words.into());
         self
@@ -156,7 +159,8 @@ impl<'a, Message: Clone + 'static> List<'a, Message> {
         };
         let content = column![bar, divider::card(), content].width(Fill);
         let on_close = self.on_close;
-        // Also Escape in the field, which takes it for itself.
+        // This includes Escape in the search field, although the field captures
+        // it.
         listener(content.height(self.height).into(), move |event, _| {
             is_escape(event).then(|| on_close.clone())
         })
@@ -166,12 +170,12 @@ impl<'a, Message: Clone + 'static> List<'a, Message> {
 
 crate::component::element!(List);
 
-/// Move the focus to the field.
+/// Focus the search field.
 pub fn focus<Message: Send + 'static>() -> Task<Message> {
     iced::widget::operation::focus(Id::new(FIELD))
 }
 
-/// The heading above some of the threads.
+/// The heading above a group of threads.
 pub fn heading<'a, Message: 'a>(words: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     let words: Cow<'a, str> = words.into();
     container(text::label(words))
@@ -179,7 +183,7 @@ pub fn heading<'a, Message: 'a>(words: impl Into<Cow<'a, str>>) -> Element<'a, M
         .into()
 }
 
-/// What a card says below the title.
+/// What a card shows below the title.
 enum Detail<'a> {
     Loading,
     Missing,
@@ -206,7 +210,8 @@ pub struct Card<'a, Message> {
     on_press: Message,
 }
 
-/// The card of the thread with this title, while its messages load.
+/// The card of the thread with this title. It shows a placeholder for the
+/// messages, which are still loading.
 pub fn card<'a, Message>(title: impl Into<Cow<'a, str>>, on_press: Message) -> Card<'a, Message> {
     Card {
         title: title.into(),
@@ -221,7 +226,7 @@ pub fn card<'a, Message>(title: impl Into<Cow<'a, str>>, on_press: Message) -> C
 }
 
 impl<'a, Message> Card<'a, Message> {
-    /// Say that its messages could not be loaded.
+    /// Say that the messages couldn't be loaded.
     pub fn missing(mut self) -> Self {
         self.detail = Detail::Missing;
         self
@@ -242,40 +247,42 @@ impl<'a, Message> Card<'a, Message> {
         self
     }
 
-    /// Say who started it, and how long `ago` something was last written.
+    /// Show who started the thread, and how long `ago` the last message was
+    /// written.
     pub fn started(mut self, by: Person<'a>, ago: String) -> Self {
         self.detail = Detail::Started { by, ago };
         self
     }
 
-    /// Show who wrote in it, as portraits of the size of a [`FACE`], and how
-    /// many `more` there are.
+    /// Show the avatars of people who wrote in the thread. Create them at the
+    /// size of [`FACE`]. `more` is how many people are left out.
     pub fn people(mut self, people: Vec<Element<'a, Message>>, more: usize) -> Self {
         self.people = people;
         self.more = more;
         self
     }
 
-    /// Mark the thread as the one that is open.
+    /// Whether this thread is open, which highlights its card.
     pub fn open(mut self, is_open: bool) -> Self {
         self.is_open = is_open;
         self
     }
 
-    /// Whether something in it is unread, which puts a dot before its title.
+    /// Whether the thread has unread messages, which shows a dot before its
+    /// title.
     pub fn unread(mut self, is_unread: bool) -> Self {
         self.is_unread = is_unread;
         self
     }
 
-    /// Say how many unread messages mention the signed-in person.
+    /// Set how many unread messages mention the signed-in user.
     pub fn mentions(mut self, count: usize) -> Self {
         self.mentions = count;
         self
     }
 }
 
-/// The dot before what is unread.
+/// The dot before the title of an unread thread.
 pub(super) fn dot<'a, Message: 'a>() -> View<'a, Message> {
     container(layout::space().width(8).height(8))
         .style(theme::container::unread)
@@ -331,9 +338,9 @@ impl<'a, Message: Clone + 'static> Card<'a, Message> {
 
 crate::component::element!(Card);
 
-/// People who overlap, and how many more there are.
+/// Overlapping avatars, and how many more people there are.
 fn faces<'a, Message: 'a>(people: Vec<Element<'a, Message>>, more: usize) -> View<'a, Message> {
-    /// From one to the next.
+    /// The distance from the left edge of one avatar to that of the next.
     const STEP: f32 = 17.0;
 
     let more = (more > 0).then(|| {

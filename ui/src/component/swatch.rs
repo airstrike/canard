@@ -1,4 +1,4 @@
-//! Choosing a theme: a tile for each.
+//! The tiles for choosing a theme.
 
 use iced::widget::Id;
 use icedcn::{Bottom, Right};
@@ -8,15 +8,18 @@ use super::{Tone, View, button, column, container, glyph, row};
 use crate::theme::scheme::Scheme;
 use crate::{Element, Widget, icon, layout, padding, theme};
 
-/// The side of a tile.
+/// The width and height of a tile.
 const TILE: f32 = 44.0;
-/// Around a tile, for the ring of the one in use. Two of these part the tiles.
+/// The space around a tile, for the ring around the theme in use. The gap
+/// between two tiles is twice this.
 const MARGIN: f32 = 4.0;
-/// The most tiles in a row. So many fit in the narrowest settings.
+/// The maximum number of tiles in a row. This many fit when the settings are at
+/// their narrowest.
 const MOST: usize = 9;
 
-/// The tile of a theme, with its name in a hint. The one in use is `active`.
-/// The tile can be found by its name, too.
+/// The tile of a theme, with its name as the tooltip. The theme in use is
+/// `active`. The name is also the id of the tile's container, so that the tile
+/// can be found by it.
 pub fn swatch<'a, Message: Clone + 'static>(
     scheme: &Scheme,
     active: bool,
@@ -27,7 +30,7 @@ pub fn swatch<'a, Message: Clone + 'static>(
     } else {
         layout::space().into()
     };
-    // In the corner with the accent.
+    // Put the check mark in the corner that shows the accent color.
     let colors = container(mark)
         .padding(padding::right(4).bottom(4))
         .width(TILE)
@@ -36,7 +39,8 @@ pub fn swatch<'a, Message: Clone + 'static>(
         .align_y(Bottom)
         .style(theme::container::swatch(scheme));
     let tile = button::square(colors, TILE + 2.0 * MARGIN)
-        // Not the accent, which is for the one in use.
+        // The focus ring isn't in the accent color, since that marks the theme
+        // in use.
         .focus_ring(2, |theme| theme.neutral.foreground)
         .style(theme::button::swatch(active))
         .on_press(on_press);
@@ -44,14 +48,15 @@ pub fn swatch<'a, Message: Clone + 'static>(
     tooltip(tile.boxed(), Side::Top, scheme.name)
 }
 
-/// Tiles in as few rows as they fit in, which are about as long as each other.
+/// Arrange tiles in as few rows as possible, with about the same number in
+/// each.
 pub fn swatches<'a, Message: 'a>(tiles: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let rows = tiles.len().div_ceil(MOST).max(1);
     let columns = tiles.len().div_ceil(rows);
     let mut tiles = tiles.into_iter();
     let rows = (0..rows).map(|_| row(tiles.by_ref().take(columns)).into());
     let rows = column(rows.collect::<Vec<View<'a, Message>>>());
-    // The tiles start where the words above them do.
+    // Left-align the tiles with the text above them.
     container(rows).padding(-MARGIN).into()
 }
 
@@ -66,7 +71,7 @@ mod tests {
         const SIZE: (f32, f32) = (52.0, 52.0);
 
         let lilac = crate::theme::scheme::find("lilac").unwrap();
-        // Away from the check mark of the one in use.
+        // A pixel away from the check mark of the theme in use.
         let color = |active, pointer, after| {
             let tile = swatch(&lilac, active, ());
             let after = Duration::from_millis(after);
@@ -87,7 +92,7 @@ mod tests {
         }
     }
 
-    /// The color that shows where nothing is painted.
+    /// The color of the background behind the tile.
     fn ground() -> Vec<u8> {
         let empty = layout::space().width(48).height(48).boxed();
         let theme = testing::theme();

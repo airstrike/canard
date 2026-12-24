@@ -1,9 +1,9 @@
-//! The screens there are. iced only knows them once a window is on them.
+//! The connected screens. iced only knows them once a window is open.
 
 use iced::Rectangle;
 
-/// Where each screen is, in what the system counts positions in. It is empty
-/// where that is not known.
+/// The bounds of each screen, in the unit that the system uses for window
+/// positions. Empty if they are unknown.
 #[cfg(target_os = "macos")]
 pub fn all() -> Vec<Rectangle> {
     use core_graphics::display::CGDisplay;
@@ -20,8 +20,8 @@ pub fn all() -> Vec<Rectangle> {
         .collect()
 }
 
-/// Where each screen is, in what the system counts positions in. It is empty
-/// where that is not known.
+/// The bounds of each screen, in the unit that the system uses for window
+/// positions. Empty if they are unknown.
 #[cfg(windows)]
 pub fn all() -> Vec<Rectangle> {
     use windows::Win32::Foundation::{LPARAM, RECT};
@@ -47,7 +47,8 @@ pub fn all() -> Vec<Rectangle> {
     let mut screens: Vec<Rectangle> = Vec::new();
     // SAFETY: `add` is only called before this returns, with this list.
     unsafe {
-        // Before the first window, Windows would count in pixels it made up.
+        // Before the first window, Windows would report scaled pixels, not real
+        // ones.
         let before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let list = LPARAM(&raw mut screens as isize);
         let _ = EnumDisplayMonitors(None, None, Some(add), list);
@@ -58,14 +59,14 @@ pub fn all() -> Vec<Rectangle> {
     screens
 }
 
-/// Where each screen is, in what the system counts positions in. It is empty
-/// where that is not known.
+/// The bounds of each screen, in the unit that the system uses for window
+/// positions. Empty if they are unknown.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn all() -> Vec<Rectangle> {
     use x11rb::connection::Connection;
     use x11rb::protocol::randr::ConnectionExt;
 
-    // Only X11 tells where a window is, so only X11 is asked.
+    // Only X11 reports window positions, so only X11 is asked for the screens.
     let Ok((connection, screen)) = x11rb::connect(None) else {
         return Vec::new();
     };

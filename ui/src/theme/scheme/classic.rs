@@ -1,10 +1,11 @@
-//! The themes that come with iced, and a few more that are known from editors.
+//! The themes that come with iced, and a few more well-known editor themes.
 //!
-//! Each is made from six colors: page and text are those of its makers, and the
-//! others those that iced has for it. Everything around the page is a shade of
-//! that. Code has the colors that the makers give to it.
+//! Each is made from six colors. The background and the text are those of the
+//! theme's authors, and the other four are those that iced uses. The surfaces
+//! around the page are shades of the background. Code has the colors that the
+//! authors published.
 //!
-//! `licenses/Themes.txt` names who made them.
+//! `licenses/Themes.txt` lists the authors.
 
 use iced::Theme;
 use iced::theme::Base as _;
@@ -14,10 +15,10 @@ use super::look::{self, Look, rgb};
 use super::{Entry, Mode, Scheme};
 use crate::theme::code::{self, Swatches};
 
-/// Keeps "Light" and "Dark" apart from Canard's own.
+/// Prefix of the ids, so that "Light" and "Dark" don't clash with Canard's own.
 const PREFIX: &str = "classic-";
 
-/// What a theme of this tab is made from.
+/// The colors that a theme of this family is made from.
 #[derive(Debug, Clone, Copy)]
 struct Palette {
     name: &'static str,
@@ -30,10 +31,10 @@ struct Palette {
     swatches: Swatches,
 }
 
-/// A theme that iced doesn't have, with colors that its makers use for the
-/// same purposes. Its page and its text are those of its code.
+/// A theme that iced doesn't have. Its authors use these colors for the same
+/// purposes. Background and text come from its code colors.
 struct Extra {
-    /// Of its colors for code.
+    /// The id of its code colors.
     id: &'static str,
     accent: u32,
     success: u32,
@@ -41,10 +42,10 @@ struct Extra {
     danger: u32,
 }
 
-/// These come after the Tokyo Night themes of iced.
+/// Listed after the Tokyo Night themes of iced.
 const EXTRA: [Extra; 2] = [
-    // Its badges and progress bars, the green and the yellow of its terminal,
-    // and its errors.
+    // The colors of its badges and progress bars, the green and the yellow of
+    // its terminal, and its errors.
     Extra {
         id: "tokyo-night-ultra",
         accent: 0x3D59A1,
@@ -52,7 +53,7 @@ const EXTRA: [Extra; 2] = [
         warning: 0xE0AF68,
         danger: 0xDB4B4B,
     },
-    // The same, with the accent of its main buttons.
+    // The same, but the accent is the color of its main buttons.
     Extra {
         id: "tokyo-city",
         accent: 0x008B94,
@@ -62,7 +63,7 @@ const EXTRA: [Extra; 2] = [
     },
 ];
 
-/// All of them, in the order they are shown in.
+/// All themes of this family, in the order that the settings list them in.
 fn palettes() -> impl Iterator<Item = Palette> {
     Theme::ALL.iter().flat_map(|theme| {
         let extra: &[Extra] = match theme {
@@ -74,7 +75,7 @@ fn palettes() -> impl Iterator<Item = Palette> {
     })
 }
 
-/// The names of all of them.
+/// The ids and names of the themes for one mode.
 pub(super) fn entries(mode: Mode) -> Vec<Entry> {
     palettes()
         .filter(|palette| palette.mode() == mode)
@@ -82,7 +83,7 @@ pub(super) fn entries(mode: Mode) -> Vec<Entry> {
         .collect()
 }
 
-/// Whether a theme with this id comes from here.
+/// Whether this is the id of a theme of this family.
 pub(super) fn is_id(id: &str) -> bool {
     id.starts_with(PREFIX)
 }
@@ -93,15 +94,15 @@ pub(super) fn find(id: &str) -> Option<Scheme> {
     Some(palette.entry().wearing(look(palette)))
 }
 
-/// The name of a theme as it is written in an id.
+/// The name of a theme as it is used in its id.
 fn slug(name: &str) -> String {
     name.to_lowercase().replace(' ', "-").replace('é', "e")
 }
 
 impl Palette {
-    /// The page and the text are those that its makers have. Iced has others
-    /// for some. "Light" and "Dark" have no makers but iced, and code in them
-    /// has the colors of Canard's own.
+    /// Background and text are those of the theme's authors, since iced changes
+    /// them for some themes. "Light" and "Dark" are iced's own, and their code
+    /// has Canard's default colors.
     fn of_iced(theme: &'static Theme) -> Self {
         let name = theme.name();
         let seed = theme.seed();
@@ -183,7 +184,8 @@ fn look(palette: Palette) -> Look {
         ),
         Mode::Dark => (shade(-0.03), shade(0.03), shade(0.05)),
     };
-    // A ground can be darker than the accent of a dark theme by very little.
+    // In a dark theme the accent can be almost as dark as the background, so
+    // links get lighter.
     let link = Color {
         l: match mode {
             Mode::Light => accent.l,
@@ -205,7 +207,7 @@ fn look(palette: Palette) -> Look {
         success,
         warning,
         danger,
-        // Sunk into the page.
+        // Darker than the page.
         code: sidebar.alpha(0.6),
         swatches,
     }
@@ -221,7 +223,7 @@ mod tests {
             let entries = entries(mode).into_iter();
             entries.map(|entry| entry.name).collect::<Vec<_>>()
         });
-        // One that is new in iced has to be looked at, and added here.
+        // If iced adds a theme, check how it looks and add it here.
         assert_eq!(
             names[0],
             [

@@ -1,4 +1,4 @@
-//! A paragraph in which names light up under the pointer.
+//! A paragraph with mentions that are highlighted on hover.
 
 use std::ops::Range;
 
@@ -15,12 +15,12 @@ use crate::{Element, Renderer, Theme, theme};
 
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
-/// A text whose names fill with the accent under the pointer. A text keeps the
-/// colors that it was laid out with, so the name there is drawn over it. That
-/// moves nothing, and what is selected stays so.
+/// A text with mentions that fill with the accent color on hover. A laid out
+/// text keeps its colors, so the hovered mention is drawn again on top of it.
+/// That way nothing moves, and the text selection stays.
 pub(super) struct Named<'a> {
     pub(super) content: Element<'a, Uri>,
-    /// What `content` is made of, and which of these are names.
+    /// The spans of `content`, and the ranges of those that are mentions.
     pub(super) spans: Vec<Span<'static, Uri>>,
     pub(super) names: Vec<Range<usize>>,
     pub(super) size: f32,
@@ -29,11 +29,11 @@ pub(super) struct Named<'a> {
 
 #[derive(Default)]
 struct State {
-    /// The room that the text had.
+    /// The size that was available for the text in the last layout.
     bounds: Size,
-    /// The same text without colors, once the pointer came to it.
+    /// The same text without colors, laid out when a mention is first hovered.
     paragraph: Option<Paragraph>,
-    /// The name under the pointer.
+    /// The index of the hovered mention.
     hovered: Option<usize>,
 }
 
@@ -92,7 +92,7 @@ impl Widget<Uri, Theme, Renderer> for Named<'_> {
         tree.size = tree.children[0].size;
         let state = tree.state.downcast_mut::<State>();
         state.bounds = limits.bounds();
-        // The words can be others by now.
+        // The text may have changed.
         state.paragraph = state
             .hovered
             .map(|_| self.paragraph(state.bounds, renderer));
@@ -147,7 +147,7 @@ impl Widget<Uri, Theme, Renderer> for Named<'_> {
                     top_right: round(ends),
                     bottom_right: round(ends),
                 };
-                // A layer of its own, to lie above the words that are there.
+                // In a layer of its own, so that it covers the text below.
                 renderer.with_layer(seen, |renderer| {
                     let quad = renderer::Quad {
                         bounds: pill,

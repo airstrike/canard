@@ -1,4 +1,4 @@
-//! Colors that are worked out from a theme: for code, people and ranks.
+//! Colors that are computed from a theme: for code, mentions, people and ranks.
 
 use icedcn::{Color, Radii, Theme};
 
@@ -6,8 +6,9 @@ use super::scheme::Mode;
 use super::{backdrop, contrast};
 use crate::component::Rank;
 
-/// The theme as Markdown reads it. It paints inline code on the `muted` role,
-/// which the controls use for hover, and rounds it like a control.
+/// The theme that Markdown is drawn with. iced draws inline code with the
+/// `muted` role, which controls use for hover, and with the corner radius of a
+/// control. This theme replaces both with values for code.
 pub(crate) fn markdown(theme: &Theme) -> Theme {
     let mut design = theme.design().clone();
     design.muted.base = design.code.border;
@@ -19,13 +20,13 @@ pub(crate) fn markdown(theme: &Theme) -> Theme {
     design.into()
 }
 
-/// What is behind a row under the pointer.
+/// The background of a hovered row.
 pub(crate) fn lit(theme: &Theme) -> Color {
     theme.neutral.foreground.alpha(0.06)
 }
 
-/// The color of a mention, or `None` for the text color, and of what is behind
-/// it.
+/// The text color of a mention, or `None` for the color of the text around it,
+/// and its background.
 pub(crate) fn mention(theme: &Theme, is_quiet: bool) -> (Option<Color>, Color) {
     if is_quiet {
         (None, theme.muted.foreground.alpha(0.12))
@@ -37,14 +38,15 @@ pub(crate) fn mention(theme: &Theme, is_quiet: bool) -> (Option<Color>, Color) {
         } else {
             (Mode::Light, -0.06)
         };
-        // A little further from the page than a link.
+        // A little more contrast with the page than a link has.
         let link = theme.primary.tint_text;
         let ink = Color {
             l: (link.l + step).clamp(0.0, 1.0),
             c: link.c * 0.8,
             ..link
         };
-        // It also stands on what mentions the signed-in person or is answered.
+        // Mentions are also drawn on highlighted messages: those that mention
+        // the signed-in user, and the one being replied to.
         let page = theme.neutral.base;
         let called = theme.warning.base.alpha(CALL).over(page);
         let answered = answer(theme).over(page);
@@ -57,18 +59,20 @@ pub(crate) fn mention(theme: &Theme, is_quiet: bool) -> (Option<Color>, Color) {
     }
 }
 
-/// The color of a mention under the pointer: what fills it, and its words.
+/// The background and the text color of a hovered mention.
 pub(crate) fn lit_mention(theme: &Theme) -> (Color, Color) {
     let inks = [theme.primary.foreground, Color::WHITE];
     contrast::filled(mark(theme), inks)
 }
 
-/// How much color is behind a message that mentions the signed-in person. The
-/// bar at its edge says it, and the name in it has to stand out.
+/// The opacity of the highlight on a message that mentions the signed-in user.
+/// It is low because the bar at the left edge already marks the message, and
+/// the mention in it has to stand out.
 pub(super) const CALL: f32 = 0.04;
 
-/// What is behind a message while a reply to it is written. Its bar and its
-/// width tell it from others, so it can be as faint as the text on it needs.
+/// The highlight of the message that the user is replying to: the accent at
+/// 10%, or less if the text on it would be hard to read, but at least 3%. A
+/// faint one is enough, as the bar at its left edge also marks the message.
 pub(crate) fn answer(theme: &Theme) -> Color {
     let accent = mark(theme);
     let inks = [
@@ -91,8 +95,8 @@ pub(crate) fn answer(theme: &Theme) -> Color {
         .unwrap_or(accent.alpha(0.03))
 }
 
-/// What is behind the bar along the top of a card. It is darker than the card
-/// in every theme.
+/// The background of the bar along the top of a card, such as "Replying to". It
+/// is darker than the card in every theme.
 pub(crate) fn strip(theme: &Theme) -> Color {
     if theme.neutral.is_dark {
         Color::BLACK.alpha(0.35)
@@ -101,8 +105,8 @@ pub(crate) fn strip(theme: &Theme) -> Color {
     }
 }
 
-/// The color of a link that is code, for a theme of [`markdown`]. Code can have
-/// a ground of its own that the color of links is not made for.
+/// The color of a link in inline code, for a theme from [`markdown`]. Code can
+/// have a background of its own, on which the link color may not be readable.
 pub(crate) fn code_link(theme: &Theme) -> Color {
     let ground = theme.code.border.over(theme.neutral.base);
     let link = theme.primary.tint_text;
@@ -113,8 +117,8 @@ pub(crate) fn code_link(theme: &Theme) -> Color {
     }
 }
 
-/// A color that is always the same for the same person, readable as text on
-/// the theme's page and behind white initials.
+/// The color of a person, always the same for the same `id`. It is readable as
+/// text on the page, and as the background of white initials.
 pub(crate) fn peer(theme: &Theme, id: i64) -> Color {
     const HUES: [f32; 12] = [
         20.0, 45.0, 75.0, 110.0, 145.0, 170.0, 200.0, 230.0, 260.0, 290.0, 320.0, 350.0,
@@ -127,7 +131,7 @@ pub(crate) fn peer(theme: &Theme, id: i64) -> Color {
     }
 }
 
-/// The color of those who run the organization, by rank.
+/// The name color of owners, administrators and moderators.
 pub(crate) fn rank(theme: &Theme, rank: Rank) -> Color {
     let (hue, chroma) = match rank {
         Rank::Owner => (85.0, 0.15),
@@ -138,7 +142,7 @@ pub(crate) fn rank(theme: &Theme, rank: Rank) -> Color {
     icedcn::oklch(lightness, chroma, hue)
 }
 
-/// [`rank`] as a calm surface.
+/// A muted version of [`rank`], for the band of a profile card.
 pub(crate) fn rank_fill(theme: &Theme, rank: Rank) -> Color {
     let color = self::rank(theme, rank);
     Color {
@@ -148,8 +152,8 @@ pub(crate) fn rank_fill(theme: &Theme, rank: Rank) -> Color {
     }
 }
 
-/// The accent where nothing but its color tells what is chosen. One that is as
-/// dark as the page gives way to the color of links.
+/// The accent for indicators that show a selection by color alone. If it is too
+/// close to the color of the page, this is the color of links instead.
 pub(crate) fn mark(theme: &Theme) -> Color {
     let accent = theme.primary.base;
     if contrast::ratio(accent, theme.neutral.base) < 1.8 {
@@ -159,7 +163,7 @@ pub(crate) fn mark(theme: &Theme) -> Color {
     }
 }
 
-/// Behind text that is selected in a field.
+/// The background of selected text in a field.
 pub(crate) fn selection(theme: &Theme) -> Color {
     match theme.controls {
         Some(controls) if theme.neutral.is_dark => controls.selection,
@@ -167,10 +171,11 @@ pub(crate) fn selection(theme: &Theme) -> Color {
     }
 }
 
-/// What the bar above a page puts over it: a small step that looks as large in
-/// every theme, except on black, where there is hardly room for one.
+/// The semi-transparent color that a header bar puts over the page. The step
+/// looks equally large in every theme, except on black, where there is little
+/// room for one.
 pub(crate) fn bar(theme: &Theme) -> Color {
-    /// The strongest that it gets.
+    /// The maximum opacity.
     const MOST: f32 = 0.1;
     /// Black dims a color by about as much as the color is light.
     const STEP: f32 = 0.0248;
@@ -179,11 +184,11 @@ pub(crate) fn bar(theme: &Theme) -> Color {
     Color::BLACK.alpha((STEP / lightness).min(MOST))
 }
 
-/// What is left of a color of its own, such as that of code, in a message that
-/// is on its way. The words around it lose about as much.
+/// The opacity of colored parts, such as links and code, in a message that is
+/// still being sent. The text around them fades by about as much.
 pub(crate) const DIM: f32 = 0.55;
 
-/// Halfway between ordinary and muted text.
+/// Halfway between the normal and the muted text color.
 pub(crate) fn soft(theme: &Theme) -> Color {
     let (body, muted) = (theme.neutral.foreground, theme.muted.foreground);
     Color {
@@ -192,14 +197,14 @@ pub(crate) fn soft(theme: &Theme) -> Color {
     }
 }
 
-/// The whole circle of a [ring](crate::component::update::arrival), and the part
-/// of it that is done.
+/// The colors of the [ring](crate::component::update::arrival) that shows the
+/// download progress of an update: the full circle, and the part that is done.
 pub(crate) fn ring(theme: &Theme) -> (iced::Color, iced::Color) {
     let track = theme.muted.foreground.alpha(0.25);
     (track.into(), theme.success.base.into())
 }
 
-/// [`peer`] deep enough for white text on top.
+/// [`peer`], dark enough for white text on it.
 pub(crate) fn peer_fill(theme: &Theme, id: i64) -> Color {
     Color {
         l: 0.55,

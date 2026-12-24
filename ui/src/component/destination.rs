@@ -1,5 +1,5 @@
-//! The strip above the composer that says which topic a message goes to. A list
-//! to choose or name another opens above it.
+//! The strip above the composer that says which topic a message goes to.
+//! Pressing it opens a list above it, for choosing or creating another topic.
 
 use std::borrow::Cow;
 
@@ -14,16 +14,16 @@ use super::{Tone, View, button, column, container, entry, glyph, reveal, row, sc
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
 
-/// The name of the list.
+/// The id of the list.
 const LIST: &str = "topics to write to";
-/// The width of what opens.
+/// The width of the list.
 const WIDTH: f32 = 320.0;
 /// The height of a row.
 const ROW: f32 = 34.0;
 /// How many rows show at most without scrolling.
 const MOST: usize = 8;
 
-/// Where a message goes.
+/// The topic that a message goes to.
 pub struct Destination<'a, Message> {
     topic: Option<Cow<'a, str>>,
     on_open: Message,
@@ -31,8 +31,9 @@ pub struct Destination<'a, Message> {
     choice: Option<Choice<'a, Message>>,
 }
 
-/// Say that a message goes to `topic`, or that it needs one. `on_open` and
-/// `on_close` are published to choose another and to leave that.
+/// Say that a message goes to `topic`, or that a topic has to be chosen.
+/// `on_open` is published to open the list of topics, and `on_close` to close
+/// it.
 pub fn destination<'a, Message>(
     topic: Option<impl Into<Cow<'a, str>>>,
     on_open: Message,
@@ -46,54 +47,55 @@ pub fn destination<'a, Message>(
     }
 }
 
-/// What it takes to choose a topic.
+/// The list for choosing a topic.
 #[derive(Clone)]
 pub struct Choice<'a, Message> {
-    /// Tells the fields apart that are open at once.
+    /// The id of the search field. It has to differ between lists that are open
+    /// at the same time.
     pub name: &'static str,
-    /// What was typed.
+    /// The text in the search field.
     pub query: &'a str,
     pub on_query: fn(String) -> Message,
     pub rows: Vec<Row<'a, Message>>,
-    /// The row that Enter chooses.
+    /// The index of the selected row, which Enter chooses.
     pub active: usize,
-    /// How many rows there are while nothing is typed. The list keeps the
-    /// height for them, so that the field above it stays where it is.
+    /// The number of rows without a search. The list keeps the height for them,
+    /// so that the search field above it doesn't move.
     pub count: usize,
 }
 
-/// A topic to write to.
+/// A topic in the list.
 #[derive(Clone)]
 pub struct Row<'a, Message> {
     pub kind: Kind,
     pub name: Cow<'a, str>,
-    /// Makes this the row that Enter chooses.
+    /// Published to select this row, so that Enter chooses it.
     pub on_reach: Message,
     pub on_choose: Message,
 }
 
-/// What a row stands for.
+/// What kind of topic a row is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Topic,
-    /// The topic that is written to now.
+    /// The topic that the message goes to at the moment.
     Current,
-    /// One that does not exist yet.
+    /// A topic that doesn't exist yet.
     New,
 }
 
-/// Move the focus to the field with this name.
+/// Focus the search field with this name.
 pub fn focus<Message: Send + 'static>(name: &'static str) -> Task<Message> {
     iced::widget::operation::focus(Id::new(name))
 }
 
-/// Bring the row at this position into view.
+/// Scroll the list to the row at this position.
 pub fn reveal<Message: Send + 'static>(position: usize) -> Task<Message> {
     reveal::span(Id::new(LIST), position as f32 * ROW, ROW)
 }
 
 impl<'a, Message: Clone + 'static> Destination<'a, Message> {
-    /// Let a topic be chosen.
+    /// Set the list of topics to show. It is open while there is one.
     pub fn choice(mut self, choice: Option<Choice<'a, Message>>) -> Self {
         self.choice = choice;
         self
@@ -111,7 +113,8 @@ impl<'a, Message: Clone + 'static> Destination<'a, Message> {
         let content = move |_: &popover::Handle| match self.choice.clone() {
             Some(choice) => {
                 let on_escape = on_escape.clone();
-                // Also Escape in the field, which takes it for itself.
+                // This includes Escape in the search field, although the field
+                // captures it.
                 let list = listener(choice.element(), move |event, _| {
                     is_escape(event).then(|| on_escape.clone())
                 });
@@ -126,7 +129,7 @@ impl<'a, Message: Clone + 'static> Destination<'a, Message> {
             .align(Align::Start)
             .side_offset(theme::MARGIN)
             .width(WIDTH);
-        // The rest of the window has no use for the keys while it is open.
+        // Keep the keyboard from the rest of the window while the list is open.
         let chip: Element<'a, Message> = if is_open {
             above(list).boxed()
         } else {
@@ -238,7 +241,7 @@ mod tests {
 
     const SIZE: (f32, f32) = (500.0, 500.0);
 
-    /// The strip at the bottom of a window, with these topics to choose from.
+    /// The strip at the bottom of a window, with the list of these topics.
     fn window(rows: &[(Kind, &'static str)], active: usize) -> Element<'static, String> {
         let rows = rows.iter().map(|(kind, name)| Row {
             kind: *kind,

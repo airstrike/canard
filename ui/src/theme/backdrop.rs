@@ -1,9 +1,9 @@
-//! What the whole window is painted on: one color, or a gradient that runs
-//! once behind every pane.
+//! The background of the whole window: one color, or a single gradient that
+//! spans the window behind all panes.
 //!
-//! A design has no place for a gradient, and Canard has no use for its `info`
-//! role, so the colors travel there. That way a widget finds them in the theme
-//! it is drawn with, like any other color.
+//! An icedcn design can't hold a gradient, and Canard doesn't use its `info`
+//! role. So the colors of the gradient are stored in that role, where widgets
+//! can read them from the theme they are drawn with.
 
 use std::f32::consts::PI;
 
@@ -14,7 +14,7 @@ use icedcn::{Color, Design};
 
 use crate::Theme;
 
-/// Which way a gradient runs.
+/// The direction of a gradient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Direction {
     /// From the top left to the bottom right.
@@ -24,7 +24,7 @@ pub(crate) enum Direction {
 }
 
 impl Direction {
-    /// The angle that a gradient in this direction is drawn at, in radians.
+    /// The angle to draw a gradient in this direction, in radians.
     pub(crate) fn angle(self) -> f32 {
         match self {
             Self::Aslant => 2.4,
@@ -33,15 +33,16 @@ impl Direction {
     }
 }
 
-/// What lies between the window and the panes on it.
+/// The semi-transparent colors that the panes put over the window's background.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Veils {
     pub(super) sidebar: Color,
-    /// What a conversation puts over the window.
+    /// The color over the window's background in a conversation.
     pub(super) page: Color,
 }
 
-/// Keep the colors of the window, and what the panes put over them.
+/// Store the colors of the window's background and the `veils` in the `info`
+/// role.
 pub(super) fn set(design: &mut Design, window: &[Color], direction: Direction, veils: Veils) {
     let first = window.first().copied().unwrap_or(veils.page);
     let last = window.last().copied().unwrap_or(first);
@@ -50,11 +51,11 @@ pub(super) fn set(design: &mut Design, window: &[Color], direction: Direction, v
     design.info.border = last;
     design.info.ring = veils.page;
     design.info.tint_text = veils.sidebar;
-    // The role has no colors of a dark or a light theme that it could tell.
+    // Nothing else reads `is_dark` of this role, so it stores the direction.
     design.info.is_dark = direction == Direction::Aslant;
 }
 
-/// The color halfway through a window.
+/// The color in the middle of the window's gradient.
 pub(super) fn middle(window: &[Color]) -> Color {
     match window {
         [first, last] => mix(*first, *last, 0.5),
@@ -62,28 +63,28 @@ pub(super) fn middle(window: &[Color]) -> Color {
     }
 }
 
-/// Paint the window.
+/// The background of the window.
 pub(crate) fn window(theme: &Theme) -> Background {
     under(theme, Color::TRANSPARENT)
 }
 
-/// Paint the ground of a conversation.
+/// The background of a conversation.
 pub(crate) fn page(theme: &Theme) -> Background {
     under(theme, theme.info.ring)
 }
 
-/// The colors that the ground of a conversation starts and ends with.
+/// The first and the last color of the background of a conversation.
 pub(super) fn page_ends(theme: &Theme) -> [Color; 2] {
     [theme.info.base, theme.info.border].map(|end| theme.info.ring.over(end))
 }
 
-/// Paint the ground of the channels.
+/// The background of the sidebar.
 pub(crate) fn sidebar(theme: &Theme) -> Background {
     under(theme, theme.info.tint_text)
 }
 
-/// The colors of the window under a veil, as one opaque layer that spans the
-/// window.
+/// The window's background with `veil` over it, as one opaque background that
+/// spans the window.
 fn under(theme: &Theme, veil: Color) -> Background {
     let role = &theme.info;
     let colors = [role.base, role.foreground, role.border].map(|color| veil.over(color));
@@ -114,14 +115,15 @@ pub(crate) fn paint(colors: &[Color], angle: f32) -> Background {
     gradient.into()
 }
 
-/// Paint a square in the colors `from` and `to`, and its lower right corner in
-/// another beyond a thin `line`. Part of the fill, they end where a round
-/// corner does.
+/// The background of a theme's tile: a gradient from `from` to `to`, with the
+/// lower right corner in `accent` beyond a thin `line`. The corner is part of
+/// the gradient, so the tile's round corners clip it.
 pub(crate) fn corner([from, to]: [Color; 2], line: Color, accent: Color) -> Background {
-    /// How far the line is from the upper left corner, and how wide it is.
+    /// Where the line starts on the diagonal from the upper left corner (0) to
+    /// the lower right one (1), and how wide it is.
     const START: f32 = 0.6;
     const WIDTH: f32 = 0.04;
-    /// Half of how far two colors blend, for a smooth edge.
+    /// Half the width over which two colors blend, for a smooth edge.
     const BLEND: f32 = 0.011;
 
     let end = START + WIDTH;
@@ -140,7 +142,7 @@ pub(crate) fn corner([from, to]: [Color; 2], line: Color, accent: Color) -> Back
     .into()
 }
 
-/// The colors that a gradient of `window` passes through.
+/// Sample colors along a gradient of `window`.
 pub(super) fn points(window: &[Color]) -> Vec<Color> {
     const PARTS: u8 = 8;
 
@@ -154,7 +156,7 @@ pub(super) fn points(window: &[Color]) -> Vec<Color> {
     points
 }
 
-/// The color `part` of the way from `a` to `b`, as a gradient is drawn.
+/// The color `part` of the way from `a` to `b`, blended like in a gradient.
 pub(super) fn mix(a: Color, b: Color, part: f32) -> Color {
     b.alpha(part).over(a)
 }

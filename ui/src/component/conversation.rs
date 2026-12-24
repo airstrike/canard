@@ -1,5 +1,5 @@
-//! The messages of a conversation: the list that scrolls, where it starts, and
-//! the lines that divide it.
+//! The messages of a conversation: the list that scrolls, the welcome at its
+//! start, and the date and "NEW" lines between messages.
 
 mod jump;
 
@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
 
-/// The kind of channel a conversation takes place in, which decides its mark.
+/// The kind of channel, which decides its icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Channel {
@@ -28,14 +28,14 @@ pub enum Channel {
     Private,
     /// Organized by topic.
     Forum,
-    /// Where news is told.
+    /// For announcements.
     Announcements,
-    /// Where the rules are written down.
+    /// For the rules of the organization.
     Rules,
 }
 
 impl Channel {
-    /// The mark of a channel of this kind.
+    /// The icon of this kind of channel.
     pub(super) fn glyph<'a>(self) -> super::Glyph<'a> {
         super::glyph::channel(self)
     }
@@ -47,7 +47,7 @@ pub struct Item<'a, Message> {
     content: Element<'a, Message>,
 }
 
-/// Give a row its key.
+/// Create a row with this key.
 pub fn item<'a, Message>(key: u64, content: impl Into<Element<'a, Message>>) -> Item<'a, Message> {
     Item {
         key,
@@ -55,26 +55,27 @@ pub fn item<'a, Message>(key: u64, content: impl Into<Element<'a, Message>>) -> 
     }
 }
 
-/// What a list does about its end.
+/// How a list behaves at its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct End {
-    /// Whether the end stays in view as messages arrive there.
+    /// Whether the list stays scrolled to the end when messages arrive.
     pub is_followed: bool,
-    /// Whether to say that the messages are older ones, with a way there.
+    /// Whether to show the "You're Viewing Older Messages" bar, with a button
+    /// that jumps to the end.
     pub has_button: bool,
 }
 
-/// Which part of a list is in view.
+/// Which part of a list is visible.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sight {
-    /// Whether its end is.
+    /// Whether the end of the list is visible.
     pub is_at_end: bool,
-    /// The keys of the rows that are, but for those at the very top, which are
-    /// easily missed.
+    /// The keys of the visible rows. Rows at the very top are left out, since
+    /// they are easily missed.
     pub rows: Vec<u64>,
 }
 
-/// Where a list opens.
+/// Where a list is scrolled to when it opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opening {
     /// At its last row.
@@ -83,11 +84,13 @@ pub enum Opening {
     Row(u64),
 }
 
-/// Scroll `items`, which are at the bottom if they are few. The list starts at
-/// the `opening`, and holds still when earlier ones are added above. `on_scroll`
-/// is published with what is in view when that changes, `on_far` with whether
-/// the end is more than what fits in view away, and `on_end` when the button
-/// that leads there is pressed.
+/// A list of `items` that scrolls. If they don't fill the list, they are at the
+/// bottom. It opens at `opening`, and keeps its position when earlier items are
+/// added above.
+///
+/// `on_scroll` is published with what is visible when that changes. `on_far` is
+/// published with whether the end is more than the height of the list away.
+/// `on_end` is published by the button that jumps to the end.
 pub fn list<'a, Message: Clone + 'static>(
     id: impl Into<Id>,
     items: impl IntoIterator<Item = Item<'a, Message>>,
@@ -104,7 +107,8 @@ pub fn list<'a, Message: Clone + 'static>(
     let items: Vec<_> = items.into_iter().collect();
     let keys: Vec<u64> = items.iter().map(|item| item.key).collect();
     let on_reader = move |reader: scroller::Reader| {
-        // What is at the top counts too where nothing is above it.
+        // At the start of the list the rows at the top count too, since they
+        // can't be scrolled any further into view.
         let rows = match (reader.can_scroll_up, reader.visible.last()) {
             (false, _) if !reader.can_scroll_down => keys.clone(),
             (false, Some(last)) => {
@@ -128,25 +132,26 @@ pub fn list<'a, Message: Clone + 'static>(
     .spacing(0.0)
     .padding(0.0)
     .default_scroll_position(position)
-    // Some of what is before a message is in view with it.
+    // Keep some of the earlier messages visible above the opening row.
     .scroll_margin(jump::MARGIN)
     .auto_scroll(end.is_followed)
     .preserve_scroll_on_prepend(true)
     .on_reader_change(on_reader)
     .end_control(end.has_button, older(on_end));
-    // A few rows are at the bottom, next to where one writes.
+    // Put a list with few rows at the bottom, next to the composer.
     layout::bottom(distance(list.into(), start, on_far).boxed())
         .width(Fill)
         .into()
 }
 
-/// Says that the messages in view are older ones, with a way to the latest.
+/// The bar that says that the visible messages are older ones, with a button
+/// that jumps to the latest.
 fn older<'a, Message: Clone + 'static>(on_latest: Message) -> View<'a, Message> {
     let present = button::small("Jump to Present").on_press(on_latest);
     pill("You're Viewing Older Messages".into(), present)
 }
 
-/// Words that float over the messages, with something to do about it.
+/// A floating bar over the messages, with text and a button.
 fn pill<'a, Message: Clone + 'static>(
     words: Cow<'a, str>,
     button: button::Button<'a, Message>,
@@ -167,7 +172,8 @@ fn pill<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// Put the composer below the messages, and between them who is `typing`.
+/// Put the composer below the messages, with the line that says who is `typing`
+/// between them.
 pub fn with_composer<'a, Message: Clone + 'static>(
     messages: Element<'a, Message>,
     typing: Option<Element<'a, Message>>,
@@ -184,7 +190,8 @@ pub fn with_composer<'a, Message: Clone + 'static>(
     .into()
 }
 
-/// Say below the messages why nothing can be written.
+/// Put a bar with the `reason` why the user can't write here in the place of
+/// the composer.
 pub fn read_only<'a, Message: Clone + 'static>(
     messages: Element<'a, Message>,
     reason: impl Into<Cow<'a, str>>,
@@ -212,9 +219,9 @@ pub fn scroll_to_end<Message: Send + 'static>(id: impl Into<Id>) -> Task<Message
     scroller::scroll_to(id, Target::End, Animation::Instant)
 }
 
-/// Move the list with this id to the row with this key, with some of what is
-/// before it, unless all of the row is in view. Some of the list is behind the
-/// bar of [`unseen`] if it `has_bar`.
+/// Scroll the list with this id to the row with this key, unless the row is
+/// fully visible. Some of the earlier messages stay visible above it. Set
+/// `has_bar` while the bar of [`unseen`] covers the top of the list.
 pub fn scroll_to_row<Message: Send + 'static>(
     id: impl Into<Id>,
     key: u64,
@@ -226,8 +233,8 @@ pub fn scroll_to_row<Message: Send + 'static>(
         .then(move |target| scroller::scroll_to(list.clone(), target, Animation::Instant))
 }
 
-/// Show something over `messages`, if there is anything to say. They stay where
-/// they are when that comes or goes.
+/// Show a bar over `messages`, if there is one. The messages don't move when it
+/// appears or disappears.
 pub fn under<'a, Message: 'a>(
     messages: Element<'a, Message>,
     said: Option<Element<'a, Message>>,
@@ -236,7 +243,8 @@ pub fn under<'a, Message: 'a>(
     layout::stack![messages, said].boxed()
 }
 
-/// Says over the messages that others could not be shown in their place.
+/// The bar that says that a message to jump to couldn't be loaded, over the
+/// messages that are shown instead. Its button retries.
 pub fn unreached<'a, Message: Clone + 'static>(
     words: impl Into<Cow<'a, str>>,
     on_retry: Message,
@@ -247,12 +255,12 @@ pub fn unreached<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// How high the bar of [`unseen`] is.
+/// The height of the bar of [`unseen`].
 const BAR: f32 = 32.0;
 
-/// Says over the messages that there are new ones out of view. The bar leads
-/// there with `on_jump`, but for the part that marks them as read with
-/// `on_read`.
+/// The bar over the messages that says that there are new ones out of view.
+/// Pressing it publishes `on_jump`, to go to them. Its button publishes
+/// `on_read`, to mark them as read.
 pub fn unseen<'a, Message: Clone + 'static>(
     words: impl Into<Cow<'a, str>>,
     on_jump: Message,
@@ -284,8 +292,8 @@ pub fn unseen<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// The line above the first new message. It stands for the line between two
-/// days where a new one starts there, with the `date`.
+/// The "NEW" line above the first new message. If a new day starts at that
+/// message too, pass the `date`: this line then replaces the one of [`day`].
 pub fn news<'a, Message: 'a>(date: Option<String>) -> Element<'a, Message> {
     let line = || container(divider::news()).width(Fill);
     let date = date.map(|date| {
@@ -308,7 +316,7 @@ pub fn news<'a, Message: 'a>(date: Option<String>) -> Element<'a, Message> {
         .into()
 }
 
-/// Say above the messages what went wrong with them, with a way to try again.
+/// An error above the messages, with a button to retry.
 pub fn problem<'a, Message: Clone + 'static>(
     words: impl Into<Cow<'a, str>>,
     on_retry: Message,
@@ -341,8 +349,9 @@ pub fn welcome<'a, Message: 'a>(
     .into()
 }
 
-/// The start of a thread or a post, above its first message, with who started
-/// it and the `tone` of their name, which publishes `on_press`.
+/// The start of a thread or a post, above its first message. It shows the title
+/// and who started it. Pressing the name, which is in this `tone`, publishes
+/// `on_press`.
 pub fn beginning<'a, Message: 'a>(
     title: impl Into<Cow<'a, str>>,
     author: Option<(Cow<'a, str>, Tone)>,
@@ -368,7 +377,7 @@ pub fn beginning<'a, Message: 'a>(
         .into()
 }
 
-/// A round mark at the start of a conversation.
+/// A round icon at the start of a conversation.
 pub(super) fn emblem<'a, Message: 'a>(mark: super::Glyph<'a>) -> View<'a, Message> {
     const SIZE: f32 = 68.0;
 
@@ -378,7 +387,7 @@ pub(super) fn emblem<'a, Message: 'a>(mark: super::Glyph<'a>) -> View<'a, Messag
         .into()
 }
 
-/// The line between two days.
+/// The line with the date between the messages of two days.
 pub fn day<'a, Message: 'a>(date: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     let date: Cow<'a, str> = date.into();
     container(divider::labeled(
@@ -390,9 +399,10 @@ pub fn day<'a, Message: 'a>(date: impl Into<Cow<'a, str>>) -> Element<'a, Messag
     .into()
 }
 
-/// The name of the topic that the messages below belong to, among those of
-/// others. Pressing it opens the thread with `on_open`, and `on_write`, where
-/// one can write, is for a button that shows under the pointer.
+/// The name of a topic above its messages, in a chat that mixes several topics.
+/// Pressing it publishes `on_open`, to open the thread. `on_write` is for the
+/// "Reply in Thread" button that shows on hover, and is `None` where the user
+/// can't write.
 pub fn topic<'a, Message: Clone + 'static>(
     name: impl Into<Cow<'a, str>>,
     on_open: Message,
@@ -425,11 +435,11 @@ pub fn topic<'a, Message: Clone + 'static>(
         }
         None => line.into(),
     };
-    // The gap is no part of it, so the button doesn't show there.
+    // The gap is outside the hover area, so the button doesn't show there.
     container(line).padding(padding::top(18)).width(Fill).into()
 }
 
-/// The outlines of messages that are still loading.
+/// Placeholders for messages that are still loading.
 pub fn loading<'a, Message: 'a>() -> Element<'a, Message> {
     const LINES: [&[f32]; 7] = [
         &[340.0, 220.0],
@@ -560,7 +570,7 @@ mod tests {
         assert!(show(60..160, Opening::End, "line 159").is_some());
         let place = show(20..90, Opening::Row(50), "line 50");
         assert_eq!(place, Some(jump::MARGIN));
-        // They stay where they are once nothing is missing after them.
+        // Nor do they move once all later messages are loaded.
         assert_eq!(show(20..160, Opening::End, "line 50"), place);
     }
 
@@ -621,7 +631,7 @@ mod tests {
 
     #[test]
     fn the_end_is_far_when_it_is_more_than_a_view_away() {
-        // The view is ten lines high, and the wheel turns by four.
+        // The view is ten lines high, and the wheel scrolls by four lines.
         for (scrolled, told) in [
             (0.0, vec![false]),
             (2.0, vec![false]),
@@ -656,7 +666,7 @@ mod tests {
         ui.click("Mark as Read").unwrap();
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["jump", "read"]);
 
-        // All of the bar leads there, also where it says nothing.
+        // The whole bar can be pressed, also where it has no text.
         let mut ui = crate::testing::view(bar(), (600.0, 300.0));
         crate::testing::click(&mut ui, 380.0, 3.0);
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["jump"]);
@@ -698,7 +708,7 @@ mod tests {
         };
         let long = sights(100);
         assert!(long.is_at_end && long.rows.contains(&99) && !long.rows.contains(&50));
-        // Where all fits, the first ones count too.
+        // If everything fits, the first rows count too.
         let rows = vec![0, 1, 2];
         let is_at_end = true;
         assert_eq!(sights(3), Sight { is_at_end, rows });
@@ -728,8 +738,8 @@ mod tests {
         assert!(first.visible_bounds().is_none());
     }
 
-    /// Where line 50 is after each change to the height of line 10, with the
-    /// list scrolled up by `lines` from its end.
+    /// The position of line 50 after each change to the height of line 10, with
+    /// the list scrolled up by `lines` from its end.
     fn places(lines: f32, heights: &[f32]) -> Vec<f32> {
         let mut frames = crate::testing::Frames::new((400.0, 300.0));
         let mut places = Vec::new();
@@ -749,7 +759,8 @@ mod tests {
     #[test]
     fn a_picture_that_gets_its_size_moves_nothing_that_is_being_read() {
         for lines in [0.0, 6.0] {
-            // The list is where it was scrolled to by the second frame.
+            // The list reaches the position it was scrolled to by the second
+            // frame.
             let places = places(lines, &[30.0, 30.0, 330.0, 60.0]);
             assert_eq!(places[1], lines * 30.0);
             assert_eq!(places[2], places[1], "{lines} lines from the end");

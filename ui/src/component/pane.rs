@@ -1,4 +1,4 @@
-//! The ground of a large part of the window.
+//! The background of a large part of the window.
 
 use iced::advanced::widget::{Meta, Tree};
 use iced::advanced::{Layout, Renderer as _, Widget, layout, renderer};
@@ -9,16 +9,16 @@ use crate::layout::stack;
 use crate::theme::backdrop;
 use crate::{Renderer, Theme, Widget as _};
 
-/// Which part of the window it is.
+/// Which part of the window the background is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
-    /// The channels.
+    /// The sidebar with the channels.
     Sidebar,
-    /// A conversation.
+    /// A conversation, or another page.
     Page,
 }
 
-/// Put `content` on the ground of a pane.
+/// Put `content` on the background of a pane.
 pub fn pane<'a, Message: 'a>(
     pane: Pane,
     content: impl Into<Element<'a, Message, Theme, Renderer>>,
@@ -26,7 +26,7 @@ pub fn pane<'a, Message: 'a>(
     cornered(pane, 0.0, content)
 }
 
-/// The same with a round corner at the top left.
+/// [`pane`] with a rounded corner at the top left.
 pub fn cornered<'a, Message: 'a>(
     pane: Pane,
     radius: f32,
@@ -38,7 +38,7 @@ pub fn cornered<'a, Message: 'a>(
         .boxed()
 }
 
-/// The ground alone, with a corner of this `radius` at the top left.
+/// Only the background, with a corner of this `radius` at the top left.
 pub fn ground<'a, Message: 'a>(pane: Pane, radius: f32) -> Element<'a, Message, Theme, Renderer> {
     Ground { pane, radius }.boxed()
 }
@@ -50,9 +50,9 @@ struct Ground {
 
 impl Meta for Ground {}
 
-/// A pane that let the gradient of the window through would show bands, since
-/// that rounds its colors twice. So it draws the gradient again, in its own
-/// colors and where the window has it.
+/// The panes don't let the gradient of the window show through. That would
+/// round its colors twice, which shows as bands. Instead each pane draws the
+/// gradient again in its own colors, at the same position as in the window.
 impl<Message> Widget<Message, Theme, Renderer> for Ground {
     fn size(&self) -> Size<Length> {
         Size::new(Fill, Fill)
@@ -90,8 +90,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Ground {
             renderer.fill_quad(quad, background);
             return;
         }
-        // No pane is in anything that scrolls or cuts it off, so what is in
-        // view is the whole window.
+        // A pane is never inside anything that scrolls or clips it, so the
+        // viewport is the whole window.
         let window = renderer::Quad {
             bounds: *viewport,
             ..renderer::Quad::default()
@@ -100,16 +100,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Ground {
             renderer.with_layer(visible, |renderer| renderer.fill_quad(window, background));
             return;
         }
-        // Only the corner is cut to its shape, since that takes a surface of
-        // its own.
+        // Only clip the corner to its rounded shape, since clipping needs a
+        // surface of its own.
         let corner = Rectangle::new(bounds.position(), Size::new(radius * 2.0, radius * 2.0));
         if let Some(corner) = corner.intersection(&visible) {
             renderer.start_content_clip(corner, bounds, [radius, 0.0, 0.0, 0.0]);
             renderer.fill_quad(window, background.clone());
             renderer.end_content_clip();
         }
-        // Cutting makes the straight sides soft too, so the rest covers all but
-        // the curve.
+        // Clipping also blurs straight edges. So draw everything except the
+        // curve again, without clipping.
         let right = Rectangle {
             x: bounds.x + radius,
             width: (bounds.width - radius).max(0.0),
@@ -160,7 +160,7 @@ mod tests {
                 let round = draw(cornered(Pane::Page, 12.0, empty().boxed()), scale as f32);
                 let at = |x: usize, y: usize| (y * WIDTH * scale + x) * 4;
                 let (left, top) = (64 * scale, 31 * scale);
-                // Cutting the corner can round a color to its neighbor.
+                // Clipping the corner can round a color to the next value.
                 let is_same = |drawn: &[u8], other: &[u8]| {
                     let mut channels = drawn.iter().zip(other);
                     channels.all(|(drawn, other)| drawn.abs_diff(*other) <= 1)
@@ -171,7 +171,8 @@ mod tests {
                     let is_bare = is_same(&round[pixel.clone()], &bare[pixel]);
                     assert!(is_bare, "{name} at {scale}x");
                 }
-                // Away from the curve it is as it was, without a seam.
+                // Away from the corner the picture is the same as without it,
+                // with no visible seam.
                 let radius = 12 * scale;
                 for y in 0..200 * scale {
                     for x in 0..WIDTH * scale {
@@ -193,7 +194,7 @@ mod tests {
         }
     }
 
-    /// A window with a pane in it, drawn by `ground`.
+    /// A window with a pane in it, whose background is drawn by `ground`.
     fn window(ground: Element<'static, (), Theme, Renderer>, size: (f32, f32)) -> Vec<u8> {
         let inset = padding::left(64).top(31);
         let window = container(container(ground).padding(inset).width(Fill).height(Fill))

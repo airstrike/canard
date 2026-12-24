@@ -22,34 +22,35 @@ use crate::{Element, Fill, Renderer, Shrink, Theme, Widget, font, padding, theme
 
 pub use markdown::Uri;
 
-/// A text that was read, ready to be drawn.
+/// Parsed Markdown, ready to be drawn.
 #[derive(Debug)]
 pub struct Content {
     parsed: markdown::Content,
     rust: rust::Blocks,
 }
 
-/// Parse Markdown in which every line ends where its author ended it. In
-/// standard Markdown the next one would continue it.
+/// Parse the Markdown of a message. Every line break of the author is kept,
+/// while standard Markdown would join the lines of a paragraph.
 pub fn parse(source: &str) -> Content {
     let parsed = markdown::Content::parse(&prepared(source));
     let rust = rust::Blocks::read(parsed.items());
     Content { parsed, rust }
 }
 
-/// Load what reading Rust takes, on a thread of its own. The first message with
-/// some would hold up the app for that long.
+/// Load the Rust highlighter on a background thread. Otherwise the first
+/// message with Rust code would block the app for that time.
 pub fn warm_up() {
     std::thread::spawn(rust::warm_up);
 }
 
-/// Mark the ends of lines within a paragraph as breaks. A parser finds them,
-/// as those of code, tables and the like have to stay as they are. Blocks of
-/// Rust get a name that iced doesn't know, or it would read them as well.
+/// Turn the line breaks within a paragraph into hard breaks. A parser finds
+/// them, since the line breaks in code, tables and the like must stay as they
+/// are. Blocks of Rust get a language name that iced doesn't know, or it would
+/// highlight them as well.
 fn prepared(source: &str) -> String {
     use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
 
-    // The same as iced reads.
+    // The same options as in iced.
     let options = Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
         | Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS
         | Options::ENABLE_TABLES
@@ -79,37 +80,37 @@ fn prepared(source: &str) -> String {
     written
 }
 
-/// Someone or something that a text names.
+/// A mention of a person, a group, a channel or a topic in a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mention {
-    /// It stands out from the text, and leads to its `link` if it has one. A
-    /// quiet one stays more in the background.
+    /// Highlighted, and opens `link` on press if there is one. If it
+    /// `is_quiet`, it stands out less.
     Known {
         words: String,
         link: Option<Uri>,
         is_quiet: bool,
     },
-    /// It is like the text around it.
+    /// Drawn like the text around it.
     Unknown(String),
 }
 
-/// How round the corners of a mention are.
+/// The corner radius of a mention's background.
 const ROUND: f32 = 4.0;
 
-/// What the address of a mention starts with in the Markdown.
+/// The prefix of a mention's link address in the Markdown.
 const MENTION: &str = "mention:";
 
-/// The Markdown for the mention at this position among those that [`view`]
-/// gets, which say what it reads.
+/// The Markdown for a mention. `position` is its index in the `mentions` that
+/// are passed to [`view`], which has its text and its link.
 pub fn mention(position: usize) -> String {
     format!("[@](<{MENTION}{position}>)")
 }
 
-/// Render parsed Markdown at the body size, with its `mentions`, publishing `on_link` for each
-/// link that is pressed. The colors of its text come from `theme`, which has
-/// to be the one the app is drawn with, and those of code from `inks`. Where it `is_dim`, what has a color of
-/// its own is dimmer, such as links and code. The rest has that of what is
-/// around it.
+/// Draw parsed Markdown at the body size, with its `mentions`. Pressing a link
+/// publishes `on_link`. The text colors come from `theme`, which must be the
+/// one that the app is drawn with, and those of code from `inks`. `is_dim` dims
+/// everything with a color of its own, such as links and code. The rest has the
+/// color of the text around it, which the caller dims.
 pub fn view<'a, Message: 'static>(
     content: &'a Content,
     theme: &Theme,
@@ -130,9 +131,9 @@ pub fn view<'a, Message: 'static>(
     items.map(on_link).boxed()
 }
 
-/// The parts of a short text with Markdown, to be shown on a line or in a
-/// paragraph of their own: headings, lists and the like become plain words.
-/// The colors come from `theme`, as in [`view`].
+/// The spans of a short text with Markdown, for a single line or a paragraph of
+/// its own. Headings, lists and the like become plain text. The colors come
+/// from `theme`, as in [`view`].
 pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
     const CODE: f32 = 12.0;
 
@@ -174,13 +175,14 @@ fn settings() -> markdown::Settings {
     }
 }
 
-/// Holds the theme as Markdown reads it.
+/// Draws the parts of a message.
 struct Viewer<'a> {
     theme: Theme,
-    /// Whether there are no words, so that emoji take their place.
+    /// Whether the message is only emoji, which are drawn large.
     is_large: bool,
     mentions: Vec<Mention>,
-    /// What blocks of code are drawn from, if there can be some.
+    /// The highlighted blocks of Rust and the colors of code. `None` where the
+    /// text can't have code blocks.
     code: Option<(&'a rust::Blocks, Inks)>,
     is_dim: bool,
 }
@@ -209,7 +211,7 @@ fn is_only_emoji(content: &markdown::Content) -> bool {
 }
 
 impl Viewer<'_> {
-    /// The span with less of its own colors, if the text is dim.
+    /// Dim the colors of a span if the message `is_dim`.
     fn shaded<'a>(&self, mut span: Span<'a, Uri>) -> Span<'a, Uri> {
         if self.is_dim {
             span.color = span.color.map(|color| color.scale_alpha(theme::DIM));
@@ -221,13 +223,13 @@ impl Viewer<'_> {
         span
     }
 
-    /// What a span stands for, if that is a mention.
+    /// The mention that a span stands for, if it is one.
     fn mention(&self, span: &Span<'static, Uri>) -> Option<&Mention> {
         let position = span.link.as_ref()?.strip_prefix(MENTION)?;
         self.mentions.get(position.parse::<usize>().ok()?)
     }
 
-    /// A text of this size whose links and names can be pressed.
+    /// A text of this size with links and mentions that can be pressed.
     fn text<'a>(
         &self,
         settings: markdown::Settings,
@@ -259,7 +261,7 @@ impl Viewer<'_> {
         named.boxed()
     }
 
-    /// The span as it is drawn, which is another one for a mention.
+    /// The span to draw: the text and the style of a mention, or `span` itself.
     fn named(&self, span: &Span<'static, Uri>) -> Span<'static, Uri> {
         match self.mention(span) {
             None => span.clone(),
@@ -279,7 +281,8 @@ impl Viewer<'_> {
                     text: words.clone().into(),
                     link: link.clone(),
                     color: ink.map(Into::into),
-                    // One that is quiet at rest weighs as much as the text.
+                    // A quiet mention has the same weight as the text around
+                    // it.
                     font: span.font.map(|font| match font.weight {
                         Weight::Normal | Weight::Medium if !is_quiet => {
                             font.weight(Weight::Semibold)
@@ -297,9 +300,10 @@ impl Viewer<'_> {
         }
     }
 
-    /// A text with its emoji in their own font, at a size of
-    /// their own. The line stays as high as it is. Neither they nor code are
-    /// as tight as the words. Returns which of these are mentions, too.
+    /// The spans of a text, with emoji in the emoji font and at their own size.
+    /// They don't change the line height. Emoji and code don't have the tighter
+    /// letter spacing of the text. Also returns the ranges of spans that are
+    /// mentions.
     fn spans(
         &self,
         settings: markdown::Settings,
@@ -444,7 +448,7 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
         self.text(bold, text, size.0, line)
     }
 
-    /// An outlined panel. Long lines wrap in it.
+    /// A code block in a panel with a border. Long lines wrap.
     fn code_block(
         &self,
         settings: markdown::Settings,
@@ -488,7 +492,7 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
         )
     }
 
-    /// The words of a picture, as a link that opens it.
+    /// The description of an image, as a link that opens it.
     fn image(
         &self,
         settings: markdown::Settings,
@@ -541,7 +545,7 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
     }
 }
 
-/// Set what comes next apart from what is there.
+/// Add a space between the text so far and the next part.
 fn space(parts: &mut Vec<Span<'static, Uri>>) {
     if parts.last().is_some_and(|part| !part.text.ends_with(' ')) {
         parts.push(Span::new(" "));
@@ -553,7 +557,7 @@ mod tests {
     use super::*;
     use crate::testing;
 
-    /// The words of a message as they are drawn.
+    /// The text of a message as it is drawn.
     fn words(source: &str) -> Vec<String> {
         let content = parse(source);
         let (theme, inks) = (testing::theme(), testing::inks());
@@ -570,7 +574,7 @@ mod tests {
             ("one\ntwo\nthree", "one\ntwo\nthree"),
             ("one\r\ntwo", "one\ntwo"),
             ("one \ntwo", "one\ntwo"),
-            // These are breaks already.
+            // These are hard breaks already.
             ("one  \ntwo", "one\ntwo"),
             ("one\\\ntwo", "one\ntwo"),
             ("one\\\\\ntwo", "one\\\ntwo"),
@@ -579,7 +583,7 @@ mod tests {
                 "<https://a.example>\n<https://b.example>",
                 "https://a.example\nhttps://b.example",
             ),
-            // Code within a line goes on over its end.
+            // Inline code continues on the next line.
             ("`one\ntwo`", "one two"),
         ] {
             let drawn = words(source).concat().replace(" \n", "\n");
@@ -604,7 +608,7 @@ mod tests {
         );
         let words = testing::words(&mut ui).concat();
         assert!(words.contains("see #boats") && words.contains("or #secret"));
-        // On the name in each of the two lines.
+        // On the mention in each of the two paragraphs.
         for y in [10.0, 45.0] {
             testing::click(&mut ui, 45.0, y);
         }
@@ -672,7 +676,7 @@ mod tests {
         }
     }
 
-    /// The words of the first block of a text with their colors.
+    /// The words of the first block of a text, with their colors.
     fn colored(source: &str, inks: &Inks) -> Vec<(String, Option<iced::Color>)> {
         let content = parse(source);
         let markdown::Item::CodeBlock {
@@ -700,7 +704,7 @@ mod tests {
             .collect()
     }
 
-    /// One word of every kind that Rust can have, and maybe more of some.
+    /// At least one word of every kind that Rust code can have.
     const EVERY_KIND: &str = "```rust\n// comment\n#![allow(dead)]\n#[derive(Debug)]\npub struct Duck<'pond, T> { field: &'pond str, list: Vec<T> }\nconst MAX: u8 = 0;\nuse inner::Bill;\nimpl Pond {\n    fn name(&mut self, argument: Self) -> bool {\n        let local = \"string\\n\";\n        if local > 12 || true { log!(Mood::Sad(3), Mood::Happy, self.access, None) }\n        self.map(|it| it)\n    }\n}\n```";
 
     #[test]
@@ -761,7 +765,7 @@ mod tests {
         ];
         for kind in theme::code::Kind::ALL {
             let is_there = words.iter().any(|it| it.1 == kind);
-            // Rust has none of these, or shows them as a word of another kind.
+            // Kinds that Rust code never has.
             let is_elsewhere = matches!(kind, Plain | This | Radix | Invalid);
             assert_ne!(is_there, is_elsewhere, "{kind:?}");
         }
@@ -789,13 +793,14 @@ mod tests {
         assert_eq!(count, 22 + 16);
     }
 
-    /// These themes are Canard's own, and nobody else says how code looks in
-    /// them. A `+` is for the gradient.
+    /// Published themes are checked against their source. The colors of
+    /// Canard's own themes are only listed here. A `+` after the id means with
+    /// a gradient.
     #[test]
     fn themes_without_makers_keep_the_colors_they_had() {
         type Row = (&'static [&'static str], [u32; 7], Option<u32>);
-        /// Keywords, functions, types, strings, values, comments and macros,
-        /// and `self`.
+        /// The ids of the themes, the colors of keywords, functions, types,
+        /// strings, values, comments and macros, and the color of `self`.
         const ROWS: &[Row] = &[
             (
                 &["canard"],
@@ -1088,7 +1093,7 @@ mod tests {
         ] {
             assert_eq!(prepared(source), source);
         }
-        // A quote and an item keep their lines as well.
+        // Quotes and list items also keep their line breaks.
         assert_eq!(prepared("> one\n> two"), "> one\\\n> two");
         assert_eq!(prepared("- one\n  two\n- three"), "- one\\\n  two\n- three");
     }

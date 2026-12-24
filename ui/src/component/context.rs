@@ -1,4 +1,4 @@
-//! The menu that a right press opens where the pointer is.
+//! Context menus, which open at the pointer on a right press.
 
 use iced::advanced::shell::Bus;
 use iced::advanced::widget::operation::{self, Outcome};
@@ -13,7 +13,7 @@ use crate::{Element, Renderer, Theme};
 
 type Refine<'a, Message> = Box<dyn Fn(Message) -> Option<Message> + 'a>;
 
-/// Content that has a menu.
+/// Content that has a context menu.
 pub struct Target<'a, Message> {
     content: Element<'a, Message>,
     on_open: Message,
@@ -21,8 +21,8 @@ pub struct Target<'a, Message> {
     selected: Option<Box<dyn Fn(String) -> Message + 'a>>,
 }
 
-/// Publish `on_open` for a right press on `content`, unless something in it
-/// has a menu of its own there.
+/// Publish `on_open` for a right press on `content`, unless something nested in
+/// it has a context menu of its own there.
 pub fn target<'a, Message>(
     content: impl Into<Element<'a, Message>>,
     on_open: Message,
@@ -36,14 +36,16 @@ pub fn target<'a, Message>(
 }
 
 impl<'a, Message> Target<'a, Message> {
-    /// Have another menu for links and buttons in the content. `refine` gets
-    /// what a press there would publish, and returns what to publish instead.
+    /// Use a different menu for links and buttons in the content. `refine` gets
+    /// the message that a left press there would publish, and returns the one
+    /// to publish instead of `on_open`.
     pub fn over(mut self, refine: impl Fn(Message) -> Option<Message> + 'a) -> Self {
         self.over = Some(Box::new(refine));
         self
     }
 
-    /// Have another menu while text in the content is selected.
+    /// Use a different menu while text in the content is selected. `on_open`
+    /// gets the selected text.
     pub fn selected(mut self, on_open: impl Fn(String) -> Message + 'a) -> Self {
         self.selected = Some(Box::new(on_open));
         self
@@ -71,8 +73,8 @@ impl<'a, Message> Target<'a, Message> {
         }
     }
 
-    /// What a left press and its release would publish here. Nothing else
-    /// hears of it.
+    /// The first message that a left press and its release would publish here.
+    /// The events are simulated, and their messages are not published.
     fn pressed(
         &mut self,
         tree: &mut Tree,
@@ -105,7 +107,7 @@ impl<Message> Meta for Target<'_, Message> {
     }
 }
 
-/// It takes the place of its content in the tree, with nothing of its own.
+/// Wraps its content without a node of its own in the widget tree.
 impl<Message: Clone> Widget<Message, Theme, Renderer> for Target<'_, Message> {
     fn size(&self) -> Size<Length> {
         self.content.size()
@@ -229,19 +231,19 @@ fn is_right_press(event: &Event) -> bool {
     )
 }
 
-/// The whole window, which knows where the pointer was at the last press and has
-/// something there.
+/// The content of the window, which remembers where the button was last pressed
+/// and shows an overlay there.
 pub(super) struct Area<'a, Message> {
-    /// The window, and what opens at the point.
+    /// The content of the window, and what opens at the pressed point.
     children: [Element<'a, Message>; 2],
     button: Button,
-    /// How far what was pressed there goes on.
+    /// The size of what was pressed, as distances from the pointer.
     reach: Reach,
 }
 
 impl<'a, Message> Area<'a, Message> {
-    /// Have what `opens` where this `button` was pressed last on `content`. It
-    /// lies over all that was pressed there, as far as that has its `reach`.
+    /// Show what `opens` where `button` was last pressed on `content`. The
+    /// `reach` moves it to the top left corner of what was pressed.
     pub(super) fn new(
         content: Element<'a, Message>,
         opens: Element<'a, Message>,
@@ -256,9 +258,9 @@ impl<'a, Message> Area<'a, Message> {
     }
 }
 
-/// Show a menu of these `groups`, if there are any, where the last right press
-/// on `content` was. `on_close` is published when it is dismissed, and also
-/// after a choice.
+/// Show a context menu with these `groups`, if there are any, where `content`
+/// was last right-pressed. `on_close` is published when the menu is dismissed,
+/// and also after an item is chosen.
 pub fn area<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
     groups: Option<Vec<Vec<Item<'a, Message>>>>,
@@ -271,7 +273,7 @@ pub fn area<'a, Message: Clone + 'static>(
     crate::Widget::boxed(Area::new(content, menu, Button::Right, Reach::default()))
 }
 
-/// Where the last press was.
+/// Where the button was last pressed.
 #[derive(Default)]
 struct State {
     point: Point,
@@ -353,7 +355,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Area<'_, Message> {
             tree.state.downcast_mut::<State>().point = at;
         }
         let places = layout.iter_mut(&mut tree.children);
-        // The menu is on top, so it hears of everything first.
+        // The menu is on top, so it gets events first.
         for (child, (layout, tree)) in self.children.iter_mut().zip(places).rev() {
             child.update(tree, event, layout, cursor, renderer, shell, viewport);
         }

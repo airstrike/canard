@@ -1,4 +1,5 @@
-//! Thin lines that join something to what it belongs to.
+//! Thin lines that connect an element to the one it belongs to, such as a topic
+//! to its channel in the sidebar.
 
 use iced::advanced::widget::{Meta, Tree};
 use iced::advanced::{Layout, Renderer as _, Widget, layout, renderer};
@@ -11,16 +12,17 @@ const RADIUS: f32 = 6.0;
 
 #[derive(Debug, Clone, Copy)]
 enum Shape {
-    /// Up from the bottom, then right.
+    /// From the bottom up, then right.
     Above,
-    /// Down from the top, then right.
+    /// From the top down, then right.
     Below {
-        /// Whether the line goes on to the bottom.
+        /// Whether the line also continues to the bottom.
         continues: bool,
     },
 }
 
-/// A line that starts `x` from the left edge and turns right in the middle.
+/// A line that starts `x` pixels from the left edge and turns right at half of
+/// its height.
 #[derive(Debug, Clone, Copy)]
 pub struct Connector {
     shape: Shape,
@@ -28,7 +30,7 @@ pub struct Connector {
     size: Size,
 }
 
-/// Join a line of text to something below its left end.
+/// Connect a line of text to an element below its left end.
 pub fn above(x: f32, size: impl Into<Size>) -> Connector {
     Connector {
         shape: Shape::Above,
@@ -37,8 +39,8 @@ pub fn above(x: f32, size: impl Into<Size>) -> Connector {
     }
 }
 
-/// Join a row to something above it. The line `continues` to the bottom when
-/// another row follows.
+/// Connect a row to an element above it. Set `continues` when another row
+/// follows, so that the line runs down to it.
 pub fn below(x: f32, size: impl Into<Size>, continues: bool) -> Connector {
     Connector {
         shape: Shape::Below { continues },
@@ -85,7 +87,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Connector {
             });
         };
         let x = bounds.x + self.x;
-        // The color is translucent, so no line may lie on another.
+        // The color is translucent, so lines must not overlap.
         if let Shape::Below { continues: true } = self.shape {
             let trunk = Rectangle {
                 x,
@@ -102,7 +104,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Connector {
             line(branch, Border::default(), color);
             return;
         }
-        // The corner of a larger box, cut off at the bounds, bends the line.
+        // The rounded corner is that of a larger box, clipped to the bounds.
         let hidden = 2.0 * RADIUS;
         let corner = Rectangle {
             x,

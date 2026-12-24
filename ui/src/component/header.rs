@@ -1,4 +1,4 @@
-//! The bar at the top of a pane.
+//! The header bar at the top of a pane.
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -21,7 +21,7 @@ use super::{
 use crate::content::markdown::{self, Uri};
 use crate::{Center, Element, Fill, Shrink, Theme, Widget, icon, layout, padding, theme};
 
-/// The space between two buttons.
+/// The space between two buttons of the bar.
 const SPACING: f32 = 4.0;
 
 /// The bar above a conversation.
@@ -35,32 +35,33 @@ pub struct Header<'a, Message> {
     search: Option<Element<'a, Message>>,
 }
 
-/// The part of a channel that a conversation is narrowed to.
+/// The topic or thread that is open in the place of the whole channel.
 struct Topic<'a, Message> {
     title: Cow<'a, str>,
     on_back: Message,
     is_thread: bool,
 }
 
-/// What is before the name.
+/// What shows before the name.
 enum Mark<'a> {
     Channel(Channel),
     Portrait(Avatar<'a>),
     Beside { is_thread: bool },
 }
 
-/// What a channel is about.
+/// The description of a channel, and what a press on a link in it publishes.
 struct Description<'a, Message> {
     parts: Vec<Span<'static, Uri>>,
     on_link: Rc<dyn Fn(Uri) -> Message + 'a>,
 }
 
-/// Head a conversation with the name of its channel.
+/// The header of a channel, with its icon and name.
 pub fn header<'a, Message>(channel: Channel, name: impl Into<Cow<'a, str>>) -> Header<'a, Message> {
     Header::new(Mark::Channel(channel), name.into())
 }
 
-/// Head a direct conversation with whom it is with.
+/// The header of a direct conversation, with the avatar and the name of the
+/// other person or the group.
 pub fn direct<'a, Message>(
     portrait: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
@@ -68,30 +69,32 @@ pub fn direct<'a, Message>(
     Header::new(Mark::Portrait(portrait), name.into())
 }
 
-/// Head what is open beside a channel: a thread, or else a post.
+/// The header of a pane that is open beside a channel: a thread, or else a
+/// post.
 pub fn beside<'a, Message>(title: impl Into<Cow<'a, str>>, is_thread: bool) -> Header<'a, Message> {
     Header::new(Mark::Beside { is_thread }, title.into())
 }
 
-/// What else can be done, behind three dots.
+/// The button with three dots that opens a menu of further actions.
 fn more<'a, Message: Clone + 'static>(
     groups: Vec<Vec<menu::Item<'a, Message>>>,
 ) -> Element<'a, Message> {
     menu::menu(|is_open| square(icon::ellipsis(), is_open), groups)
 }
 
-/// A button of the bar. It stands out while what it shows is there.
+/// An icon button of the bar. It is highlighted while `active`, when the thing
+/// it opens is visible.
 fn square<'a, Message: 'a>(icon: Text<'a, Theme>, active: bool) -> Button<'a, Message> {
     let tone = if active { Tone::Title } else { Tone::Muted };
     button::square(glyph(icon).size(16.0).tone(tone), toolbar::ACTION)
 }
 
-/// The bar above a pane that has nothing to name.
+/// An empty bar, for a pane that has no title.
 pub fn blank<'a, Message: 'a>() -> Element<'a, Message> {
     page(layout::space())
 }
 
-/// `content` in the bar above a page.
+/// The bar above a page, with this `content`.
 pub(super) fn page<'a, Message: 'a>(content: impl Into<View<'a, Message>>) -> Element<'a, Message> {
     container(bar(content, divider::page()))
         .width(Fill)
@@ -99,7 +102,7 @@ pub(super) fn page<'a, Message: 'a>(content: impl Into<View<'a, Message>>) -> El
         .into()
 }
 
-/// `content` at the height every header has, above a `line`.
+/// Put `content` above a `line`, at the height that all headers have.
 pub(super) fn bar<'a, Message: 'a>(
     content: impl Into<View<'a, Message>>,
     line: Element<'a, Message>,
@@ -124,15 +127,15 @@ impl<'a, Message> Header<'a, Message> {
         }
     }
 
-    /// Say in a second line what sets a direct conversation apart from others
-    /// with the same name.
+    /// Set a second line below the name of a direct conversation, for telling
+    /// it apart from others with the same name.
     pub fn detail(mut self, detail: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.detail = detail.map(Into::into);
         self
     }
 
-    /// Say what the channel is about, in Markdown with the colors of `theme`.
-    /// Publish `on_link` for a link that is pressed.
+    /// Show the description of the channel, as Markdown in the colors of
+    /// `theme`. `on_link` is published when a link in it is pressed.
     pub fn description(
         mut self,
         description: &str,
@@ -147,7 +150,7 @@ impl<'a, Message> Header<'a, Message> {
         self
     }
 
-    /// Show the topic the conversation is narrowed to. `on_back` returns to
+    /// Show the name of the open topic after the channel. `on_back` returns to
     /// the whole channel.
     pub fn topic(mut self, topic: impl Into<Cow<'a, str>>, on_back: Message) -> Self {
         self.topic = Some(Topic {
@@ -158,8 +161,8 @@ impl<'a, Message> Header<'a, Message> {
         self
     }
 
-    /// Show the thread that is open in place of the channel's chat, which
-    /// `on_back` returns to.
+    /// Show the name of the thread that is open in the place of the channel's
+    /// chat. `on_back` returns to the chat.
     pub fn thread(mut self, title: impl Into<Cow<'a, str>>, on_back: Message) -> Self {
         self.topic = Some(Topic {
             title: title.into(),
@@ -171,8 +174,8 @@ impl<'a, Message> Header<'a, Message> {
 }
 
 impl<'a, Message: Clone + 'static> Header<'a, Message> {
-    /// Add a button that publishes `message`. `name` says what it does. It
-    /// stands out while what it shows is there.
+    /// Add an icon button that publishes `message`, with `name` as its tooltip.
+    /// It is highlighted while `active`, when the thing it opens is visible.
     pub fn action(
         mut self,
         icon: Text<'a, Theme>,
@@ -185,7 +188,7 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
         self
     }
 
-    /// Add a button that opens a menu. `name` says what is chosen there.
+    /// Add an icon button that opens a menu, with `name` as its tooltip.
     pub fn choices(
         mut self,
         icon: fn() -> Text<'a, Theme>,
@@ -197,14 +200,14 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
         self
     }
 
-    /// End the bar with a field to search in, above the members.
+    /// Put a search field at the end of the bar, above the member list.
     pub fn search(mut self, field: impl Into<Element<'a, Message>>) -> Self {
         self.search = Some(field.into());
         self
     }
 
-    /// Add the button that opens the list of threads, which hangs from it while
-    /// it `is_open`. `list` builds that.
+    /// Add the button that opens the list of threads in a popover, which shows
+    /// while `is_open`. `list` builds the content.
     pub fn threads(
         mut self,
         is_open: bool,
@@ -228,8 +231,9 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
             .align_offset(-theme::MARGIN)
             .side_offset(theme::MARGIN + 1.0)
             .width(thread::list::WIDTH);
-        // The hint of the button is within what opens the list, and does not
-        // cover the window as the list does.
+        // Only use `above` while the list is open. It also applies to the
+        // tooltip of the button, which must not hide other overlays as the list
+        // does.
         self.actions.push(if is_open {
             above(list).boxed()
         } else {
@@ -238,14 +242,15 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
         self
     }
 
-    /// End the bar with a cross that closes what is below it.
+    /// Put an x button at the end of the bar, which closes the pane. `name` is
+    /// its tooltip.
     pub fn on_close(mut self, name: &'a str, on_close: Message) -> Self {
         let close = square(icon::x(), false).on_press(on_close);
         self.actions.push(tooltip(close, Side::Bottom, name));
         self
     }
 
-    /// Offer more in a menu after the buttons.
+    /// Add a button with three dots after the others, which opens this menu.
     pub fn menu(mut self, groups: Vec<Vec<menu::Item<'a, Message>>>) -> Self {
         self.actions.push(more(groups));
         self
@@ -254,7 +259,8 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
     fn element(self) -> Element<'a, Message> {
         const PORTRAIT: f32 = 24.0;
 
-        // A person's name can need more fonts than one, and has the whole bar.
+        // The name of a person can need several fonts, so it uses `mixed`. It
+        // also gets the whole width of the bar.
         let (mark, name, width): (View<'a, Message>, View<'a, Message>, _) = match self.mark {
             Mark::Channel(channel) => {
                 let tone = match self.topic {
@@ -348,7 +354,7 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
         let actions = row(self.actions.into_iter().map(View::from))
             .spacing(SPACING)
             .align_y(Center);
-        // The field has the same margins as the column below it.
+        // The search field has the same margins as the column below it.
         let margin = match self.search {
             Some(_) => 0.0,
             None => theme::MARGIN,
@@ -367,7 +373,8 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
 }
 
 impl<'a, Message: 'static> Description<'a, Message> {
-    /// One line of it. Pressing it where it is cut shows the rest.
+    /// The description on one line. If it is cut off, pressing it shows the
+    /// full text in a popover.
     fn view(self) -> View<'a, Message> {
         const WIDTH: f32 = 380.0;
 

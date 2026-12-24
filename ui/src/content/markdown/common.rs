@@ -1,5 +1,6 @@
-//! Code in any language but Rust, read by the highlighter of iced. That knows
-//! fewer kinds of words, and some more can be told by the words themselves.
+//! Highlights code in all languages except Rust with the highlighter of iced.
+//! It has fewer kinds of words than icedcn's, so some kinds are derived from
+//! the words themselves.
 
 use iced::advanced::text::Span;
 use iced::widget::markdown::Uri;
@@ -25,8 +26,9 @@ const CODES: [Code; 12] = [
     Code::Other,
 ];
 
-/// Mark a word with what it is. All that iced tells about a word is the color
-/// it gets, so that is a number here, and [`spans`] reads it.
+/// Store the class of a word in its color. iced passes on nothing but the color
+/// of a word, so the red channel holds the index of the class in `CODES`, and
+/// [`spans`] reads it back.
 pub(super) fn mark(code: Code, _theme: &Theme) -> highlighter::Style {
     let place = CODES.iter().position(|it| *it == code);
     let number = place.and_then(|it| u8::try_from(it).ok());
@@ -42,7 +44,8 @@ fn marked(span: &Span<'static, Uri>) -> Code {
     code.copied().unwrap_or(Code::Other)
 }
 
-/// A line whose words were [marked](mark), in the colors of a theme.
+/// The spans of a line whose words were [marked](mark), in the colors of a
+/// theme.
 pub(super) fn spans(
     line: &[Span<'static, Uri>],
     inks: &Inks,
@@ -60,7 +63,7 @@ pub(super) fn spans(
     drawn
 }
 
-/// What a word is by the class that iced has for it, and by the one after it.
+/// The kind of a word, by the class that iced gives it and by the next word.
 fn kind(code: Code, text: &str, next: Option<(Code, &str)>) -> Kind {
     let word = text.trim();
     match code {
@@ -69,7 +72,7 @@ fn kind(code: Code, text: &str, next: Option<(Code, &str)>) -> Kind {
         Code::Keyword => keyword(word),
         Code::Constant => constant(word),
         Code::Function => Kind::Function,
-        // What comes with a language: macros, types and functions.
+        // Macros, types and functions that are built into a language.
         Code::Support if word.ends_with('!') => Kind::Macro,
         Code::Support if is_primitive(word) || word.starts_with(char::is_uppercase) => {
             Kind::Library
@@ -125,7 +128,7 @@ fn constant(word: &str) -> Kind {
     }
 }
 
-/// Whether a type is a word of its language.
+/// Whether this is the name of a primitive type.
 fn is_primitive(word: &str) -> bool {
     matches!(
         word,
@@ -152,7 +155,7 @@ mod tests {
     use super::*;
     use iced::widget::markdown::{Content, Item};
 
-    /// The words of some code with their kinds.
+    /// The words of some code, with their kinds.
     fn kinds(language: &str, code: &str) -> Vec<(String, Kind)> {
         let content = Content::parse(&format!("```{language}\n{code}\n```"));
         let Item::CodeBlock { lines, .. } = &content.items()[0] else {

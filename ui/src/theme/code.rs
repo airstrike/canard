@@ -1,4 +1,5 @@
-//! The colors of code, which can come from another theme than the rest.
+//! The colors of code, which can come from another theme than the rest of the
+//! app.
 
 mod kind;
 mod published;
@@ -15,7 +16,7 @@ pub(crate) use kind::Kind;
 pub(crate) use published::known;
 pub use published::{PUBLISHED, Published, find};
 
-/// What code is made of, as far as it has colors of its own.
+/// A part of code whose color the user can change in the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Keywords,
@@ -38,7 +39,7 @@ impl Part {
         Self::Background,
     ];
 
-    /// What it is called.
+    /// The name of this part in the settings.
     pub fn name(self) -> &'static str {
         match self {
             Self::Keywords => "Keywords",
@@ -51,7 +52,7 @@ impl Part {
         }
     }
 
-    /// The kind that has its color.
+    /// The kind of word that has this part's color. `None` for the background.
     fn kind(self) -> Option<Kind> {
         Some(match self {
             Self::Keywords => Kind::Keyword,
@@ -64,42 +65,44 @@ impl Part {
         })
     }
 
-    /// The part whose [`kind`](Self::kind) this is.
+    /// The part whose [`kind`](Self::kind) is `kind`.
     fn of(kind: Kind) -> Option<Self> {
         Self::ALL.into_iter().find(|part| part.kind() == Some(kind))
     }
 }
 
-/// Colors of one's own for code. What is not chosen goes with the theme of the
-/// app.
+/// The user's own colors for code. Parts without a color use the one that goes
+/// with the theme of the app.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Custom {
-    /// The theme they are a copy of, whose finer kinds stay for as long as the
-    /// part they belong to does.
+    /// The published theme that these colors were copied from. The kinds that
+    /// it colors apart from the seven parts keep its colors, for as long as
+    /// their part does.
     base: Option<&'static Published>,
-    /// In the order of [`Part`].
+    /// One color per part, in the order of [`Part`].
     parts: [Option<Tint>; 7],
 }
 
 impl Custom {
-    /// The color that was chosen for a part.
+    /// The color that the user set for a part.
     pub fn get(&self, part: Part) -> Option<Tint> {
         self.parts[part as usize]
     }
 
-    /// Choose the color of a part, or have it go with the theme again.
+    /// Set the color of a part. `None` goes back to the color of the theme.
     pub fn set(&mut self, part: Part, tint: Option<Tint>) {
         self.parts[part as usize] = tint;
         *self = self.copied_from(self.base);
     }
 
-    /// The published theme these colors were copied from, if some still are.
+    /// The published theme these colors were copied from, if any part still has
+    /// its color.
     pub fn base(&self) -> Option<&'static Published> {
         self.base
     }
 
-    /// The same colors as a copy of `base`, or of nothing if none of them is
-    /// from there.
+    /// Set `base` as the theme that these colors were copied from, or `None` if
+    /// none of them match it.
     #[must_use]
     pub fn copied_from(mut self, base: Option<&'static Published>) -> Self {
         self.base = base;
@@ -109,7 +112,7 @@ impl Custom {
         self
     }
 
-    /// Whether a part is as in the theme that was copied.
+    /// Whether a part still has the color of the theme it was copied from.
     fn is_copied(&self, part: Part) -> bool {
         self.base
             .is_some_and(|base| self.get(part) == Some(base.tint(part)))
@@ -125,7 +128,7 @@ impl Custom {
 }
 
 impl From<&'static Published> for Custom {
-    /// Go on from the colors of a published theme.
+    /// Start from the colors of a published theme.
     fn from(theme: &'static Published) -> Self {
         Self {
             base: Some(theme),
@@ -144,21 +147,21 @@ impl Published {
 /// The colors of code that go with a theme of the app.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Swatches {
-    /// One for each part.
+    /// One color for each part.
     Plain {
         /// In the order of [`Part`].
         parts: [Color; 6],
-        /// Macros, which otherwise have the color of functions.
+        /// The color of macros. `None` uses the color of functions.
         macros: Option<Color>,
-        /// `self`, which otherwise has the color of text.
+        /// The color of `self`. `None` uses the color of text.
         receiver: Option<Color>,
     },
-    /// Those of the makers of the theme.
+    /// The colors that the authors of the theme published.
     Published(&'static Published),
 }
 
 impl Swatches {
-    /// The color of a kind, or `None` for that of the text around it.
+    /// The color of a kind, or `None` for the color of the text around it.
     fn ink(&self, kind: Kind) -> Option<Color> {
         match self {
             Self::Published(theme) => theme.ink(kind).map(rgb),
@@ -171,7 +174,8 @@ impl Swatches {
                 Kind::This | Kind::Radix => None,
                 Kind::Receiver => *receiver,
                 Kind::Macro | Kind::Attribute => Some(macros.unwrap_or(*functions)),
-                // Types that come with the language are not like one's own.
+                // Types of the standard library look different from those of
+                // the project.
                 Kind::Library => Some(*functions),
                 Kind::Primitive | Kind::SelfType => Some(*keywords),
                 _ => match kind.broadest() {
@@ -187,8 +191,9 @@ impl Swatches {
         }
     }
 
-    /// The part that a kind changes with: the one whose color it has here, or
-    /// else the one it is a finer kind of. What looks like text has none.
+    /// The part that this kind changes color with: the one whose color it has
+    /// here, or else the one that its [broader](Kind::broader) kind belongs to.
+    /// `None` for kinds in the text color.
     fn part(&self, kind: Kind) -> Option<Part> {
         let own = Part::of(kind.broadest())?;
         if Part::of(kind).is_some() {
@@ -207,15 +212,15 @@ impl Swatches {
     }
 }
 
-/// The color that each kind of word has. Those of the makers of a theme are as
-/// they wrote them, and all others are made to be read on what is behind code.
-/// A block of code is drawn with these and a [`Theme`],
-/// which has no room for them. Clones share them.
+/// The color of each kind of word in code. The colors of a published theme stay
+/// exactly as published. All others are adjusted to be readable on the
+/// background of code. A code block is drawn with these and a [`Theme`], which
+/// can't hold so many colors. Clones share the same data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Inks(Arc<[Option<Color>; Kind::COUNT]>);
 
 impl Inks {
-    /// The color of a kind, or `None` for that of the text around it.
+    /// The color of a kind, or `None` for the color of the text around it.
     pub(crate) fn get(&self, kind: Kind) -> Option<Color> {
         self.0[kind as usize]
     }
@@ -226,12 +231,12 @@ impl Inks {
 enum Source {
     /// The theme of the app.
     Theme,
-    /// The published theme.
+    /// The published theme that the colors were copied from.
     Base,
     Own(Color),
 }
 
-/// The colors that code has apart from the theme around it.
+/// The colors of code that differ from the theme of the app.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
     base: Option<&'static Published>,
@@ -241,7 +246,7 @@ pub struct Colors {
 }
 
 impl Colors {
-    /// None of its own.
+    /// No colors of its own: code goes with the theme of the app.
     pub const NONE: Self = Self {
         base: None,
         parts: [Source::Theme; 6],
@@ -256,8 +261,9 @@ impl Colors {
         }
     }
 
-    /// Put its background into a design that is ready but for that, with a
-    /// color for text on it. `usual` are the colors that go with the theme.
+    /// Set the background of code in a `design` that is otherwise complete,
+    /// with a text color that is readable on it. `usual` are the code colors
+    /// that go with the theme.
     pub(super) fn dress(&self, design: &mut Design, usual: &Swatches) {
         let Some(background) = self.background() else {
             if let Swatches::Published(theme) = usual {
@@ -269,19 +275,20 @@ impl Colors {
             .base
             .map_or(design.code.foreground, |base| rgb(base.text));
         let read = |grounds: &[Color]| match self.background {
-            // As its makers have it.
+            // Exactly as its authors published it.
             Source::Base => text,
             _ => contrast::readable(text, grounds, mode_of(background), contrast::TEXT),
         };
-        // Code within a line lies on the color of the edge.
+        // iced draws the background of inline code in the border color.
         let edge = read(&[background]).alpha(0.1).over(background);
         design.code.base = background;
         design.code.foreground = read(&[background, edge]);
         design.code.border = edge;
     }
 
-    /// The inks for a design that is [dressed](Self::dress). `usual` are those
-    /// that go with the theme, and `page` is what code lies on.
+    /// The word colors for a design after [`dress`](Self::dress). `usual` are
+    /// the code colors that go with the theme, and `page` is the background
+    /// below a code block.
     pub(super) fn inks(
         &self,
         design: &Design,
@@ -311,8 +318,9 @@ impl Colors {
                 Source::Theme => usual,
                 Source::Own(color) => return Some(read(color)),
             };
-            // How faint a color is on the background it was made for is a
-            // choice of the makers. Elsewhere it may not be seen at all.
+            // On the background of their own theme, colors keep the contrast
+            // that the authors chose, even if it is low. On any other
+            // background they could be invisible.
             let is_at_home = match self.background {
                 Source::Theme => swatches == usual,
                 Source::Base => swatches == start,
@@ -328,7 +336,7 @@ impl Colors {
     }
 }
 
-/// Whether text on this background is that of a light or of a dark theme.
+/// Whether this background needs the text color of a light or of a dark theme.
 fn mode_of(background: Color) -> Mode {
     let [white, black] = [Color::WHITE, Color::BLACK].map(|ink| contrast::ratio(ink, background));
     if white >= black {
@@ -339,7 +347,7 @@ fn mode_of(background: Color) -> Mode {
 }
 
 impl From<&'static Published> for Colors {
-    /// They stay as they are.
+    /// All colors stay as published.
     fn from(theme: &'static Published) -> Self {
         Self {
             base: Some(theme),
@@ -360,7 +368,7 @@ impl From<Custom> for Colors {
     }
 }
 
-/// The color that a part has now.
+/// The current color of a part, to start from in the color picker.
 pub fn tint(theme: &Theme, inks: &Inks, part: Part) -> Tint {
     Tint::of(match part.kind() {
         Some(kind) => inks.get(kind).unwrap_or(theme.code.foreground),
@@ -368,7 +376,7 @@ pub fn tint(theme: &Theme, inks: &Inks, part: Part) -> Tint {
     })
 }
 
-/// A color as it is written in the files of a theme: `0xRRGGBB`.
+/// Parse a color as theme files write it: `0xRRGGBB`.
 fn rgb(number: u32) -> Color {
     Color::from_srgb(iced::Color::from_packed_rgb8(number))
 }
@@ -388,8 +396,8 @@ mod tests {
         schemes.flat_map(|it| [false, true].map(|is_on| it.clone().with_gradient(is_on)))
     }
 
-    /// Every ink with what is behind it. Those of `makers` only have to be
-    /// what they wrote.
+    /// Check the contrast of every ink with its background. Inks that are the
+    /// same as in `makers`, the published theme, may have less.
     fn check((theme, inks): &(Theme, Inks), page: &[Color], makers: Option<&Published>) {
         let code = &theme.code;
         let on = |fill: Color| -> Vec<Color> { page.iter().map(|page| fill.over(*page)).collect() };
@@ -432,7 +440,7 @@ mod tests {
                 if makers == Some(published) {
                     continue;
                 }
-                // Colors away from the background they were made for.
+                // The published colors on another background than their own.
                 let mut custom = Custom::from(published);
                 custom.set(Part::Background, None);
                 check(&dressed(&scheme, custom), &page, makers);

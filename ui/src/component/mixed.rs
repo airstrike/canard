@@ -1,4 +1,4 @@
-//! One line of words, emoji and Markdown.
+//! A single line of text that can contain emoji and Markdown.
 
 use std::borrow::Cow;
 
@@ -19,18 +19,18 @@ use crate::{Renderer, Theme, font, theme};
 
 const ELLIPSIS: &str = "\u{2026}";
 
-/// Text by a person, which may have emoji among its words, or Markdown. It
-/// stays on one line, as high as a line of plain words and with its words at
-/// the same place, and ends in an ellipsis where it does not fit.
+/// A single line of text that a user wrote, which can contain emoji or
+/// Markdown. It has the height and the baseline of plain text, whatever it
+/// contains, and ends in an ellipsis if it doesn't fit.
 ///
-/// Rich text in iced drops its ellipsis and moves its baseline with the
-/// tallest font of a line, so this lays the line out itself.
+/// Rich text in iced drops the ellipsis and moves its baseline with the tallest
+/// font of a line, so this widget does its own layout.
 pub(super) struct Mixed<'a, Message> {
     parts: Vec<Span<'static, Uri>>,
     size: f32,
     font: Font,
     tone: Tone,
-    /// Whether it takes no more room than it needs.
+    /// Whether it is only as wide as its text.
     is_snug: bool,
     on_link: Option<Box<dyn Fn(Uri) -> Message + 'a>>,
 }
@@ -45,7 +45,7 @@ pub(super) fn mixed<'a, Message: 'a>(
     words(&content, size, weight, tone).into()
 }
 
-/// The same, no wider than its words are.
+/// [`mixed`], but only as wide as its text.
 pub(super) fn phrase<'a, Message: 'a>(
     content: Cow<'a, str>,
     size: f32,
@@ -61,7 +61,7 @@ fn words<'a, Message>(content: &str, size: f32, weight: Weight, tone: Tone) -> M
     Mixed::new(spans(content, size), size, weight, tone)
 }
 
-/// The parts of a text of this size, with its emoji in their own font.
+/// The spans of a text at this size, with the emoji in their own font.
 pub(super) fn spans(content: &str, size: f32) -> Vec<Span<'static, Uri>> {
     let line = LineHeight::Absolute(Pixels(size * theme::LEADING));
     emoji::runs(content)
@@ -85,7 +85,7 @@ impl<'a, Message> Mixed<'a, Message> {
         tone: Tone,
     ) -> Self {
         for part in &mut parts {
-            // A line break would start a second line.
+            // Replace line breaks, since each would start a new line.
             if part.text.contains(['\n', '\r']) {
                 part.text = part.text.replace(['\n', '\r'], " ").into();
             }
@@ -103,23 +103,24 @@ impl<'a, Message> Mixed<'a, Message> {
         }
     }
 
-    /// Publish this for a link that is pressed. A press where the line was cut
-    /// is taken as well, for what is around it to show the rest.
+    /// Publish the message of `on_link` when a link is pressed. A press on a
+    /// line that is cut off is captured as well, so that the widget around it
+    /// can show the full text.
     pub(super) fn on_link(mut self, on_link: impl Fn(Uri) -> Message + 'a) -> Self {
         self.on_link = Some(Box::new(on_link));
         self
     }
 }
 
-/// A line that was laid out, and for what.
+/// A finished layout of the line, and the input it was made from.
 struct Line {
     parts: Vec<Span<'static, Uri>>,
     width: f32,
-    /// The parts that are there, after the line was cut.
+    /// The spans that are visible after the line was cut.
     shown: Vec<Span<'static, Uri>>,
     is_cut: bool,
     paragraph: Paragraph,
-    /// How far down the line goes for its words to be where they are in a
+    /// How far to move the text down, so that its baseline is the same as in a
     /// line without emoji.
     drop: f32,
 }
@@ -137,7 +138,7 @@ impl Line {
 #[derive(Default)]
 struct State {
     line: Option<Line>,
-    /// The link that the button went down on.
+    /// The link that the mouse button was pressed on.
     pressed: Option<Uri>,
 }
 
@@ -170,7 +171,7 @@ impl<Message> Mixed<'_, Message> {
         Paragraph::with_spans(self.format(parts, hint_factor))
     }
 
-    /// Lay the line out, and cut it to fit `width`.
+    /// Lay the line out, and cut it if it is wider than `width`.
     fn line(&self, width: f32, hint_factor: Option<f32>) -> Line {
         let whole = self.shape(&self.parts, hint_factor);
         let is_cut = whole.min_bounds().width > width;
@@ -195,14 +196,14 @@ impl<Message> Mixed<'_, Message> {
     }
 }
 
-/// The parts of a `line` that are no wider than `room`, and an ellipsis. Code
-/// is there as a whole or not at all, unless the line has nothing before it.
+/// The spans of a `line` that fit into `room`, and an ellipsis. Inline code is
+/// either shown completely or left out. It is only cut if nothing is before it.
 fn cut(parts: &[Span<'static, Uri>], line: &Paragraph, room: f32) -> Vec<Span<'static, Uri>> {
     let mut left = end_within(line, room);
     let mut shown: Vec<Span<'static, Uri>> = Vec::new();
     for (index, part) in parts.iter().enumerate() {
         let is_code = part.highlight.is_some();
-        // The fill of code ends after its last letter.
+        // The background of code extends past its last letter.
         let end = line
             .span_bounds(index)
             .last()
@@ -230,7 +231,7 @@ fn cut(parts: &[Span<'static, Uri>], line: &Paragraph, room: f32) -> Vec<Span<'s
         }
         break;
     }
-    // No space before the ellipsis.
+    // Remove spaces before the ellipsis.
     while let Some(last) = shown.last_mut() {
         if last.text.trim().is_empty() {
             shown.pop();
@@ -245,7 +246,7 @@ fn cut(parts: &[Span<'static, Uri>], line: &Paragraph, room: f32) -> Vec<Span<'s
     shown
 }
 
-/// Whether two texts look the same, apart from where they lead.
+/// Whether two texts look the same. Their links can differ.
 fn looks_like(one: &[Span<'static, Uri>], other: &[Span<'static, Uri>]) -> bool {
     one.len() == other.len()
         && one
@@ -254,7 +255,7 @@ fn looks_like(one: &[Span<'static, Uri>], other: &[Span<'static, Uri>]) -> bool 
             .all(|(one, other)| one == other && one.highlight == other.highlight)
 }
 
-/// How far below its top the words of a line stand.
+/// The distance from the top of a line to its baseline.
 fn baseline(line: &Paragraph) -> f32 {
     let scale = line.hint_factor().unwrap_or(1.0);
     line.buffer()
@@ -263,14 +264,14 @@ fn baseline(line: &Paragraph) -> f32 {
         .map_or(0.0, |run| run.line_y / scale)
 }
 
-/// The byte where the text ends that is no wider than `room`.
+/// The byte index at which to cut the text to fit into `room`.
 fn end_within(line: &Paragraph, room: f32) -> usize {
     let scale = line.hint_factor().unwrap_or(1.0);
     let Some(run) = line.buffer().layout_runs().next() else {
         return 0;
     };
-    // An emoji that the system lacks is several glyphs, and each of them ends
-    // where the whole of it does in the text.
+    // An emoji without a glyph of its own consists of several glyphs with the
+    // same byte range in the text. Keep or cut them together.
     run.glyphs
         .chunk_by(|one, next| one.start == next.start)
         .take_while(|glyphs| {
@@ -452,7 +453,7 @@ mod tests {
     const LONG: &str = "Support copying HTML and plain text together, and pictures as well";
 
     fn title(content: &str) -> Mixed<'_, ()> {
-        // Fonts are shared by all renderers once a view has loaded them.
+        // Renderers share their fonts, which are loaded once a view is built.
         drop(crate::testing::view::<()>(
             crate::Widget::boxed(crate::layout::space()),
             (1.0, 1.0),
@@ -460,8 +461,8 @@ mod tests {
         words(content, theme::TEXT_POST, Weight::Semibold, Tone::Body)
     }
 
-    /// Text of every size that a line comes in: replies, topic names and
-    /// previews, rows, headers and titles.
+    /// A line at each size in use: for replies, topic names and previews, rows,
+    /// headers and titles.
     fn lines(content: &str) -> impl Iterator<Item = Mixed<'_, ()>> {
         [
             theme::TEXT_LABEL,
@@ -503,7 +504,7 @@ mod tests {
         }
     }
 
-    /// Most systems have no one picture for these, and draw each as several
+    /// Most systems have no single glyph for these, and draw each as several
     /// letters or emoji. Windows has none for flags of countries either.
     #[test]
     fn an_emoji_that_falls_apart_is_cut_as_a_whole() {
@@ -550,7 +551,8 @@ mod tests {
         Mixed::new(parts, theme::TEXT_BASE, Weight::Normal, Tone::Muted)
     }
 
-    /// The code that is shown of a description, by the width of the line.
+    /// The inline code that is visible in a description, for each width of the
+    /// line.
     fn cuts(source: &str) -> Vec<(String, Vec<String>)> {
         let text = description(source);
         let widths = (20..400).step_by(3);

@@ -1,4 +1,4 @@
-//! The dialog that every modal of the app is shown in.
+//! The dialog that the whole app uses.
 
 use std::borrow::Cow;
 
@@ -8,20 +8,21 @@ use super::layer::above;
 use super::{Container, View, column, container, notice, row, text};
 use crate::{Element, Fill, Widget, layout, padding, theme};
 
-/// How much of the window a modal takes.
+/// The size of a dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Size {
-    /// A question, as high as its content.
+    /// A question or a short form, as high as its content.
     Small,
-    /// Lists below a header with a way out of its own, from edge to edge.
+    /// Lists below a header with its own close button. The content has no
+    /// margins.
     Medium,
-    /// A place of its own, which content fills from edge to edge.
+    /// A large dialog, such as the settings. The content has no margins.
     Large,
 }
 
-/// The button that opens a dialog, and the dialog while it is `open`.
-/// `on_open_change` is published when the button is pressed and when the
-/// dialog is dismissed. It lies above everything else in the window.
+/// A button and the dialog that it opens, which shows while `open`.
+/// `on_open_change` is published when the button is pressed and when the dialog
+/// is dismissed. The dialog is above everything else in the window.
 pub fn modal<'a, Message: Clone + 'static, T: Into<View<'a, Message>>>(
     size: Size,
     trigger: impl Fn() -> T + 'a,
@@ -47,8 +48,8 @@ pub fn modal<'a, Message: Clone + 'static, T: Into<View<'a, Message>>>(
     above(dialog).boxed()
 }
 
-/// A dialog that something else opens. `on_close` is published when it is
-/// dismissed.
+/// A dialog without a button, which something else opens. `on_close` is
+/// published when it is dismissed.
 pub fn floating<'a, Message: Clone + 'static>(
     size: Size,
     open: bool,
@@ -64,7 +65,7 @@ pub fn floating<'a, Message: Clone + 'static>(
     )
 }
 
-/// Ask something on top of `base`, if there is a `question`.
+/// Show a small dialog with a `question` over `base`, if there is one.
 pub fn ask<'a, Message: Clone + 'static>(
     base: Element<'a, Message>,
     question: Option<impl Fn() -> Element<'a, Message> + 'a>,
@@ -73,7 +74,7 @@ pub fn ask<'a, Message: Clone + 'static>(
     over(Size::Small, base, question, on_close)
 }
 
-/// Lay a dialog of this `size` over `base`, if there is `content` for one.
+/// Show a dialog of this `size` over `base`, if there is `content` for it.
 pub fn over<'a, Message: Clone + 'static>(
     size: Size,
     base: Element<'a, Message>,
@@ -88,8 +89,8 @@ pub fn over<'a, Message: Clone + 'static>(
     layout::stack![base, dialog].boxed()
 }
 
-/// Content for a small modal that asks whether to go on: a title, what will
-/// happen, what went `wrong` with it, and the ways out.
+/// The content of a small dialog that asks for confirmation: a title, what will
+/// happen, the error in `wrong` if it failed, and the buttons.
 pub fn question<'a, Message: 'a>(
     title: impl Into<Cow<'a, str>>,
     words: impl Into<Cow<'a, str>>,
@@ -100,8 +101,8 @@ pub fn question<'a, Message: 'a>(
     form(title, text::body(words), wrong, actions)
 }
 
-/// Content for a small modal with something to fill in or to read, and what
-/// went `wrong` with it. A long title goes on below itself.
+/// The content of a small dialog with a form or a longer text, the error in
+/// `wrong` if it failed, and the buttons. A long title wraps.
 pub fn form<'a, Message: 'a>(
     title: impl Into<Cow<'a, str>>,
     content: impl Into<Element<'a, Message>>,
@@ -119,7 +120,7 @@ pub fn form<'a, Message: 'a>(
     column(parts).spacing(12).width(Fill).into()
 }
 
-/// The buttons at the end of a dialog, at its right edge. The main one comes
+/// The buttons at the end of a dialog, aligned to the right. The main one comes
 /// last.
 pub(super) fn ways_out<'a, Message: 'a>(
     actions: Vec<View<'a, Message>>,
@@ -174,7 +175,7 @@ mod tests {
 
     #[test]
     fn the_ways_out_are_at_the_right_with_the_main_one_last() {
-        // The dialog is as wide as it gets, and as narrow.
+        // Check the dialog at its maximum width and in a narrow window.
         for (window, right) in [(1000.0, 720.0), (360.0, 344.0)] {
             let ask = || {
                 let ways = vec![
@@ -189,10 +190,10 @@ mod tests {
             let (cancel, main) = (find("Cancel"), find("Remove All Embeds"));
             assert_eq!(cancel.center_y(), main.center_y());
             assert!(cancel.x + cancel.width < main.x);
-            // What is left is the padding of the dialog and of the button.
+            // The rest is the padding of the dialog and of the button.
             let left = right - (main.x + main.width);
             assert!((24.0..=48.0).contains(&left), "{left} in {window}");
-            // The keyboard starts at the way back.
+            // The Cancel button has the focus at first.
             let _ = ui.tap_key(Named::Enter);
             let messages: Vec<_> = ui.into_messages().collect();
             assert_eq!(messages, ["stayed"]);

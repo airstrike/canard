@@ -15,7 +15,7 @@ pub use who::{Who, who};
 
 const HEIGHT: f32 = 26.0;
 
-/// An emoji and how many people reacted with it.
+/// A chip with an emoji and how many people reacted with it.
 pub struct Chip<'a, Message> {
     emoji: Symbol<'a>,
     count: usize,
@@ -24,7 +24,7 @@ pub struct Chip<'a, Message> {
     on_press: Option<Message>,
 }
 
-/// Show `emoji` with its `count`.
+/// The chip for `emoji`, with this `count`.
 pub fn chip<'a, Message>(emoji: Symbol<'a>, count: usize) -> Chip<'a, Message> {
     Chip {
         emoji,
@@ -44,13 +44,14 @@ pub fn add<'a, Message: 'a>() -> Button<'a, Message> {
 }
 
 impl<'a, Message> Chip<'a, Message> {
-    /// Whether the signed-in person is among those who reacted.
+    /// Whether the signed-in user is among those who reacted, which highlights
+    /// the chip.
     pub fn own(mut self, own: bool) -> Self {
         self.own = own;
         self
     }
 
-    /// Tell who reacted, on a card above the chip while the pointer rests there.
+    /// Show who reacted, on a card above the chip that opens on hover.
     pub fn who(mut self, who: Who<'a, Message>) -> Self {
         self.who = Some(who);
         self
@@ -112,7 +113,7 @@ mod tests {
     fn a_picture_on_a_chip_has_the_width_of_its_shape() {
         use iced::widget::image::Handle;
 
-        // The count starts after the picture.
+        // The position of the count, which comes right after the picture.
         let start = |width: u32, height: u32| {
             let pixels = vec![255; (width * height * 4) as usize];
             let picture = Symbol::Picture(Handle::from_rgba(width, height, pixels));

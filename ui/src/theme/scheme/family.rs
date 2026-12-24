@@ -7,19 +7,19 @@ use std::{iter, slice};
 use super::look::Look;
 use super::{CANARD, COLORFUL, DEFAULTS, Mode, Scheme, classic, neutral, paper};
 
-/// Where themes come from. Each family has a tab of its own.
+/// A group of themes by origin. Each family has its own tab in the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Family {
-    /// Those made for this app.
+    /// Themes made for Canard.
     Canard,
-    /// Those that are known from editors and terminals.
+    /// Well-known themes of editors and terminals.
     Classic,
 }
 
-/// What a theme is called. Its colors are not worked out for this.
+/// The id and the name of a theme, available without computing its colors.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    /// Names it in saved settings.
+    /// Identifies the theme in the saved settings.
     pub id: Cow<'static, str>,
     pub name: &'static str,
 }
@@ -31,7 +31,7 @@ pub struct Group {
     pub schemes: Vec<Scheme>,
 }
 
-/// A theme with colors from elsewhere, which are worked out once it is used.
+/// A theme with colors from elsewhere, which are only computed when it is used.
 struct Borrowed {
     id: &'static str,
     name: &'static str,
@@ -84,7 +84,7 @@ impl Borrowed {
 impl Family {
     pub const ALL: [Self; 2] = [Self::Canard, Self::Classic];
 
-    /// What it is called.
+    /// The name of the family's tab.
     pub fn name(self) -> &'static str {
         match self {
             Self::Canard => "Canard",
@@ -101,8 +101,8 @@ impl Family {
         }
     }
 
-    /// The names of the themes, the dark ones first. In each mode those with a
-    /// colorful gradient come after the others, except for the one of the app.
+    /// The entries of the themes, dark ones first. In each mode, themes with a
+    /// colorful gradient come last, except for Canard's own.
     pub fn entries(self) -> [(Mode, Vec<Entry>); 2] {
         Mode::ALL.map(|mode| {
             let entries = match self {
@@ -124,7 +124,8 @@ impl Family {
         })
     }
 
-    /// The themes, by group. They are worked out when they are first shown.
+    /// The themes, by mode. Their colors are computed when they are first
+    /// shown.
     pub fn groups(self) -> &'static [Group; 2] {
         static CANARD: LazyLock<[Group; 2]> = LazyLock::new(|| groups(Family::Canard));
         static CLASSIC: LazyLock<[Group; 2]> = LazyLock::new(|| groups(Family::Classic));
@@ -135,14 +136,14 @@ impl Family {
         }
     }
 
-    /// The themes of both groups.
+    /// The themes of both modes.
     pub fn schemes(self) -> impl Iterator<Item = &'static Scheme> {
         self.groups().iter().flat_map(|group| &group.schemes)
     }
 }
 
 impl Group {
-    /// What they are called.
+    /// The heading of the group in the settings.
     pub fn name(&self) -> &'static str {
         match self.mode {
             Mode::Dark => "Dark Themes",
@@ -158,8 +159,8 @@ fn groups(family: Family) -> [Group; 2] {
     })
 }
 
-/// The id to look for in place of one that was saved: another one if the theme
-/// has a new name or is gone, and then that of the theme closest to it.
+/// The current id for a saved one. A renamed theme has a new id, and a removed
+/// one is replaced by the most similar theme.
 pub fn latest(id: &str) -> &str {
     match id {
         "deep-water" => "canard",
@@ -221,7 +222,7 @@ mod tests {
         }
         let [dark, light] = Family::Canard.groups();
         assert_eq!(dark.schemes[0].id, "canard");
-        // Those that are described with a gradient follow the others.
+        // Themes that are defined with a gradient come after the others.
         for schemes in [&dark.schemes[1..], &light.schemes] {
             assert!(schemes.is_sorted_by_key(Scheme::is_gradient));
         }

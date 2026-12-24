@@ -1,5 +1,5 @@
-//! Searching: a field at the end of the header, and a column with what was
-//! found.
+//! Message search: the field at the end of the header, and the column with the
+//! results.
 
 use std::borrow::Cow;
 
@@ -19,13 +19,13 @@ use crate::content::markdown::Uri;
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Theme, Widget, icon, layout, padding, theme};
 
-/// The name of the field.
+/// The id of the search field.
 const FIELD: &str = "search messages";
 /// The height of the field.
 const HEIGHT: f32 = 32.0;
 
-/// A field for the words to search for. The members column is a margin wider
-/// at both sides.
+/// The search field. The members column is wider than the field by one margin
+/// on each side.
 pub struct Field<'a, Message> {
     hint: Cow<'a, str>,
     words: &'a str,
@@ -34,8 +34,8 @@ pub struct Field<'a, Message> {
     on_close: Option<Message>,
 }
 
-/// Edit the `words` to search for. `hint` shows while there are none, and
-/// Enter publishes `on_submit`.
+/// A search field that contains `words`, with `hint` as its placeholder. Enter
+/// publishes `on_submit`.
 pub fn field<'a, Message>(
     hint: impl Into<Cow<'a, str>>,
     words: &'a str,
@@ -52,15 +52,16 @@ pub fn field<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'static> Field<'a, Message> {
-    /// Offer to close the search, with a button.
+    /// Show an x button that closes the search. Without one, a magnifying glass
+    /// shows.
     pub fn on_close(mut self, on_close: Option<Message>) -> Self {
         self.on_close = on_close;
         self
     }
 
     fn element(self) -> Element<'a, Message> {
-        /// About how many letters fit. A field cuts what is longer in the middle
-        /// of one.
+        /// Roughly how many letters of the placeholder fit. The field would cut
+        /// a longer one in the middle of a letter.
         const MOST: usize = 25;
 
         let hint = if self.hint.chars().count() > MOST {
@@ -104,8 +105,9 @@ impl<'a, Message: Clone + 'static> Field<'a, Message> {
 
 super::element!(Field);
 
-/// Close the search beside or on `content` with Escape, unless the key is for
-/// something in it.
+/// Close the search with Escape, unless something in `content` captures the
+/// key. `content` is the conversation, with the search beside it or on top of
+/// it.
 pub fn closing<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
     on_close: Option<Message>,
@@ -117,13 +119,13 @@ pub fn closing<'a, Message: Clone + 'static>(
     .boxed()
 }
 
-/// Move the focus to the field.
+/// Focus the search field.
 pub fn focus<Message: Send + 'static>() -> Task<Message> {
     iced::widget::operation::focus(Id::new(FIELD))
 }
 
-/// What goes into the place of the members: the `field`, where the header has
-/// no room for it, above `content`.
+/// The search column, in the place of the member list. The `field` goes above
+/// the `content` if the header has no room for it.
 pub fn panel<'a, Message: 'a>(
     field: Option<Element<'a, Message>>,
     content: Element<'a, Message>,
@@ -139,7 +141,7 @@ pub fn panel<'a, Message: 'a>(
         .into()
 }
 
-/// What was found, in a list that scrolls.
+/// The search results, in a list that scrolls.
 pub fn results<'a, Message: 'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let rows = column(rows)
         .spacing(theme::MARGIN)
@@ -148,21 +150,21 @@ pub fn results<'a, Message: 'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, 
     scroll_area(rows).width(Fill).height(Fill).into()
 }
 
-/// The answer is on its way.
+/// The search is running.
 pub fn searching<'a, Message: 'a>() -> Element<'a, Message> {
     layout::center_x(spinner().size(20.0))
         .padding(padding::vertical(24))
         .into()
 }
 
-/// Nothing was found.
+/// The search has no results.
 pub fn nothing<'a, Message: 'a>() -> Element<'a, Message> {
     layout::center_x(text::small("No results"))
         .padding(padding::vertical(24))
         .into()
 }
 
-/// Say what went wrong, with a way to try again.
+/// An error, with a button to retry.
 pub fn problem<'a, Message: Clone + 'static>(
     words: impl Into<Cow<'a, str>>,
     on_retry: Message,
@@ -173,7 +175,7 @@ pub fn problem<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// A message that was found.
+/// A message in the search results.
 pub struct Found<'a, Message> {
     place: Option<Cow<'a, str>>,
     author: Cow<'a, str>,
@@ -183,7 +185,8 @@ pub struct Found<'a, Message> {
     on_press: Message,
 }
 
-/// Show by whom a message was written and when. A press opens it.
+/// A search result, with the author and the time of the message. Pressing it
+/// opens the message.
 pub fn found<'a, Message>(
     author: impl Into<Cow<'a, str>>,
     time: impl Into<Cow<'a, str>>,
@@ -200,20 +203,21 @@ pub fn found<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'static> Found<'a, Message> {
-    /// Say where it was written, where that can be in several places.
+    /// Say which channel or conversation the message is in, if the search
+    /// covers several.
     pub fn place(mut self, place: impl Into<Cow<'a, str>>) -> Self {
         self.place = Some(place.into());
         self
     }
 
-    /// Set the color of the name of the author.
+    /// Set the color of the author's name.
     pub fn tone(mut self, tone: Tone) -> Self {
         self.tone = tone;
         self
     }
 
-    /// Show what it says in the colors of `theme`. The parts that are matches
-    /// stand out.
+    /// Show the text of the message in the colors of `theme`. Parts that match
+    /// the search are highlighted.
     pub fn text(mut self, parts: impl IntoIterator<Item = (String, bool)>, theme: &Theme) -> Self {
         let parts = parts.into_iter().map(|(words, is_match)| {
             let span = Span::new(words);

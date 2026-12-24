@@ -1,7 +1,9 @@
-//! What lies above everything else in the window, and hides what floats there.
+//! Overlays that go above everything else in the window, such as dialogs, and
+//! hide all other overlays.
 //!
-//! What floats is drawn in the order of the widgets it belongs to. A dialog of
-//! the sidebar would lie below the tooltip of a message without this.
+//! Without this, overlays are drawn in the order of the widgets they belong to.
+//! A dialog that belongs to the sidebar would be below the tooltip of a
+//! message.
 
 use std::slice;
 
@@ -15,25 +17,25 @@ use iced::{Event, Length, Rectangle, Size, Vector, mouse};
 use super::listener::is_escape;
 use crate::{Element, Renderer, Theme};
 
-/// The index of what lies above everything else. The usual one is 1.
+/// The overlay index of what goes above everything else. The default is 1.
 const TOP: f32 = 100.0;
 
-/// Content whose overlays are not like others.
+/// Content whose overlays get special treatment.
 pub(super) struct Floating<'a, Message> {
     content: Element<'a, Message>,
     kind: Kind,
 }
 
-/// What is different about an overlay.
+/// How an overlay is treated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// It lies above all others.
+    /// It goes above all other overlays.
     Top,
-    /// It comes and goes with the pointer, and leaves Escape to the window.
+    /// It opens on hover, and doesn't capture the Escape key.
     Passing,
 }
 
-/// Have what `content` opens lie above everything else in the window.
+/// Show the overlays of `content` above everything else in the window.
 pub(super) fn above<'a, Message>(
     content: impl Into<Element<'a, Message>>,
 ) -> Floating<'a, Message> {
@@ -43,9 +45,10 @@ pub(super) fn above<'a, Message>(
     }
 }
 
-/// Have what `content` shows under the pointer leave Escape to the window. It
-/// goes away with that key, but nobody presses it for a hint, which would take
-/// it even while it fades out.
+/// Don't let the hover overlays of `content`, such as tooltips, capture the
+/// Escape key. The key still closes them, but it also reaches the window.
+/// Otherwise a tooltip would capture a key that is meant for something else,
+/// even while it fades out.
 pub(super) fn passing<'a, Message>(
     content: impl Into<Element<'a, Message>>,
 ) -> Floating<'a, Message> {
@@ -60,9 +63,9 @@ pub(super) struct Floor<'a, Message> {
     content: Element<'a, Message>,
 }
 
-/// While something in `content` is [`above`] everything else, show nothing
-/// else that floats there, such as tooltips, and let go of the pointer and of
-/// the focus. That comes back afterwards, unless it went elsewhere by then.
+/// Wrap the content of the window. While an overlay of [`above`] is open, all
+/// other overlays in `content` are hidden, and the content loses hover and
+/// focus. The focus returns afterwards, unless something else got it by then.
 pub(super) fn floor<'a, Message>(content: impl Into<Element<'a, Message>>) -> Floor<'a, Message> {
     Floor {
         content: content.into(),
@@ -72,39 +75,40 @@ pub(super) fn floor<'a, Message>(content: impl Into<Element<'a, Message>>) -> Fl
 #[derive(Default)]
 struct State {
     is_covered: bool,
-    /// Whether the content still has to hear that the pointer is gone.
+    /// Whether the content still has to be told that the pointer left.
     is_leaving: bool,
-    /// Whether what lies above takes the keys. It does not while it fades out.
+    /// Whether the overlay on top takes the keyboard. It doesn't while it fades
+    /// out.
     is_blocked: bool,
     focus: Focus,
 }
 
-/// What becomes of the focus of the content.
+/// What happens to the focus in the content.
 #[derive(Default)]
 enum Focus {
-    /// It is where the person put it.
+    /// It is where the user put it.
     #[default]
     Free,
-    /// It is to be taken away.
+    /// It has to be removed.
     Leaving,
-    /// It was here.
+    /// It was removed, and was here before.
     Held(Focused),
-    /// It is to come back here.
+    /// It has to be restored here.
     Returning(Focused),
 }
 
-/// What has the focus among some widgets.
+/// The focused widget among those of the content.
 #[derive(Default)]
 struct Focused {
-    /// Its position, if anything has it.
+    /// Its index among the widgets that can be focused, if one has the focus.
     index: Option<usize>,
-    /// Its name, if it is a field that has one.
+    /// Its id, if it is a text field with one.
     field: Option<Id>,
-    /// How many could have it.
+    /// How many widgets can be focused.
     count: usize,
 }
 
-/// Finds out what has the focus.
+/// Finds the focused widget.
 #[derive(Default)]
 struct Find {
     focused: Focused,
@@ -139,7 +143,7 @@ impl Operation for Find {
     }
 }
 
-/// Finds out whether there is anything to operate on.
+/// Finds out whether an overlay has anything to operate on.
 #[derive(Default)]
 struct Probe(bool);
 
@@ -153,7 +157,7 @@ impl Operation for Probe {
     }
 }
 
-/// Gives the focus to one widget and takes it from all others.
+/// Focuses one widget and removes the focus from all others.
 struct Give {
     to: Option<usize>,
     index: usize,
@@ -186,7 +190,7 @@ impl<Message> Meta for Floating<'_, Message> {
     }
 }
 
-/// It takes the place of its content in the tree, with nothing of its own.
+/// Wraps its content without a node of its own in the widget tree.
 impl<Message> Widget<Message, Theme, Renderer> for Floating<'_, Message> {
     fn size(&self) -> Size<Length> {
         self.content.size()
@@ -315,7 +319,7 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Layer<'_, Message> 
             content.update(event, cursor, renderer, shell);
             return;
         }
-        // All that it does counts, except that it takes the key.
+        // Keep all effects of the update, except that it captures the key.
         let mut bus = Bus::new();
         let mut local = shell.local(&mut bus);
         content.update(event, cursor, renderer, &mut local);
@@ -436,12 +440,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Floor<'_, Message> {
                     operate(&mut find);
                     let now = find.finish();
                     match (old.field, old.index) {
-                        // A dialog gives it back to its button, but only the
-                        // app gives it to a field.
+                        // A field already has the focus. Only the app does
+                        // that, so keep it. A closing dialog returns the focus
+                        // to its button instead.
                         _ if now.field.is_some() => {}
                         (Some(name), _) => operate(&mut focusable::focus(name)),
-                        // Without a name, its position tells only while the
-                        // others are the same.
+                        // Without an id, the index is only valid if the number
+                        // of widgets is the same.
                         (None, Some(index)) if old.count == now.count => {
                             operate(&mut Give::to(Some(index)));
                         }
@@ -504,7 +509,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Floor<'_, Message> {
         if is_blocked != state.is_blocked {
             state.is_blocked = is_blocked;
             state.focus = match std::mem::take(&mut state.focus) {
-                // The content did not hear of the change before this one.
+                // The overlay changed again before the content got an update.
                 Focus::Leaving => Focus::Free,
                 Focus::Returning(focused) => Focus::Held(focused),
                 Focus::Held(focused) => Focus::Returning(focused),
@@ -525,11 +530,11 @@ mod tests {
     use iced::keyboard;
 
     const SIZE: (f32, f32) = (600.0, 300.0);
-    /// On the message, and on the dialog once that is open.
+    /// Over the message, and over the dialog once that is open.
     const POINTER: (f32, f32) = (300.0, 170.0);
 
-    /// A dialog that comes before a message with a toolbar and a tooltip, as
-    /// the settings do in the window.
+    /// A dialog that comes before a message with a toolbar and a tooltip in the
+    /// widget tree, like the settings in the real window.
     fn window<'a>(is_open: bool) -> Element<'a, ()> {
         let dialog = modal::floating(modal::Size::Small, is_open, (), || {
             let words = container(text::body("Settings"));
@@ -566,7 +571,7 @@ mod tests {
         frames.focus(fields(false), 1);
         assert!(frames.is_focused(fields(false), "second"));
         assert_eq!(frames.send(fields(false), [typed()]), ["second: a"]);
-        // A command of the menu bar goes to the dialog alone as well.
+        // Text from the menu bar goes only to the dialog as well.
         frames.send(fields(true), []);
         assert!(!frames.is_focused(fields(true), "second"));
         assert_eq!(frames.send(fields(true), [typed()]), ["asked: a"]);
@@ -581,7 +586,7 @@ mod tests {
         frames.send(fields(true), []);
         frames.focus(fields(false), 0);
         assert!(frames.is_focused(fields(false), "first"));
-        // One without a name gets it back too.
+        // A button without an id gets the focus back too.
         frames.focus(fields(false), 2);
         frames.send(fields(true), []);
         frames.send(fields(false), []);
@@ -626,7 +631,8 @@ mod tests {
         let views = [
             (window(false), Some(POINTER)),
             (window(true), Some((10.0, 10.0))),
-            // Escape closes it, so the message hears nothing of a pointer.
+            // Escape closes the dialog, and the message isn't hovered
+            // afterwards.
             (window(false), None),
         ];
         let closed = testing::picture_in_turn(views, SIZE, &theme);

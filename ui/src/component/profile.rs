@@ -1,5 +1,5 @@
-//! What is known of a person: beside the conversation with them, or on a card
-//! over the window.
+//! The profile of a person: beside their direct conversation, or on a card over
+//! the window.
 
 use std::borrow::Cow;
 use std::iter;
@@ -16,21 +16,21 @@ use super::{
 use crate::runtime::Task;
 use crate::{Alignment, Center, Element, Fill, Widget, icon, layout, padding, theme};
 
-/// The height of the band behind the picture.
+/// The height of the colored band behind the picture.
 const BAND: f32 = 104.0;
-/// The same on the card.
+/// The height of that band on the card.
 const LOW_BAND: f32 = 72.0;
 /// The width and height of the picture.
 const PORTRAIT: f32 = 80.0;
-/// The space around the picture, in the color of the card.
+/// The width of the ring around the picture, in the color of the card.
 const RING: f32 = 6.0;
-/// The space at the sides of the words.
+/// The space to the left and the right of the text.
 const INSET: f32 = 16.0;
 
-/// The name of the field that a message is written in.
+/// The id of the field for writing the person a message.
 pub const FIELD: &str = "message to a person";
 
-/// The field to write someone a message in.
+/// The field for writing the person a message.
 struct Field<'a, Message> {
     hint: Cow<'a, str>,
     words: &'a str,
@@ -38,7 +38,7 @@ struct Field<'a, Message> {
     on_submit: Message,
 }
 
-/// What is known of a person.
+/// The profile of a person.
 pub struct Profile<'a, Message> {
     id: i64,
     portrait: Avatar<'a>,
@@ -54,7 +54,7 @@ pub struct Profile<'a, Message> {
     field: Option<Field<'a, Message>>,
 }
 
-/// Tell of the person with this id and name.
+/// The profile of the person with this id and name.
 pub fn profile<'a, Message>(
     id: i64,
     portrait: Avatar<'a>,
@@ -76,44 +76,46 @@ pub fn profile<'a, Message>(
     }
 }
 
-/// Move the focus to the field on the card.
+/// Focus the field on the card for writing a message.
 pub fn focus<Message: Send + 'static>() -> Task<Message> {
     iced::widget::operation::focus(Id::new(FIELD))
 }
 
 impl<'a, Message> Profile<'a, Message> {
-    /// Whether this is a program.
+    /// Whether this is a bot, which shows an "APP" tag.
     pub fn app(mut self, is_app: bool) -> Self {
         self.is_app = is_app;
         self
     }
 
-    /// Have the color of someone who runs the organization, and on the card
-    /// their mark.
+    /// Color the band behind the picture by this rank. On the card, the icon of
+    /// the rank also shows beside the name.
     pub fn rank(mut self, rank: Option<Rank>) -> Self {
         self.rank = rank;
         self
     }
 
-    /// Say this in small letters below the name, if there is anything.
+    /// Show small text below the name on the card, such as the email address.
+    /// Nothing shows if it is empty.
     pub fn line(mut self, words: impl Into<Cow<'a, str>>) -> Self {
         self.line = words.into();
         self
     }
 
-    /// Say what they are up to, with an emoji.
+    /// Show the person's status, with its emoji.
     pub fn status(mut self, symbol: Option<Symbol<'a>>, words: impl Into<Cow<'a, str>>) -> Self {
         self.status = Some((symbol, words.into()));
         self
     }
 
-    /// Say what time it is where they are.
+    /// Show the person's local time on the card.
     pub fn time(mut self, words: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.time = words.map(Into::into);
         self
     }
 
-    /// Tell something about them, below its `name`.
+    /// Add a fact about the person, such as their email address, below its
+    /// `name`. Nothing is added if there are no `words`.
     pub fn fact(
         mut self,
         name: impl Into<Cow<'a, str>>,
@@ -124,20 +126,20 @@ impl<'a, Message> Profile<'a, Message> {
         self
     }
 
-    /// Name what they belong to. Where these are many, only the first ones and
-    /// how many there are besides.
+    /// Show the person's role and groups as chips on the card. If there are
+    /// many, only the first ones show, and how many more there are.
     pub fn groups(mut self, groups: impl IntoIterator<Item = impl Into<Cow<'a, str>>>) -> Self {
         self.groups = groups.into_iter().map(Into::into).collect();
         self
     }
 
-    /// Have a menu of these items in the corner of the card.
+    /// Show a button with this menu in the corner of the card.
     pub fn menu(mut self, groups: Vec<Vec<Item<'a, Message>>>) -> Self {
         self.menu = groups;
         self
     }
 
-    /// Have a field on the card to write them a message in.
+    /// Show a field on the card for writing the person a message.
     pub fn field(
         mut self,
         hint: impl Into<Cow<'a, str>>,
@@ -156,7 +158,7 @@ impl<'a, Message> Profile<'a, Message> {
 }
 
 impl<'a, Message: Clone + 'static> Profile<'a, Message> {
-    /// Fill the place beside the conversation.
+    /// The version beside the conversation, which fills its pane.
     fn element(self) -> Element<'a, Message> {
         let head = head((self.id, self.rank), self.portrait, BAND, None);
         let name = name(self.name, None, self.is_app);
@@ -174,7 +176,7 @@ impl<'a, Message: Clone + 'static> Profile<'a, Message> {
             .into()
     }
 
-    /// Be a card over the window. What is not known takes no room.
+    /// The version on a card over the window. Missing details take no space.
     pub fn card(self) -> Element<'a, Message> {
         let menu = (!self.menu.is_empty()).then(|| {
             let trigger = |_| {
@@ -217,8 +219,8 @@ impl<'a, Message: Clone + 'static> Profile<'a, Message> {
     }
 }
 
-/// The picture over the lower edge of a band, which can have a `menu` in its
-/// corner.
+/// The picture over the lower edge of the colored band. A `menu` goes into the
+/// corner of the band.
 fn head<'a, Message: 'a>(
     (id, rank): (i64, Option<Rank>),
     portrait: Avatar<'a>,
@@ -249,7 +251,7 @@ fn head<'a, Message: 'a>(
     .boxed()
 }
 
-/// A long name goes on in a second line.
+/// The name with the rank and the "APP" tag. A long name wraps.
 fn name<'a, Message: 'a>(
     name: Cow<'a, str>,
     rank: Option<Rank>,
@@ -289,7 +291,7 @@ fn fact<'a, Message: 'a>(
 }
 
 fn groups<'a, Message: 'a>(names: Vec<Cow<'a, str>>) -> View<'a, Message> {
-    /// How many are named.
+    /// The maximum number of groups to show.
     const MOST: usize = 4;
 
     let rest = names.len().saturating_sub(MOST);

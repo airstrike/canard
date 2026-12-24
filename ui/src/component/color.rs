@@ -1,5 +1,5 @@
-//! Choosing one color: a round chip that shows it, and a small panel to pick
-//! another.
+//! A color picker: a round chip that shows the color, and a small panel for
+//! changing it.
 
 mod field;
 
@@ -15,43 +15,45 @@ use super::{Tone, View, button, column, container, entry, glyph, row, text};
 use crate::theme::scheme::Tint;
 use crate::{Center, Element, Fill, Widget, icon, layout, theme};
 
-/// Across a chip.
+/// The diameter of a chip.
 const CHIP: f32 = 28.0;
-/// Around a chip, for the ring of the one that is open.
+/// The space around a chip, for the ring that shows that its panel is open.
 const MARGIN: f32 = 4.0;
 /// The width of the panel.
 const PANEL: f32 = 248.0;
-/// The height of the line with its name, with or without an action.
+/// The height of the panel's heading, with or without the action button.
 const HEADING: f32 = 28.0;
 
-/// What someone does with a color.
+/// What the user did in the color picker.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    /// Open the panel, or close it.
+    /// The panel was opened (`true`) or closed.
     Open(bool),
-    /// Another color, while it is dragged.
+    /// The color changed. Published continuously during a drag.
     To(Tint),
-    /// It was let go.
+    /// The drag ended.
     Done,
-    /// It is being written.
+    /// The text of the hex code field changed.
     Typed(String),
-    /// The action of the panel was pressed.
+    /// The action button of the panel was pressed.
     Acted,
 }
 
-/// A color to choose, and what its panel shows.
+/// A color, and what its panel shows.
 #[derive(Debug, Clone, Copy)]
 pub struct Color<'a> {
     pub name: &'a str,
     pub tint: Tint,
-    /// What someone is still writing in place of it.
+    /// The unfinished text in the hex code field, shown instead of the color's
+    /// code.
     pub typed: Option<&'a str>,
     pub is_open: bool,
-    /// What else can be done with it, in a word.
+    /// The label of the action button in the panel, such as "Reset" or
+    /// "Remove".
     pub action: Option<&'a str>,
 }
 
-/// The chip of a color, with its panel while that is open.
+/// The chip of a color, with its panel while `is_open`.
 pub fn chip<'a>(color: Color<'a>) -> Element<'a, Event> {
     let trigger = move |handle: &popover::Handle| {
         let sample = container(layout::space().width(CHIP).height(CHIP))
@@ -59,7 +61,8 @@ pub fn chip<'a>(color: Color<'a>) -> Element<'a, Event> {
         handle.trigger(round(sample, color.name, color.is_open))
     };
     let panel = popover(trigger, move |_| {
-        // Without this, Escape in the field would only take the focus from it.
+        // Without this, Escape in the field would only remove the focus from
+        // it.
         listener(panel(color), |event, _| {
             is_escape(event).then_some(Event::Open(false))
         })
@@ -76,7 +79,7 @@ pub fn chip<'a>(color: Color<'a>) -> Element<'a, Event> {
     }
 }
 
-/// The chip in the place of a color that there is not yet.
+/// A chip with a plus sign, for adding a color that isn't set.
 pub fn add<'a, Message: Clone + 'static>(name: &'a str, on_press: Message) -> Element<'a, Message> {
     let plus = container(glyph(icon::plus()).size(16.0).tone(Tone::Muted))
         .center(CHIP)
@@ -85,7 +88,7 @@ pub fn add<'a, Message: Clone + 'static>(name: &'a str, on_press: Message) -> El
     named(button, name)
 }
 
-/// The chip that shows further colors after it, or hides them.
+/// The chip that shows more colors, or hides them again.
 pub fn more<'a, Message: Clone + 'static>(
     is_open: bool,
     on_press: Message,
@@ -99,7 +102,7 @@ pub fn more<'a, Message: Clone + 'static>(
     named(round_button(mark, false).on_press(on_press), name)
 }
 
-/// Chips in a line that starts where the words above it do.
+/// Chips in a row, left-aligned with the text above them.
 pub fn line<'a, Message: 'a>(chips: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     container(row(chips)).padding(-MARGIN).into()
 }
@@ -110,7 +113,7 @@ pub fn beside<'a, Message: 'a>(
     chips: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let line = row![tile, row(chips)].spacing(8).align_y(Center);
-    // The tile starts where the words above it do.
+    // Left-align the tile with the text above it.
     container(line).padding(-MARGIN).into()
 }
 
@@ -125,7 +128,8 @@ fn round_button<'a, Message: 'a>(
     button::square(content, CHIP + 2.0 * MARGIN).style(theme::button::color(is_open))
 }
 
-/// Say what a chip is for. It can be found by that name, too.
+/// Add a tooltip with this name to a chip. The name is also the [`Id`] of its
+/// container, so that the chip can be found by it.
 fn named<'a, Message: Clone + 'static>(
     button: button::Button<'a, Message>,
     name: &'a str,

@@ -1,4 +1,4 @@
-//! Rows of emoji below headings, of which only those in sight are drawn.
+//! A grid of emoji in sections. Only the visible ones are drawn.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -15,10 +15,10 @@ use super::{Size, Symbol};
 use crate::component::Tone;
 use crate::{Renderer, Theme, theme};
 
-/// The width and height around an emoji.
+/// The width and height of the cell around an emoji.
 const CELL: f32 = 31.0;
 const COLUMNS: usize = 10;
-/// The space for the bar that scrolls.
+/// The space for the scrollbar.
 const BAR: f32 = 10.0;
 /// The height of a heading.
 const TITLE: f32 = 28.0;
@@ -32,14 +32,14 @@ pub(super) struct Grid<'a, Message> {
     pub on_select: Rc<dyn Fn(usize) -> Message + 'a>,
 }
 
-/// A section and where it is.
+/// A section of the grid, and its position.
 struct Part<'a> {
     title: &'a str,
     choices: &'a [Choice<'a>],
-    /// The place of its first emoji among all.
+    /// The index of its first emoji among those of all sections.
     first: usize,
     top: f32,
-    /// Where its emoji start, below the heading.
+    /// The top of its first row of emoji, below the heading.
     start: f32,
 }
 
@@ -48,7 +48,7 @@ impl Part<'_> {
         self.start + self.choices.len().div_ceil(COLUMNS) as f32 * CELL
     }
 
-    /// Its emoji that are at least partly between two heights.
+    /// The indices of its emoji that are at least partly between two heights.
     fn between(&self, top: f32, bottom: f32) -> Range<usize> {
         let row = |y: f32| ((y - self.start) / CELL).max(0.0);
         let first = row(top).floor() as usize * COLUMNS;
@@ -56,7 +56,7 @@ impl Part<'_> {
         first.min(self.choices.len())..end.min(self.choices.len())
     }
 
-    /// Where one of its emoji is.
+    /// The cell of the emoji at this index.
     fn cell(&self, index: usize) -> Rectangle {
         let (row, column) = (index / COLUMNS, index % COLUMNS);
         Rectangle {
@@ -67,7 +67,7 @@ impl Part<'_> {
         }
     }
 
-    /// The emoji at a point.
+    /// The index of the emoji at a point.
     fn at(&self, point: Point) -> Option<usize> {
         let column = (point.x / CELL).floor();
         let row = ((point.y - self.start) / CELL).floor();
@@ -97,7 +97,7 @@ impl<Message> Grid<'_, Message> {
         })
     }
 
-    /// The parts that are in sight, each with its emoji that are.
+    /// The visible sections, each with the indices of its visible emoji.
     fn seen(
         &self,
         bounds: Rectangle,
@@ -120,7 +120,7 @@ impl<Message> Grid<'_, Message> {
     }
 }
 
-/// The emoji that the button went down on.
+/// The index of the emoji that the mouse button was pressed on.
 #[derive(Default)]
 struct State {
     pressed: Option<usize>,
@@ -166,7 +166,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Grid<'_, Message> {
             Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft)
             | Event::Window(window::Event::RedrawRequested(_)) => {
                 if over != self.hovered {
-                    // Told once, before the next view knows of it.
+                    // Set it here too, so that the change is published only
+                    // once, even if another event comes before the view is
+                    // rebuilt.
                     self.hovered = over;
                     shell.publish((self.on_hover)(over));
                     shell.request_redraw();
@@ -275,11 +277,13 @@ fn draw(renderer: &mut Renderer, symbol: &Symbol<'_>, cell: Rectangle, viewport:
             let glyph = words(characters, size, crate::font::EMOJI);
             text::Renderer::fill_text(renderer, glyph, cell.center(), Color::WHITE, *viewport);
         }
-        // The foot of the picker tells the name.
+        // An emoji without a picture has an empty cell. Its name shows at the
+        // bottom of the picker on hover.
         Symbol::Name(_) => {}
         Symbol::Picture(handle) => {
             let Some(full) = image::Renderer::measure_image(renderer, handle) else {
-                // Measuring it has it loaded for the next frame.
+                // Measuring also starts loading the picture, so that it is
+                // there in the next frame.
                 return;
             };
             let (width, height) = (full.width as f32, full.height as f32);
@@ -300,7 +304,7 @@ fn title_font() -> Font {
     }
 }
 
-/// Text around a point.
+/// Text that is positioned around a point.
 pub(super) fn words(content: &str, size: f32, font: Font) -> Text {
     let line = size * theme::LEADING;
     Text {
@@ -361,7 +365,7 @@ mod tests {
         };
         let second_row = TITLE + CELL * 1.5;
         assert_eq!(press(CELL * 1.5, second_row), [1011, 11]);
-        // The row is not full, and a heading is no emoji.
+        // The empty cells at the end of a row and the headings do nothing.
         assert_eq!(press(CELL * 2.5, second_row), [0; 0]);
         assert_eq!(press(CELL * 0.5, TITLE + CELL * 2.0 + 5.0), [0; 0]);
         let next = TITLE * 2.0 + CELL * 2.5;

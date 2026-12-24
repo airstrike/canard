@@ -1,4 +1,4 @@
-//! The line between two panes that is dragged to move their border.
+//! The line between two panes, which can be dragged to resize them.
 
 use std::ops::RangeInclusive;
 
@@ -10,19 +10,19 @@ use iced::{Event, Length, Rectangle, Size};
 use super::divider;
 use crate::{Element, Fill, Renderer, Theme};
 
-/// How far beside the line it can be taken.
+/// How far to the right of the line a drag can start, in pixels.
 const REACH: f32 = 4.0;
 
-/// How wide the pane at the right of the line gets, as the person decides.
+/// The user is resizing the pane to the right of the line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Drag {
-    /// The line is on its way, with this much at its right.
+    /// The line moved. This is the new width of the pane.
     To(f32),
-    /// It was let go.
+    /// The drag ended.
     Done,
 }
 
-/// A line with a pane at its right.
+/// The line at the left of a pane that can be resized.
 pub(super) struct Grip<'a, Message> {
     line: Element<'a, Message>,
     width: f32,
@@ -30,8 +30,8 @@ pub(super) struct Grip<'a, Message> {
     on_drag: Box<dyn Fn(Drag) -> Message + 'a>,
 }
 
-/// The line beside a pane that is `width` wide now, and can be as wide as the
-/// `range` says.
+/// The line beside a pane that is `width` wide, and can be resized within the
+/// `range`.
 pub(super) fn grip<'a, Message: 'a>(
     width: f32,
     range: RangeInclusive<f32>,
@@ -45,7 +45,7 @@ pub(super) fn grip<'a, Message: 'a>(
     }
 }
 
-/// How far the pointer is from the right edge of the pane while it drags.
+/// The x position of the right edge of the pane during a drag.
 #[derive(Default)]
 struct State {
     edge: Option<f32>,
@@ -145,8 +145,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Grip<'_, Message> {
     }
 }
 
-/// Where the line can be taken. The bar for scrolling the pane at its left
-/// ends there, so there is more on the other side.
+/// The area where a drag can start. The scrollbar of the left pane ends at the
+/// line, so most of the area is on the right.
 fn reach(line: Rectangle) -> Rectangle {
     Rectangle {
         x: line.x - 1.0,

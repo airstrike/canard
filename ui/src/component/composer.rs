@@ -1,4 +1,4 @@
-//! The box a message is written in.
+//! The box for writing a message.
 
 use std::borrow::Cow;
 
@@ -17,8 +17,8 @@ use crate::{Element, Fill, Shrink, Theme, Widget, font, padding, theme};
 
 type Keys<'a, Message> = Box<dyn Fn(KeyPress) -> Option<Binding<Message>> + 'a>;
 
-/// An editor that grows with its text, up to a limit, in a box that also
-/// holds what will be sent along with the text.
+/// A text editor that grows with its text, up to a limit. Its box also holds
+/// the reply bar, an error, the topic to send to and the attachments.
 pub struct Composer<'a, Message> {
     name: &'static str,
     content: &'a Content,
@@ -32,7 +32,8 @@ pub struct Composer<'a, Message> {
     error: Option<&'a str>,
 }
 
-/// Edit `content`. The `name` tells composers apart that are open at once.
+/// Edit `content`. The `name` is the id of the editor. It has to differ between
+/// composers that are open at the same time.
 pub fn composer<'a, Message>(name: &'static str, content: &'a Content) -> Composer<'a, Message> {
     Composer {
         name,
@@ -48,23 +49,25 @@ pub fn composer<'a, Message>(name: &'static str, content: &'a Content) -> Compos
     }
 }
 
-/// Move the focus to the text of the composer with this name.
+/// Focus the editor of the composer with this name.
 pub fn focus<Message: Send + 'static>(name: &'static str) -> Task<Message> {
     iced::widget::operation::focus(Id::new(name))
 }
 
 /// How many lines fit before the text scrolls.
 const MAX_LINES: f32 = 10.0;
-/// Space above and below the text, so one line makes the height of the dock.
+/// The space above and below the text. With one line of text, the composer is
+/// [`theme::DOCK`] high.
 const PADDING: f32 = (theme::DOCK - theme::LINE) / 2.0 - 1.0;
 
-/// Whether these make a letter a shortcut. macOS tells of it as if it were
-/// typed. With Alt it is a character of its own on many keyboards.
+/// Whether these modifiers make a letter a shortcut instead of typed text.
+/// macOS reports such a letter as if it was typed. With Alt it doesn't count,
+/// since that types a character of its own on many keyboards.
 pub(super) fn is_shortcut(modifiers: Modifiers) -> bool {
     modifiers.command() && !modifiers.alt()
 }
 
-/// Several lines of text at the size of a message, for a box to surround.
+/// A text editor at the size of a message, without a box around it.
 pub(super) fn editor<'a, Message: Clone>(
     content: &'a Content,
 ) -> text_editor::TextEditor<'a, PlainText, Message, Theme> {
@@ -77,7 +80,7 @@ pub(super) fn editor<'a, Message: Clone>(
 }
 
 impl<'a, Message> Composer<'a, Message> {
-    /// Set the words shown while there is no text.
+    /// Set the placeholder shown while there is no text.
     pub fn placeholder(mut self, placeholder: impl Into<Cow<'a, str>>) -> Self {
         self.placeholder = placeholder.into();
         self
@@ -97,26 +100,28 @@ impl<'a, Message> Composer<'a, Message> {
         self
     }
 
-    /// Set the message published when something is pasted here, by key or from
-    /// the menu bar. Text is pasted anyway, so this is for all else.
+    /// Set the message published when the user pastes, with the keyboard or
+    /// from the menu bar. The editor inserts pasted text by itself, so this is
+    /// for everything else, such as pictures.
     pub fn on_paste(mut self, on_paste: Message) -> Self {
         self.on_paste = Some(on_paste);
         self
     }
 
-    /// Say whom the text replies to.
+    /// Show the "Replying to" or "Editing message" bar above the text.
     pub fn reply(mut self, draft: reply::Draft<'a, Message>) -> Self {
         self.reply = Some(draft);
         self
     }
 
-    /// Say where the text goes, if that is not plain from the conversation.
+    /// Show which topic the message goes to, where the conversation doesn't
+    /// make that clear.
     pub fn destination(mut self, destination: Option<Destination<'a, Message>>) -> Self {
         self.destination = destination;
         self
     }
 
-    /// Show what will be sent along with the text.
+    /// Show the attachments that will be sent with the text.
     pub fn attachments(mut self, attachments: Vec<Element<'a, Message>>) -> Self {
         self.attachments = attachments;
         self
@@ -124,7 +129,7 @@ impl<'a, Message> Composer<'a, Message> {
 }
 
 impl<'a, Message> Composer<'a, Message> {
-    /// Say what went wrong with the text.
+    /// Show an error above the text.
     pub fn error(mut self, error: Option<&'a str>) -> Self {
         self.error = error;
         self
@@ -158,8 +163,9 @@ impl<'a, Message: Clone + 'static> Composer<'a, Message> {
                 other => other,
             }
         });
-        // The menu bar of macOS has the key for pasting, and sends an event
-        // in its place that the editor asks nobody about.
+        // On macOS the menu bar owns the shortcut for pasting. It sends an edit
+        // event instead of a key press, which the editor handles without asking
+        // `key_binding`.
         let on_paste = self.on_paste;
         let editor = listener(editor.boxed(), move |event, reception| {
             let is_paste = matches!(event, Event::Edit(edit::Command::Paste));
@@ -167,7 +173,8 @@ impl<'a, Message: Clone + 'static> Composer<'a, Message> {
                 .clone()
                 .filter(|_| is_paste && reception == Reception::Taken)
         });
-        // One press of Enter is one message.
+        // Ignore the repeats of a held Enter key, so that it sends only one
+        // message.
         let editor = editor.skip(is_held_enter);
 
         let mut parts: Vec<View<'a, Message>> = Vec::new();
@@ -190,7 +197,7 @@ impl<'a, Message: Clone + 'static> Composer<'a, Message> {
             ]);
         }
         parts.push(editor.boxed().into());
-        // The outline takes a pixel on each side.
+        // The border of the card takes a pixel on each side.
         let card = container(column(parts).width(Fill))
             .padding(1)
             .width(Fill)
@@ -305,7 +312,7 @@ mod tests {
         let messages: Vec<_> = ui.into_messages().collect();
         assert!(matches!(messages[..], [Message::Submit]), "{messages:?}");
 
-        // Lines and letters go on as long as their keys are held.
+        // Holding Shift+Enter or a letter keeps inserting it.
         let mut ui = focused(&content);
         let enter = Key::Named(Named::Enter);
         press_or_hold(&mut ui, enter, Code::Enter, Modifiers::SHIFT, true);
@@ -405,7 +412,7 @@ mod tests {
         let mut content = Content::with_text(&"m".repeat(80));
         content.perform(Action::Move(text_editor::Motion::DocumentEnd));
         let theme = crate::testing::theme();
-        // The column furthest to the right that a drawing changes.
+        // The rightmost column of pixels that differs between two pictures.
         let end = |before: &crate::testing::Picture, after: &crate::testing::Picture| {
             let pixels = before.pixels.chunks(4).zip(after.pixels.chunks(4));
             let changed = pixels.enumerate().filter(|(_, (old, new))| old != new);

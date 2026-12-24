@@ -1,9 +1,9 @@
-//! A vertical scrolling viewport.
+//! A container that scrolls vertically.
 
 use icedcn::widget::scrollable::Scrollable;
 
-/// Scroll `content` vertically behind a bar that shows while the pointer is
-/// over it. Give it a height.
+/// Scroll `content` vertically. The scrollbar shows on hover. The result needs
+/// a height.
 pub fn scroll_area<'a, Message, W>(content: W) -> Scrollable<'a, Message, W> {
     icedcn::widget::scroll_area(content)
 }

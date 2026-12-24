@@ -1,4 +1,4 @@
-//! People: the bar of the person who is signed in, and the member list.
+//! The bar with the signed-in user, and the member list.
 
 use std::borrow::Cow;
 use std::iter;
@@ -12,8 +12,8 @@ use super::{
 };
 use crate::{Center, Element, Fill, padding, theme};
 
-/// The box at the bottom left that shows who is signed in, with controls at
-/// its end.
+/// The box at the bottom left with the signed-in user, with `controls` such as
+/// the settings button at its end.
 pub fn bar<'a, Message: 'a>(
     id: i64,
     name: &'a str,
@@ -63,7 +63,8 @@ pub struct Member<'a> {
     is_app: bool,
 }
 
-/// List the person with this id. Someone offline fades.
+/// The row of the person with this id. It is dimmed while the person is
+/// offline.
 pub fn member<'a>(
     id: i64,
     name: &'a str,
@@ -84,19 +85,20 @@ pub fn member<'a>(
 }
 
 impl<'a> Member<'a> {
-    /// Set the color of the name. Ordinary text stays in the background here.
+    /// Set the color of the name. [`Tone::Body`] becomes [`Tone::Soft`] in this
+    /// list, so that ordinary names stay in the background.
     pub fn tone(mut self, tone: Tone) -> Self {
         self.tone = tone;
         self
     }
 
-    /// Mark someone who runs the organization.
+    /// Show the icon for an owner, an administrator or a moderator.
     pub fn rank(mut self, rank: Option<Rank>) -> Self {
         self.rank = rank;
         self
     }
 
-    /// Whether this is a program.
+    /// Whether this is a bot, which shows an "APP" tag.
     pub fn app(mut self, is_app: bool) -> Self {
         self.is_app = is_app;
         self
@@ -131,7 +133,7 @@ impl<'a> Member<'a> {
 
 super::element!(silent Member);
 
-/// The list of members at the right edge.
+/// The member list at the right edge.
 pub fn members<'a, Message: 'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let rows = column(rows).width(Fill).padding(padding::bottom(16));
     container(scroll_area(rows).width(Fill).height(Fill))

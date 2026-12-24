@@ -1,4 +1,4 @@
-//! The page that lists people to write to.
+//! The "People" page, which lists the people that the user can write to.
 
 use std::borrow::Cow;
 use std::iter;
@@ -11,14 +11,15 @@ use super::{tabs, tag, text};
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Theme, Widget, icon, layout, padding, theme};
 
-/// The name of the field.
+/// The id of the search field.
 const FIELD: &str = "search people";
-/// The height of a person in the list.
+/// The height of a row in the list.
 pub const ROW: f32 = 62.0;
-/// The space at both sides of the list.
+/// The space to the left and the right of the list.
 const INSET: f32 = 24.0;
 
-/// The bar above the page: its `name`, and `tabs` that each publish a message.
+/// The header of the page, with its `name` and `tabs`. Each tab has a label,
+/// whether it is open, and the message it publishes.
 pub fn heading<'a, Message: Clone + 'static>(
     name: &'a str,
     tabs: impl IntoIterator<Item = (&'a str, bool, Message)>,
@@ -39,8 +40,8 @@ pub fn heading<'a, Message: Clone + 'static>(
     header::page(content.width(Fill))
 }
 
-/// The page below its heading: a field for a name, how many people there are,
-/// and the `list` of them.
+/// The page below its header: a search field, a `label` with the number of
+/// people, and the `list`.
 pub fn page<'a, Message: Clone + 'static>(
     query: &'a str,
     on_query: fn(String) -> Message,
@@ -74,12 +75,12 @@ pub fn page<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// Move the focus to the field.
+/// Focus the search field.
 pub fn focus<Message: Send + 'static>() -> Task<Message> {
     iced::widget::operation::focus(Id::new(FIELD))
 }
 
-/// Someone to write to.
+/// A person in the list.
 pub struct Entry<'a, Message> {
     portrait: Avatar<'a>,
     name: Cow<'a, str>,
@@ -89,8 +90,9 @@ pub struct Entry<'a, Message> {
     on_menu: Message,
 }
 
-/// The person with this name, and a `detail` below it. Pressing them publishes
-/// `on_write`, and the button at the end of the row `on_menu`.
+/// The row of a person, with a `detail` below the name. Pressing the row or its
+/// "Message" button publishes `on_write`. The "More" button at the end
+/// publishes `on_menu`.
 pub fn person<'a, Message>(
     portrait: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
@@ -109,7 +111,7 @@ pub fn person<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'static> Entry<'a, Message> {
-    /// Whether this is a program.
+    /// Whether this is a bot, which shows an "APP" tag.
     pub fn app(mut self, is_app: bool) -> Self {
         self.is_app = is_app;
         self
@@ -149,7 +151,7 @@ impl<'a, Message: Clone + 'static> Entry<'a, Message> {
 
 super::element!(Entry);
 
-/// A round button that says what it does while the pointer is over it.
+/// A round icon button, with `name` as its tooltip.
 fn round<'a, Message: Clone + 'static>(
     mark: Text<'a, Theme>,
     name: &'a str,

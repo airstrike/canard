@@ -1,4 +1,4 @@
-//! What content sits on.
+//! Container styles.
 
 use icedcn::core::{Border, Shadow};
 use icedcn::theme::container::Style;
@@ -9,8 +9,8 @@ use crate::theme::scheme::{Mode, Scheme, Tint};
 use crate::theme::{backdrop, contrast, palette};
 use crate::{Theme, theme};
 
-/// What everything else sits on. Only the frame of the window has it, so that
-/// a gradient runs once behind all panes.
+/// The background of the whole window. Only the window's frame uses it, so that
+/// a gradient spans all panes.
 pub fn window(theme: &Theme) -> Style {
     Style {
         background: Some(backdrop::window(theme)),
@@ -18,17 +18,17 @@ pub fn window(theme: &Theme) -> Style {
     }
 }
 
-/// The bar above a page. The gradient goes on behind it.
+/// The header bar above a page. A gradient of the window continues behind it.
 pub fn bar(theme: &Theme) -> Style {
     fill(theme::bar(theme), 0.0)
 }
 
-/// A box that floats on the page or the sidebar.
+/// A card on the page or the sidebar, such as the composer.
 pub fn card(theme: &Theme) -> Style {
     outlined(theme.card.base, &theme.card)
 }
 
-/// The card of a person over the window, which nothing shows through.
+/// The profile card that floats over the window. It is opaque.
 pub fn profile(theme: &Theme) -> Style {
     let mut style = card(theme);
     style.background = Some(theme.card.base.over(theme.neutral.base).into());
@@ -40,34 +40,36 @@ pub fn profile(theme: &Theme) -> Style {
     style
 }
 
-/// What someone belongs to, among others of its kind.
+/// The chip of a user group on a profile card.
 pub fn chip(theme: &Theme) -> Style {
     fill(theme.neutral.foreground.alpha(0.08), 6.0)
 }
 
-/// A box inside a card, in the color of the page.
+/// A box inside a card, in the color of the page, such as an attachment in the
+/// composer.
 pub fn well(theme: &Theme) -> Style {
     outlined(theme.neutral.base, &theme.card)
 }
 
-/// A small panel over other content.
+/// A small panel over other content, such as the remove button on an
+/// attachment.
 pub fn panel(theme: &Theme) -> Style {
     outlined(theme.popover.base, &theme.popover)
 }
 
-/// A [`panel`] that floats over messages, rounder than one that opens.
+/// A [`panel`] that floats over messages, with a larger corner radius.
 pub fn floating(theme: &Theme) -> Style {
     let mut style = panel(theme);
     style.border.radius = theme::RADIUS_PANEL.into();
     style
 }
 
-/// Nothing: what is behind shows through.
+/// No background.
 pub fn clear(_theme: &Theme) -> Style {
     Style::default()
 }
 
-/// The text of a message that is on its way.
+/// The text color of a message that is still being sent.
 pub fn sending(theme: &Theme) -> Style {
     Style {
         text_color: Some(theme.muted.foreground),
@@ -75,7 +77,7 @@ pub fn sending(theme: &Theme) -> Style {
     }
 }
 
-/// The text of a message that did not arrive.
+/// The text color of a message that failed to send.
 pub fn failed(theme: &Theme) -> Style {
     Style {
         text_color: Some(theme.destructive.tint_text),
@@ -83,7 +85,7 @@ pub fn failed(theme: &Theme) -> Style {
     }
 }
 
-/// A word that marks what something is.
+/// A small label next to a name, such as "APP".
 pub fn tag(theme: &Theme) -> Style {
     Style {
         text_color: Some(theme.primary.foreground),
@@ -91,7 +93,7 @@ pub fn tag(theme: &Theme) -> Style {
     }
 }
 
-/// The bubble of a tooltip, with the color of the words in it.
+/// A tooltip, with its text color.
 pub fn hint(theme: &Theme) -> Style {
     Style {
         text_color: Some(theme.popover.foreground),
@@ -99,7 +101,7 @@ pub fn hint(theme: &Theme) -> Style {
     }
 }
 
-/// The box of something that is on or off.
+/// The checkbox of a menu item.
 pub fn check(checked: bool) -> impl Fn(&Theme) -> Style {
     move |theme| {
         let (color, edge) = if checked {
@@ -115,7 +117,7 @@ pub fn check(checked: bool) -> impl Fn(&Theme) -> Style {
     }
 }
 
-/// The circle of something that is chosen or not, one of several.
+/// The radio button of a menu item.
 pub fn choice(chosen: bool) -> impl Fn(&Theme) -> Style {
     move |theme| {
         let mut style = check(chosen)(theme);
@@ -124,17 +126,17 @@ pub fn choice(chosen: bool) -> impl Fn(&Theme) -> Style {
     }
 }
 
-/// The dot in the circle of what is chosen.
+/// The dot in the radio button that is selected.
 pub fn choice_dot(theme: &Theme) -> Style {
     fill(theme.primary.foreground, 4.0)
 }
 
-/// A round chip in a color to choose.
+/// A round chip in a color that the user can change.
 pub fn sample(tint: Tint) -> impl Fn(&Theme) -> Style {
     move |theme| colored(tint.color(), theme)
 }
 
-/// The chip of a color that there is not.
+/// The chip for a color that isn't set.
 pub fn no_sample(theme: &Theme) -> Style {
     colored(theme.secondary.base, theme)
 }
@@ -146,10 +148,12 @@ fn colored(color: Color, theme: &Theme) -> Style {
     style
 }
 
-/// The colors of a theme in the tile that shows it: its ground, and its accent
-/// across the lower right corner. A gradient of its own tells enough without.
+/// The tile of a theme in the settings: its background, with its accent in the
+/// lower right corner. Themes with their own gradient are recognizable without
+/// the accent, so they are shown without it.
 pub(crate) fn swatch(scheme: &Scheme) -> impl Fn(&Theme) -> Style + 'static {
-    /// An accent that is closer to the ground than this is hard to see.
+    /// The minimum contrast between the accent and the background. Below it the
+    /// accent is hard to see.
     const APART: f32 = 1.8;
 
     let (fill, ink) = if scheme.is_gradient() && !scheme.is_blended() {
@@ -165,7 +169,7 @@ pub(crate) fn swatch(scheme: &Scheme) -> impl Fn(&Theme) -> Style + 'static {
         };
         let (accent, ink) = scheme.primary();
         let is_apart = contrast::worst(accent, &ground) >= APART;
-        // A line in the color of the text parts them where they are close.
+        // Where the two are too close, a line in the text color separates them.
         let line = if is_apart { accent } else { scheme.ink() };
         (backdrop::corner(ground, line, accent), ink)
     };
@@ -175,14 +179,14 @@ pub(crate) fn swatch(scheme: &Scheme) -> impl Fn(&Theme) -> Style + 'static {
         border: Border {
             radius: theme::RADIUS.into(),
             width: 1.0,
-            // Opaque, or it would show what is behind the tile.
+            // Opaque, or the background behind the tile would shine through.
             color: (theme.neutral.foreground.alpha(0.16)).over(theme.popover.base),
         },
         ..Style::default()
     }
 }
 
-/// The line below a tab. Only the open one has it.
+/// The line below a tab. Only the selected tab has it.
 pub fn tab(active: bool) -> impl Fn(&Theme) -> Style {
     move |theme| {
         let color = if active {
@@ -194,7 +198,7 @@ pub fn tab(active: bool) -> impl Fn(&Theme) -> Style {
     }
 }
 
-/// All hues, for a slider to go through.
+/// All hues from left to right, for the strip behind the hue slider.
 pub(crate) fn hues(_theme: &Theme) -> Style {
     const STOPS: u8 = 7;
 
@@ -212,7 +216,7 @@ pub(crate) fn hues(_theme: &Theme) -> Style {
     }
 }
 
-/// A block of code, which can be in a message on its way that `is_dim`.
+/// A code block. `is_dim` while its message is still being sent.
 pub fn code(is_dim: bool) -> impl Fn(&Theme) -> Style {
     let left = if is_dim { palette::DIM } else { 1.0 };
     move |theme| Style {
@@ -221,12 +225,12 @@ pub fn code(is_dim: bool) -> impl Fn(&Theme) -> Style {
     }
 }
 
-/// Behind the beginning of a post without pictures.
+/// The background of the text preview of a post without pictures.
 pub fn quiet(theme: &Theme) -> Style {
     fill(theme.muted.base, theme::RADIUS)
 }
 
-/// A mark on top of a picture, dark on any.
+/// A label on top of a picture, such as "GIF". Dark in every theme.
 pub fn badge(_theme: &Theme) -> Style {
     Style {
         text_color: Some(Color::WHITE),
@@ -234,17 +238,17 @@ pub fn badge(_theme: &Theme) -> Style {
     }
 }
 
-/// Behind what a message says of a page that it links to.
+/// The background of a link preview or a message card.
 pub fn embed(theme: &Theme) -> Style {
     fill(theme.card.base, 4.0)
 }
 
-/// The bar at the left of a preview or a card, in the color of this tone if it
-/// has one.
+/// The bar at the left edge of a link preview or a message card, in the color
+/// of `tone` if there is one.
 pub fn embed_edge(tone: Option<Tone>) -> impl Fn(&Theme) -> Style {
     move |theme| {
         let color = tone.and_then(|tone| match tone {
-            // The one for text is paler.
+            // The color that this tone has for text is paler.
             Tone::Danger => Some(theme.destructive.base),
             _ => tone.color(theme),
         });
@@ -254,50 +258,50 @@ pub fn embed_edge(tone: Option<Tone>) -> impl Fn(&Theme) -> Style {
     }
 }
 
-/// Behind the words that say what went wrong.
+/// The background of an error notice.
 pub fn error(theme: &Theme) -> Style {
     fill(theme.destructive.base.alpha(0.16), theme::RADIUS)
 }
 
-/// Behind a message that mentions the signed-in person.
+/// The background of a message that mentions the signed-in user.
 pub fn mention(theme: &Theme) -> Style {
     fill(theme.warning.base.alpha(palette::CALL), 0.0)
 }
 
-/// The bar at the edge of a mention.
+/// The bar at the left edge of a message that mentions the signed-in user.
 pub fn mention_edge(theme: &Theme) -> Style {
     fill(theme.warning.base, 0.0)
 }
 
-/// Behind a message while a reply to it is written.
+/// The background of the message that the user is replying to.
 pub fn answered(theme: &Theme) -> Style {
     fill(theme::answer(theme), 0.0)
 }
 
-/// The bar at the edge of that message.
+/// The bar at the left edge of the message that the user is replying to.
 pub fn answered_edge(theme: &Theme) -> Style {
     fill(theme::mark(theme), 0.0)
 }
 
-/// The strip along the top of a [`card`], within its outline, that says what
-/// the card is for.
+/// The bar along the top of a [`card`], inside its border, such as "Replying
+/// to" above the composer.
 pub fn strip(theme: &Theme) -> Style {
     let mut style = fill(theme::strip(theme), 0.0);
     style.border.radius = iced::border::top(theme::RADIUS - 1.0).into();
     style
 }
 
-/// Behind a message that someone was led to.
+/// The background of the message that the app has just jumped to.
 pub fn found(theme: &Theme) -> Style {
     fill(theme.primary.base.alpha(0.16), 0.0)
 }
 
-/// The bar at the edge of that message.
+/// The bar at the left edge of the message that the app has just jumped to.
 pub fn found_edge(theme: &Theme) -> Style {
     fill(theme::mark(theme), 0.0)
 }
 
-/// Behind words that were searched for, with the color of the words.
+/// The background and the text color of a match in the search results.
 pub(crate) fn matched(theme: &Theme) -> Style {
     Style {
         text_color: Some(theme.neutral.foreground),
@@ -305,7 +309,7 @@ pub(crate) fn matched(theme: &Theme) -> Style {
     }
 }
 
-/// Behind a count that calls for attention, or a word that does.
+/// The red badge of a count of unread mentions, and of the "NEW" tag.
 pub fn alert(theme: &Theme) -> Style {
     Style {
         text_color: Some(theme.destructive.foreground),
@@ -313,22 +317,24 @@ pub fn alert(theme: &Theme) -> Style {
     }
 }
 
-/// The disc behind a channel's icon at the start of a conversation.
+/// The round background of the icon at the start of a conversation, and of the
+/// "+N" after the avatars of a thread.
 pub fn emblem(theme: &Theme) -> Style {
     fill(theme.muted.base, PILL)
 }
 
-/// The dot before the title of what is unread.
+/// The dot before the title of an unread post or thread.
 pub fn unread(theme: &Theme) -> Style {
     fill(theme.sidebar.foreground, PILL)
 }
 
-/// What sets a round thing on a card apart from the one it overlaps.
+/// The ring that separates overlapping avatars on a card, in the card's color.
 pub fn card_ring(theme: &Theme) -> Style {
     fill(theme.card.base, PILL)
 }
 
-/// The tile behind the initials of a place without a picture.
+/// The tile with the initials of an organization that has no picture, or with
+/// the number of a sign-in step.
 pub fn monogram(theme: &Theme) -> Style {
     Style {
         text_color: Some(theme.neutral.foreground),
@@ -341,7 +347,7 @@ pub fn separator_dot(theme: &Theme) -> Style {
     fill(theme.muted.foreground.alpha(0.6), PILL)
 }
 
-/// The disc behind a person's initials, as opaque as `opacity`.
+/// The round background of a person's initials, with this `opacity`.
 pub fn initials(id: i64, opacity: f32) -> impl Fn(&Theme) -> Style {
     move |theme| Style {
         text_color: Some(Color::WHITE.alpha(opacity)),
@@ -349,8 +355,8 @@ pub fn initials(id: i64, opacity: f32) -> impl Fn(&Theme) -> Style {
     }
 }
 
-/// The band behind a person's picture on their card, in the color of their
-/// rank, or else in their own.
+/// The band behind the avatar on a profile card, in the color of the person's
+/// rank, or else in the person's own color.
 pub fn band(id: i64, rank: Option<Rank>) -> impl Fn(&Theme) -> Style {
     move |theme| {
         let band = fill(
@@ -371,7 +377,7 @@ pub fn band(id: i64, rank: Option<Rank>) -> impl Fn(&Theme) -> Style {
     }
 }
 
-/// The mark that shows a presence: a full dot, or a ring when offline.
+/// The presence indicator: a filled dot, or a ring for offline.
 pub fn presence(presence: Presence) -> impl Fn(&Theme) -> Style {
     move |theme| match presence {
         Presence::Active => fill(theme.success.base, PILL),
@@ -387,18 +393,19 @@ pub fn presence(presence: Presence) -> impl Fn(&Theme) -> Style {
     }
 }
 
-/// What an avatar lies on.
+/// The background that an avatar is drawn on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ground {
     Page,
     Card,
     Sidebar,
-    /// The open row of the sidebar.
+    /// The selected row of the sidebar.
     Row,
 }
 
-/// A hole cut around a presence mark, in the color of what is behind it. Over
-/// a gradient that is its middle, which is close enough for a thin ring.
+/// The ring around a presence indicator or a badge, in the color of the
+/// background. Over a gradient it has the gradient's middle color, which is
+/// close enough for a thin ring.
 pub fn cutout(ground: Ground) -> impl Fn(&Theme) -> Style {
     move |theme| {
         let behind = match ground {
@@ -411,7 +418,8 @@ pub fn cutout(ground: Ground) -> impl Fn(&Theme) -> Style {
     }
 }
 
-/// More than half the height of anything it rounds.
+/// More than half the height of any element that uses it, so the ends are fully
+/// round.
 const PILL: f32 = 100.0;
 
 fn fill(color: Color, radius: f32) -> Style {

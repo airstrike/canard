@@ -1,31 +1,32 @@
-//! Lines between things.
+//! Line styles.
 
 use iced::widget::rule::{FillMode, Style};
 use icedcn::Color;
 
 use crate::Theme;
 
-/// Between parts of the page.
+/// A line across the page, such as the one between two days.
 pub fn page(theme: &Theme) -> Style {
     line(theme.neutral.border)
 }
 
-/// Above what is new.
+/// The red line above the first new message.
 pub fn news(theme: &Theme) -> Style {
     line(theme.destructive.base)
 }
 
-/// Around the sidebar.
+/// A line across the sidebar, or between two panes of the window.
 pub fn sidebar(theme: &Theme) -> Style {
     line(theme.sidebar.border)
 }
 
-/// Along the edge of the panel that holds the panes.
+/// The top edge of the panel that holds the panes, and a line between two parts
+/// of a dialog.
 pub fn panel(theme: &Theme) -> Style {
     line(theme.card.border)
 }
 
-/// Within a card, and beside a quote.
+/// A line within a card, and the bar beside a quote.
 pub fn strong(theme: &Theme) -> Style {
     line(theme.input)
 }

@@ -1,5 +1,4 @@
-//! The strip above the composer while a reply is being written, or a message
-//! is being changed.
+//! The "Replying to" and "Editing message" bar above the composer.
 
 use std::borrow::Cow;
 
@@ -10,7 +9,8 @@ use icedcn::Weight;
 use crate::component::{Tone, View, button, container, glyph, row, text};
 use crate::{Center, Element, Fill, Widget, icon, padding, theme};
 
-/// What the text is for, with a button to stop.
+/// The bar that says what the text in the composer is for, with an x button to
+/// cancel.
 pub struct Draft<'a, Message> {
     words: &'static str,
     name: Option<(Cow<'a, str>, Tone)>,
@@ -18,8 +18,8 @@ pub struct Draft<'a, Message> {
     on_cancel: Message,
 }
 
-/// Show that a reply is being written to someone with this name, which has the
-/// same `tone` as in the conversation.
+/// The "Replying to" bar, with the name of the person whose message it is. The
+/// `tone` is the color of their name in the conversation.
 pub fn draft<'a, Message>(
     name: impl Into<Cow<'a, str>>,
     tone: Tone,
@@ -33,7 +33,7 @@ pub fn draft<'a, Message>(
     }
 }
 
-/// Show that a message is being changed.
+/// The "Editing message" bar.
 pub fn editing<'a, Message>(on_cancel: Message) -> Draft<'a, Message> {
     Draft {
         words: "Editing message",
@@ -44,8 +44,8 @@ pub fn editing<'a, Message>(on_cancel: Message) -> Draft<'a, Message> {
 }
 
 impl<Message> Draft<'_, Message> {
-    /// Set the message published for a press on the words, where that leads
-    /// anywhere.
+    /// Set the message published for a press on the bar's text, to go to the
+    /// message. `None` if that isn't possible.
     pub fn on_press(mut self, on_press: Option<Message>) -> Self {
         self.on_press = on_press;
         self

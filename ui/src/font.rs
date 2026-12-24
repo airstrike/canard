@@ -14,14 +14,14 @@ pub(crate) const MONO_FAMILY: &str = "IBM Plex Mono";
 pub const UI: Font = Font::new(UI_FAMILY);
 
 /// The font of messages and other paragraphs, a little heavier than the rest.
-/// It is also the one for the app to start with, since the numbers of a list
-/// in a message have no font of their own.
+/// It is also the app's default font, because the numbers of a list in a
+/// message are drawn without a font of their own.
 pub const BODY: Font = UI.weight(Weight::Medium);
 
 /// The font of code.
 pub const MONO: Font = Font::new(MONO_FAMILY);
 
-/// The system's font of emoji in color.
+/// The system's color emoji font.
 pub(crate) const EMOJI: Font = Font::new(if cfg!(target_os = "macos") {
     "Apple Color Emoji"
 } else if cfg!(target_os = "windows") {
@@ -30,10 +30,10 @@ pub(crate) const EMOJI: Font = Font::new(if cfg!(target_os = "macos") {
     "Noto Color Emoji"
 });
 
-/// The files of all fonts, icons included, for the app to load as it starts.
+/// The files of all fonts, icons included, which the app loads at startup.
 ///
-/// IBM Plex Mono may only have that name as long as its files are those that
-/// were published, so they are not to be changed or cut down.
+/// The license of IBM Plex Mono only allows its name for unmodified files, so
+/// don't change or subset them.
 pub const FILES: [&[u8]; 15] = [
     icon::FONT,
     include_bytes!("../assets/fonts/hanken-grotesk/HankenGrotesk-Regular.ttf"),

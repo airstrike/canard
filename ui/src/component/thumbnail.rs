@@ -1,4 +1,4 @@
-//! Pictures below a message, small enough to read on beside them.
+//! The pictures below a message, at a small size.
 
 use std::borrow::Cow;
 
@@ -11,15 +11,15 @@ use super::forum::Corners;
 use super::{Tone, View, button, container, row, skeleton, text};
 use crate::{ContentFit, Element, Fill, Shrink, Widget, theme};
 
-/// How large a picture was made, in pixels.
+/// The original size of a picture, in pixels.
 pub type Pixels = (u32, u32);
 
-/// How much room a picture gets.
+/// How much space a picture gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Room {
-    /// It is the only one.
+    /// The message has only this picture.
     Alone,
-    /// It stands beside others.
+    /// The message has several pictures.
     Shared,
 }
 
@@ -32,15 +32,15 @@ impl Room {
     }
 }
 
-/// The size to draw a picture at: all of it in this room, and never larger
-/// than it is.
+/// The size to draw a picture at. It fits into the `room` and is never larger
+/// than the original.
 pub(super) fn fit((width, height): Pixels, room: (f32, f32)) -> (f32, f32) {
     let (width, height) = (width.max(1) as f32, height.max(1) as f32);
     let scale = (room.0 / width).min(room.1 / height).min(1.0);
     ((width * scale).max(1.0), (height * scale).max(1.0))
 }
 
-/// A picture to open.
+/// A picture that opens when it is pressed.
 pub fn thumbnail<'a, Message: Clone + 'static>(
     picture: &'a Handle,
     pixels: Pixels,
@@ -57,8 +57,8 @@ pub fn thumbnail<'a, Message: Clone + 'static>(
     button::bare(View::from(picture)).on_press(on_press).into()
 }
 
-/// The place of a picture that is still loading. Without its size, that is a
-/// guess.
+/// A placeholder for a picture that is still loading. If its size isn't known,
+/// the placeholder has a typical one.
 pub fn placeholder<'a, Message: 'a>(pixels: Option<Pixels>, room: Room) -> Element<'a, Message> {
     let (width, height) = pixels.map_or_else(
         || {
@@ -71,7 +71,7 @@ pub fn placeholder<'a, Message: 'a>(pixels: Option<Pixels>, room: Room) -> Eleme
     aspect_ratio(place, width / height).width(width).into()
 }
 
-/// The name of a picture that can't be shown, as a link to it.
+/// The name of a picture that can't be shown, as a link to the file.
 pub fn missing<'a, Message: Clone + 'static>(
     name: impl Into<Cow<'a, str>>,
     on_press: Message,
@@ -82,14 +82,14 @@ pub fn missing<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// Lay out the pictures of a message side by side, as many as fit in a row.
+/// Lay out the pictures of a message side by side. They wrap to the next row.
 pub fn gallery<'a, Message: 'a>(pictures: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let pictures = row(pictures).spacing(theme::MARGIN).align_y(Top).wrap();
     container(pictures).padding([4, 0]).into()
 }
 
-/// A picture that fills its part of a [`cover`](super::forum::cover), whatever
-/// that cuts off.
+/// A picture that fills its part of a [`cover`](super::forum::cover). What
+/// doesn't fit is cropped.
 pub fn tile<'a, Message: 'a>(
     picture: Option<&'a Handle>,
     corners: Corners,
@@ -105,7 +105,7 @@ pub fn tile<'a, Message: 'a>(
     }
 }
 
-/// A picture on a card, which is cut to a square.
+/// A picture on a card, cropped to a square.
 pub fn square<'a, Message: 'a>(picture: Option<&'a Handle>, side: f32) -> Element<'a, Message> {
     match picture {
         Some(picture) => image(picture.clone())

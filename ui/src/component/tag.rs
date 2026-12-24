@@ -1,4 +1,4 @@
-//! A word that says what something is.
+//! Small labels beside a name.
 
 use icedcn::Weight;
 
@@ -7,7 +7,7 @@ use crate::{padding, theme};
 
 const SIZE: f32 = 11.0;
 
-/// Says that a program writes under this name, not a person.
+/// The "APP" tag beside the name of a bot.
 pub(super) fn app<'a, Message: 'a>() -> View<'a, Message> {
     let word = text::role("APP", SIZE, Weight::Semibold, Tone::Inherit);
     container(word)

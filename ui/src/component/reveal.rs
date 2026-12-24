@@ -1,4 +1,4 @@
-//! Scrolling a list no further than it takes to see one of its rows.
+//! Scrolls a list just far enough to show one of its rows.
 
 use iced::advanced::widget::operation::{Outcome, Scrollable};
 use iced::advanced::widget::{Id, Operation, operate};
@@ -8,13 +8,13 @@ use iced::{Rectangle, Size, Vector};
 
 use crate::runtime::Task;
 
-/// Bring what is `height` high and starts at `top` into view in the list with
-/// this name.
+/// Scroll the list with this id to show the area that starts at `top` and is
+/// `height` high.
 pub(super) fn span<Message: Send + 'static>(list: Id, top: f32, height: f32) -> Task<Message> {
     operate(Span { list, top, height })
 }
 
-/// Bring the container called `row` into view in the list with this name.
+/// Scroll the list with this id to show the container with the id `row`.
 pub(super) fn row<Message: Send + 'static>(list: Id, row: Id) -> Task<Message> {
     operate(Row {
         list,
@@ -58,7 +58,8 @@ impl<T> Operation<T> for Span {
     }
 }
 
-/// Finds where a row is in its list, which only then can be scrolled.
+/// Finds the position of a row in its list. The list is scrolled in a second
+/// step, which needs that position.
 struct Row {
     list: Id,
     row: Id,
@@ -110,7 +111,7 @@ mod tests {
     use crate::component::{container, lines, text};
     use crate::testing;
 
-    /// How far the list with this name is scrolled.
+    /// Reads how far the list with this id is scrolled.
     struct Offset(f32);
 
     impl Operation for Offset {

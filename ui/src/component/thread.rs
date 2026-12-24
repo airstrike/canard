@@ -1,5 +1,5 @@
-//! The threads of a chat: where one starts, the list of all of them, and the
-//! beginning of a new one.
+//! The threads of a chat: the line where one starts, the list of all threads,
+//! and the form for a new one.
 
 pub mod form;
 pub mod list;
@@ -16,19 +16,19 @@ use super::{
 };
 use crate::{Alignment, Center, Element, Fill, Widget, icon, layout, padding, theme};
 
-/// What stands for a thread.
+/// The icon for threads.
 pub(super) fn mark<'a>() -> Glyph<'a> {
     glyph(icon::spool()).tone(Tone::Muted)
 }
 
-/// Someone who wrote in a thread.
+/// A person who wrote in a thread.
 pub struct Person<'a> {
     avatar: Avatar<'a>,
     name: Cow<'a, str>,
     tone: Tone,
 }
 
-/// Name a person beside their `avatar`, in the `tone` of their name.
+/// A person with their `avatar`, and the `tone` of their name.
 pub fn person<'a>(avatar: Avatar<'a>, name: impl Into<Cow<'a, str>>, tone: Tone) -> Person<'a> {
     Person {
         avatar,
@@ -44,7 +44,8 @@ impl<'a> Person<'a> {
     }
 }
 
-/// Says in a chat that a thread started, with a small card to open it.
+/// The line in a chat that says that someone started a thread, with a small
+/// card that opens it.
 pub struct Start<'a, Message> {
     title: Cow<'a, str>,
     author: (Cow<'a, str>, Tone),
@@ -58,9 +59,10 @@ pub struct Start<'a, Message> {
     on_all: Message,
 }
 
-/// Say that the `author` started a thread with this `title` at a `time`, and
-/// that it has `count` messages. The `latest` of them is by a person, with what
-/// it says and how long ago that was. `on_all` shows all threads.
+/// Say that the `author` started a thread with this `title` at this `time`. The
+/// card shows `count`, the number of messages, and the `latest` one: who wrote
+/// it, its text, and how long ago. `on_open` opens the thread, and `on_all` the
+/// list of all threads.
 pub fn start<'a, Message>(
     title: impl Into<Cow<'a, str>>,
     author: (impl Into<Cow<'a, str>>, Tone),
@@ -86,19 +88,19 @@ pub fn start<'a, Message>(
 }
 
 impl<'a, Message> Start<'a, Message> {
-    /// Mark the thread as the one that is open.
+    /// Whether this thread is open, which highlights its card.
     pub fn open(mut self, is_open: bool) -> Self {
         self.is_open = is_open;
         self
     }
 
-    /// Whether something in it is unread, which makes its title stand out.
+    /// Whether the thread has unread messages, which makes its title stand out.
     pub fn unread(mut self, is_unread: bool) -> Self {
         self.is_unread = is_unread;
         self
     }
 
-    /// Say how many unread messages mention the signed-in person.
+    /// Set how many unread messages mention the signed-in user.
     pub fn mentions(mut self, count: usize) -> Self {
         self.mentions = count;
         self
@@ -107,11 +109,12 @@ impl<'a, Message> Start<'a, Message> {
 
 impl<'a, Message: Clone + 'static> Start<'a, Message> {
     fn element(self) -> Element<'a, Message> {
-        /// How high the card is.
+        /// The height of the card.
         const CARD: f32 = 56.0;
-        /// How wide it gets.
+        /// The maximum width of the card.
         const MOST: f32 = 560.0;
-        /// The middle of the avatars above and below it.
+        /// The horizontal center of the avatars of the messages above and
+        /// below.
         const MIDDLE: f32 = theme::GUTTER_INSET + theme::AVATAR / 2.0;
         const ICON: f32 = 18.0;
 
@@ -124,7 +127,8 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
         };
         let all = text::role("threads", theme::TEXT_BODY, Weight::Semibold, Tone::Title);
         let time = container(text::caption(self.time)).padding(padding::left(4).bottom(1.5));
-        // Each part stays together where the line does not fit.
+        // If the line doesn't fit, it wraps between these parts and not within
+        // them.
         let parts = [
             row![text::snug(name), plain("started a thread:")].spacing(4),
             row![

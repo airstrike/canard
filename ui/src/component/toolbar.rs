@@ -1,4 +1,4 @@
-//! A row of icon actions, each with a tooltip.
+//! A row of icon buttons, each with a tooltip.
 
 use iced::widget::Text;
 
@@ -7,17 +7,17 @@ use super::tooltip::{Side, tooltip};
 use super::{Tone, View, button, container, divider, glyph, row};
 use crate::{Center, Element, Theme, padding};
 
-/// The height of the line between two groups of actions.
+/// The height of the divider between two groups of buttons.
 const DIVIDER: f32 = 16.0;
-/// The width and height of an action.
+/// The width and height of a button.
 pub(super) const ACTION: f32 = 28.0;
 
-/// The actions over a message or in a header.
+/// The toolbar of a message or of a header.
 pub struct Toolbar<'a, Message> {
     actions: Vec<View<'a, Message>>,
 }
 
-/// A toolbar without actions.
+/// An empty toolbar.
 pub fn toolbar<'a, Message>() -> Toolbar<'a, Message> {
     Toolbar {
         actions: Vec::new(),
@@ -25,7 +25,7 @@ pub fn toolbar<'a, Message>() -> Toolbar<'a, Message> {
 }
 
 impl<'a, Message: Clone + 'static> Toolbar<'a, Message> {
-    /// Add an action that publishes `message`. `name` says what it does.
+    /// Add an icon button that publishes `message`, with `name` as its tooltip.
     pub fn action(mut self, icon: Text<'a, Theme>, name: &'a str, message: Message) -> Self {
         let icon = glyph(icon).size(16.0).tone(Tone::Muted);
         let button = button::square(icon, ACTION).on_press(message);
@@ -33,7 +33,8 @@ impl<'a, Message: Clone + 'static> Toolbar<'a, Message> {
         self
     }
 
-    /// Add an emoji that publishes `message`. `name` says what it does.
+    /// Add an emoji button that publishes `message`, with `name` as its
+    /// tooltip.
     pub fn emoji(mut self, emoji: Symbol<'a>, name: String, message: Message) -> Self {
         let button = button::square(emoji.view(emoji::Size::Quick), ACTION);
         let button = button.on_press(message);
@@ -41,7 +42,7 @@ impl<'a, Message: Clone + 'static> Toolbar<'a, Message> {
         self
     }
 
-    /// Set what follows apart from what came before.
+    /// Add a divider between the buttons before and after it.
     pub fn divider(mut self) -> Self {
         let line = container(divider::card_side()).height(DIVIDER);
         let line = line.padding(padding::horizontal(2));

@@ -1,4 +1,4 @@
-//! Hearing of events along with the content they are for.
+//! Lets a widget react to events that its content gets too.
 
 use iced::advanced::widget::{Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Shell, Widget, layout, overlay, renderer};
@@ -10,17 +10,18 @@ use crate::{Element, Renderer, Theme};
 type Skip<'a> = Box<dyn Fn(&Event) -> bool + 'a>;
 type Hear<'a, Message> = Box<dyn Fn(&Event, Reception) -> Option<Message> + 'a>;
 
-/// What the content did with an event.
+/// What happened to an event in the content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Reception {
-    /// It was for the content, such as a key for the field with the focus.
+    /// The content captured it, such as a key press in the focused text field.
     Taken,
     Ignored,
-    /// It was not for the content, and the pointer is elsewhere.
+    /// The content didn't capture it, and the pointer is outside the content.
     Outside,
 }
 
-/// Content whose events are heard once it has had them.
+/// Content whose events are also passed to a function, after the content got
+/// them.
 pub(super) struct Listener<'a, Message> {
     content: Element<'a, Message>,
     hear: Hear<'a, Message>,
@@ -29,22 +30,22 @@ pub(super) struct Listener<'a, Message> {
 }
 
 impl<'a, Message> Listener<'a, Message> {
-    /// Keep the events that `skips` says yes to from the content.
+    /// Don't pass the events that `skips` returns `true` for to the content.
     pub(super) fn skip(mut self, skips: impl Fn(&Event) -> bool + 'a) -> Self {
         self.skips = Some(Box::new(skips));
         self
     }
 
-    /// Leave the events that `leaves` says yes to for others too, even if they
-    /// were heard.
+    /// Don't capture the events that `leaves` returns `true` for, even if they
+    /// published a message, so that other widgets get them too.
     pub(super) fn leave(mut self, leaves: impl Fn(&Event) -> bool + 'a) -> Self {
         self.leaves = Some(Box::new(leaves));
         self
     }
 }
 
-/// Publish what `hear` returns for an event, which counts as taken then.
-/// Events that something else took before are not heard.
+/// Publish the message that `hear` returns for an event, and capture the event
+/// then. Events that another widget captured before are not passed to `hear`.
 pub(super) fn listener<'a, Message>(
     content: Element<'a, Message>,
     hear: impl Fn(&Event, Reception) -> Option<Message> + 'a,
@@ -68,7 +69,8 @@ pub(super) fn is_escape(event: &Event) -> bool {
     )
 }
 
-/// Whether the Enter key is held, and not on its own for a new line.
+/// Whether this is a repeat of the held Enter key. With Shift it doesn't count,
+/// since that inserts new lines.
 pub(super) fn is_held_enter(event: &Event) -> bool {
     matches!(
         event,
@@ -81,7 +83,7 @@ pub(super) fn is_held_enter(event: &Event) -> bool {
     )
 }
 
-/// Whether the window lost the focus, or has it again.
+/// Whether the window gained or lost focus.
 pub(super) fn is_focus_change(event: &Event) -> bool {
     use iced::window::Event::{Focused, Unfocused};
     matches!(event, Event::Window(Focused | Unfocused))
@@ -93,7 +95,7 @@ impl<Message> Meta for Listener<'_, Message> {
     }
 }
 
-/// It takes the place of its content in the tree, with nothing of its own.
+/// Wraps its content without a node of its own in the widget tree.
 impl<Message> Widget<Message, Theme, Renderer> for Listener<'_, Message> {
     fn size(&self) -> Size<Length> {
         self.content.size()

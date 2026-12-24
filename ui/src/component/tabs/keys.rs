@@ -1,4 +1,4 @@
-//! Going through buttons in a row with the arrow keys.
+//! Moves between buttons in a row with the arrow keys.
 
 use iced::advanced::widget::operation::Focusable;
 use iced::advanced::widget::{Id, Meta, Operation, Tree, tree};
@@ -8,14 +8,15 @@ use iced::{Event, Length, Rectangle, Size, Vector, mouse};
 
 use crate::{Element, Renderer, Theme, Widget as _};
 
-/// A row of buttons, and what each of them publishes.
+/// A row of buttons, and the message of each.
 struct Arrows<'a, Message> {
     content: Element<'a, Message>,
     messages: Vec<Message>,
 }
 
-/// While one of the buttons in `content` has the focus, an arrow key moves it
-/// to the next and publishes that one of `messages`.
+/// While a button in `content` has the focus, the arrow keys move the focus to
+/// the next or the previous one and publish its message from `messages`. Home
+/// and End go to the first and the last button.
 pub(super) fn arrows<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
     messages: Vec<Message>,
@@ -23,7 +24,7 @@ pub(super) fn arrows<'a, Message: Clone + 'static>(
     Arrows { content, messages }.boxed()
 }
 
-/// Finds which button has the focus, or gives it to the one that is `wanted`.
+/// Finds the index of the focused button, or focuses the one at `wanted`.
 #[derive(Default)]
 struct Focus {
     wanted: Option<usize>,
@@ -47,7 +48,7 @@ impl Operation for Focus {
     }
 }
 
-/// Where a key leads from the button at `index` out of `count`.
+/// The index of the button that a key moves to, from `index` out of `count`.
 fn target(event: &Event, index: usize, count: usize) -> Option<usize> {
     let Event::Keyboard(keyboard::Event::KeyPressed {
         key: Key::Named(key),
@@ -71,7 +72,7 @@ fn target(event: &Event, index: usize, count: usize) -> Option<usize> {
 
 impl<Message> Meta for Arrows<'_, Message> {}
 
-/// It takes the place of its content in the tree, with nothing of its own.
+/// Wraps its content without a node of its own in the widget tree.
 impl<Message: Clone> Widget<Message, Theme, Renderer> for Arrows<'_, Message> {
     fn size(&self) -> Size<Length> {
         self.content.size()

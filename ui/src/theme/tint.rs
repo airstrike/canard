@@ -1,27 +1,27 @@
-//! A color that a person chooses.
+//! The colors that the user picks for a custom theme.
 
 use icedcn::{Color, oklch};
 
 use super::scheme::{Mode, Part};
 
-/// A color as its hue, its strength and its lightness, which a person can
-/// change one at a time. The hue stays known while the color is gray.
+/// A color as a hue, a strength and a lightness, which the user can change one
+/// at a time. A gray keeps its hue.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tint {
     /// In degrees, from 0 to 360.
     hue: f32,
-    /// From 0 (gray) to 1, the strongest there is at this hue and lightness.
+    /// From 0 (gray) to 1, the maximum at this hue and lightness.
     strength: f32,
     /// From 0 (black) to 1 (white).
     lightness: f32,
 }
 
 impl Tint {
-    /// A color of a hue in degrees. Strength and lightness are from 0 to 1,
-    /// and the closest of those stands in for any other number.
+    /// A color with a hue in degrees, and a strength and a lightness from 0 to
+    /// 1. Values outside of 0 to 1 are clamped.
     pub const fn new(hue: f32, strength: f32, lightness: f32) -> Self {
         let hue = match hue {
-            // The end of a slider is not its start.
+            // 360 stays 360, so a slider at its end doesn't jump to its start.
             0.0..=360.0 => hue,
             _ => (hue % 360.0 + 360.0) % 360.0,
         };
@@ -37,7 +37,7 @@ impl Tint {
         self.hue
     }
 
-    /// From 0 (gray) to 1, the strongest there is at this hue and lightness.
+    /// From 0 (gray) to 1, the maximum at this hue and lightness.
     pub const fn strength(self) -> f32 {
         self.strength
     }
@@ -62,8 +62,8 @@ impl Tint {
         Self::new(self.hue, self.strength, lightness)
     }
 
-    /// A color as light and as strong as its place asks for, from a hue and a
-    /// strength that is a part of what suits it.
+    /// A color with the usual lightness for a part of a theme. `strength` is
+    /// relative to the usual strength of that part.
     pub fn fitting(part: Part, mode: Mode, hue: f32, strength: f32) -> Self {
         let (lightness, chroma) = match (part, mode) {
             (Part::First, Mode::Light) => (0.93, 0.08),
@@ -76,14 +76,14 @@ impl Tint {
         Self::new(hue, strength * chroma / strongest, lightness)
     }
 
-    /// The closest to an opaque color.
+    /// The closest tint to an opaque color.
     pub(crate) fn of(color: Color) -> Self {
         let strength = color.c / strongest(color.l, color.h);
         Self::new(color.h, strength, color.l)
     }
 
-    /// The color that someone wrote as three or six hexadecimal digits, with
-    /// or without a `#`. A gray keeps the hue it had.
+    /// Parse a color of three or six hexadecimal digits, with or without a `#`.
+    /// A gray keeps the hue of `self`.
     pub fn with_hex(self, text: &str) -> Option<Self> {
         let digits = text.trim();
         let digits = digits.strip_prefix('#').unwrap_or(digits);
@@ -104,13 +104,13 @@ impl Tint {
         Some(Self::of(color))
     }
 
-    /// How a person would write the color.
+    /// The color as `#rrggbb`.
     pub fn hex(self) -> String {
         let [red, green, blue, _] = iced::Color::from(self.color()).into_rgba8();
         format!("#{red:02x}{green:02x}{blue:02x}")
     }
 
-    /// The color to paint with.
+    /// The color to draw with.
     pub(crate) fn color(self) -> Color {
         let Self {
             hue,
@@ -121,34 +121,35 @@ impl Tint {
         oklch(lightness, strength * strongest(lightness, hue), hue)
     }
 
-    /// The accent that goes with the color of a window.
+    /// A suggested accent for a window color.
     pub fn accent_of(window: Self, mode: Mode) -> Self {
-        /// Apart from the window, but not by much.
+        /// How far the hue of the accent is from the window's, in degrees.
         const TURN: f32 = 12.0;
 
         Self::fitting(Part::Accent, mode, window.hue + TURN, 0.9)
     }
 
-    /// Another color to blend this one with.
+    /// A suggested second color for a gradient with this one.
     pub(super) fn neighbor(self) -> Self {
         const TURN: f32 = 65.0;
 
-        // Towards the middle, where a color shows more.
+        // Towards the middle lightness, where the hue is easier to see.
         let step = if self.lightness > 0.5 { -0.06 } else { 0.1 };
         self.with_hue(self.hue + TURN)
             .with_lightness(self.lightness + step)
     }
 }
 
-/// The most chroma that a screen can show at a lightness and a hue.
+/// The maximum chroma that sRGB can show at a lightness and a hue.
 fn strongest(lightness: f32, hue: f32) -> f32 {
-    /// More than any color of a screen has.
+    /// More than any color in sRGB has.
     const MOST: f32 = 0.4;
     const STEPS: u8 = 16;
 
     let shows = |chroma: f32| {
         let color = oklch(lightness, chroma, hue);
-        // A color beyond the screen comes back as another one.
+        // A color outside of sRGB is clipped, so converting it back gives
+        // another color.
         let shown = Color::from_srgb(iced::Color::from(color));
         (shown.c - chroma).abs() < 0.002 && (shown.l - lightness).abs() < 0.002
     };

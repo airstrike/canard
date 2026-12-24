@@ -7,23 +7,24 @@ use icedcn::widget::kbd::kbd;
 use super::{Tone, View, column, container, modal, row, scroll_area, text};
 use crate::{Center, Element, Fill, Shrink, Widget, layout, padding, theme};
 
-/// The height of the list, where the window has room for it.
+/// The height of the list, in a window with enough room.
 const HEIGHT: f32 = 560.0;
 
-/// Shortcuts that belong together.
+/// A group of shortcuts with a title.
 pub struct Section {
     pub title: &'static str,
     pub rows: Vec<Shortcut>,
 }
 
-/// What some keys do.
+/// What a shortcut does, and its keys.
 pub struct Shortcut {
     pub words: &'static str,
-    /// The keys that are pressed together, for each way to do it.
+    /// The keys to press together. A shortcut can have several such
+    /// combinations.
     pub keys: Vec<Vec<String>>,
 }
 
-/// The names of these keys, in the order in which this platform lists them.
+/// The names of these keys, in the order that is usual on this platform.
 pub fn keys(modifiers: Modifiers, key: String) -> Vec<String> {
     named(modifiers, key, cfg!(target_os = "macos"))
 }
@@ -48,8 +49,8 @@ fn named(modifiers: Modifiers, key: String, is_mac: bool) -> Vec<String> {
     held.map(|(_, name)| name.to_owned()).chain([key]).collect()
 }
 
-/// Lay the list over `base` while there is one. `on_close` is published when
-/// it is dismissed.
+/// Show the dialog over `base`, if there are `sections`. `on_close` is
+/// published when it is dismissed.
 pub fn over<'a, Message: Clone + 'static>(
     base: Element<'a, Message>,
     sections: Option<impl Fn() -> Vec<Section> + 'a>,
@@ -63,7 +64,7 @@ pub fn over<'a, Message: Clone + 'static>(
                 let title = text::title("Keyboard Shortcuts");
                 let sections = column(sections().into_iter().map(section));
                 let list = container(sections.spacing(24).width(Fill));
-                // The bar for scrolling has its place beside the keys.
+                // Leave room for the scrollbar beside the keys.
                 let list = scroll_area(list.padding(padding::right(16)).width(Fill));
                 let list = container(list.width(Fill)).width(Fill);
                 let list = list.height(Shrink.max(HEIGHT));

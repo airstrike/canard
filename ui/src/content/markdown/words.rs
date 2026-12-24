@@ -1,4 +1,4 @@
-//! Code as words of a [`Kind`], whichever highlighter read it.
+//! Helpers for the words of highlighted code, used with both highlighters.
 
 use std::ops::Range;
 
@@ -10,7 +10,7 @@ use iced::widget::span;
 
 use crate::theme::code::{Inks, Kind};
 
-/// A word in the colors of a theme. Only comments lean.
+/// A word of code in the colors of a theme. Only comments are italic.
 pub(super) fn word<'a>(
     text: impl Into<std::borrow::Cow<'a, str>>,
     kind: Kind,
@@ -23,8 +23,8 @@ pub(super) fn word<'a>(
         .font_maybe((kind == Kind::Comment).then_some(Font { style, ..font }))
 }
 
-/// The marks around a string set apart from it, and so what an escape starts
-/// with. `range` is where the `text` is.
+/// Split the quotation marks from a string, and the backslash from an escape
+/// sequence. `range` is the position of `text` in the code.
 pub(super) fn split(text: &str, range: Range<usize>, kind: Kind) -> Vec<(Range<usize>, Kind)> {
     const MARKS: [char; 3] = ['"', '\'', '`'];
 
@@ -47,7 +47,7 @@ pub(super) fn split(text: &str, range: Range<usize>, kind: Kind) -> Vec<(Range<u
     parts.into_iter().filter(|(it, _)| !it.is_empty()).collect()
 }
 
-/// Whether an operator compares, or combines what was compared.
+/// Whether this is a comparison or a logical operator.
 pub(super) fn compares(text: &str) -> bool {
     matches!(
         text,

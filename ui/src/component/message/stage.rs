@@ -1,4 +1,4 @@
-//! How far a message got on its way to the server.
+//! Shows whether a message was sent.
 
 use std::borrow::Cow;
 
@@ -9,31 +9,34 @@ use super::super::tooltip::{Side, tooltip};
 use super::super::{Tone, View, button, row, text};
 use crate::{Element, Theme, theme};
 
-/// How far a message got. Until it is there, only the color of its text tells.
+/// Whether a message was sent. While it is being sent, only its dimmed text
+/// shows that, and later also a note.
 #[derive(Debug, Clone)]
 pub enum Stage<'a, Message> {
-    /// It is in the conversation.
+    /// The server has it.
     Arrived,
     Sending {
-        /// Whether that takes so long that it has to be said.
+        /// Whether sending takes so long that a "Sending..." note shows.
         is_late: bool,
     },
     Failed(Failure<'a, Message>),
 }
 
-/// What became of a message that did not arrive.
+/// Why a message couldn't be sent, and what the user can do about it.
 #[derive(Debug, Clone)]
 pub struct Failure<'a, Message> {
     pub reason: Cow<'a, str>,
-    /// Without this it can't be sent as it is.
+    /// Without this the message can't be sent again unchanged, and there is no
+    /// button to retry.
     pub on_retry: Option<Message>,
-    /// Without this something else is being written, and has to be sent first.
+    /// Without this the Edit button is disabled, since the user has to finish
+    /// another message first.
     pub on_edit: Option<Message>,
     pub on_discard: Message,
 }
 
 impl<'a, Message: Clone + 'static> Stage<'a, Message> {
-    /// The color of the text.
+    /// The style for the color of the message's text.
     pub(super) fn ink(&self) -> fn(&Theme) -> Style {
         match self {
             Self::Arrived => theme::container::clear,
@@ -42,7 +45,7 @@ impl<'a, Message: Clone + 'static> Stage<'a, Message> {
         }
     }
 
-    /// What is said below the message.
+    /// The note below the message: "Sending...", or the error with its buttons.
     pub(super) fn note(self) -> Option<View<'a, Message>> {
         match self {
             Self::Arrived | Self::Sending { is_late: false } => None,

@@ -1,4 +1,4 @@
-//! A person's picture, or their initials on the color that is theirs.
+//! A person's profile picture, or their initials on their own color.
 
 use std::borrow::Cow;
 
@@ -10,7 +10,7 @@ use super::{Presence, Tone, container, glyph, text};
 use crate::theme::container::Ground;
 use crate::{Element, Fill, Widget, icon, layout, theme};
 
-/// A round portrait of a person, or the mark of several.
+/// A round picture of a person, or an icon for a group.
 pub struct Avatar<'a> {
     id: i64,
     is_group: bool,
@@ -35,7 +35,7 @@ pub fn avatar<'a>(id: i64, name: impl Into<Cow<'a, str>>) -> Avatar<'a> {
     }
 }
 
-/// The mark of a group, on the color that belongs to this id.
+/// The icon for a group conversation. The `id` decides its color.
 pub fn group<'a>(id: i64) -> Avatar<'a> {
     Avatar {
         is_group: true,
@@ -44,19 +44,19 @@ pub fn group<'a>(id: i64) -> Avatar<'a> {
 }
 
 impl<'a> Avatar<'a> {
-    /// Show this picture. Initials take its place while there is none.
+    /// Show this picture. Without one, the initials show.
     pub fn picture(mut self, picture: Option<&'a Handle>) -> Self {
         self.picture = picture;
         self
     }
 
-    /// Leave out the presence mark.
+    /// Remove the presence dot.
     pub fn alone(mut self) -> Self {
         self.presence = None;
         self
     }
 
-    /// Add a presence mark. The portrait of someone offline fades.
+    /// Add a presence dot. The avatar of someone offline is dimmed.
     pub fn presence(mut self, presence: Presence) -> Self {
         self.presence = Some(presence);
         self
@@ -68,14 +68,15 @@ impl<'a> Avatar<'a> {
         self
     }
 
-    /// Put the avatar on a card, where it stays solid while the person is
+    /// Put the avatar on a card, where it isn't dimmed while the person is
     /// offline.
     pub(super) fn on_card(mut self) -> Self {
         self.ground = Ground::Card;
         self
     }
 
-    /// Put the avatar in the sidebar, on a row that is `active` or not.
+    /// Put the avatar in the sidebar, on a row that is selected (`active`) or
+    /// not.
     pub(super) fn in_sidebar(mut self, active: bool) -> Self {
         self.ground = if active { Ground::Row } else { Ground::Sidebar };
         self
@@ -104,7 +105,8 @@ impl<'a> Avatar<'a> {
                     .into()
             }
             None => {
-                // A small one has room for one letter beside its presence mark.
+                // A small avatar only has room for one letter beside the
+                // presence dot.
                 let most = if size < theme::AVATAR { 1 } else { 2 };
                 let initials = text::role(
                     text::initials(&self.name, most),

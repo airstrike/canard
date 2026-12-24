@@ -1,4 +1,5 @@
-//! Signing in: a card on an empty window, with labeled fields.
+//! The sign-in screens: a card in the middle of the window, with labeled
+//! fields.
 
 use std::borrow::Cow;
 
@@ -43,7 +44,7 @@ pub fn text_field<'a, Message: Clone + 'static>(
 }
 
 impl<'a, Message: Clone + 'static> Field<'a, Message> {
-    /// Hide what is typed.
+    /// Hide the typed text, for a password.
     pub fn secure(mut self) -> Self {
         self.input = self.input.secure(true);
         self
@@ -55,7 +56,7 @@ impl<'a, Message: Clone + 'static> Field<'a, Message> {
         self
     }
 
-    /// Name the field, so that [`focus`] finds it.
+    /// Set the name of the field, for [`focus`].
     pub fn name(mut self, name: &'static str) -> Self {
         self.input = self.input.id(name);
         self
@@ -78,10 +79,10 @@ pub fn focus<Message: Send + 'static>(name: &'static str) -> Task<Message> {
 
 /// The width and height of the picture on a card.
 const EMBLEM: f32 = 72.0;
-/// The width and height of the mark in the place of that picture.
+/// The width and height of Canard's logo, shown in the place of that picture.
 const MARK: f32 = 68.0;
 
-/// The card everything about signing in happens on, below the mark.
+/// A card for signing in, with Canard's logo at the top.
 pub fn card<'a, Message: 'a>(
     title: impl Into<Cow<'a, str>>,
     subtitle: Option<&'a str>,
@@ -99,8 +100,8 @@ pub fn card<'a, Message: 'a>(
     )
 }
 
-/// The card about one place: its picture, or its initials before there is
-/// one, and its name above its `address`.
+/// A card for signing in to one server, with its name and `address`. It shows
+/// the server's picture, or the initials of the name without one.
 pub fn place_card<'a, Message: 'a>(
     name: &'a str,
     address: String,
@@ -146,20 +147,20 @@ fn stacked<'a, Message: 'a>(
         .into()
 }
 
-/// A line with a word in the middle, between two ways to go on.
+/// A divider with the word "or", between two ways to continue.
 pub fn or<'a, Message: 'a>() -> Element<'a, Message> {
     container(divider::labeled(divider::card, text::caption("or")))
         .width(Fill)
         .into()
 }
 
-/// Words between the fields and buttons of a card.
+/// Text between the fields and the buttons of a card.
 pub fn words<'a, Message: 'a>(words: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     let words: Cow<'a, str> = words.into();
     container(text::small(words)).width(Fill).into()
 }
 
-/// What to do elsewhere, one after the other.
+/// A numbered list of steps for the user to follow outside of the app.
 pub fn steps<'a, Message: 'a>(steps: impl IntoIterator<Item = String>) -> Element<'a, Message> {
     let steps = steps.into_iter().zip(1..).map(|(words, number): (_, u8)| {
         let number = text::role(
@@ -177,7 +178,7 @@ pub fn steps<'a, Message: 'a>(steps: impl IntoIterator<Item = String>) -> Elemen
     column(steps).spacing(10).width(Fill).into()
 }
 
-/// A key that leads through the card.
+/// The keys that a sign-in card responds to besides those of its fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Escape,
@@ -185,8 +186,8 @@ pub enum Key {
     Down,
 }
 
-/// Hear of the keys that lead through a card, also while a field has the
-/// focus.
+/// Publish the message of `on_key` for the keys Escape, Up and Down, also while
+/// a field of the card has the focus.
 pub fn guided<'a, Message: 'a>(
     card: Element<'a, Message>,
     on_key: impl Fn(Key) -> Option<Message> + 'a,
@@ -205,7 +206,7 @@ pub fn guided<'a, Message: 'a>(
     .boxed()
 }
 
-/// A sign that something else has to happen first, which `words` are about.
+/// A spinner above `words`, which say what has to happen first.
 pub fn waiting<'a, Message: 'a>(words: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     let words: Cow<'a, str> = words.into();
     let words = text::small(words).align_x(Center);

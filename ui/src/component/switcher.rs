@@ -1,4 +1,5 @@
-//! The dialog that finds a place to go to.
+//! The quick switcher (Cmd+K), a dialog for jumping to a channel, a topic, a
+//! conversation or an organization.
 
 use std::borrow::Cow;
 
@@ -21,20 +22,20 @@ use super::{
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Shrink, Widget, icon, layout, padding, theme};
 
-/// The name of the list.
+/// The id of the list.
 const LIST: &str = "places";
 /// The height of a row.
 const ROW: f32 = 40.0;
-/// The height of the list, where the window has room for it.
+/// The height of the list, in a window with enough room.
 const HEIGHT: f32 = 8.0 * ROW;
-/// The space around the parts of the dialog.
+/// The padding around the parts of the dialog.
 const INSET: f32 = 16.0;
-/// The most that the words beside a name take, on each side.
+/// The maximum width of the detail and of the organization's name in a row.
 const CAPTION: f32 = 180.0;
-/// The room for the mark of a place.
+/// The width of the icon or the picture in a row.
 const MARK: f32 = 24.0;
 
-/// A place to go to.
+/// A channel, topic, direct conversation or organization in the list.
 pub struct Row<'a, Message> {
     mark: Mark<'a>,
     name: Cow<'a, str>,
@@ -47,7 +48,7 @@ pub struct Row<'a, Message> {
     on_press: Message,
 }
 
-/// What is in front of a name.
+/// What shows in front of the name.
 enum Mark<'a> {
     Channel(Channel),
     Topic,
@@ -70,44 +71,44 @@ impl<'a, Message> Row<'a, Message> {
         }
     }
 
-    /// Say more beside the name, such as the channel of a topic.
+    /// Show a detail beside the name, such as the channel of a topic.
     pub fn detail(mut self, detail: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.detail = detail.map(Into::into);
         self
     }
 
-    /// Name the organization that it is in.
+    /// Show the name of the organization at the end of the row.
     pub fn organization(mut self, name: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.organization = name.map(Into::into);
         self
     }
 
-    /// Whether Enter goes there.
+    /// Whether this row is selected, so that Enter opens it.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
     }
 
-    /// Whether the signed-in person does not want to hear of it.
+    /// Whether this is muted, which dims its row.
     pub fn muted(mut self, is_muted: bool) -> Self {
         self.is_muted = is_muted;
         self
     }
 
-    /// Whether something in it is unread.
+    /// Whether this has unread messages.
     pub fn unread(mut self, is_unread: bool) -> Self {
         self.is_unread = is_unread;
         self
     }
 
-    /// Say how many unread messages mention the signed-in person.
+    /// Set how many unread messages mention the signed-in user.
     pub fn mentions(mut self, count: usize) -> Self {
         self.mentions = count;
         self
     }
 }
 
-/// A channel, with the mark of its kind.
+/// The row of a channel, with the icon for its kind.
 pub fn channel<'a, Message>(
     kind: Channel,
     name: impl Into<Cow<'a, str>>,
@@ -116,12 +117,12 @@ pub fn channel<'a, Message>(
     Row::new(Mark::Channel(kind), name.into(), on_press)
 }
 
-/// A topic of a channel.
+/// The row of a topic.
 pub fn topic<'a, Message>(name: impl Into<Cow<'a, str>>, on_press: Message) -> Row<'a, Message> {
     Row::new(Mark::Topic, name.into(), on_press)
 }
 
-/// The conversation with one person or with several.
+/// The row of a direct conversation, with one person or a group.
 pub fn conversation<'a, Message>(
     portrait: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
@@ -130,7 +131,7 @@ pub fn conversation<'a, Message>(
     Row::new(Mark::Portrait(portrait), name.into(), on_press)
 }
 
-/// An organization, with its icon if there is one.
+/// The row of an organization, with its icon or, without one, its initials.
 pub fn organization<'a, Message>(
     picture: Option<&'a Handle>,
     name: impl Into<Cow<'a, str>>,
@@ -174,7 +175,7 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
         let name = text::snug(text::role(self.name, theme::TEXT_BODY, weight, tone));
         let caption = |words: Cow<'a, str>| {
             let words = text::role(words, theme::TEXT_LABEL, Weight::Normal, quiet);
-            // The name gets what is left.
+            // The name gets the remaining width.
             View::from(text::line(words).width(Shrink.max(CAPTION)))
         };
         let words = row([View::from(name)]
@@ -206,28 +207,29 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
 
 super::element!(Row);
 
-/// A key that moves the choice.
+/// Which way a key moves the selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
     Up,
     Down,
 }
 
-/// What is in the dialog.
+/// The content of the dialog.
 pub struct Switcher<'a, Message> {
     pub query: &'a str,
     pub on_query: fn(String) -> Message,
-    /// Goes to the row that is active.
+    /// Published when Enter is pressed, to open the selected row.
     pub on_enter: Message,
     pub on_step: fn(Step) -> Message,
-    /// How many places there are, and what builds the row of one.
+    /// The number of rows. `row` builds the one at an index.
     pub count: usize,
     pub row: Box<dyn Fn(usize) -> Element<'a, Message> + 'a>,
     pub scrolled: f32,
     pub on_scroll: fn(f32) -> Message,
-    /// What the list says while it is empty.
+    /// The text to show while the list is empty.
     pub nothing: &'a str,
-    /// What to type for one kind of place, and what they are.
+    /// The prefixes that limit the search to one kind of place, each with the
+    /// name of that kind.
     pub hints: Vec<(char, &'a str)>,
 }
 
@@ -278,7 +280,8 @@ impl<'a, Message: Clone + 'static> Switcher<'a, Message> {
 
 super::element!(Switcher);
 
-/// Where a key moves the choice, while the field has the focus.
+/// Which way a key press moves the selection. Besides the arrow keys, Ctrl+P
+/// and Ctrl+N work, as they do on macOS and in shells.
 pub(super) fn step(event: &Event) -> Option<Step> {
     let Event::Keyboard(keyboard::Event::KeyPressed {
         key,
@@ -304,8 +307,9 @@ pub(super) fn step(event: &Event) -> Option<Step> {
     }
 }
 
-/// Lay the dialog over `base` while there is one. `on_close` is published by
-/// a press beside it and the Escape key. Its field has the focus.
+/// Show the dialog over `base`, if there is a `switcher`. `on_close` is
+/// published for a press outside of it and the Escape key. Its search field
+/// gets the focus.
 pub fn over<'a, Message: Clone + 'static>(
     base: Element<'a, Message>,
     switcher: Option<impl Fn() -> Element<'a, Message> + 'a>,
@@ -326,7 +330,7 @@ pub fn over<'a, Message: Clone + 'static>(
     layout::stack![base, above(dialog).boxed()].boxed()
 }
 
-/// Bring the row at this position into view.
+/// Scroll the list to the row at this position.
 pub fn reveal<Message: Send + 'static>(position: usize) -> Task<Message> {
     reveal::span(Id::new(LIST), position as f32 * ROW, ROW)
 }
@@ -371,7 +375,8 @@ mod tests {
         over(base, Some(switcher), Message::Close)
     }
 
-    /// What is published besides that the list is there.
+    /// The messages that these events publish, without those about the scroll
+    /// position.
     fn send(events: impl IntoIterator<Item = Event>) -> Vec<Message> {
         let mut frames = testing::Frames::new((800.0, 700.0));
         frames.send(window("", 40), []);

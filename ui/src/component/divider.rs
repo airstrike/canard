@@ -1,51 +1,53 @@
-//! Lines between things.
+//! Dividers between parts of the interface.
 
 use iced::widget::rule;
 
 use super::{View, container, row, text};
 use crate::{Center, Element, Fill, Widget, theme};
 
-/// A line across the page.
+/// A horizontal divider on a page.
 pub fn page<'a, Message: 'a>() -> Element<'a, Message> {
     rule::horizontal(1).style(theme::rule::page).boxed()
 }
 
-/// The line above what is new.
+/// The divider above the first new message.
 pub fn news<'a, Message: 'a>() -> Element<'a, Message> {
     rule::horizontal(1).style(theme::rule::news).boxed()
 }
 
-/// A line across the sidebar.
+/// A horizontal divider in the sidebar.
 pub fn sidebar<'a, Message: 'a>() -> Element<'a, Message> {
     rule::horizontal(1).style(theme::rule::sidebar).boxed()
 }
 
-/// The line along the top of the panel with the panes, as around its corner.
+/// The line along the top of the panel that holds the sidebar and the
+/// conversation. It has the color of the panel's rounded corner.
 pub fn panel<'a, Message: 'a>() -> Element<'a, Message> {
     rule::horizontal(1).style(theme::rule::panel).boxed()
 }
 
-/// The same line between two panes of a dialog.
+/// A vertical divider between two parts of a dialog, in the same color.
 pub fn panel_side<'a, Message: 'a>() -> Element<'a, Message> {
     rule::vertical(1).style(theme::rule::panel).boxed()
 }
 
-/// A line between two panes.
+/// A vertical divider between two panes, such as the sidebar and the
+/// conversation.
 pub fn panes<'a, Message: 'a>() -> Element<'a, Message> {
     rule::vertical(1).style(theme::rule::sidebar).boxed()
 }
 
-/// A line across a card.
+/// A horizontal divider on a card.
 pub fn card<'a, Message: 'a>() -> Element<'a, Message> {
     rule::horizontal(1).style(theme::rule::strong).boxed()
 }
 
-/// The same line between two parts of a row on a card.
+/// A vertical divider on a card, in the same color.
 pub fn card_side<'a, Message: 'a>() -> Element<'a, Message> {
     rule::vertical(1).style(theme::rule::strong).boxed()
 }
 
-/// A line interrupted by words in its middle.
+/// A divider with text in the middle.
 pub(super) fn labeled<'a, Message: 'a>(
     line: fn() -> Element<'a, Message>,
     words: text::Text<'a>,

@@ -1,5 +1,5 @@
-//! Rust in blocks of code, read by the highlighter of icedcn. It knows the
-//! language better than the one of iced, which all other languages go through.
+//! Highlights blocks of Rust with the highlighter of icedcn. It knows Rust
+//! better than the highlighter of iced, which handles all other languages.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -12,14 +12,15 @@ use icedcn::widget::markdown::highlighter::{CAPTURE_NAMES, Highlighter};
 use super::words;
 use crate::theme::code::{Inks, Kind};
 
-/// What a block of Rust is called in the text that iced reads.
+/// The language name that marks a block of Rust in the Markdown for iced.
 pub(super) const NAME: &str = "canard-rust";
 
-/// The words of a line, as places in the code of its block.
+/// The words of a line, as byte ranges in the code of the block, with their
+/// kinds.
 pub(super) type Line = Vec<(Range<usize>, Kind)>;
 
-/// The blocks of Rust in a text, by their code. They are read once, and get
-/// their colors when they are drawn.
+/// The highlighted blocks of Rust in a text, by their code. They are
+/// highlighted once, and get their colors when they are drawn.
 #[derive(Debug, Default)]
 pub(super) struct Blocks(HashMap<String, Vec<Line>>);
 
@@ -30,7 +31,7 @@ impl Blocks {
         blocks
     }
 
-    /// The lines of this code, unless it is in another language.
+    /// The highlighted lines of this code. `None` if it is in another language.
     pub(super) fn get(&self, language: Option<&str>, code: &str) -> Option<&[Line]> {
         let lines = self.0.get(code).filter(|_| language == Some(NAME))?;
         Some(lines)
@@ -62,7 +63,7 @@ impl Blocks {
     }
 }
 
-/// Whether a block is in Rust by what follows its fence, such as `rust,ignore`.
+/// Whether the info string of a code block, such as `rust,ignore`, means Rust.
 pub(super) fn is_named(language: &str) -> bool {
     let name = language.split(',').next().unwrap_or_default().trim();
     ["rust", "rs"]
@@ -74,7 +75,7 @@ pub(super) fn warm_up() {
     Highlighter::new().highlight("", "rust");
 }
 
-/// Read the lines of `code`, or nothing if they are not all there.
+/// Highlight the lines of `code`. `None` if the result doesn't match the code.
 fn read(code: &str, highlighter: &mut Highlighter) -> Option<Vec<Line>> {
     let found = highlighter.highlight(code, "rust");
     let mut lines = Vec::with_capacity(found.len());
@@ -123,40 +124,40 @@ fn read(code: &str, highlighter: &mut Highlighter) -> Option<Vec<Line>> {
     (!lines.is_empty() && lines.len() == code.lines().count()).then_some(lines)
 }
 
-/// The words of a line of `code` in the colors of a theme.
+/// The spans of a line of `code`, in the colors of a theme.
 pub(super) fn spans<'a>(code: &'a str, line: &Line, inks: &Inks, font: Font) -> Vec<Span<'a, Uri>> {
     line.iter()
         .map(|(range, kind)| words::word(&code[range.clone()], *kind, inks, font))
         .collect()
 }
 
-/// A word with the name that icedcn has for what it is.
+/// A word with the capture name that the highlighter gives it.
 struct Piece<'a> {
     text: &'a str,
     name: &'static str,
 }
 
-/// The other words of its line, which tell more about one.
+/// The words before and after a word on the same line.
 struct Around<'a> {
     before: &'a [Piece<'a>],
     after: &'a [Piece<'a>],
 }
 
 impl<'a> Around<'a> {
-    /// The words before it from the last one on, without the spaces.
+    /// The words before it, starting with the closest, without whitespace.
     fn before(&self) -> impl Iterator<Item = &'a str> {
         let words = self.before.iter().rev().map(|it| it.text.trim());
         words.filter(|it| !it.is_empty())
     }
 
-    /// The word after it.
+    /// The next word, without whitespace.
     fn next(&self) -> Option<&'a str> {
         let mut words = self.after.iter().map(|it| it.text.trim());
         words.find(|it| !it.is_empty())
     }
 
-    /// Whether it is what a type has inside, such as `Happy` in `Mood::Happy`.
-    /// In `T::Item` and `Self::Item` that is a type most of the time.
+    /// Whether the word is an item of a type, such as `Happy` in `Mood::Happy`.
+    /// Not for `T::Item` and `Self::Item`, which are types most of the time.
     fn is_in_type(&self) -> bool {
         let mut before = self.before();
         before.next() == Some("::")
@@ -166,13 +167,14 @@ impl<'a> Around<'a> {
     }
 }
 
-/// How many brackets are open since the `#` of an attribute.
+/// The number of open brackets since the `#` of an attribute. `None` outside of
+/// an attribute.
 #[derive(Default)]
 struct Attribute(Option<usize>);
 
 impl Attribute {
-    /// What a word is within an attribute, where that is something else than
-    /// elsewhere.
+    /// The kind of a word within an attribute, if it differs from the kind that
+    /// the word has elsewhere.
     fn kind(&mut self, piece: &Piece<'_>, around: &Around<'_>) -> Option<Kind> {
         let Some(depth) = &mut self.0 else {
             let is_start = piece.text == "#" && matches!(around.next(), Some("[" | "!"));
@@ -202,12 +204,12 @@ impl Attribute {
     }
 }
 
-/// What a word is by the name that icedcn has for it, and by those around it.
+/// The kind of a word, by its capture name and the words around it.
 fn kind(piece: &Piece<'_>, around: &Around<'_>) -> Kind {
     let text = piece.text;
     let (family, rest) = piece.name.split_once('.').unwrap_or((piece.name, ""));
     match family {
-        // `_` for what is left out.
+        // The highlighter calls the `_` placeholder a comment.
         "comment" if text == "_" => Kind::Plain,
         "comment" => Kind::Comment,
         "keyword" => keyword(text),
@@ -235,8 +237,8 @@ fn kind(piece: &Piece<'_>, around: &Around<'_>) -> Kind {
             "Some" | "None" | "Ok" | "Err" => Kind::Prelude,
             _ => variant(around),
         },
-        // Of the types that come with the language, some are words of it, such
-        // as `usize`, and the others are from its library.
+        // The highlighter has one name for primitive types, such as `usize`,
+        // and types of the standard library.
         "type" if rest == "builtin" && text.starts_with(char::is_lowercase) => Kind::Primitive,
         "type" if rest == "builtin" => Kind::Library,
         "type" if text == "Self" => Kind::SelfType,
@@ -246,7 +248,7 @@ fn kind(piece: &Piece<'_>, around: &Around<'_>) -> Kind {
         "namespace" => Kind::Namespace,
         "string" if rest == "escape" => Kind::Escape,
         "string" => Kind::String,
-        // One character is a string as well.
+        // A character literal is colored like a string.
         "constant" if text.starts_with(['\'', 'b']) && text.ends_with('\'') => Kind::String,
         "constant" if text.starts_with('\\') => Kind::Escape,
         "constant" if rest == "builtin" => Kind::Boolean,
@@ -259,7 +261,8 @@ fn kind(piece: &Piece<'_>, around: &Around<'_>) -> Kind {
             Some(".") => Kind::Access,
             _ => Kind::Field,
         },
-        // Within a macro the grammar doesn't tell.
+        // Within a macro, the highlighter doesn't distinguish fields from
+        // variables.
         "variable" if around.before().next() == Some(".") => Kind::Access,
         "variable" => Kind::Variable,
         _ => Kind::Plain,
@@ -297,7 +300,7 @@ fn is_declared(around: &Around<'_>) -> bool {
 mod tests {
     use super::*;
 
-    /// Some of everything.
+    /// Code with many kinds of words.
     const DUCKS: &str = r##"//! Docs
 #![allow(dead_code)]
 use std::collections::{HashMap, hash_map::Entry};
@@ -332,7 +335,7 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
         super::super::parse(source)
     }
 
-    /// The words of a block of Rust with their kinds.
+    /// The words of a block of Rust, with their kinds.
     fn kinds(code: &str) -> Vec<(&str, Kind)> {
         let lines = read(code, &mut Highlighter::new()).unwrap();
         let pieces = lines.into_iter().flatten();
@@ -499,7 +502,7 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
         ] {
             assert_eq!(found(source), 0, "{source}");
         }
-        // The same words in another language are not those.
+        // The same code in another language isn't highlighted as Rust.
         let both = content("```rust\na\n```\n\n```python\na\n```");
         let Item::CodeBlock { code, .. } = &both.parsed.items()[0] else {
             panic!("a block");
@@ -518,7 +521,7 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
         let lines = content.rust.get(Some(NAME), code).unwrap();
         let color = |id: &str, word: &str| {
             let inks = Inks::from(&crate::theme::scheme::find(id).unwrap());
-            // Drawing only has the pieces, and nothing to read them again with.
+            // Drawing gets the highlighted words, and no highlighter.
             let spans = spans(code, &lines[0], &inks, crate::font::MONO);
             let span = spans.iter().find(|it| it.text.trim() == word);
             span.unwrap().color

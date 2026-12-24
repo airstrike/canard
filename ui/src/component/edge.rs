@@ -1,4 +1,4 @@
-//! The line around the panel that holds the sidebar and the conversation.
+//! The border of the panel that holds the sidebar and the conversation.
 
 use iced::advanced::widget::{Meta, Tree};
 use iced::advanced::{Layout, Renderer as _, Widget, layout, renderer};
@@ -6,11 +6,12 @@ use iced::{Background, Border, Color, Fill, Length, Rectangle, Size, border, mou
 
 use crate::{Renderer, Theme, theme};
 
-/// A line along the top and the left, round where they meet. The panel goes
-/// on to the other edges of the window, where it has none.
+/// A border along the top and the left of the panel, with a rounded corner
+/// between them. The panel reaches the right and the bottom edge of the window,
+/// so it has no border there.
 ///
-/// It goes on top of the panel, whose own surfaces let the window through at
-/// that corner.
+/// Draw this on top of the panel. The panel's own backgrounds end at the
+/// rounded corner, so that the window shows through there.
 #[derive(Debug, Clone, Copy)]
 pub struct Edge;
 
@@ -39,7 +40,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Edge {
         let Some(visible) = bounds.intersection(viewport) else {
             return;
         };
-        // The sides without a line lie outside of what is drawn.
+        // Move the right and bottom borders out of the visible area.
         let whole = Rectangle {
             width: bounds.width + theme::RADIUS_PANEL,
             height: bounds.height + theme::RADIUS_PANEL,

@@ -1,4 +1,4 @@
-//! Choosing people from a list.
+//! The dialog for choosing the people of a new direct conversation.
 
 use std::borrow::Cow;
 
@@ -12,56 +12,57 @@ use crate::interaction::sensor;
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
 
-/// The name of the field.
+/// The id of the search field.
 const FIELD: &str = "find people";
 /// The height of the list.
 const LIST: f32 = 264.0;
-/// The height of a person in it.
+/// The height of a row in the list.
 const ROW: f32 = 44.0;
 
-/// Someone to choose.
+/// A person in the list.
 pub struct Choice<'a, Message> {
     pub portrait: Avatar<'a>,
     pub name: &'a str,
-    /// What sets them apart from others with that name.
+    /// Tells them apart from other people with the same name.
     pub detail: Option<Cow<'a, str>>,
     pub is_chosen: bool,
-    /// Chooses them, or takes them out again.
+    /// Published to select the person, or to unselect them again.
     pub on_toggle: Message,
-    /// Published when they come into view, if that is of interest.
+    /// Published when the row becomes visible, for example to load the picture.
     pub on_show: Option<Message>,
 }
 
-/// Someone who was chosen.
+/// A person who is selected.
 pub struct Chosen<'a, Message> {
     pub name: &'a str,
-    /// What sets them apart from others with that name.
+    /// Tells them apart from other people with the same name.
     pub detail: Option<String>,
-    /// Takes them out again.
+    /// Published to unselect the person.
     pub on_remove: Message,
 }
 
-/// The people to choose from, and what goes with them.
+/// The content of the dialog.
 pub struct Picker<'a, Message> {
     pub title: &'a str,
-    /// How many more can be chosen, or so.
+    /// A line of text below the title.
     pub words: Cow<'a, str>,
-    /// What is typed to find someone.
+    /// The text in the search field.
     pub query: &'a str,
     pub on_query: fn(String) -> Message,
-    /// Published with Enter in the field.
+    /// Published when Enter is pressed in the search field.
     pub on_enter: Message,
     pub chosen: Vec<Chosen<'a, Message>>,
     pub choices: Vec<Choice<'a, Message>>,
-    /// Why it does not go on, if that is so.
+    /// Why the selected people can't be used, if they can't.
     pub wrong: Option<Cow<'a, str>>,
     pub action: &'a str,
-    /// Goes on, once someone was chosen.
+    /// Published by the main button, whose label is `action`. Without this the
+    /// button is disabled.
     pub on_done: Option<Message>,
     pub on_cancel: Message,
 }
 
-/// Move the focus to the field.
+/// Focus the search field.
 pub fn focus<Message: Send + 'static>() -> Task<Message> {
     iced::widget::operation::focus(Id::new(FIELD))
 }
@@ -100,7 +101,7 @@ impl<'a, Message: Clone + 'static> Picker<'a, Message> {
                 .into()
         } else {
             let rows = self.choices.into_iter().map(|it| View::from(it.element()));
-            // The bar of the list has its own place beside the rows.
+            // Leave room for the scrollbar beside the rows.
             let rows = column(rows).width(Fill).padding(padding::right(10));
             scroll_area(rows).width(Fill).height(Fill).into()
         };

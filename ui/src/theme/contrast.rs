@@ -1,18 +1,18 @@
-//! Keeping text readable on whatever is behind it.
+//! Keeps text readable on its background.
 
 use icedcn::Color;
 
 use super::scheme::Mode;
 
-/// What small text needs against its background.
+/// The minimum contrast of small text with its background (WCAG AA).
 pub(super) const TEXT: f32 = 4.5;
 
-/// How far apart two opaque colors are, from 1 to 21, as WCAG defines it.
+/// The contrast ratio of two opaque colors, from 1 to 21, as WCAG defines it.
 pub(crate) fn ratio(a: Color, b: Color) -> f32 {
     iced::Color::from(a).relative_contrast(iced::Color::from(b))
 }
 
-/// The least contrast that `ink` has with any of `grounds`.
+/// The lowest contrast of `ink` with any of `grounds`.
 pub(crate) fn worst(ink: Color, grounds: &[Color]) -> f32 {
     grounds
         .iter()
@@ -20,8 +20,8 @@ pub(crate) fn worst(ink: Color, grounds: &[Color]) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
-/// `ink`, moved towards white or black only as far as it takes to read it on
-/// all of `grounds`.
+/// `ink`, made lighter or darker by just enough to have a contrast of `needed`
+/// with all of `grounds`.
 pub(super) fn readable(ink: Color, grounds: &[Color], mode: Mode, needed: f32) -> Color {
     const STEPS: u8 = 50;
 
@@ -43,14 +43,15 @@ pub(super) fn readable(ink: Color, grounds: &[Color], mode: Mode, needed: f32) -
         .unwrap_or(end)
 }
 
-/// `fill`, only as much darker as it takes to read white text on it.
+/// `fill`, darkened by just enough to make white text readable on it.
 pub(super) fn under_white(fill: Color) -> Color {
     readable(fill, &[Color::WHITE], Mode::Light, TEXT)
 }
 
-/// `fill`, and a color to read on it. That is the first of `inks` that can be
-/// read there, or else white or black. A fill where white falls a little short
-/// gets darker by as much, which looks better than black on a deep color.
+/// A background color and a text color that is readable on it: the first of
+/// `inks` that is, or else white or black. If white is almost readable, `fill`
+/// is darkened by just enough, which looks better than black text on a deep
+/// color.
 pub(super) fn filled(fill: Color, inks: [Color; 2]) -> (Color, Color) {
     const NEARLY: f32 = 3.5;
 

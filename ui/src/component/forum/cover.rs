@@ -1,5 +1,5 @@
-//! A post of a gallery: its pictures under its title, with who wrote it and
-//! what came of it.
+//! A post in the gallery layout: its author and title, its pictures, and its
+//! replies and reactions.
 
 use std::borrow::Cow;
 
@@ -12,25 +12,25 @@ use super::{Tone, View, answers, title};
 use crate::component::{button, column, container, glyph, row, text};
 use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
 
-/// The widest that a post gets. A gallery has as many beside each other as
-/// that takes, up to three.
+/// The maximum width of a post. The gallery adds columns, up to three, so that
+/// posts don't get wider.
 pub(super) const WIDTH: f32 = 480.0;
 
-/// The width of the pictures for each part of their height.
+/// The width of the picture area divided by its height.
 const RATIO: f32 = 1.5;
-/// Between two pictures.
+/// The gap between two pictures.
 const GAP: f32 = 2.0;
-/// The most pictures that show.
+/// The maximum number of pictures that are shown.
 pub const MOST: usize = 4;
 
-/// What is under the title.
+/// What shows below the title.
 enum Face<'a, Message> {
     Loading,
     Pictures(Vec<Element<'a, Message>>),
     Words(Cow<'a, str>),
 }
 
-/// A post to open.
+/// A post in the gallery.
 pub struct Cover<'a, Message> {
     title: Cow<'a, str>,
     author: Option<(Cow<'a, str>, Tone)>,
@@ -47,7 +47,8 @@ pub struct Cover<'a, Message> {
     on_press: Message,
 }
 
-/// The post with this title, while it loads.
+/// The post with this title. It shows placeholders for the content, which is
+/// still loading.
 pub fn cover<'a, Message>(title: impl Into<Cow<'a, str>>, on_press: Message) -> Cover<'a, Message> {
     Cover {
         title: title.into(),
@@ -67,59 +68,59 @@ pub fn cover<'a, Message>(title: impl Into<Cow<'a, str>>, on_press: Message) -> 
 }
 
 impl<'a, Message> Cover<'a, Message> {
-    /// Say who wrote it, with the `tone` of their name, and when.
+    /// Set who wrote the post, the `tone` of their name, and how long ago.
     pub fn author(mut self, name: impl Into<Cow<'a, str>>, tone: Tone, ago: String) -> Self {
         self.author = Some((name.into(), tone));
         self.ago = Some(ago);
         self
     }
 
-    /// Show up to [`MOST`] pictures, each made for its [`corners`], and say
-    /// how many `more` there are.
+    /// Show up to [`MOST`] pictures. Create each with the right [`corners`].
+    /// `more` is how many pictures are left out.
     pub fn pictures(mut self, pictures: Vec<Element<'a, Message>>, more: usize) -> Self {
         self.face = Face::Pictures(pictures);
         self.more = more;
         self
     }
 
-    /// Show how it begins in place of pictures.
+    /// Show the start of the text, for a post without pictures.
     pub fn words(mut self, words: impl Into<Cow<'a, str>>) -> Self {
         self.face = Face::Words(words.into());
         self
     }
 
-    /// Say that something in it moves.
+    /// Show badges for a GIF or a video in the post.
     pub fn moving(mut self, has_gif: bool, has_video: bool) -> Self {
         self.has_gif = has_gif;
         self.has_video = has_video;
         self
     }
 
-    /// Say how many answers there are.
+    /// Show the number of replies.
     pub fn answers(mut self, count: Option<String>) -> Self {
         self.answers = count;
         self
     }
 
-    /// Show a reaction to it.
+    /// Show a reaction to the post.
     pub fn reaction(mut self, reaction: Option<Element<'a, Message>>) -> Self {
         self.reaction = reaction;
         self
     }
 
-    /// Whether something in it is unread, which makes its title stand out.
+    /// Whether the post has unread messages, which makes its title stand out.
     pub fn unread(mut self, is_unread: bool) -> Self {
         self.is_unread = is_unread;
         self
     }
 
-    /// Say how many unread messages mention the signed-in person.
+    /// Set how many unread messages mention the signed-in user.
     pub fn mentions(mut self, count: usize) -> Self {
         self.mentions = count;
         self
     }
 
-    /// Mark the post as the one that is open.
+    /// Whether this post is open, which highlights its cover.
     pub fn open(mut self, is_open: bool) -> Self {
         self.is_open = is_open;
         self
@@ -229,7 +230,7 @@ impl<'a, Message: Clone + 'static> Cover<'a, Message> {
 
 crate::component::element!(Cover);
 
-/// A mark on a picture, which reads on any.
+/// A badge on top of a picture, readable on any picture.
 fn badge<'a, Message: 'a>(content: View<'a, Message>) -> View<'a, Message> {
     container(content)
         .padding(padding::horizontal(6))
@@ -238,8 +239,8 @@ fn badge<'a, Message: 'a>(content: View<'a, Message>) -> View<'a, Message> {
         .into()
 }
 
-/// Lay out up to four pictures: beside each other, and in two rows from the
-/// third on.
+/// Lay out up to four pictures. Two are side by side. Of three, the last two
+/// are stacked beside the first. Four are in two rows.
 fn mosaic<'a, Message: 'a>(pictures: Vec<Element<'a, Message>>) -> View<'a, Message> {
     let line = |pictures: Vec<Element<'a, Message>>| {
         View::from(row(pictures).spacing(GAP).width(Fill).height(Fill))
@@ -271,11 +272,11 @@ fn mosaic<'a, Message: 'a>(pictures: Vec<Element<'a, Message>>) -> View<'a, Mess
     }
 }
 
-/// Which corners of a picture are round.
+/// Which corners of a picture are rounded.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Corners(pub(in crate::component) Radius);
 
-/// The corners of the picture at `index` among `count` on a cover.
+/// The rounded corners of the picture at `index` out of `count` on a cover.
 pub fn corners(index: usize, count: usize) -> Corners {
     let round = |is_outer: bool| {
         if is_outer { theme::RADIUS } else { 0.0 }

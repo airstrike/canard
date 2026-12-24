@@ -1,4 +1,4 @@
-//! A window of settings: a list of sections beside the rows of one of them.
+//! The settings dialog: a list of sections beside the rows of the open one.
 
 use std::borrow::Cow;
 
@@ -13,16 +13,16 @@ use super::{
 };
 use crate::{Center, Element, Fill, Theme, Widget, icon, layout, padding, theme};
 
-/// The list of sections.
+/// The width of the list of sections.
 const LIST: f32 = 232.0;
-/// A window narrower than this has its sections in a row at the top.
+/// Below this width, the sections are in a row at the top instead of a list.
 const NARROW: f32 = 760.0;
-/// The widest that rows get.
+/// The maximum width of the rows.
 const CONTENT: f32 = 640.0;
-/// The highest that the window gets.
+/// The maximum height of the dialog.
 const HEIGHT: f32 = 820.0;
 
-/// A section to open.
+/// A section of the settings, such as "Appearance".
 #[derive(Clone)]
 pub struct Section<'a, Message> {
     icon: fn() -> Text<'a, Theme>,
@@ -32,7 +32,7 @@ pub struct Section<'a, Message> {
     on_press: Message,
 }
 
-/// Offer a section, which may be the one that is open.
+/// A section in the list. Pressing it publishes `on_press`.
 pub fn section<'a, Message>(
     icon: fn() -> Text<'a, Theme>,
     name: &'a str,
@@ -49,7 +49,7 @@ pub fn section<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'static> Section<'a, Message> {
-    /// Set it apart from the others, at the bottom of the list.
+    /// Put the section at the bottom of the list, apart from the others.
     pub fn apart(mut self) -> Self {
         self.is_apart = true;
         self
@@ -74,7 +74,7 @@ impl<'a, Message: Clone + 'static> Section<'a, Message> {
     }
 }
 
-/// Whose settings these are.
+/// The user whose settings are shown.
 #[derive(Clone, Copy)]
 pub struct Person<'a> {
     pub id: i64,
@@ -82,8 +82,9 @@ pub struct Person<'a> {
     pub picture: Option<&'a Handle>,
 }
 
-/// Lay out the window: the person, a field that searches for `query`, and the
-/// `sections`, beside the `rows` of the open one under its `title`.
+/// The settings dialog. The list has the `person`, a field to search the
+/// settings for `query`, and the `sections`. Beside it are the `rows` of the
+/// open section, below its `title`. In a narrow dialog the person is left out.
 pub fn window<'a, Message: Clone + 'static>(
     person: Person<'a>,
     query: &'a str,
@@ -100,7 +101,7 @@ pub fn window<'a, Message: Clone + 'static>(
             .width(Fill)
             .text_size(theme::TEXT_BASE)
             .padding([8, 12]);
-        // The rows start anew when another section opens.
+        // Opening another section resets the state of the rows.
         let content = container(column(rows()).width(Fill))
             .width(Fill.max(CONTENT))
             .padding(padding::horizontal(24).vertical(16));
@@ -117,7 +118,7 @@ pub fn window<'a, Message: Clone + 'static>(
                 View::from(section.width(Fill.max(160)))
             });
             let top = column![
-                // Clear of the button that closes the window.
+                // Leave room for the button that closes the dialog.
                 container(search).padding(padding::right(40)).width(Fill),
                 row(sections).spacing(theme::MARGIN).width(Fill),
             ]
@@ -165,12 +166,12 @@ pub fn window<'a, Message: Clone + 'static>(
     });
     container(body.boxed())
         .width(Fill)
-        // A dialog is as high as what is in it, and no higher than the window.
+        // A dialog is as high as its content, but never higher than the window.
         .height(HEIGHT)
         .into()
 }
 
-/// One thing to know or change: a name, what it is about, and its control.
+/// A setting: a label, a description and a control.
 pub struct Row<'a, Message> {
     label: &'a str,
     description: Cow<'a, str>,
@@ -178,7 +179,7 @@ pub struct Row<'a, Message> {
     below: Option<View<'a, Message>>,
 }
 
-/// A row with this label.
+/// A setting with this label.
 pub fn setting<'a, Message>(label: &'a str) -> Row<'a, Message> {
     Row {
         label,
@@ -189,19 +190,19 @@ pub fn setting<'a, Message>(label: &'a str) -> Row<'a, Message> {
 }
 
 impl<'a, Message: Clone + 'static> Row<'a, Message> {
-    /// Say what it is about, or what it is.
+    /// Describe the setting, or show its value.
     pub fn description(mut self, description: impl Into<Cow<'a, str>>) -> Self {
         self.description = description.into();
         self
     }
 
-    /// Put a control at the end.
+    /// Put a control at the end of the row.
     pub fn control(mut self, control: impl Into<View<'a, Message>>) -> Self {
         self.control = Some(control.into());
         self
     }
 
-    /// Put controls that need the whole width below the words.
+    /// Put controls that need the whole width below the label.
     pub fn below(mut self, below: impl Into<View<'a, Message>>) -> Self {
         self.below = Some(below.into());
         self
@@ -228,7 +229,7 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
 
 super::element!(Row);
 
-/// Things to choose from under a small heading, close to the group above.
+/// A group of choices with a small heading, close to the group above it.
 pub fn group<'a, Message: 'a>(
     heading: impl Into<Cow<'a, str>>,
     choices: Element<'a, Message>,
@@ -239,7 +240,8 @@ pub fn group<'a, Message: 'a>(
         .into()
 }
 
-/// [`group`], with something to do with what is chosen at the end of its heading.
+/// [`group`] with an action beside its heading, such as "Customize" for the
+/// chosen theme.
 pub fn group_with<'a, Message: 'a>(
     heading: impl Into<Cow<'a, str>>,
     action: impl Into<View<'a, Message>>,
@@ -252,12 +254,12 @@ pub fn group_with<'a, Message: 'a>(
         .into()
 }
 
-/// An action in a word, no higher than the heading it is beside.
+/// A text button for [`group_with`], no higher than the heading beside it.
 pub fn action<'a, Message: Clone + 'static>(label: &'a str) -> button::Button<'a, Message> {
     button::bare(text::label(label).style(Tone::Accent))
 }
 
-/// A button that names what is chosen, with a menu of what else there is.
+/// A button that shows the current choice, and opens a menu with all choices.
 pub fn choice<'a, Message: Clone + 'static>(
     chosen: &'a str,
     groups: Vec<Vec<menu::Item<'a, Message>>>,
@@ -280,13 +282,13 @@ pub fn choice<'a, Message: Clone + 'static>(
     menu::menu(trigger, groups)
 }
 
-/// Several things below each other, across the available width.
+/// Lay out several elements in a column across the available width.
 pub fn stacked<'a, Message: 'a>(parts: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let parts = parts.into_iter().map(View::from);
     column(parts).spacing(12).width(Fill).into()
 }
 
-/// A control that is on or off.
+/// An on/off switch.
 pub fn switch<'a, Message: Clone + 'static>(
     is_on: bool,
     on_change: impl Fn(bool) -> Message + 'a,
@@ -298,7 +300,7 @@ pub fn switch<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// Say that a search found nothing.
+/// Text for a search without results.
 pub fn nothing<'a, Message: 'a>() -> Element<'a, Message> {
     container(text::body("No results found.").style(Tone::Muted))
         .padding(padding::vertical(48))
@@ -351,7 +353,7 @@ mod tests {
         let looks = ui.find("Looks").unwrap().bounds();
         let maker = ui.find("Maker").unwrap().bounds();
         assert!(maker.y > 540.0 && maker.y > looks.y + 200.0);
-        // They are in one row where there is no list.
+        // In a narrow dialog, all sections are in one row.
         let mut ui = open(500.0);
         let looks = ui.find("Looks").unwrap().bounds();
         let maker = ui.find("Maker").unwrap().bounds();

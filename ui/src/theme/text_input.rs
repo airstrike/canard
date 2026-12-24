@@ -1,4 +1,4 @@
-//! Where one line is written.
+//! Styles of text fields with one line.
 
 use icedcn::Color;
 use icedcn::core::Border;
@@ -6,7 +6,8 @@ use icedcn::theme::text_input::{Status, Style};
 
 use crate::{Theme, theme};
 
-/// The title of a post. Its surface belongs to the box around it.
+/// The title of a new post. It is transparent, since the card around it has the
+/// background and the border.
 pub fn title(theme: &Theme, status: Status) -> Style {
     Style {
         background: Color::TRANSPARENT.into(),

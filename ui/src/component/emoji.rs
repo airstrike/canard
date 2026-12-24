@@ -1,4 +1,4 @@
-//! Emoji: the sizes they come in, where they are in a text, and choosing one.
+//! Emoji: their sizes, finding them in a text, and the picker.
 
 mod grid;
 mod picker;
@@ -17,20 +17,20 @@ pub use picker::{Choice, Picker, Section, focus, picker, scroll_to_start};
 use super::{Tone, View, text};
 use crate::{Widget, font, theme};
 
-/// How an emoji looks.
+/// What to draw for an emoji.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Symbol<'a> {
-    /// One of Unicode's.
+    /// A Unicode emoji.
     Characters(Cow<'a, str>),
-    /// One that somebody drew.
+    /// A custom emoji, which is a picture.
     Picture(Handle),
-    /// Its name, for want of a picture.
+    /// The name, for an emoji without a picture.
     Name(Cow<'a, str>),
 }
 
 impl<'a> Symbol<'a> {
-    /// The emoji on a chip, where a picture is higher than one of Unicode's
-    /// and has the width of its own shape.
+    /// The emoji on a reaction chip. A picture is drawn higher than a Unicode
+    /// emoji there, and keeps its proportions.
     pub(super) fn on_chip<Message: 'a>(self) -> View<'a, Message> {
         const HEIGHT: f32 = 20.0;
         const WIDEST: f32 = 2.0 * HEIGHT;
@@ -47,7 +47,7 @@ impl<'a> Symbol<'a> {
         }
     }
 
-    /// The emoji as high as its `size`.
+    /// The emoji at this `size`.
     pub(super) fn view<Message: 'a>(self, size: Size) -> View<'a, Message> {
         match self {
             Self::Characters(characters) => glyph(&characters, size).into(),
@@ -60,7 +60,7 @@ impl<'a> Symbol<'a> {
     }
 }
 
-/// A picture as large as fits, in its own shape.
+/// A picture as large as fits, with its own proportions.
 fn drawing<'a, Message: 'a>(picture: Handle, width: f32, height: f32) -> View<'a, Message> {
     Image::<Handle>::new(picture)
         .width(width)
@@ -70,13 +70,13 @@ fn drawing<'a, Message: 'a>(picture: Handle, width: f32, height: f32) -> View<'a
         .into()
 }
 
-/// Whether the system has a picture for an emoji. One that is too new for it
-/// falls apart into several, or shows as an empty box.
+/// Whether the system can draw this emoji. One that is too new for its font
+/// shows as several emoji, or as an empty box.
 pub fn can_draw(characters: &str) -> bool {
     matches!(glyphs(characters)[..], [glyph] if glyph != 0)
 }
 
-/// The places of an emoji's pictures in their fonts, zero for an empty box.
+/// The glyph ids of an emoji in its fonts. An empty box is zero.
 fn glyphs(characters: &str) -> Vec<u16> {
     let words = grid::words(characters, Size::Choice.pixels(), font::EMOJI);
     let paragraph = Paragraph::with_text(Text {
@@ -88,19 +88,19 @@ fn glyphs(characters: &str) -> Vec<u16> {
         .collect()
 }
 
-/// The sizes to show emoji at. The font holds pictures of a few sizes, and one
-/// that it lacks is made from a larger picture, which stays sharp.
+/// The sizes to draw emoji at. The font has pictures of only a few sizes. Any
+/// other size is scaled down from a larger picture, so it stays sharp.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Size {
-    /// Among words, and on a chip.
+    /// In text, and on a reaction chip.
     Text = 16,
-    /// Between the icons of a toolbar.
+    /// In a toolbar.
     Quick = 18,
-    /// To choose from.
+    /// In the emoji picker.
     Choice = 22,
-    /// A message without words.
+    /// In a message that contains only emoji.
     Large = 32,
-    /// Beside who reacted with it.
+    /// On the card that shows who reacted.
     Huge = 48,
 }
 
@@ -111,7 +111,7 @@ impl Size {
     }
 }
 
-/// An emoji in the font that has it in color. Other fonts have some, such as
+/// An emoji in the color emoji font. Other fonts have some emoji too, such as
 /// the heart, as symbols in the color of the text.
 pub(super) fn glyph(emoji: &str, size: Size) -> text::Text<'static> {
     text::role(emoji.to_owned(), size.pixels(), Weight::Normal, Tone::Body)
@@ -119,14 +119,14 @@ pub(super) fn glyph(emoji: &str, size: Size) -> text::Text<'static> {
         .letter_spacing(0)
 }
 
-/// Part of a text: either emoji, or words without any.
+/// A part of a text: either an emoji, or text without any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Run<'a> {
     Emoji(&'a str),
     Words(&'a str),
 }
 
-/// Take a text apart into emoji and words.
+/// Split a text into emoji and the text between them.
 pub(crate) fn runs(text: &str) -> Vec<Run<'_>> {
     const VARIATION: char = '\u{FE0F}';
     const JOINER: char = '\u{200D}';
@@ -166,7 +166,7 @@ pub(crate) fn runs(text: &str) -> Vec<Run<'_>> {
     runs
 }
 
-/// Whether a character is a picture without being asked to be one.
+/// Whether a character is shown as an emoji without a variation selector.
 fn has_color(c: char) -> bool {
     matches!(c,
         '\u{1F004}' | '\u{1F0CF}' | '\u{1F18E}' | '\u{1F191}'..='\u{1F19A}'
@@ -181,7 +181,7 @@ fn has_color(c: char) -> bool {
         | '\u{2705}' | '\u{270A}'..='\u{270B}' | '\u{2728}' | '\u{274C}' | '\u{274E}'
         | '\u{2753}'..='\u{2755}' | '\u{2757}' | '\u{2795}'..='\u{2797}' | '\u{27B0}'
         | '\u{27BF}' | '\u{2B1B}'..='\u{2B1C}' | '\u{2B50}' | '\u{2B55}'
-        // Zulip writes the heart without asking for its picture.
+        // Zulip sends the heart without a variation selector.
         | '\u{2764}'
     )
 }
@@ -198,7 +198,7 @@ mod tests {
             runs("so \u{1F602}, yes"),
             [Words("so "), Emoji("\u{1F602}"), Words(", yes")]
         );
-        // One of two joined, a heart in color, a key, and a flag.
+        // A joined sequence, a red heart, a keycap, a flag and a skin tone.
         for one in [
             "\u{1F469}\u{200D}\u{2695}\u{FE0F}",
             "\u{2764}\u{FE0F}",
@@ -216,14 +216,15 @@ mod tests {
         for emoji in ["\u{1F602}", "\u{2764}\u{FE0F}", "1\u{FE0F}\u{20E3}"] {
             assert!(can_draw(emoji), "{emoji}: {:?}", glyphs(emoji));
         }
-        // Nobody joined a duck and a rocket yet, and the last has no meaning.
+        // A joined sequence that doesn't exist, an unassigned character and an
+        // empty text.
         for emoji in ["\u{1F986}\u{200D}\u{1F680}", "\u{1FAFF}", ""] {
             assert!(!can_draw(emoji), "{emoji}: {:?}", glyphs(emoji));
         }
     }
 
-    /// Windows shows the two letters of the country instead, so its picker
-    /// leaves these flags out.
+    /// Windows shows the two letters of the country instead of a flag, so the
+    /// picker leaves these flags out there.
     #[test]
     fn flags_of_countries_are_drawn_except_on_windows() {
         let flag = "\u{1F1F5}\u{1F1F9}";

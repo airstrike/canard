@@ -1,4 +1,4 @@
-//! Where a new thread is named and its first message written, beside the chat.
+//! The form for a new thread, beside the chat: its name and its first message.
 
 use std::borrow::Cow;
 
@@ -11,12 +11,12 @@ use crate::component::{View, column, container, conversation, entry, header, not
 use crate::runtime::Task;
 use crate::{Element, Fill, layout, padding, theme};
 
-/// The message that starts the thread.
+/// The id of the editor for the first message.
 const TEXT: &str = "first message of a thread";
-/// The name of the thread.
+/// The id of the field for the name.
 const NAME: &str = "name of a new thread";
 
-/// A thread that does not exist yet.
+/// The form for a new thread.
 pub struct Form<'a, Message> {
     name: &'a str,
     on_name: Box<dyn Fn(String) -> Message + 'a>,
@@ -27,7 +27,7 @@ pub struct Form<'a, Message> {
     error: Option<Cow<'a, str>>,
 }
 
-/// Write the `name` of a new thread and its first message, the `content`.
+/// A form with the `name` of a new thread, and its first message in `content`.
 pub fn form<'a, Message>(
     name: &'a str,
     on_name: impl Fn(String) -> Message + 'a,
@@ -47,20 +47,20 @@ pub fn form<'a, Message>(
 }
 
 impl<'a, Message> Form<'a, Message> {
-    /// Set the message published for Enter, which does nothing without.
+    /// Set the message published for Enter. Without one, Enter does nothing.
     pub fn on_submit(mut self, on_submit: Option<Message>) -> Self {
         self.on_submit = on_submit;
         self
     }
 
-    /// Say why it can't be sent.
+    /// Show why the thread can't be created.
     pub fn error(mut self, error: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.error = error.map(Into::into);
         self
     }
 }
 
-/// Move the focus to the message.
+/// Focus the editor for the first message.
 pub fn focus<Message: Send + 'static>() -> Task<Message> {
     composer::focus(TEXT)
 }

@@ -33,7 +33,7 @@ mod tests {
     use icedcn::{Color, Theme};
     use scheme::{Custom, Family, Mode, Part, Tint};
 
-    /// Every built-in theme, and themes of one's own all around the hues.
+    /// Every built-in theme, and custom themes with hues all around the circle.
     fn schemes() -> Vec<Scheme> {
         let built_in = Family::ALL.into_iter().flat_map(Family::schemes);
         let mut schemes: Vec<Scheme> = built_in
@@ -79,7 +79,8 @@ mod tests {
                         ..Custom::default()
                     })
                 }));
-                // Any color for text and for what stands for something.
+                // Custom themes with other colors for the text and the status
+                // colors.
                 schemes.extend(colors.map(|other| {
                     Scheme::from(Custom {
                         mode,
@@ -135,7 +136,7 @@ mod tests {
             let pages = scheme.grounds().page;
             let rows: Vec<Color> = pages.iter().map(|it| answer(&theme).over(*it)).collect();
             for (page, row) in pages.iter().zip(&rows) {
-                // An accent of one's own can be as light as the page.
+                // The accent of a custom theme can be as light as the page.
                 if scheme::find(&scheme.id).is_some() {
                     assert_readable(&scheme, "the row", *row, &[*page], 1.02);
                     assert_readable(&scheme, "its edge", mark(&theme), &[*page], 1.8);
@@ -148,7 +149,7 @@ mod tests {
             ] {
                 assert_readable(&scheme, what, ink, &rows, 4.5);
             }
-            // The bar above the text field names who wrote it.
+            // The "Replying to" bar shows the author's name in their color.
             let card = pages.iter().map(|page| theme.card.base.over(*page));
             let strip: Vec<Color> = card.map(|it| strip(&theme).over(it)).collect();
             let body = theme.neutral.foreground;
@@ -232,12 +233,12 @@ mod tests {
                 &behind(theme.accent.base, &[panel]),
             );
             let selected = selection(&theme).over(theme.neutral.base);
-            // The colors of one's own may be close to one another.
+            // The colors of a custom theme may be close to one another.
             if scheme::find(&scheme.id).is_some() {
                 check("selected text", body, &[selected]);
             }
             let code = behind(theme.code.base, &grounds.page);
-            // The makers of a theme chose how faint its code is.
+            // The authors of a published theme chose the contrast of its code.
             let is_theirs = matches!(scheme.swatches(), Some(code::Swatches::Published(_)));
             if !is_theirs {
                 check("code", theme.code.foreground, &code);
@@ -413,7 +414,7 @@ mod tests {
         use Mode::{Dark, Light};
         let up = modes([0.3, 0.6, 0.66, 0.7, 0.9]);
         assert_eq!(up, [Dark, Dark, Dark, Light, Light]);
-        // Back and forth in between changes nothing.
+        // Going back and forth between the two limits changes nothing.
         let down = modes([0.7, 0.62, 0.66, 0.61, 0.55]);
         assert_eq!(down, [Light, Light, Light, Light, Dark]);
     }
@@ -476,7 +477,8 @@ mod tests {
             assert_eq!(copy.is_gradient(), scheme.is_gradient());
             let page = |scheme: &Scheme| scheme.grounds().page[0];
             let (from, to) = (page(&scheme), page(&copy));
-            // A light page can get lighter, as more of it lies on the window.
+            // A light page can get lighter, since its color covers more of the
+            // window's.
             let most = if scheme.mode == Mode::Light {
                 0.06
             } else {
@@ -513,7 +515,7 @@ mod tests {
             };
             let panel = theme.popover.base;
             let step = (Color::from_srgb(fill).over(panel).l - panel.l).abs();
-            // The step that could not be seen was a third of this.
+            // A third of this step is too small to see.
             assert!(step > 0.038, "{} has a step of {step}", scheme.id);
             assert_readable(
                 &scheme,

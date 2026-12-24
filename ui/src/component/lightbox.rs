@@ -1,4 +1,4 @@
-//! One picture, large over the rest of the window.
+//! Shows a single picture large, over the rest of the window.
 
 use iced::widget::image;
 use iced::widget::image::Handle;
@@ -10,24 +10,25 @@ use super::thumbnail::{Pixels, fit};
 use super::{View, button, column, container};
 use crate::{Center, Element, Fill, Widget, layout, theme};
 
-/// Between the picture and the edges of the window.
+/// The space between the picture and the edges of the window.
 const MARGIN: f32 = 48.0;
-/// The room for what is below the picture.
+/// The space for the button below the picture.
 const FOOT: f32 = 50.0;
 
-/// More than any window. The dialog is as high as its content, and never
-/// higher than the window.
+/// Higher than any window. The dialog is as high as its content but never
+/// higher than the window, so this makes it fill the window.
 const TALLEST: f32 = 100_000.0;
 
-/// A picture to look at.
+/// The picture to show.
 #[derive(Clone, Copy)]
 pub struct Picture<'a> {
     pub handle: &'a Handle,
     pub pixels: Pixels,
 }
 
-/// Lay a `picture` over `base` while there is one. `on_close` is published by
-/// a press beside it, the button in the corner and the Escape key.
+/// Show a `picture` over `base`, if there is one. `on_close` is published for a
+/// press beside the picture, the button in the corner and the Escape key.
+/// `on_browse` is published by the "Open in Browser" button.
 pub fn lightbox<'a, Message: Clone + 'static>(
     base: Element<'a, Message>,
     picture: Option<Picture<'a>>,

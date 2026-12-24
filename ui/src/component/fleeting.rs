@@ -1,4 +1,4 @@
-//! What closes by itself when the person turns to another window.
+//! Closes menus and popovers when the user switches to another window.
 
 use iced::advanced::widget::{Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Shell, Widget, layout, overlay, renderer};
@@ -7,13 +7,13 @@ use iced::{Event, Length, Rectangle, Size, Vector, mouse};
 use super::listener::is_focus_change;
 use crate::{Element, Renderer, Theme};
 
-/// Content that keeps for itself whether it is open, such as a menu.
+/// Content that keeps its open state in the widget tree, such as a menu.
 pub(super) struct Fleeting<'a, Message> {
     content: Element<'a, Message>,
     build: Box<dyn Fn() -> Element<'a, Message> + 'a>,
 }
 
-/// Close what `build` returns when the window loses the focus or gets it.
+/// Close the content that `build` returns when the window gains or loses focus.
 pub(super) fn fleeting<'a, Message>(
     build: impl Fn() -> Element<'a, Message> + 'a,
 ) -> Fleeting<'a, Message> {
@@ -29,7 +29,7 @@ impl<Message> Meta for Fleeting<'_, Message> {
     }
 }
 
-/// It takes the place of its content in the tree, with nothing of its own.
+/// Wraps its content without a node of its own in the widget tree.
 impl<Message> Widget<Message, Theme, Renderer> for Fleeting<'_, Message> {
     fn size(&self) -> Size<Length> {
         self.content.size()
@@ -88,7 +88,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Fleeting<'_, Message> {
         viewport: &Rectangle,
     ) {
         if is_focus_change(event) {
-            // Only the content knows what is open, and at first nothing is.
+            // Only the content knows whether it is open, and it starts out
+            // closed. So build it again with a new state.
             self.content = (self.build)();
             *tree = Tree::new(&self.content);
             self.content.diff(tree);

@@ -5,13 +5,13 @@ use std::borrow::Cow;
 use super::{Tone, button, container, glyph, row, text};
 use crate::{Center, Element, Fill, icon, padding, theme};
 
-/// The name of a group of rows, with an optional count.
+/// The heading of a group of rows, with an optional count.
 pub struct Label<'a> {
     name: Cow<'a, str>,
     count: Option<usize>,
 }
 
-/// Label a group of rows.
+/// A heading with this name.
 pub fn label<'a>(name: impl Into<Cow<'a, str>>) -> Label<'a> {
     Label {
         name: name.into(),
@@ -19,12 +19,12 @@ pub fn label<'a>(name: impl Into<Cow<'a, str>>) -> Label<'a> {
     }
 }
 
-/// The space above the first group when it has no heading.
+/// The space above the first group if it has no heading.
 pub fn top<'a, Message: 'a>() -> Element<'a, Message> {
     container(crate::layout::space().height(theme::MARGIN)).into()
 }
 
-/// The heading of a group of rows that shows or hides them when pressed.
+/// The heading of a group of rows. Pressing it collapses or expands the group.
 pub fn group<'a, Message: Clone + 'static>(
     name: impl Into<Cow<'a, str>>,
     is_open: bool,

@@ -1,4 +1,4 @@
-//! The hint that names what the pointer or the focus is on.
+//! The tooltip that names a control on hover or focus.
 
 use std::borrow::Cow;
 
@@ -11,21 +11,22 @@ use super::layer::passing;
 use super::{Tone, View, text};
 use crate::{Element, Widget, theme};
 
-/// Between the hint and what it names.
+/// The gap between the tooltip and its trigger.
 const GAP: f32 = 6.0;
-/// The most characters that stay on one line. So many fit in the widest hint.
+/// The maximum number of characters on one line. This many fit into the widest
+/// tooltip.
 const LINE: usize = 36;
 
-/// Show `words` on one `side` of `trigger` while it is under the pointer or
-/// focused.
+/// Show `words` in a tooltip on this `side` of `trigger`, while that is hovered
+/// or focused.
 pub(super) fn tooltip<'a, Message: 'a>(
     trigger: impl Into<View<'a, Message>>,
     side: Side,
     words: impl Into<Cow<'a, str>>,
 ) -> Element<'a, Message> {
     let words: Cow<'a, str> = words.into();
-    // The bubble decides the color of what is on it.
-    // A line that is exactly as wide as its bubble could break all the same.
+    // The tooltip sets the color of its text. Short text must not wrap at all,
+    // since a line that is exactly as wide as the tooltip could wrap anyway.
     let wrapping = if words.chars().count() > LINE {
         Wrapping::Word
     } else {
@@ -56,7 +57,8 @@ mod tests {
             let start = (y * shown.width as usize + x) * 4;
             shown.pixels[start..start + 3].to_vec()
         };
-        // In the arrow, on the line it interrupts, and in the bubble.
+        // Compare pixels in the arrow, on the border it interrupts, and inside
+        // the tooltip.
         assert_eq!(color(50, 44), color(50, 49));
         assert_eq!(color(50, 46), color(50, 49));
         assert_ne!(color(40, 46), color(50, 49), "the line goes on beside it");

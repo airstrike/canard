@@ -11,21 +11,23 @@ use self::removable::{Press, removable};
 use super::{Tone, View, button, column, container, glyph, text};
 use crate::{Element, Fill, Widget, icon, layout, theme};
 
-/// The widest that a preview gets.
+/// The maximum width of a link preview.
 const WIDTH: f32 = 432.0;
-/// The widest that the card of a whole message gets.
+/// The maximum width of a card for a whole message.
 const CARD: f32 = 520.0;
-/// The bar at the left edge.
+/// The width of the colored bar at the left edge.
 const EDGE: f32 = 4.0;
-/// The button that removes a preview, at the right of it.
+/// The width and height of the button to the right of a preview that removes
+/// it.
 const REMOVE: f32 = 24.0;
 
-/// The preview of a linked page, or the card of a message.
+/// The preview of a linked page, or the card for a whole message.
 pub struct Embed<'a, Message> {
     site: Option<Cow<'a, str>>,
     title: Cow<'a, str>,
     description: Option<Cow<'a, str>>,
-    /// What goes at the end: a picture, or the text of a card.
+    /// The content at the bottom: the picture of a preview, or the text of a
+    /// card.
     end: Option<Element<'a, Message>>,
     on_press: Option<Message>,
     is_card: bool,
@@ -33,7 +35,7 @@ pub struct Embed<'a, Message> {
     edge: Option<Tone>,
 }
 
-/// The page with this title, which a press opens.
+/// The preview of a page with this title. Pressing the title opens the page.
 pub fn embed<'a, Message>(title: impl Into<Cow<'a, str>>, on_press: Message) -> Embed<'a, Message> {
     Embed {
         site: None,
@@ -46,8 +48,7 @@ pub fn embed<'a, Message>(title: impl Into<Cow<'a, str>>, on_press: Message) -> 
     }
 }
 
-/// The card that a message is shown as. Its title is a link if there is an
-/// `on_press`.
+/// A card that shows a whole message. Its title is a link if `on_press` is set.
 pub fn card<'a, Message>(
     title: impl Into<Cow<'a, str>>,
     on_press: Option<Message>,
@@ -64,19 +65,21 @@ pub fn card<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'static> Embed<'a, Message> {
-    /// The name above the title: the site of the page, or on a card the person.
+    /// Set the text above the title: the name of the site in a preview, or the
+    /// person's name on a card.
     pub fn site(mut self, name: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.site = name.map(Into::into);
         self
     }
 
-    /// The description of the page, or on a card a line of details.
+    /// Set the description of the page in a preview, or a line of details on a
+    /// card.
     pub fn description(mut self, words: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.description = words.map(Into::into);
         self
     }
 
-    /// Show a picture of the page below its words.
+    /// Show a picture of the page below the text.
     pub fn picture(mut self, picture: Option<Element<'a, Message>>) -> Self {
         self.end = picture;
         self
@@ -88,7 +91,7 @@ impl<'a, Message: Clone + 'static> Embed<'a, Message> {
         self
     }
 
-    /// Color the bar at the left.
+    /// Set the color of the bar at the left edge.
     pub fn edge(mut self, tone: Option<Tone>) -> Self {
         self.edge = tone;
         self
@@ -138,21 +141,22 @@ impl<'a, Message: Clone + 'static> Embed<'a, Message> {
         if !is_card {
             return shown;
         }
-        // A gap to the line with the sender, and to the next message.
+        // Leave a gap to the line with the sender, and to the next message.
         container(shown).padding([2, 0]).width(Fill).into()
     }
 }
 
 super::element!(Embed);
 
-/// Something without a size among the previews, which only notices that they
-/// come near.
+/// An empty element among the previews. The app wraps it in a sensor, which
+/// tells when the message comes near the visible area, so that its previews can
+/// be loaded.
 pub fn scout<'a, Message: 'a>() -> Element<'a, Message> {
     layout::space().boxed()
 }
 
-/// Put a button beside a preview that removes it, for while the pointer is
-/// there. `on_remove` gets whether the Shift key is held.
+/// Show a button beside a preview on hover, for removing it. `on_remove` gets
+/// whether the Shift key is held.
 pub fn with_remove<'a, Message: Clone + 'static>(
     preview: Element<'a, Message>,
     on_remove: impl Fn(bool) -> Message + 'a,
@@ -167,8 +171,8 @@ pub fn with_remove<'a, Message: Clone + 'static>(
     removable(shown.into(), on_remove).boxed()
 }
 
-/// Lay out the previews of a message below each other, with the [`scout`] of
-/// those that are still to come. Without previews that takes no room.
+/// Lay out the previews of a message in a column. Pass the [`scout`] while more
+/// previews can still be loaded. On its own the scout takes no space.
 pub fn list<'a, Message: 'a>(
     previews: Vec<Element<'a, Message>>,
     scout: Option<Element<'a, Message>>,
@@ -176,7 +180,8 @@ pub fn list<'a, Message: 'a>(
     let has_some = !previews.is_empty();
     let previews = column(previews).spacing(theme::MARGIN).width(Fill);
     let previews = has_some.then(|| container(previews).padding([4, 0]).width(Fill).into());
-    // The scout stays the first, so that it is not taken for a new one.
+    // The scout is always the first child, so that the widget tree keeps its
+    // state when previews are added.
     let parts = scout.map(View::from).into_iter().chain(previews);
     column(parts).width(Fill).into()
 }
@@ -216,7 +221,7 @@ mod tests {
         testing::redraw(&mut ui);
         testing::click(&mut ui, beside, 10.0);
         let mut held = |modifiers| {
-            // Some other place has the pointer meanwhile.
+            // The pointer is outside of the preview when the Shift key changes.
             testing::hover(&mut ui, 590.0, 190.0);
             ui.simulate([Event::Keyboard(ModifiersChanged(modifiers))]);
             testing::click(&mut ui, beside, 10.0);

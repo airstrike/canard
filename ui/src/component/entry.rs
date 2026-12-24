@@ -1,4 +1,4 @@
-//! Where one line is written, before it has its size and its message.
+//! Single-line text fields, before their size and messages are set.
 
 use iced::widget::Id;
 use iced::widget::text::IntoFragment;
@@ -8,24 +8,24 @@ use icedcn::widget::input;
 use super::{Tone, container, glyph};
 use crate::{Element, Fill, Theme, Widget, icon, layout, padding, theme};
 
-/// The height of a field to search in.
+/// The height of a search field.
 pub(super) const SEARCH: f32 = 32.0;
 
-/// A field with a surface of its own.
+/// A text field with its own background.
 pub(super) fn field<'a, Message: Clone + 'a>(
     placeholder: impl IntoFragment<'a>,
 ) -> input::Input<'a, Message> {
     input::input(placeholder).style(Box::new(theme::text_input::field) as StyleFn<'a, Theme>)
 }
 
-/// A field on the surface of the box around it.
+/// A text field without a background of its own, for a box that has one.
 pub(super) fn title<'a, Message: Clone + 'a>(
     placeholder: impl IntoFragment<'a>,
 ) -> input::Input<'a, Message> {
     input::input(placeholder).style(Box::new(theme::text_input::title) as StyleFn<'a, Theme>)
 }
 
-/// A field with a magnifier, to search for something in a list below it.
+/// A search field with a magnifying glass, above the list that it filters.
 /// Enter publishes `on_enter`.
 pub(super) fn search<'a, Message: Clone + 'static>(
     name: &'static str,
