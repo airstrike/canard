@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you pasted a picture, you had to click the message box again before you could type. [`09f928a`](https://github.com/airstrike/canard/commit/09f928a1de833e68cdb942ebe81cdfb8010281b5)
 - When you pointed at “Jump to Present”, the messages behind it reacted too. The cursor is now a hand over the button. [`f5de605`](https://github.com/airstrike/canard/commit/f5de605e756f624946a8a2798b2155d25fe11610)
 - In some themes, you couldn’t see a change when you pointed at a filled button. [`825978b`](https://github.com/airstrike/canard/commit/825978b3ec61546784fdb443cccb8a51959c8517)
+- In the settings, you could point at a button without seeing it change. [`16e53ef`](https://github.com/airstrike/canard/commit/16e53ef4791f88c5353cb238e8586e86e14fa538)
 
 ## [0.1.1] - 2026-12-23
 
