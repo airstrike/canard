@@ -29,7 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When two people had the same name, you could see the wrong profile picture and name color in the line above a reply.
 - You can now click the line above a reply to go to the original message. Before, nothing happened when you clicked it.
 - You can now dismiss the “New” line in a conversation by pressing Esc or sending a message.
-- In code blocks in every theme, you now see `//` in the same color as the rest of the comment and quotation marks in the same color as the string.
+- In Classic themes and the Code Theme list, you now see code in the colors each theme’s authors chose. In Dracula, for example, keywords are pink and strings are yellow.
+- In code blocks, you now see `//` in the same color as the rest of the comment.
 
 ## [0.1.0] - 2026-12-23
 
