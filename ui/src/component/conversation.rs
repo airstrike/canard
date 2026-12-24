@@ -6,7 +6,8 @@ mod jump;
 use std::borrow::Cow;
 
 use iced::Task;
-use iced::widget::Id;
+use iced::mouse::Interaction;
+use iced::widget::{Id, opaque};
 use icedcn::widget::scroller::{self, Animation, Position, Target};
 use icedcn::{Top, Weight};
 
@@ -151,22 +152,26 @@ fn older<'a, Message: Clone + 'static>(on_latest: Message) -> View<'a, Message> 
     pill("You're Viewing Older Messages".into(), present)
 }
 
-/// A floating bar over the messages, with text and a button.
+/// A floating bar over the messages, with text and a button. The messages behind
+/// it don't react to the pointer.
 fn pill<'a, Message: Clone + 'static>(
     words: Cow<'a, str>,
     button: button::Button<'a, Message>,
 ) -> View<'a, Message> {
     let words = text::role(words, theme::TEXT_BASE, Weight::Semibold, Tone::Title);
-    let button = button.style(theme::button::primary);
+    let button = button
+        .style(theme::button::primary)
+        .interaction(Interaction::Pointer);
     let pill = row![text::snug(words), button]
         .spacing(12)
         .align_y(Center)
         .width(text::own());
-    let pill = container(pill)
+    let pill: Element<'a, Message> = container(pill)
         .width(text::own())
         .padding(padding::vertical(8).left(16).right(8))
-        .style(theme::container::floating);
-    container(pill)
+        .style(theme::container::floating)
+        .into();
+    container(opaque(pill).boxed())
         .width(text::own())
         .padding(padding::horizontal(theme::MARGIN))
         .into()
@@ -627,6 +632,34 @@ mod tests {
             ui.click("Jump to Present").unwrap();
             assert!(ui.into_messages().any(|message| message.is_none()));
         }
+    }
+
+    #[test]
+    fn messages_behind_the_bar_do_not_react_to_the_pointer() {
+        let size = (700.0, 300.0);
+        let view = || {
+            let end = End {
+                is_followed: false,
+                has_button: true,
+            };
+            let rows = (0..60).map(|key| {
+                let row = button::row(text::body(format!("line {key}")))
+                    .interaction(Interaction::Text)
+                    .on_press(Some(true));
+                item(key, Element::from(View::from(row)))
+            });
+            list("list", rows, Opening::End, end, |_| None, Some, None)
+        };
+        let mut ui = crate::testing::view(view(), size);
+        crate::testing::wait(&mut ui);
+        let center = |bounds: iced::Rectangle| (bounds.center_x(), bounds.center_y());
+        let button = center(ui.find("Jump to Present").unwrap().bounds());
+        let words = center(ui.find("You're Viewing Older Messages").unwrap().bounds());
+
+        let pointer = |point| crate::testing::interaction(view(), size, point);
+        assert_eq!(pointer(button), Interaction::Pointer);
+        assert_eq!(pointer(words), Interaction::Idle);
+        assert_eq!(pointer((20.0, words.1)), Interaction::Text);
     }
 
     #[test]
