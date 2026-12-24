@@ -35,6 +35,9 @@ pub struct Message {
     pub sender_full_name: String,
     /// Email of the sender.
     pub sender_email: String,
+    /// The app that sent this message, such as `website` or, for the GitHub
+    /// integration, `ZulipGitHubWebhook`.
+    pub client: String,
     /// Avatar URL of the sender.
     pub avatar_url: Option<String>,
     /// Reactions on this message.
@@ -74,6 +77,8 @@ impl<'de> Deserialize<'de> for Message {
             #[serde(default)]
             sender_email: String,
             #[serde(default)]
+            client: String,
+            #[serde(default)]
             avatar_url: Option<String>,
             #[serde(default)]
             reactions: Vec<reaction::Reaction>,
@@ -94,6 +99,7 @@ impl<'de> Deserialize<'de> for Message {
             timestamp: raw.timestamp,
             sender_full_name: raw.sender_full_name,
             sender_email: raw.sender_email,
+            client: raw.client,
             avatar_url: raw.avatar_url,
             reactions: raw.reactions,
             flags: raw.flags,
@@ -163,6 +169,11 @@ impl Message {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string(),
+            client: v
+                .get("client")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
             avatar_url: v
                 .get("avatar_url")
                 .and_then(|v| v.as_str())
@@ -216,6 +227,7 @@ mod tests {
             timestamp: 1700000000,
             sender_full_name: "Test User".into(),
             sender_email: "test@example.com".into(),
+            client: "website".into(),
             avatar_url: Some("https://example.com/avatar.png".into()),
             reactions: vec![],
             flags: vec!["read".into()],
@@ -231,6 +243,7 @@ mod tests {
         assert_eq!(msg.timestamp, deserialized.timestamp);
         assert_eq!(msg.sender_full_name, deserialized.sender_full_name);
         assert_eq!(msg.sender_email, deserialized.sender_email);
+        assert_eq!(msg.client, deserialized.client);
         assert_eq!(msg.avatar_url, deserialized.avatar_url);
         assert_eq!(msg.flags, deserialized.flags);
     }
@@ -248,6 +261,7 @@ mod tests {
         assert_eq!(msg.timestamp, 1700000000);
         assert_eq!(msg.sender_full_name, "");
         assert_eq!(msg.sender_email, "");
+        assert_eq!(msg.client, "");
         assert_eq!(msg.avatar_url, None);
         assert!(msg.reactions.is_empty());
         assert!(msg.flags.is_empty());
@@ -308,6 +322,7 @@ mod tests {
             "timestamp": 1700000000,
             "sender_full_name": "Test User",
             "sender_email": "test@example.com",
+            "client": "website",
             "avatar_url": "https://example.com/a.png"
         });
         let msg = Message::from_value(&v).unwrap();
@@ -320,6 +335,7 @@ mod tests {
         assert_eq!(msg.timestamp, 1700000000);
         assert_eq!(msg.sender_full_name, "Test User");
         assert_eq!(msg.sender_email, "test@example.com");
+        assert_eq!(msg.client, "website");
         assert_eq!(msg.avatar_url.as_deref(), Some("https://example.com/a.png"));
         // reactions + flags always start empty — caller populates flags
         // from the outer event; reactions arrive as separate events.
@@ -349,6 +365,7 @@ mod tests {
         assert_eq!(msg.timestamp, 0);
         assert_eq!(msg.sender_full_name, "");
         assert_eq!(msg.sender_email, "");
+        assert_eq!(msg.client, "");
         assert_eq!(msg.avatar_url, None);
         assert!(msg.reactions.is_empty());
         assert!(msg.flags.is_empty());

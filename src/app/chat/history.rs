@@ -183,6 +183,7 @@ impl History {
             timestamp: last.max().map_or(now, |last| last.max(now)),
             sender_full_name: String::new(),
             sender_email: String::new(),
+            client: String::new(),
             avatar_url: None,
             reactions: Vec::new(),
             flags: Vec::new(),

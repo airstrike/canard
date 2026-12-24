@@ -351,6 +351,7 @@ pub fn message(
         timestamp,
         sender_full_name: String::new(),
         sender_email: String::new(),
+        client: String::new(),
         avatar_url: None,
         reactions: Vec::new(),
         flags: Vec::new(),
