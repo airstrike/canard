@@ -54,6 +54,16 @@ pub fn round(theme: &Theme, status: Status) -> Style {
     surface(theme.neutral.foreground.alpha(strength), ink, 100.0)
 }
 
+/// A round button in the color of text, for leaving what a bar tells of.
+pub fn dismiss(theme: &Theme, status: Status) -> Style {
+    let fill = if is_lit(status) {
+        theme.neutral.foreground
+    } else {
+        theme.muted.foreground
+    };
+    surface(fill, theme.neutral.base, 100.0)
+}
+
 /// Something new that is there to be had.
 pub fn offer(theme: &Theme, status: Status) -> Style {
     let ink = theme.success.base;

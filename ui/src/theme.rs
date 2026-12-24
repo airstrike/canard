@@ -19,7 +19,7 @@ pub mod text_input;
 mod tint;
 
 pub(crate) use palette::{
-    DIM, bar, code_link, lit, lit_mention, mark, markdown, mention, peer, peer_fill, rank,
+    DIM, answer, bar, code_link, lit, lit_mention, mark, markdown, mention, peer, peer_fill, rank,
     rank_fill, ring, selection, soft,
 };
 pub use scheme::Scheme;
@@ -118,12 +118,50 @@ mod tests {
             let theme = Theme::from(&scheme);
             let page = theme.neutral.base;
             let (ink, pill) = mention(&theme, false);
-            for under in [page, theme.warning.base.alpha(palette::CALL).over(page)] {
+            let called = theme.warning.base.alpha(palette::CALL);
+            for under in [page, called.over(page), answer(&theme).over(page)] {
                 let ink = ink.unwrap();
                 assert_readable(&scheme, "a mention", ink, &[pill.over(under)], 4.5);
             }
             let (fill, ink) = lit_mention(&theme);
             assert_readable(&scheme, "a mention under the pointer", ink, &[fill], 4.5);
+        }
+    }
+
+    #[test]
+    fn a_message_that_is_answered_stands_out_and_can_be_read_in_every_theme() {
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            let pages = scheme.grounds().page;
+            let rows: Vec<Color> = pages.iter().map(|it| answer(&theme).over(*it)).collect();
+            for (page, row) in pages.iter().zip(&rows) {
+                // An accent of one's own can be as light as the page.
+                if scheme::find(&scheme.id).is_some() {
+                    assert_readable(&scheme, "the row", *row, &[*page], 1.02);
+                    assert_readable(&scheme, "its edge", mark(&theme), &[*page], 1.8);
+                }
+            }
+            for (what, ink) in [
+                ("body", theme.neutral.foreground),
+                ("muted", theme.muted.foreground),
+                ("link", theme.primary.tint_text),
+            ] {
+                assert_readable(&scheme, what, ink, &rows, 4.5);
+            }
+            // The bar above the text field names who wrote it.
+            let card = pages.iter().map(|page| theme.card.base.over(*page));
+            let strip: Vec<Color> = card.map(|it| theme.muted.base.over(it)).collect();
+            let body = theme.neutral.foreground;
+            assert_readable(&scheme, "the bar", body, &strip, 4.5);
+            for grounds in [&rows, &strip] {
+                for id in 0..12 {
+                    assert_readable(&scheme, "a name", peer(&theme, id), grounds, 3.0);
+                }
+                for rank in Rank::ALL {
+                    let ink = super::rank(&theme, rank);
+                    assert_readable(&scheme, rank.label(), ink, grounds, 3.0);
+                }
+            }
         }
     }
 

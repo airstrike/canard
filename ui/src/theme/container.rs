@@ -261,6 +261,24 @@ pub fn mention_edge(theme: &Theme) -> Style {
     fill(theme.warning.base, 0.0)
 }
 
+/// Behind a message while a reply to it is written.
+pub fn answered(theme: &Theme) -> Style {
+    fill(theme::answer(theme), 0.0)
+}
+
+/// The bar at the edge of that message.
+pub fn answered_edge(theme: &Theme) -> Style {
+    fill(theme::mark(theme), 0.0)
+}
+
+/// The strip along the top of a [`card`], within its outline, that says what
+/// the card is for.
+pub fn strip(theme: &Theme) -> Style {
+    let mut style = fill(theme.muted.base, 0.0);
+    style.border.radius = iced::border::top(theme::RADIUS - 1.0).into();
+    style
+}
+
 /// Behind a message that someone was led to.
 pub fn found(theme: &Theme) -> Style {
     fill(theme.primary.base.alpha(0.16), 0.0)

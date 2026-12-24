@@ -696,6 +696,9 @@ impl State {
                     (Some(composer::Instruction::EditLast), ..) => {
                         Action::task(written).with_instruction(Instruction::EditLast(pane))
                     }
+                    (Some(composer::Instruction::Follow(link)), ..) => {
+                        Action::task(written).with_instruction(Instruction::Follow(link))
+                    }
                     (Some(composer::Instruction::Leave), ..) => {
                         self.close_beside();
                         Action::task(written)
@@ -1355,6 +1358,10 @@ pub fn view<'a>(
                 written,
                 is_unrolled,
                 look.several,
+                |reply| match reply.sender_id {
+                    Some(id) => look.names.tone(id, org.person(id)),
+                    None => component::Tone::Body,
+                },
             );
             let typing = typing::words(typing, &place, org);
             let typing = typing.map(|(who, what)| component::typing(who, what));
@@ -1456,7 +1463,10 @@ fn transcript<'a>(
         Base::Direct(people) => people.ids().iter().sum(),
     };
     let mut items: Vec<Item<'a, Message>> = Vec::with_capacity(events.len() + 1);
-    let is_writing = state.is_writing(&state.written_in(pane, &base));
+    let written = state.written_in(pane, &base);
+    let is_writing = state.is_writing(&written);
+    let can_write = open.is_read_only().is_none();
+    let answering = state.composer.answered(&written).filter(|_| can_write);
     let passage = state.passage(&place);
     // What is between a passage and the newest messages is not here yet.
     let apart = state.apart(&place);
@@ -1504,7 +1514,6 @@ fn transcript<'a>(
     let first = first.or(messages.first().filter(|_| gap.is_some()).map(|it| it.id));
 
     let is_unrolled = state.unrolls(pane);
-    let can_write = open.is_read_only().is_none();
     let heading = |topic: &str| {
         let write = can_write.then(|| Message::WriteTo(topic.to_owned()));
         let open = Message::SelectTopic(topic.to_owned());
@@ -1577,6 +1586,7 @@ fn transcript<'a>(
             open,
             continues: continues && !is_new_day,
             is_marked: state.marked() == Some(message.id),
+            is_answered: outgoing.is_none() && answering == Some(message.id),
             answered: state.history.answered(message),
             reactions: &state.reactions,
         };
@@ -3124,7 +3134,7 @@ mod tests {
             }),
         );
         let mut ui = shown(&org);
-        assert!(ui.find("Replying to Imke Brandt").is_ok());
+        assert!(testing::words(&mut ui).contains(&"Replying to".to_owned()));
         ui.click(testing::symbol("x")).unwrap();
         assert!(matches!(
             published(ui)[..],

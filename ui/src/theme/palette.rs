@@ -2,8 +2,8 @@
 
 use icedcn::{Color, Radii, Theme};
 
-use super::contrast;
 use super::scheme::Mode;
+use super::{backdrop, contrast};
 use crate::component::Rank;
 
 /// The theme as Markdown reads it. It paints inline code on the `muted` role,
@@ -44,10 +44,12 @@ pub(crate) fn mention(theme: &Theme, is_quiet: bool) -> (Option<Color>, Color) {
             c: link.c * 0.8,
             ..link
         };
-        // It also stands on what mentions the signed-in person.
+        // It also stands on what mentions the signed-in person or is answered.
         let page = theme.neutral.base;
         let called = theme.warning.base.alpha(CALL).over(page);
-        let grounds = [page, called, theme.card.base.over(page)].map(|it| ground.over(it));
+        let answered = answer(theme).over(page);
+        let card = theme.card.base.over(page);
+        let grounds = [page, called, answered, card].map(|it| ground.over(it));
         (
             Some(contrast::readable(ink, &grounds, mode, contrast::TEXT)),
             ground,
@@ -64,6 +66,30 @@ pub(crate) fn lit_mention(theme: &Theme) -> (Color, Color) {
 /// How much color is behind a message that mentions the signed-in person. The
 /// bar at its edge says it, and the name in it has to stand out.
 pub(super) const CALL: f32 = 0.04;
+
+/// What is behind a message while a reply to it is written. Its bar and its
+/// width tell it from others, so it can be as faint as the text on it needs.
+pub(crate) fn answer(theme: &Theme) -> Color {
+    let accent = mark(theme);
+    let inks = [
+        theme.neutral.foreground,
+        theme.muted.foreground,
+        theme.primary.tint_text,
+    ];
+    let ends = backdrop::page_ends(theme);
+    let is_readable = |wash: &Color| {
+        let grounds = ends.map(|end| wash.over(end));
+        let mut worst = inks.iter().map(|ink| contrast::worst(*ink, &grounds));
+        worst.all(|ratio| ratio >= contrast::TEXT)
+    };
+    let mut washes = (3..=10_u8).rev();
+    washes
+        .find_map(|percent| {
+            let wash = accent.alpha(f32::from(percent) / 100.0);
+            Some(wash).filter(is_readable)
+        })
+        .unwrap_or(accent.alpha(0.03))
+}
 
 /// The color of a link that is code, for a theme of [`markdown`]. Code can have
 /// a ground of its own that the color of links is not made for.

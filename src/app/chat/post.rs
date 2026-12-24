@@ -87,6 +87,8 @@ pub struct Post<'a> {
     pub continues: bool,
     /// Whether someone was just led to it.
     pub is_marked: bool,
+    /// Whether a reply to it is being written.
+    pub is_answered: bool,
     /// The message that it answers, where that is known.
     pub answered: Option<&'a message::Message>,
     pub reactions: &'a reactions::State,
@@ -101,6 +103,7 @@ impl<'a> Post<'a> {
             open,
             continues,
             is_marked,
+            is_answered,
             answered,
             reactions,
             outgoing,
@@ -196,7 +199,7 @@ impl<'a> Post<'a> {
         });
         let can_go = !open.is_archived() && app::context::can_edit(org, message, look.now);
         let links = links(previews.unwrap_or_default(), message.id, can_go);
-        let post = post.found(is_marked).links(links);
+        let post = post.found(is_marked).answered(is_answered).links(links);
         if open.is_archived() {
             let show = |message_id, emoji| {
                 Message::Reactions(reactions::Message::Show { message_id, emoji })

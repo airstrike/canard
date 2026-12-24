@@ -16,7 +16,7 @@ use canard_client::Client;
 use canard_client::error::Error;
 use canard_model::people::People;
 use ui::component::composer::Binding;
-use ui::component::{composer, context, destination, reply};
+use ui::component::{Tone, composer, context, destination, reply};
 use ui::content::{image, text_editor};
 use ui::runtime::keyboard::key::Named;
 use ui::runtime::keyboard::{self, Modifiers};
@@ -70,6 +70,8 @@ pub enum Message {
     RemoveAttachment(u64),
     /// Do not answer the message after all.
     CancelReply,
+    /// Follow this link to the message that is answered.
+    ShowAnswered(String),
     /// Leave the thread that is open beside its channel.
     Leave,
     /// Do something with the text of a place.
@@ -119,6 +121,8 @@ pub enum Instruction {
     Aim(String),
     /// Close the thread beside the channel.
     Leave,
+    /// Go where this link leads.
+    Follow(String),
     /// Show this picture without downloading it again.
     Uploaded(Uploaded),
     /// Edit the last message of one's own in the open place.
@@ -220,6 +224,14 @@ impl State {
     /// Whether a message is edited in a place.
     pub fn is_editing(&self, place: &Place) -> bool {
         self.edits.get(place).is_some()
+    }
+
+    /// The message that a reply is being written to in a place, if the box
+    /// there shows that.
+    pub fn answered(&self, place: &Place) -> Option<i64> {
+        let reply = self.draft(place).reply.as_ref();
+        let reply = reply.filter(|_| !self.is_editing(place));
+        reply.map(|reply| reply.message_id)
     }
 
     /// The text that is in sight in a place.
@@ -403,6 +415,11 @@ impl State {
             Message::CancelReply => {
                 self.draft_mut(place).reply = None;
                 Action::none()
+            }
+            Message::ShowAnswered(link) => {
+                // The writing goes on.
+                let focus = composer::focus(pane.text());
+                Action::task(focus).with_instruction(Instruction::Follow(link))
             }
             Message::Leave => Action::instruction(Instruction::Leave),
             Message::EditLast => Action::instruction(Instruction::EditLast),
@@ -630,7 +647,8 @@ impl State {
 
 /// The box to write in at a `place` of what is `open` in a pane. It says which
 /// topic that is and offers others if the channel is `unrolled`. That of a
-/// direct conversation names its organization if there are `several`.
+/// direct conversation names its organization if there are `several`. The one
+/// who is answered has a name in this `tone`.
 pub fn view<'a>(
     state: &'a State,
     pane: Pane,
@@ -638,6 +656,7 @@ pub fn view<'a>(
     place: Place,
     unrolled: bool,
     several: bool,
+    tone: impl Fn(&Reply) -> Tone,
 ) -> Element<'a, Message> {
     let with_menu = |composer: Element<'a, Message>| -> Element<'a, Message> {
         context::target(composer, Message::Context(Target::Text(pane))).into()
@@ -715,7 +734,11 @@ pub fn view<'a>(
                 .collect(),
         );
     let editor = match &draft.reply {
-        Some(answered) => editor.reply(reply::draft(&answered.sender, Message::CancelReply)),
+        Some(answered) => {
+            let link = answered.link.clone().map(Message::ShowAnswered);
+            let bar = reply::draft(&answered.sender, tone(answered), Message::CancelReply);
+            editor.reply(bar.on_press(link))
+        }
         None => editor,
     };
     with_menu(editor.into())

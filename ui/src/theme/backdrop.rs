@@ -72,6 +72,11 @@ pub(crate) fn page(theme: &Theme) -> Background {
     under(theme, theme.info.ring)
 }
 
+/// The colors that the ground of a conversation starts and ends with.
+pub(super) fn page_ends(theme: &Theme) -> [Color; 2] {
+    [theme.info.base, theme.info.border].map(|end| theme.info.ring.over(end))
+}
+
 /// Paint the ground of the channels.
 pub(crate) fn sidebar(theme: &Theme) -> Background {
     under(theme, theme.info.tint_text)

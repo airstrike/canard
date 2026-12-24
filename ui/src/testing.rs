@@ -473,6 +473,43 @@ pub struct Picture {
     pub height: u32,
 }
 
+impl Picture {
+    /// Where the bars are at the edge of messages that are answered, in a
+    /// picture with a scale of 1: how far from the left, and from where to
+    /// where.
+    pub fn answered(&self, theme: &Theme) -> Vec<(u32, std::ops::Range<u32>)> {
+        const LEAST: u32 = 20;
+
+        let accent = iced::Color::from(theme::mark(theme)).into_rgba8();
+        let is_accent = |x: u32, y: u32| {
+            let start = (y * self.width + x) as usize * 4;
+            let mut parts = self.pixels[start..start + 3].iter().zip(accent);
+            parts.all(|(found, wanted)| found.abs_diff(wanted) <= 2)
+        };
+        let is_edge = |x: u32, y: u32| {
+            let columns = [x - 1, x, x + 1, x + 2].map(|x| is_accent(x, y));
+            columns == [false, true, true, false]
+        };
+        let mut bars = Vec::new();
+        for x in 1..self.width.saturating_sub(2) {
+            let mut start = None;
+            for y in 0..=self.height {
+                match start {
+                    None if y < self.height && is_edge(x, y) => start = Some(y),
+                    Some(first) if y == self.height || !is_edge(x, y) => {
+                        if y - first >= LEAST {
+                            bars.push((x, first..y));
+                        }
+                        start = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        bars
+    }
+}
+
 /// Draw a view with the pointer at a point of it, as a display of this
 /// `scale` shows it. Borders, icons and emoji can look different at each.
 pub fn picture<'a, Message: 'a>(

@@ -129,6 +129,7 @@ pub struct Post<'a, Message> {
     actions: Option<Toolbar<'a, Message>>,
     picker: Option<(emoji::Picker<'a, Message>, Message)>,
     mention: bool,
+    is_answered: bool,
     is_found: bool,
     stage: Stage<'a, Message>,
 }
@@ -145,6 +146,7 @@ pub fn post<'a, Message>(body: Element<'a, Message>) -> Post<'a, Message> {
         actions: None,
         picker: None,
         mention: false,
+        is_answered: false,
         is_found: false,
         stage: Stage::Arrived,
     }
@@ -201,6 +203,12 @@ impl<'a, Message> Post<'a, Message> {
         self
     }
 
+    /// Whether a reply to it is being written.
+    pub fn answered(mut self, is_answered: bool) -> Self {
+        self.is_answered = is_answered;
+        self
+    }
+
     /// Say how far it got on its way to the server.
     pub fn stage(mut self, stage: Stage<'a, Message>) -> Self {
         self.stage = stage;
@@ -245,9 +253,13 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
         let post = container(post)
             .width(Fill)
             .padding(padding::vertical(2).right(48));
+        // What someone is doing now comes before what the message always is.
         let mut post: Element<'a, Message> = if self.is_found {
             use theme::container::{found, found_edge};
             highlighted(post.into(), found, found_edge)
+        } else if self.is_answered {
+            use theme::container::{answered, answered_edge};
+            highlighted(post.into(), answered, answered_edge)
         } else if self.mention {
             use theme::container::{mention, mention_edge};
             highlighted(post.into(), mention, mention_edge)
@@ -460,6 +472,35 @@ mod tests {
             first,
             left(post(body()).mention(true).reply(said("Hi"), None))
         );
+        assert_eq!(first, left(post(body()).answered(true)));
+    }
+
+    #[test]
+    fn nothing_moves_when_a_reply_to_a_message_starts() {
+        let place = |post: Post<'_, &'static str>| {
+            let below = container(text::body("Below"));
+            let column = column([post.into(), below.into()] as [View<'_, _>; 2]);
+            let mut ui = simulator(Element::from(column));
+            ["Hello", "Below"].map(|words| ui.find(words).unwrap().bounds())
+        };
+        for is_mention in [false, true] {
+            let row = || post(body()).mention(is_mention);
+            let first = || row().author(author("Ada", avatar(), "9:41 AM"));
+            assert_eq!(place(row()), place(row().answered(true)));
+            assert_eq!(place(first()), place(first().answered(true)));
+        }
+    }
+
+    #[test]
+    fn a_reply_shows_over_a_mention() {
+        let theme = crate::testing::theme();
+        let draw = |post: Post<'static, &'static str>| {
+            crate::testing::picture(post.into(), (300.0, 40.0), None, &theme, 1.0).pixels
+        };
+        let answered = draw(post(body()).answered(true));
+        assert!(answered == draw(post(body()).answered(true).mention(true)));
+        assert!(answered != draw(post(body()).mention(true)));
+        assert!(answered != draw(post(body())));
     }
 
     #[test]
