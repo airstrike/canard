@@ -87,6 +87,9 @@ struct Custom {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Code {
+    /// The theme they are a copy of.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    base: String,
     keywords: Option<Color>,
     functions: Option<Color>,
     types: Option<Color>,
@@ -220,6 +223,7 @@ pub fn load() -> Saved {
             .map(|it| it.tint(Part::Accent, Mode::Dark));
         own_code.set(part, tint);
     }
+    let own_code = own_code.copied_from(theme::code::find(&colors.base));
     Saved {
         choice,
         pair: Pair::restore(pick(file.light), pick(file.dark), custom),
@@ -259,7 +263,11 @@ fn word(pick: &Pick) -> String {
 /// Write the choice. It is a small file, and changes are written in the order
 /// they are made, which a task would not promise.
 pub fn save(saved: &Saved) {
-    let mut custom_code = Code::default();
+    let base = saved.code.custom.base();
+    let mut custom_code = Code {
+        base: base.map(|it| it.id.to_owned()).unwrap_or_default(),
+        ..Code::default()
+    };
     for part in theme::code::Part::ALL {
         *custom_code.slot(part) = saved.code.custom.get(part).map(Into::into);
     }
@@ -385,6 +393,41 @@ mod tests {
             (r#"{"gradient": true}"#, true),
         ] {
             assert_eq!(read(text).has_gradient, has_gradient, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_copy_of_a_code_theme_is_still_one_when_it_is_read_again() {
+        for theme in &theme::code::PUBLISHED {
+            let mut saved = Saved::default();
+            saved.code.choice = code::Choice::Custom;
+            saved.code.custom = theme.into();
+            save(&saved);
+            assert_eq!(load().code, saved.code, "{}", theme.name);
+            let part = theme::code::Part::Strings;
+            saved.code.custom.set(part, Some(Tint::new(30.0, 0.7, 0.5)));
+            save(&saved);
+            let custom = load().code.custom;
+            assert_eq!(custom, saved.code.custom, "{}", theme.name);
+            assert_eq!(custom.base(), Some(theme));
+        }
+    }
+
+    #[test]
+    fn colors_of_code_from_before_there_were_copies_stay() {
+        use theme::code::Part;
+
+        let strings = Tint::new(30.0, 0.7, 0.5);
+        for base in ["", r#""base": "new","#, r#""base": "dracula","#] {
+            let custom = read(&format!(
+                r#"{{"theme": "ash", "code": "custom", "custom_code": {{{base}
+                    "strings": {{"hue": 30.0, "strength": 0.7, "lightness": 0.5}}}}}}"#,
+            ))
+            .code
+            .custom;
+            assert_eq!(custom.get(Part::Strings), Some(strings));
+            assert_eq!(custom.get(Part::Keywords), None);
+            assert_eq!(custom.base(), None);
         }
     }
 
