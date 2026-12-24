@@ -31,7 +31,7 @@ struct Inner {
     events: watch::Sender<()>,
     /// The task that sends messages on a timer.
     chatter: Mutex<Option<JoinHandle<()>>>,
-    beat: Duration,
+    pulse: Duration,
     /// The requests so far, as method and path.
     requests: Mutex<Vec<String>>,
 }
@@ -40,12 +40,12 @@ impl Server {
     /// Serve a community at this port of the loopback address, or at any
     /// free one if it is 0.
     pub async fn start(community: Community, port: u16) -> io::Result<Self> {
-        Self::beating(community, port, Duration::from_secs(50)).await
+        Self::pulse(community, port, Duration::from_secs(50)).await
     }
 
     /// Like [`start`](Self::start), with this interval between the heartbeats
     /// for idle clients.
-    pub async fn beating(community: Community, port: u16, beat: Duration) -> io::Result<Self> {
+    pub async fn pulse(community: Community, port: u16, pulse: Duration) -> io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", port)).await?;
         let url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
         let shared = Shared(Arc::new(Inner {
@@ -53,7 +53,7 @@ impl Server {
             conditions: watch::Sender::default(),
             events: watch::Sender::default(),
             chatter: Mutex::default(),
-            beat,
+            pulse,
             requests: Mutex::default(),
         }));
         let router = api::router(shared.clone()).merge(control::router(shared.clone()));
@@ -112,8 +112,8 @@ impl Shared {
     }
 
     /// Read from the organization.
-    pub fn read<T>(&self, look: impl FnOnce(&Organization) -> T) -> T {
-        look(&self.lock())
+    pub fn read<T>(&self, read: impl FnOnce(&Organization) -> T) -> T {
+        read(&self.lock())
     }
 
     /// Change the organization, then wake the clients waiting for events.
@@ -139,8 +139,8 @@ impl Shared {
     }
 
     /// The interval between heartbeats for idle clients.
-    pub fn beat(&self) -> Duration {
-        self.0.beat
+    pub fn pulse(&self) -> Duration {
+        self.0.pulse
     }
 
     /// Replace the task that sends messages on a timer. `None` only stops it.

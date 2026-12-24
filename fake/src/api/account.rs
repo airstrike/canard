@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::caller::Caller;
 use crate::Error;
-use crate::conditions::Entrance;
+use crate::conditions::Login;
 use crate::fields::Fields;
 use crate::reply::Reply;
 use crate::server::Shared;
@@ -16,12 +16,12 @@ const WRONG: &str = "wrong";
 
 /// The server settings that a client can read before signing in.
 pub async fn settings(State(shared): State<Shared>) -> Reply {
-    let entrance = shared.conditions().borrow().entrance;
-    let has_password = entrance != Entrance::Browser;
-    let methods: &[(&str, &str)] = match entrance {
-        Entrance::Any => &[("github", "GitHub")],
-        Entrance::Password => &[],
-        Entrance::Browser => &[("github", "GitHub"), ("gitlab", "GitLab")],
+    let login = shared.conditions().borrow().login;
+    let has_password = login != Login::Browser;
+    let methods: &[(&str, &str)] = match login {
+        Login::Any => &[("github", "GitHub")],
+        Login::Password => &[],
+        Login::Browser => &[("github", "GitHub"), ("gitlab", "GitLab")],
     };
     let has = |name| methods.iter().any(|(known, _)| *known == name);
     let known = json!({
@@ -98,7 +98,7 @@ pub async fn change_settings(
 
 /// Return the API key for an email and a password.
 pub async fn fetch_api_key(State(shared): State<Shared>, fields: Fields) -> Result<Reply, Error> {
-    if shared.conditions().borrow().entrance == Entrance::Browser {
+    if shared.conditions().borrow().login == Login::Browser {
         return Err(Error::NoPasswords);
     }
     let email = fields.required("username")?;

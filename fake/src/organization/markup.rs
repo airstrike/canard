@@ -186,9 +186,9 @@ fn names(html: &str, organization: &Organization) -> String {
         };
         let name = &inner[..end];
         let replaced = if let Some(before) = before.strip_suffix("@_") {
-            mention(name, Volume::Silent, organization).map(|html| (before, html))
+            mention(name, Kind::Silent, organization).map(|html| (before, html))
         } else if let Some(before) = before.strip_suffix('@') {
-            mention(name, Volume::Loud, organization).map(|html| (before, html))
+            mention(name, Kind::Notifying, organization).map(|html| (before, html))
         } else if let Some(before) = before.strip_suffix('#') {
             channel(name, organization).map(|html| (before, html))
         } else {
@@ -212,15 +212,15 @@ fn names(html: &str, organization: &Organization) -> String {
 
 /// Whether a mention notifies the person.
 #[derive(Clone, Copy)]
-enum Volume {
-    Loud,
+enum Kind {
+    Notifying,
     Silent,
 }
 
-fn mention(name: &str, volume: Volume, organization: &Organization) -> Option<String> {
-    let (class, at) = match volume {
-        Volume::Loud => ("user-mention", "@"),
-        Volume::Silent => ("user-mention silent", ""),
+fn mention(name: &str, kind: Kind, organization: &Organization) -> Option<String> {
+    let (class, at) = match kind {
+        Kind::Notifying => ("user-mention", "@"),
+        Kind::Silent => ("user-mention silent", ""),
     };
     if ["all", "everyone", "channel", "topic"].contains(&name) {
         return Some(format!(

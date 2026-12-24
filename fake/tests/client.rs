@@ -130,8 +130,8 @@ async fn the_right_to_post_comes_and_goes_with_a_role() {
     let server = server().await;
     let mut signals = connect(sign_in(&server, "noa").await).pin();
     let initial = connected(&mut signals).await;
-    let news = initial.subscriptions.iter().find(|it| it.id == 1).unwrap();
-    assert!(news.is_closed);
+    let announcements = initial.subscriptions.iter().find(|it| it.id == 1).unwrap();
+    assert!(announcements.is_closed);
     for (role, closed) in [("admin", false), ("member", true)] {
         let control = format!("{}/fake/role?from=noa&role={role}", server.url());
         reqwest::Client::new().post(control).send().await.unwrap();
@@ -415,7 +415,7 @@ async fn an_expired_queue_makes_the_client_register_again() {
 
 #[tokio::test]
 async fn idle_clients_get_a_heartbeat() {
-    let server = Server::beating(Community::Tidepool, 0, Duration::from_millis(80))
+    let server = Server::pulse(Community::Tidepool, 0, Duration::from_millis(80))
         .await
         .unwrap();
     let client = sign_in(&server, "wren").await;
@@ -825,7 +825,7 @@ async fn a_direct_conversation_is_read_written_and_marked() {
 }
 
 #[tokio::test]
-async fn typing_is_heard_of_where_it_happens() {
+async fn typing_is_reported_in_its_conversation() {
     let server = server().await;
     let wren = sign_in(&server, "wren").await;
     let ines = sign_in(&server, "ines").await;
@@ -896,11 +896,11 @@ async fn who_can_be_written_to_is_known_and_enforced() {
     send(ines).await.unwrap();
 
     control(&server, "deactivate?from=ines").await;
-    let gone = event(&mut signals, |event| match event {
+    let change = event(&mut signals, |event| match event {
         Event::User(user::Change::Active { user_id, is_active }) => Some((user_id, is_active)),
         _ => None,
     });
-    assert_eq!(gone.await, (ines, false));
+    assert_eq!(change.await, (ines, false));
     assert!(send(ines).await.is_err());
 }
 
@@ -952,7 +952,7 @@ async fn the_page_of_communities_is_searched() {
 }
 
 #[tokio::test]
-async fn what_a_person_is_notified_of_is_saved_and_heard_of() {
+async fn notification_settings_are_saved_and_reported() {
     use setting::Name;
 
     let server = server().await;
@@ -970,21 +970,21 @@ async fn what_a_person_is_notified_of_is_saved_and_heard_of() {
         (Name::MobilePush, false),
     ] {
         api::setting::set(&wren, name, value).await.unwrap();
-        let heard = event(&mut signals, |event| match event {
+        let change = event(&mut signals, |event| match event {
             Event::Setting { name, value } => Some((name, value)),
             _ => None,
         });
-        assert_eq!(heard.await, (name, value));
+        assert_eq!(change.await, (name, value));
     }
 
     for all in [true, false] {
         api::stream::notify_all(&wren, GENERAL, all).await.unwrap();
-        let heard = event(&mut signals, |event| match event {
+        let change = event(&mut signals, |event| match event {
             Event::Channel { stream_id, change } => Some((stream_id, change)),
             _ => None,
         });
-        let change = channel::Change::AllMessages(Some(all));
-        assert_eq!(heard.await, (GENERAL, change));
+        let expected = channel::Change::AllMessages(Some(all));
+        assert_eq!(change.await, (GENERAL, expected));
     }
     let channels = api::stream::list_subscribed(&wren).await.unwrap();
     let general = channels.iter().find(|it| it.id == GENERAL).unwrap();

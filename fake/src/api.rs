@@ -4,11 +4,11 @@ mod account;
 mod caller;
 mod channel;
 mod event;
+mod fault;
 mod message;
 mod page;
 mod request;
 mod router;
-mod trouble;
 mod upload;
 mod user;
 

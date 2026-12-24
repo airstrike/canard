@@ -92,7 +92,7 @@ impl Queue {
     }
 
     /// Add a heartbeat, which every client receives.
-    pub fn beat(&mut self) {
+    pub fn pulse(&mut self) {
         self.append(json!({"type": "heartbeat"}));
     }
 
@@ -122,7 +122,7 @@ mod tests {
         let mut queue = Queue::new("q".into(), 1, Capabilities::default()).kinds(kinds);
         queue.push("message", json!({}));
         queue.push("presence", json!({}));
-        queue.beat();
+        queue.pulse();
         assert_eq!(queue.after(-1).len(), 2);
         assert_eq!(queue.after(-1).len(), 2);
         assert_eq!(queue.after(0)[0]["type"], "heartbeat");

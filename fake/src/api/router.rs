@@ -5,7 +5,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{delete, get, patch, post};
 
-use super::{account, channel, event, message, page, trouble, upload, user};
+use super::{account, channel, event, fault, message, page, upload, user};
 use crate::Error;
 use crate::server::Shared;
 
@@ -88,7 +88,7 @@ pub fn router(shared: Shared) -> Router {
         .layer(DefaultBodyLimit::max(25 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(
             shared.clone(),
-            trouble::misbehave,
+            fault::inject,
         ))
         .with_state(shared)
 }

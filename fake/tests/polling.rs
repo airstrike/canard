@@ -17,7 +17,7 @@ use tokio::time::{sleep, timeout};
 
 /// How the server responds to a poll.
 #[derive(Clone, Copy, PartialEq)]
-enum Manner {
+enum Behavior {
     /// With the events after the last one the client has seen. Without new
     /// events it never responds.
     Proper,
@@ -30,7 +30,7 @@ enum Manner {
 }
 
 struct Script {
-    manner: Manner,
+    behavior: Behavior,
     events: Vec<Value>,
     registrations: Mutex<usize>,
     /// The `last_event_id` of every poll.
@@ -68,26 +68,26 @@ async fn poll(
     let events: Vec<_> = script
         .events
         .iter()
-        .filter(|event| script.manner == Manner::Repeating || event["id"].as_i64() > Some(last))
+        .filter(|event| script.behavior == Behavior::Repeating || event["id"].as_i64() > Some(last))
         .cloned()
         .collect();
-    match script.manner {
-        Manner::Proper if events.is_empty() => std::future::pending().await,
-        Manner::Failing => Json(json!({"result": "error", "msg": "Out to lunch"})),
-        Manner::Empty => Json(json!({"result": "success", "msg": "", "events": []})),
-        Manner::Proper | Manner::Repeating => {
+    match script.behavior {
+        Behavior::Proper if events.is_empty() => std::future::pending().await,
+        Behavior::Failing => Json(json!({"result": "error", "msg": "Out to lunch"})),
+        Behavior::Empty => Json(json!({"result": "success", "msg": "", "events": []})),
+        Behavior::Proper | Behavior::Repeating => {
             Json(json!({"result": "success", "msg": "", "events": events}))
         }
     }
 }
 
 /// Serve these events, numbered from 0.
-async fn serve(manner: Manner, mut events: Vec<Value>) -> (Arc<Script>, Client) {
+async fn serve(behavior: Behavior, mut events: Vec<Value>) -> (Arc<Script>, Client) {
     for (id, event) in events.iter_mut().enumerate() {
         event["id"] = json!(id);
     }
     let script = Arc::new(Script {
-        manner,
+        behavior,
         events,
         registrations: Mutex::default(),
         polls: Mutex::default(),
@@ -130,7 +130,7 @@ async fn events_that_mean_nothing_to_the_client_are_fetched_once() {
         json!({"type": "invented_yesterday"}),
     ];
     for event in unhandled {
-        let (script, client) = serve(Manner::Proper, vec![event.clone()]).await;
+        let (script, client) = serve(Behavior::Proper, vec![event.clone()]).await;
         let events = listen(client, Duration::from_millis(400)).await;
         assert!(events.is_empty(), "{event}");
         assert_eq!(script.first_polls(), [-1, 0], "{event}");
@@ -145,14 +145,14 @@ async fn events_around_an_unhandled_one_arrive_once() {
         json!({"type": "heartbeat"}),
         json!({"type": "invented_yesterday"}),
     ];
-    let (script, client) = serve(Manner::Proper, events).await;
+    let (script, client) = serve(Behavior::Proper, events).await;
     assert_eq!(listen(client, Duration::from_millis(400)).await.len(), 2);
     assert_eq!(script.first_polls(), [-1, 3]);
 }
 
 #[tokio::test]
 async fn a_server_that_repeats_itself_is_asked_less_and_less() {
-    let (script, client) = serve(Manner::Repeating, vec![json!({"type": "heartbeat"})]).await;
+    let (script, client) = serve(Behavior::Repeating, vec![json!({"type": "heartbeat"})]).await;
     assert_eq!(listen(client, MOMENT).await.len(), 1);
     let polls = script.polls.lock().unwrap().len();
     assert!((2..=4).contains(&polls), "{polls} polls");
@@ -160,7 +160,7 @@ async fn a_server_that_repeats_itself_is_asked_less_and_less() {
 
 #[tokio::test]
 async fn a_server_that_answers_with_nothing_is_asked_less_and_less() {
-    let (script, client) = serve(Manner::Empty, Vec::new()).await;
+    let (script, client) = serve(Behavior::Empty, Vec::new()).await;
     listen(client, MOMENT).await;
     let polls = script.polls.lock().unwrap().len();
     assert!((2..=4).contains(&polls), "{polls} polls");
@@ -168,7 +168,7 @@ async fn a_server_that_answers_with_nothing_is_asked_less_and_less() {
 
 #[tokio::test]
 async fn failing_polls_do_not_make_the_client_register_in_a_loop() {
-    let (script, client) = serve(Manner::Failing, Vec::new()).await;
+    let (script, client) = serve(Behavior::Failing, Vec::new()).await;
     listen(client, MOMENT).await;
     // Wait for a request that may already have been sent.
     sleep(Duration::from_millis(50)).await;
@@ -177,18 +177,18 @@ async fn failing_polls_do_not_make_the_client_register_in_a_loop() {
 }
 
 #[tokio::test]
-async fn a_new_subscription_says_whether_the_channel_is_for_news() {
+async fn a_new_subscription_says_whether_the_channel_is_for_announcements() {
     let channel = |id: i64, group: i64| json!({"stream_id": id, "name": "boats", "can_send_message_group": group});
     let added = json!({"type": "subscription", "op": "add",
         "subscriptions": [channel(5, 11), channel(6, 12), channel(7, 11)]});
-    let (_script, client) = serve(Manner::Proper, vec![added]).await;
+    let (_script, client) = serve(Behavior::Proper, vec![added]).await;
     let events = listen(client, Duration::from_millis(400)).await;
     let [Event::Subscription { subscriptions, .. }] = events.as_slice() else {
         panic!("expected one subscription event, got {events:?}");
     };
-    let news: Vec<_> = subscriptions
+    let announcements: Vec<_> = subscriptions
         .iter()
         .map(|stream| (stream.id, stream.is_announcements))
         .collect();
-    assert_eq!(news, [(5, false), (6, true), (7, true)]);
+    assert_eq!(announcements, [(5, false), (6, true), (7, true)]);
 }

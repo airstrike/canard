@@ -12,7 +12,7 @@ use crate::conditions::Outcome;
 use crate::server::Shared;
 
 /// Apply the [`Conditions`](crate::Conditions) before a request is answered.
-pub async fn misbehave(State(shared): State<Shared>, request: Request, next: Next) -> Response {
+pub async fn inject(State(shared): State<Shared>, request: Request, next: Next) -> Response {
     let path = request.uri().path().to_string();
     let method = request.method().clone();
     tracing::debug!("{method} {path}");

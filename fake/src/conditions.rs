@@ -31,7 +31,7 @@ pub struct Conditions {
     /// Whether the page of communities loads.
     pub communities: Outcome,
     /// The sign-in methods that the server offers.
-    pub entrance: Entrance,
+    pub login: Login,
     /// Whether every connection breaks before the server responds.
     pub offline: bool,
     /// Whether this is an older server, on which every topic has a name. A
@@ -43,7 +43,7 @@ pub struct Conditions {
 /// The sign-in methods that a server can offer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Entrance {
+pub enum Login {
     /// With a password, or with GitHub.
     #[default]
     Any,
@@ -93,10 +93,10 @@ impl Conditions {
             "changes" => self.changes = Outcome::parse(value)?,
             "communities" => self.communities = Outcome::parse(value)?,
             "entrance" => {
-                self.entrance = match value {
-                    "any" => Entrance::Any,
-                    "password" => Entrance::Password,
-                    "browser" => Entrance::Browser,
+                self.login = match value {
+                    "any" => Login::Any,
+                    "password" => Login::Password,
+                    "browser" => Login::Browser,
                     _ => return Err(Error::bad("an entrance is any, password or browser")),
                 };
             }
@@ -127,10 +127,10 @@ impl Conditions {
             "edition": self.edition,
             "changes": self.changes.word(),
             "communities": self.communities.word(),
-            "entrance": match self.entrance {
-                Entrance::Any => "any",
-                Entrance::Password => "password",
-                Entrance::Browser => "browser",
+            "entrance": match self.login {
+                Login::Any => "any",
+                Login::Password => "password",
+                Login::Browser => "browser",
             },
             "offline": self.offline,
             "old": self.old,

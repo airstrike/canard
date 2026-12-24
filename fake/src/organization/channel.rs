@@ -60,7 +60,7 @@ pub const ADMINISTRATORS: (i64, &str) = (72, "role:administrators");
 pub const NOBODY: (i64, &str) = (73, "role:nobody");
 
 /// The custom user groups, with the ids of their members.
-pub const CREWS: [(i64, &str, &[i64]); 5] = [
+pub const GROUPS: [(i64, &str, &[i64]); 5] = [
     (81, "boat crew", &[8, 9, 10, 15]),
     (82, "firmware", &[8, 10, 13]),
     (83, "proofreaders", &[10, 11, 14]),

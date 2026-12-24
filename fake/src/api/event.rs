@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, timeout_at};
 
 use super::caller::Caller;
-use super::{account, trouble};
+use super::{account, fault};
 use crate::Error;
 use crate::fields::Fields;
 use crate::organization::person::{Person, Presence, Role};
@@ -162,8 +162,8 @@ pub async fn register(
                 .collect();
         }
         if wants("realm_user_groups") {
-            let groups = [channel::EVERYONE, channel::ADMINISTRATORS, channel::NOBODY];
-            let crews = channel::CREWS.map(|(id, name, members)| {
+            let system = [channel::EVERYONE, channel::ADMINISTRATORS, channel::NOBODY];
+            let groups = channel::GROUPS.map(|(id, name, members)| {
                 json!({
                     "id": id,
                     "name": name,
@@ -172,7 +172,7 @@ pub async fn register(
                     "direct_subgroup_ids": [],
                 })
             });
-            state["realm_user_groups"] = groups
+            state["realm_user_groups"] = system
                 .into_iter()
                 .map(|(id, name)| {
                     let is_in = |person: &&Person| organization.is_in(person.id, id);
@@ -190,7 +190,7 @@ pub async fn register(
                         "direct_subgroup_ids": [],
                     })
                 })
-                .chain(crews)
+                .chain(groups)
                 .collect();
         }
         if wants("user_status") {
@@ -262,11 +262,11 @@ pub async fn poll(
     let blocks = !fields.flag("dont_block").unwrap_or(false);
     let mut events = shared.events();
     let mut conditions = shared.conditions().subscribe();
-    let deadline = Instant::now() + shared.beat().max(Duration::from_millis(1));
+    let deadline = Instant::now() + shared.pulse().max(Duration::from_millis(1));
     let mut is_late = false;
     loop {
         if conditions.borrow_and_update().offline {
-            return Ok(trouble::broken());
+            return Ok(fault::broken());
         }
         // Reading a queue changes nothing for other clients. So this uses
         // `poll`, which doesn't wake them as `change` does.
@@ -278,7 +278,7 @@ pub async fn poll(
                 .ok_or_else(|| Error::NoQueue(id.clone()))?;
             let waiting = queue.after(last);
             if waiting.is_empty() && is_late {
-                queue.beat();
+                queue.pulse();
                 return Ok(queue.after(last));
             }
             Ok(waiting)
