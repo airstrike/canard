@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-23
+
 ### Added
 
 - Hover over a reaction to see who reacted.
@@ -46,5 +48,6 @@ First public release.
 - Pick your own colors and choose a separate theme for code.
 - Download Canard for macOS on Apple silicon, Windows or Linux. You can get automatic updates on macOS only.
 
-[unreleased]: https://github.com/airstrike/canard/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/airstrike/canard/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/airstrike/canard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/airstrike/canard/releases/tag/v0.1.0

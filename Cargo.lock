@@ -624,7 +624,7 @@ dependencies = [
 
 [[package]]
 name = "canard"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "block2",
@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "canard-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "canard-model",
@@ -680,7 +680,7 @@ dependencies = [
 
 [[package]]
 name = "canard-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1249,7 +1249,7 @@ dependencies = [
 
 [[package]]
 name = "fake"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5341,7 +5341,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "core-graphics",
  "iced",
