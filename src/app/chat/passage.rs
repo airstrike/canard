@@ -119,7 +119,7 @@ impl Passage {
     }
 
     /// Apply the server's answer for a part.
-    pub fn settle(&mut self, part: Part, page: Result<Page, Error>) {
+    pub fn finish(&mut self, part: Part, page: Result<Page, Error>) {
         let page = match page {
             Ok(page) => page,
             Err(err) => {

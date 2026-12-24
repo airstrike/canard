@@ -75,9 +75,9 @@ pub fn account() -> session::Account {
 /// while. Otherwise, messages that are unread on the server wouldn't show as
 /// unread.
 pub fn settle(account: &session::Account) {
-    if org::kept::load::<fresh::Start>(org::kept::UNREAD, account).is_none() {
+    if org::disk::load::<fresh::Start>(org::disk::UNREAD, account).is_none() {
         let start = fresh::Start::default();
-        org::kept::save(org::kept::UNREAD, account, &start);
+        org::disk::save(org::disk::UNREAD, account, &start);
     }
 }
 

@@ -44,7 +44,7 @@ impl App {
 
     /// Restore the unsent text from before the restart.
     pub fn take_up(&mut self, unsent: Unsent) {
-        self.chat.composer.take_up(unsent.written, unsent.changed);
-        self.forum.take_up(unsent.posts);
+        self.chat.composer.restore(unsent.written, unsent.changed);
+        self.forum.restore(unsent.posts);
     }
 }

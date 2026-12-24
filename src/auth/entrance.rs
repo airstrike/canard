@@ -175,11 +175,11 @@ impl State {
                     Err(err) => {
                         /// The most characters of an error message from the
                         /// server.
-                        const MOST: usize = 200;
+                        const MAX: usize = 200;
 
                         tracing::warn!("Failed to sign in: {err}");
                         self.error = Some(match err {
-                            Error::Api { msg, .. } => msg.chars().take(MOST).collect(),
+                            Error::Api { msg, .. } => msg.chars().take(MAX).collect(),
                             _ => "Couldn't connect. Try again.".into(),
                         });
                         Action::none()

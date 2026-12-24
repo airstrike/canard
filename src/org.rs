@@ -4,10 +4,10 @@
 //! with UI-only fields (decoded icon handle, event-queue client, running `App`)
 //! plus realm-scoped state (users, self, presence, avatar cache).
 
+pub mod alerts;
 pub mod direct;
+pub mod disk;
 pub mod emoji;
-pub mod hearing;
-pub mod kept;
 pub mod muting;
 pub mod seen;
 pub mod unread;
@@ -62,7 +62,7 @@ pub enum Message {
     /// The server responded to a change of what is muted.
     Muted(muting::Answer),
     /// The server responded to a change of the notification settings.
-    Chosen(hearing::Answer),
+    Chosen(alerts::Answer),
     /// A message about marking messages as read.
     Unread(unread::Message),
     /// A message about marking single messages as read, which were seen among
@@ -129,7 +129,7 @@ pub struct Org {
     /// The channels and topics that are muted.
     pub muting: muting::State,
     /// The notification settings.
-    pub hearing: hearing::State,
+    pub alerts: alerts::State,
     /// The unread messages.
     pub unread: unread::State,
     /// The messages that are marked as read one at a time, and not confirmed by
@@ -165,7 +165,7 @@ impl Org {
     pub fn new(id: Id, account: session::Account) -> Self {
         let client = Client::new(&account.server_url, &account.email, account.api_key.clone());
 
-        let hearing = hearing::State::load(&account);
+        let alerts = alerts::State::load(&account);
         let mut org = Self {
             id,
             info: canard_model::org::Org {
@@ -191,7 +191,7 @@ impl Org {
             groups: Vec::new(),
             emoji: emoji::State::new(Vec::new()),
             muting: muting::State::default(),
-            hearing,
+            alerts,
             unread: unread::State::default(),
             seen: seen::State::default(),
             rights: Rights::default(),
@@ -204,7 +204,7 @@ impl Org {
             layouts: Layouts::default(),
             last_heard: None,
         };
-        let start = kept::load(kept::UNREAD, &org.account);
+        let start = disk::load(disk::UNREAD, &org.account);
         let start = start.unwrap_or_else(|| unread::fresh::Start::due(app::chat::time::now()));
         org.unread.fresh.restore(start);
         // Save this before the connection is made, because the app can be
@@ -213,7 +213,7 @@ impl Org {
         if let Some(cached) = cache::load(&org.account) {
             org.recall(cached);
         }
-        if let Some(kept) = kept::load::<Layouts>(kept::CHANNELS, &org.account) {
+        if let Some(kept) = disk::load::<Layouts>(disk::CHANNELS, &org.account) {
             if let Some(app) = &mut org.app {
                 app.streams.layouts.clone_from(&kept);
             }
@@ -295,7 +295,7 @@ impl Org {
     /// with them.
     fn spell(&mut self) {
         if let Some(app) = &mut self.app {
-            app.chat.spell(&self.emoji.catalog.standard);
+            app.chat.emojify(&self.emoji.catalog.standard);
         }
     }
 
@@ -393,7 +393,7 @@ impl Org {
         self.statuses = initial.statuses;
         let left = self.leave_foreign();
         self.muting.reset(initial.topics);
-        self.reset_hearing(initial.settings);
+        self.reset_alerts(initial.settings);
         let newest = initial.unread.iter().map(|message| message.id).max();
         self.last_heard = self.last_heard.max(Some(newest.unwrap_or_default()));
         let sorted = self
@@ -517,7 +517,7 @@ impl Org {
     pub fn keep_unsent(&self) -> std::io::Result<()> {
         match self.app.as_ref().map(app::App::unsent) {
             Some(unsent) if !unsent.is_empty() => {
-                kept::secure(kept::UNSENT, &self.account, &unsent)
+                disk::secure(disk::UNSENT, &self.account, &unsent)
             }
             _ => Ok(()),
         }
@@ -527,7 +527,7 @@ impl Org {
     /// restored yet, they stay saved.
     pub fn drop_unsent(&self) {
         if self.app.is_some() {
-            kept::remove(kept::UNSENT, &self.account);
+            disk::remove(disk::UNSENT, &self.account);
         }
     }
 
@@ -569,7 +569,7 @@ impl Org {
     fn keep_layouts(&mut self) {
         let shown = self.app.as_ref().map(|app| &app.streams.layouts);
         if let Some(layouts) = shown.filter(|it| **it != self.layouts) {
-            kept::save(kept::CHANNELS, &self.account, layouts);
+            disk::save(disk::CHANNELS, &self.account, layouts);
             self.layouts.clone_from(layouts);
         }
     }
@@ -713,8 +713,8 @@ impl Org {
             event_queue::Event::Channel {
                 stream_id,
                 change: event_queue::channel::Change::AllMessages(value),
-            } => self.hear_level_of(stream_id, value),
-            event_queue::Event::Setting { name, value } => self.hear_setting(name, value),
+            } => self.receive_level(stream_id, value),
+            event_queue::Event::Setting { name, value } => self.receive_setting(name, value),
             event_queue::Event::Channel { stream_id, change } => {
                 if let Some(stream) = self.streams.iter_mut().find(|s| s.id == stream_id) {
                     match change {
@@ -734,7 +734,7 @@ impl Org {
                 self.unread.apply(change.clone());
                 self.keep_unread();
                 if let Some(app) = &mut self.app {
-                    app.chat.reading.hold(&change, &self.unread);
+                    app.chat.reading.retain(&change, &self.unread);
                 }
             }
             event_queue::Event::Rights(rights) => self.rights = rights,
@@ -742,7 +742,7 @@ impl Org {
             event_queue::Event::Typing(notice) => {
                 let me = self.me();
                 if let Some(app) = &mut self.app {
-                    let heard = app.typing.hear(notice, me);
+                    let heard = app.typing.handle(notice, me);
                     return heard.map(app::Message::Typing).map(Message::App);
                 }
             }
@@ -821,7 +821,7 @@ impl Org {
                     .stream_id
                     .map(|id| app::chat::Place::topic(id, &message.topic));
                 let is_muted = place.is_some_and(|place| self.is_muted(&place));
-                let is_muted = is_muted || self.hearing.local.is_muted;
+                let is_muted = is_muted || self.alerts.local.is_muted;
                 self.unread.receive(message, self.me(), is_muted);
                 if let Some(people) = message.conversation()
                     && self.direct.receive(people, message.id, message.timestamp)
@@ -865,7 +865,7 @@ impl Org {
         let Some(app) = &mut self.app else {
             return Task::none();
         };
-        let settled = app.settle(&front, &self.client);
+        let settled = app.set_front(&front, &self.client);
         settled.map(Message::App)
     }
 
@@ -977,7 +977,7 @@ impl Org {
     /// Tell the server whether the signed-in user is typing.
     pub fn follow_typing(&mut self) -> Task<Message> {
         let to = match &self.app {
-            Some(app) if app.typing.is_due() => app.writes_to(self),
+            Some(app) if app.typing.is_due() => app.recipient(self),
             _ => return Task::none(),
         };
         let Some(app) = &mut self.app else {
@@ -1065,9 +1065,9 @@ pub fn tiles<'a, Message: Clone + 'static>(
 /// Restore drafts and unsent messages from before the restart, and delete their
 /// file. From then on, they are only kept in memory, like other drafts.
 fn take_up_unsent(app: &mut app::App, account: &session::Account) {
-    if let Some(unsent) = kept::load(kept::UNSENT, account) {
+    if let Some(unsent) = disk::load(disk::UNSENT, account) {
         app.take_up(unsent);
-        kept::remove(kept::UNSENT, account);
+        disk::remove(disk::UNSENT, account);
     }
 }
 

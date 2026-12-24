@@ -16,7 +16,7 @@ use crate::picture;
 /// The id of the search field.
 const FIELD: &str = "server";
 /// The most choices that are listed at once.
-const MOST: usize = 50;
+const MAX: usize = 50;
 /// The most logos that are downloaded at the same time.
 const DOWNLOADS: usize = 6;
 /// The largest side of a logo in pixels, enough for the list on a 3x display.
@@ -148,7 +148,7 @@ impl State {
             address: community.address.clone(),
             community: Some(community),
         });
-        typed.into_iter().chain(found).take(MOST).collect()
+        typed.into_iter().chain(found).take(MAX).collect()
     }
 
     fn load(&mut self) -> Task<Message> {

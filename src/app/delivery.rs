@@ -47,7 +47,7 @@ pub struct Message {
 #[derive(Debug, Clone)]
 pub struct Failure {
     /// The message with its updated state, for the next attempt.
-    pub letter: Message,
+    pub request: Message,
     pub error: Error,
 }
 
@@ -56,7 +56,7 @@ impl Failure {
     pub fn reason(&self) -> String {
         match &self.error {
             Error::Api { msg, .. } => format!("Couldn't send. {msg}"),
-            _ if self.letter.is_uncertain => "This may not have been sent.".into(),
+            _ if self.request.is_uncertain => "This may not have been sent.".into(),
             _ => "Couldn't send. Check your connection.".into(),
         }
     }
@@ -92,7 +92,7 @@ impl Message {
         match self.attempt(&client, &others).await {
             Ok(id) => Ok(id),
             Err(error) => Err(Box::new(Failure {
-                letter: self,
+                request: self,
                 error,
             })),
         }
@@ -176,19 +176,19 @@ mod tests {
     async fn a_letter_whose_answer_was_lost_is_not_sent_twice() {
         let (server, client) = fixture::server().await;
         server.set("sends", "lost").unwrap();
-        let letter = Message::new(boats(), "ahoy".into());
-        let failure = letter
+        let request = Message::new(boats(), "ahoy".into());
+        let failure = request
             .deliver(client.clone(), HashSet::new())
             .await
             .unwrap_err();
-        assert!(failure.letter.is_uncertain);
-        let again = failure.letter.clone();
+        assert!(failure.request.is_uncertain);
+        let again = failure.request.clone();
         let id = again.deliver(client.clone(), HashSet::new()).await.unwrap();
         assert_eq!(count(&client, "ahoy").await, 1);
         // A message with the same text that was sent since then is a different
         // one.
         failure
-            .letter
+            .request
             .deliver(client.clone(), HashSet::from([id]))
             .await
             .unwrap();
@@ -200,13 +200,16 @@ mod tests {
         let (server, client) = fixture::server().await;
         server.set("old", "true").unwrap();
         server.set("sends", "lost").unwrap();
-        let letter = Message::new(To::Topic(Topic::new(GENERAL, "")), "ahoy".into());
-        let failure = letter
+        let request = Message::new(To::Topic(Topic::new(GENERAL, "")), "ahoy".into());
+        let failure = request
             .deliver(client.clone(), HashSet::new())
             .await
             .unwrap_err();
-        assert!(failure.letter.is_uncertain);
-        let again = failure.letter.deliver(client.clone(), HashSet::new()).await;
+        assert!(failure.request.is_uncertain);
+        let again = failure
+            .request
+            .deliver(client.clone(), HashSet::new())
+            .await;
         assert!(again.is_ok());
         let narrow = api::message::channel_narrow(GENERAL);
         let page = api::message::get(&client, api::message::Range::newest(&narrow, 50)).await;
@@ -217,10 +220,10 @@ mod tests {
     #[tokio::test]
     async fn a_letter_without_a_connection_was_certainly_not_sent() {
         let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
-        let mut letter = Message::new(boats(), "ahoy".into());
-        letter.after = Some(0);
-        let failure = letter.deliver(nowhere, HashSet::new()).await.unwrap_err();
-        assert!(!failure.letter.is_uncertain);
+        let mut request = Message::new(boats(), "ahoy".into());
+        request.after = Some(0);
+        let failure = request.deliver(nowhere, HashSet::new()).await.unwrap_err();
+        assert!(!failure.request.is_uncertain);
         assert_eq!(failure.reason(), "Couldn't send. Check your connection.");
     }
 
@@ -228,10 +231,10 @@ mod tests {
     async fn the_same_words_in_another_topic_do_not_stand_for_a_letter() {
         let (server, client) = fixture::server().await;
         server.set("sends", "lost").unwrap();
-        let letter = Message::new(boats(), "ahoy".into());
-        let sent = letter.deliver(client.clone(), HashSet::new()).await;
-        let letter = sent.unwrap_err().letter;
-        assert!(letter.is_uncertain);
+        let request = Message::new(boats(), "ahoy".into());
+        let sent = request.deliver(client.clone(), HashSet::new()).await;
+        let request = sent.unwrap_err().request;
+        assert!(request.is_uncertain);
         // The message did not arrive, and the user sent the same text from
         // another device.
         let own = api::message::newest_of_topic(&client, GENERAL, "boats").await;
@@ -239,13 +242,16 @@ mod tests {
         api::message::delete(&client, own).await.unwrap();
         let other = api::message::send(&client, GENERAL, "lunch", "ahoy").await;
         let other = other.unwrap();
-        let found = letter.clone().confirm(client.clone(), HashSet::new()).await;
+        let found = request
+            .clone()
+            .confirm(client.clone(), HashSet::new())
+            .await;
         assert_eq!(found.unwrap(), None);
         // Not even if that message was moved from a third topic.
         api::message::rename_topic(&client, other, "dinner")
             .await
             .unwrap();
-        let id = letter
+        let id = request
             .deliver(client.clone(), HashSet::new())
             .await
             .unwrap();
@@ -264,13 +270,13 @@ mod tests {
             .await
             .unwrap();
         server.set("sends", "lost").unwrap();
-        let mut letter = Message::new(boats(), "ahoy".into());
-        letter.after = after.or(Some(0));
-        let sent = letter.deliver(client.clone(), HashSet::new()).await;
-        let letter = sent.unwrap_err().letter;
+        let mut request = Message::new(boats(), "ahoy".into());
+        request.after = after.or(Some(0));
+        let sent = request.deliver(client.clone(), HashSet::new()).await;
+        let request = sent.unwrap_err().request;
         let own = api::message::newest_of_topic(&client, GENERAL, "boats").await;
         let own = own.unwrap().unwrap().id;
-        let confirm = |others| letter.clone().confirm(client.clone(), others);
+        let confirm = |others| request.clone().confirm(client.clone(), others);
         assert_eq!(confirm(HashSet::new()).await.unwrap(), Some(own));
         // The moved message counts if there is no other.
         let found = confirm(HashSet::from([own])).await;
@@ -281,13 +287,16 @@ mod tests {
     async fn a_letter_that_was_refused_is_sent_again() {
         let (server, client) = fixture::server().await;
         server.set("sends", "once").unwrap();
-        let letter = Message::new(boats(), "ahoy".into());
-        let failure = letter
+        let request = Message::new(boats(), "ahoy".into());
+        let failure = request
             .deliver(client.clone(), HashSet::new())
             .await
             .unwrap_err();
-        assert!(!failure.letter.is_uncertain);
-        let again = failure.letter.deliver(client.clone(), HashSet::new()).await;
+        assert!(!failure.request.is_uncertain);
+        let again = failure
+            .request
+            .deliver(client.clone(), HashSet::new())
+            .await;
         assert!(again.is_ok());
         assert_eq!(count(&client, "ahoy").await, 1);
     }

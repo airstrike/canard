@@ -252,7 +252,7 @@ async fn a_new_post_and_a_message_that_failed_are_there_after_the_restart() {
         "stream_id": fixture::FORUM, "title": "Paint", "content": "Which blue?",
         "is_open": true, "is_thread": false, "uncertain": null,
     }]);
-    main.forum.take_up(serde_json::from_value(post).unwrap());
+    main.forum.restore(serde_json::from_value(post).unwrap());
     let place = Place::topic(fixture::OPEN, "Ferries");
     let _ = canard.update(app(app::Message::Visit(place.clone())));
     let pane = chat_of(&canard).pane();

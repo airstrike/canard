@@ -28,7 +28,7 @@ pub struct Section<'a, Message> {
     icon: fn() -> Text<'a, Theme>,
     name: &'a str,
     is_open: bool,
-    is_apart: bool,
+    is_separate: bool,
     on_press: Message,
 }
 
@@ -43,15 +43,15 @@ pub fn section<'a, Message>(
         icon,
         name,
         is_open,
-        is_apart: false,
+        is_separate: false,
         on_press,
     }
 }
 
 impl<'a, Message: Clone + 'static> Section<'a, Message> {
     /// Put the section at the bottom of the list, apart from the others.
-    pub fn apart(mut self) -> Self {
-        self.is_apart = true;
+    pub fn separate(mut self) -> Self {
+        self.is_separate = true;
         self
     }
 
@@ -141,7 +141,7 @@ pub fn window<'a, Message: Clone + 'static>(
         .align_y(Center)
         .width(Fill);
         let sections = sections.clone().into_iter();
-        let (apart, sections): (Vec<_>, Vec<_>) = sections.partition(|it| it.is_apart);
+        let (separate, sections): (Vec<_>, Vec<_>) = sections.partition(|it| it.is_separate);
         let list = |sections: Vec<Section<'a, Message>>| {
             let sections = sections.into_iter().map(|it| View::from(it.button()));
             column(sections).spacing(2).width(Fill)
@@ -150,7 +150,7 @@ pub fn window<'a, Message: Clone + 'static>(
             container(who).padding(padding::horizontal(theme::MARGIN).vertical(4)),
             search,
             list(sections),
-            layout::bottom(list(apart)).width(Fill),
+            layout::bottom(list(separate)).width(Fill),
         ]
         .spacing(12)
         .width(Fill)
@@ -322,7 +322,7 @@ mod tests {
         let sections = vec![
             section(icon::user, "Account", true, "account".to_owned()),
             section(icon::palette, "Looks", false, "looks".to_owned()),
-            section(icon::info, "Maker", false, "maker".to_owned()).apart(),
+            section(icon::info, "Maker", false, "maker".to_owned()).separate(),
         ];
         let rows = || {
             vec![

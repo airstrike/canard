@@ -21,7 +21,7 @@ pub struct Edit {
     is_gone: bool,
     /// Whether the user tried to start another edit or reply, so that an error
     /// shows.
-    is_in_the_way: bool,
+    is_blocking: bool,
     error: Option<String>,
 }
 
@@ -37,7 +37,7 @@ impl Edit {
             original,
             saving: None,
             is_gone: false,
-            is_in_the_way: false,
+            is_blocking: false,
             error: None,
         }
     }
@@ -45,19 +45,19 @@ impl Edit {
     /// Apply an action to the text. A save in progress keeps the text it
     /// started with.
     pub fn perform(&mut self, action: Action) {
-        self.is_in_the_way = false;
+        self.is_blocking = false;
         self.text.perform(action);
     }
 
     /// Show the error that this edit has to be finished first.
     pub fn block(&mut self) {
-        self.is_in_the_way = true;
+        self.is_blocking = true;
     }
 
     /// The error to show below the composer, if there is one.
     pub fn error(&self) -> Option<&str> {
         let waits = self
-            .is_in_the_way
+            .is_blocking
             .then_some("Finish your current message first.");
         self.error.as_deref().or(waits)
     }
@@ -78,7 +78,7 @@ impl Edit {
     }
 
     /// Whether the edit can be dropped without losing text.
-    pub fn is_settled(&self) -> bool {
+    pub fn is_finished(&self) -> bool {
         self.saving.is_none() && self.is_unchanged()
     }
 
@@ -91,7 +91,7 @@ impl Edit {
     pub fn save(&mut self, client: &Client) -> Task<Result<(), Error>> {
         let content = self.text.text().trim().to_owned();
         self.saving = Some(content.clone());
-        self.is_in_the_way = false;
+        self.is_blocking = false;
         self.error = None;
         let (client, id) = (client.clone(), self.id);
         Task::future(async move { api::message::edit(&client, id, &content).await })
@@ -99,7 +99,7 @@ impl Edit {
 
     /// The edit was saved. Returns whether it is finished: the user can have
     /// typed more in the meantime.
-    pub fn settle(&mut self) -> bool {
+    pub fn finish(&mut self) -> bool {
         if let Some(saved) = self.saving.take() {
             self.original = saved;
         }

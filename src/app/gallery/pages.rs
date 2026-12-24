@@ -23,7 +23,7 @@ pub struct Visited {
 
 /// The loading state of a page.
 enum State {
-    Settled,
+    Done,
     Waiting,
     /// Being loaded. Dropping the handle cancels that.
     Visiting {
@@ -45,8 +45,8 @@ struct Entry {
 impl Entry {
     /// Cancel loading. Returns whether the entry is still worth keeping.
     fn stop(&mut self) -> bool {
-        let is_known = matches!(self.state, State::Settled) || self.page.is_some();
-        self.state = State::Settled;
+        let is_known = matches!(self.state, State::Done) || self.page.is_some();
+        self.state = State::Done;
         is_known && self.until.is_some()
     }
 }
@@ -86,14 +86,14 @@ impl Pages {
     pub fn approach(&mut self, urls: Vec<Url>, now: i64) -> Task<Visited> {
         for url in urls {
             let entry = self.known.entry(url.clone()).or_insert(Entry {
-                state: State::Settled,
+                state: State::Done,
                 page: None,
                 until: Some(now),
                 near: 0,
             });
             entry.near += 1;
             let is_old = entry.until.is_none_or(|until| until <= now);
-            if is_old && matches!(entry.state, State::Settled) {
+            if is_old && matches!(entry.state, State::Done) {
                 entry.state = State::Waiting;
                 self.queue.push_back(url);
             }
@@ -139,12 +139,12 @@ impl Pages {
 
     /// Handle the result of loading a page. The result of a cancelled load can
     /// still arrive, and is ignored.
-    pub fn settle(&mut self, Visited { url, hit }: Visited, now: i64) -> Task<Visited> {
+    pub fn finish(&mut self, Visited { url, hit }: Visited, now: i64) -> Task<Visited> {
         if let Some(entry) = self.known.get_mut(&url)
-            && !matches!(entry.state, State::Settled)
+            && !matches!(entry.state, State::Done)
         {
             *entry = Entry {
-                state: State::Settled,
+                state: State::Done,
                 page: hit.content,
                 until: Some(hit.until),
                 near: entry.near,
@@ -198,10 +198,10 @@ mod tests {
     }
 
     /// Wait for the pages to load, and for the ones that load after them.
-    async fn settle(pages: &mut Pages, task: Task<Visited>, now: i64) {
+    async fn finish(pages: &mut Pages, task: Task<Visited>, now: i64) {
         let mut visits = testing::finish(task).await;
         while let Some(visited) = visits.pop() {
-            let task = pages.settle(visited, now);
+            let task = pages.finish(visited, now);
             visits.extend(testing::finish(task).await);
         }
     }
@@ -213,7 +213,7 @@ mod tests {
         let mut pages = Pages::default();
         server.requests();
         let task = pages.approach([urls.clone(), urls.clone()].concat(), NOW);
-        settle(&mut pages, task, NOW).await;
+        finish(&mut pages, task, NOW).await;
         assert_eq!(server.requests().len(), urls.len());
         let page = pages.get(&urls[0]).unwrap();
         assert_eq!(page.title, "Tide tables, retyped");
@@ -229,15 +229,15 @@ mod tests {
         let page = url(&server, "edition");
         let mut pages = Pages::default();
         let task = pages.approach(vec![page.clone()], NOW);
-        settle(&mut pages, task, NOW).await;
+        finish(&mut pages, task, NOW).await;
         server.set("edition", "2").unwrap();
         for title in ["First edition", "Second edition"] {
             let later = NOW + 2 * DAY;
             let task = pages.approach(vec![page.clone()], later);
             // The old preview stays while the page is loaded again.
             assert_eq!(pages.get(&page).unwrap().title, "First edition");
-            settle(&mut pages, task, later).await;
-            pages.cache().settle().await;
+            finish(&mut pages, task, later).await;
+            pages.cache().wait().await;
             assert_eq!(pages.get(&page).unwrap().title, title);
         }
     }
@@ -248,7 +248,7 @@ mod tests {
         let urls = ["almanac", "moved"].map(|name| url(&server, name));
         let mut pages = Pages::default();
         let task = pages.approach(urls.to_vec(), NOW);
-        settle(&mut pages, task, NOW).await;
+        finish(&mut pages, task, NOW).await;
         let _ = pages.leave(&urls[1..], NOW);
         pages.forget();
         assert!(pages.get(&urls[0]).is_some() && pages.get(&urls[1]).is_none());

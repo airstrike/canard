@@ -40,7 +40,7 @@ use ui::runtime::Task;
 use ui::{Action, Element, Widget};
 
 use self::composer::{Draft, Reply};
-use self::feed::{Aims, Feed};
+use self::feed::Targets;
 use self::history::{History, Load};
 use self::outbox::{Outbox, Outgoing};
 use self::passage::Passage;
@@ -59,7 +59,7 @@ pub use favorites::Favorites;
 pub use open::Open;
 pub use passage::Part;
 pub use place::{Base, Pane, Place, Spot};
-pub use post::Look;
+pub use post::Settings;
 
 /// The messages of an open conversation.
 #[derive(Debug, Clone)]
@@ -88,9 +88,9 @@ pub enum Message {
     /// Remove the highlight from the message that was jumped to.
     Unmark(u64),
     /// Try again to jump to the message that could not be loaded.
-    SeekAgain,
+    Seek,
     /// Hide the notice that this passage could not be loaded.
-    GiveUp(u64),
+    Dismiss(u64),
     /// Load the open conversation again after that failed.
     Reload,
     Composer(composer::Message),
@@ -106,7 +106,7 @@ pub enum Message {
     Edit(u64),
     /// The server answered whether a message arrived. If it did not, it goes
     /// back into the composer of this place.
-    Sought {
+    Verified {
         id: u64,
         place: Place,
         found: Result<Option<i64>, Error>,
@@ -236,9 +236,9 @@ pub struct State {
     home: Option<String>,
     /// Set while the open channel is unrolled: it shows the messages of all
     /// topics.
-    feed: Option<Feed>,
+    feed: Option<feed::State>,
     /// The topic that new messages go to, for each unrolled channel.
-    aims: Aims,
+    targets: Targets,
     /// The open thread or post. `None` if only the channel is open.
     pub selected_topic: Option<String>,
     /// Whether that thread is open beside the channel, and not in the main
@@ -274,7 +274,7 @@ impl State {
             outbox: Outbox::default(),
             home: None,
             feed: None,
-            aims: Aims::default(),
+            targets: Targets::default(),
             selected_topic: None,
             is_beside: false,
             reading: reading::State::default(),
@@ -349,7 +349,7 @@ impl State {
     /// Where the composer of a pane writes to while `base` is open. In an
     /// unrolled channel that is one of its topics, or the channel as a whole if
     /// a topic has to be chosen first.
-    pub fn written_in(&self, pane: Pane, base: &Base) -> Place {
+    pub fn destination(&self, pane: Pane, base: &Base) -> Place {
         let place = self.place_in(pane, base);
         let (Place::Channel(stream_id), Some(feed)) = (&place, &self.feed) else {
             return place;
@@ -358,14 +358,14 @@ impl State {
         let edited = edited.map(|name| Place::topic(*stream_id, name));
         edited
             .filter(|it| self.composer.is_editing(it))
-            .unwrap_or_else(|| self.aimed_at(*stream_id, feed))
+            .unwrap_or_else(|| self.target(*stream_id, feed))
     }
 
     /// The topic for a new message in an unrolled channel: the one that was
     /// chosen, or else that of the newest message in the list.
-    fn aimed_at(&self, stream_id: i64, feed: &Feed) -> Place {
+    fn target(&self, stream_id: i64, feed: &feed::State) -> Place {
         let whole = Place::Channel(stream_id);
-        if let Some(name) = self.aims.get(stream_id) {
+        if let Some(name) = self.targets.get(stream_id) {
             return Place::topic(stream_id, name);
         }
         let newest = self.shown(&whole).last().map(|it| it.topic.as_str());
@@ -377,39 +377,40 @@ impl State {
     /// Choose the topic that new messages go to in an unrolled channel. The
     /// draft for the previous topic moves along. Returns false if the topic
     /// can't change because an edit with changed text is open.
-    fn aim(&mut self, stream_id: i64, topic: String) -> bool {
+    fn choose(&mut self, stream_id: i64, topic: String) -> bool {
         let Some(feed) = &self.feed else {
             return false;
         };
-        let aimed = self.aimed_at(stream_id, feed);
-        let written = self.written_in(Pane::Main, &Base::Channel(stream_id));
-        if !self.composer.make_way(&written) {
+        let target = self.target(stream_id, feed);
+        let written = self.destination(Pane::Main, &Base::Channel(stream_id));
+        if !self.composer.release(&written) {
             return false;
         }
         self.composer.stop_choosing();
-        self.composer.carry(&aimed, Place::topic(stream_id, &topic));
-        self.aims.set(stream_id, topic);
+        self.composer
+            .carry(&target, Place::topic(stream_id, &topic));
+        self.targets.set(stream_id, topic);
         true
     }
 
     /// Keep the topic of a draft in an unrolled channel, even when newer
     /// messages arrive in other topics.
-    fn keep_aim(&mut self, base: &Base) {
+    fn keep_target(&mut self, base: &Base) {
         let (Some(stream_id), Some(feed)) = (base.channel(), &self.feed) else {
             return;
         };
-        let aimed = self.aimed_at(stream_id, feed);
-        if self.aims.get(stream_id).is_none()
-            && self.is_writing(&aimed)
-            && let Some(name) = aimed.name()
+        let target = self.target(stream_id, feed);
+        if self.targets.get(stream_id).is_none()
+            && self.is_writing(&target)
+            && let Some(name) = target.name()
         {
-            self.aims.set(stream_id, name.to_owned());
+            self.targets.set(stream_id, name.to_owned());
         }
     }
 
     /// Set which topic is the open channel's own chat, and load it if it is
     /// visible.
-    pub fn settle(
+    pub fn set_home(
         &mut self,
         base: &Base,
         home: Option<&str>,
@@ -418,7 +419,7 @@ impl State {
         if self.home.as_deref() != home {
             self.home = home.map(str::to_owned);
         }
-        self.keep_aim(base);
+        self.keep_target(base);
         // While moved topics are looked for, one of them can have the old name
         // of another.
         if self.is_catching_up() && home.is_some_and(|home| !home.is_empty()) {
@@ -441,7 +442,7 @@ impl State {
     /// The range of message ids in which a conversation is loaded without gaps.
     /// `None` while it loads.
     pub fn span(&self, place: &Place) -> Option<RangeInclusive<i64>> {
-        if let Some(passage) = self.apart(place) {
+        if let Some(passage) = self.detached(place) {
             let is_whole = passage.load(Part::Older) == passage::Load::Done;
             let first = passage.messages.first()?.id;
             let last = passage.messages.last()?.id;
@@ -479,8 +480,8 @@ impl State {
     /// Where the draft in a pane will be sent, for the typing notice. `None` if
     /// there is no text or the address is not known. An edit does not count, as
     /// nobody waits for it.
-    pub fn writes_to(&self, open: Open<'_>, pane: Pane) -> Option<To> {
-        let place = self.written_in(pane, &open.base());
+    pub fn recipient(&self, open: Open<'_>, pane: Pane) -> Option<To> {
+        let place = self.destination(pane, &open.base());
         let is_written = !self.composer.draft(&place).text.is_empty();
         let is_written = is_written && !self.composer.is_editing(&place);
         place.address().filter(|_| is_written)
@@ -489,7 +490,7 @@ impl State {
     /// The topics of a channel that have a draft or a failed message but are
     /// missing from its list of topics: the user lost access to them, or they
     /// were never created.
-    pub fn strays<'a>(
+    pub fn unlisted<'a>(
         &'a self,
         stream_id: i64,
         topics: &[canard_model::topic::Topic],
@@ -532,10 +533,10 @@ impl State {
         };
         let place = match place {
             Place::Channel(stream_id) => {
-                let written = self.written_in(pane, base);
+                let written = self.destination(pane, base);
                 let place = Place::topic(stream_id, &topic);
                 // An edit with changed text keeps the composer.
-                if written != place && !self.composer.make_way(&written) {
+                if written != place && !self.composer.release(&written) {
                     return component::composer::focus(pane.text());
                 }
                 if let Some(feed) = &mut self.feed {
@@ -552,7 +553,7 @@ impl State {
     /// Insert text into the composer of the pane that is in use.
     pub fn insert(&mut self, words: &str, base: &Base) -> Task<Message> {
         let pane = self.pane();
-        let place = self.written_in(pane, base);
+        let place = self.destination(pane, base);
         self.composer
             .insert(place, words, pane)
             .map(Message::Composer)
@@ -580,7 +581,7 @@ impl State {
                     self.outbox.receive(&page.messages, false);
                 }
                 let base = place.base();
-                self.history.settle(place, page);
+                self.history.finish(place, page);
                 return Action::instruction(Instruction::Loaded(base));
             }
             Message::OlderLoaded { place, from, page } => {
@@ -588,7 +589,7 @@ impl State {
                     self.outbox.receive(&page.messages, false);
                 }
                 let base = place.base();
-                let is_outdated = self.history.settle_older(&place, from, page);
+                let is_outdated = self.history.finish_older(&place, from, page);
                 return if is_outdated {
                     Action::task(self.load_older(place, client))
                 } else {
@@ -599,9 +600,9 @@ impl State {
                 if let Ok(page) = &page {
                     self.outbox.receive(&page.messages, false);
                 }
-                let is_open = self.history.settle_passage(id, part, page);
+                let is_open = self.history.finish_passage(id, part, page);
                 if self.missing(None).is_some_and(|it| it.id == id) {
-                    return Action::task(give_up(id));
+                    return Action::task(dismiss(id));
                 }
                 let passage = self.history.passage.as_ref().filter(|_| is_open);
                 let Some(passage) = passage else {
@@ -620,11 +621,11 @@ impl State {
                 };
                 return Action::task(marked).with_instruction(Instruction::Loaded(base));
             }
-            Message::GiveUp(id) => {
+            Message::Dismiss(id) => {
                 let is_over = |it: &mut Passage| {
                     it.id == id && it.load(Part::Around) == passage::Load::Failed
                 };
-                self.history.sought.take_if(is_over);
+                self.history.pending.take_if(is_over);
                 return Action::none();
             }
             Message::Unmark(id) => {
@@ -634,26 +635,26 @@ impl State {
             Message::Sent { id, result } => {
                 let history = &self.history;
                 self.outbox
-                    .settle(id, result, |id| history.message(id).is_some());
+                    .finish(id, result, |id| history.message(id).is_some());
                 return Action::none();
             }
-            Message::Sought { id, place, found } => {
+            Message::Verified { id, place, found } => {
                 let is_open = open.is_some_and(|it| self.place_in(pane, it).holds(&place));
-                let is_writing = |it: &Base| self.is_writing(&self.written_in(pane, it));
+                let is_writing = |it: &Base| self.is_writing(&self.destination(pane, it));
                 let is_writing = open.is_some_and(is_writing) || self.is_writing(&place);
                 match found {
                     Ok(Some(found)) => {
                         let history = &self.history;
                         let is_known = |id| history.message(id).is_some();
-                        self.outbox.settle(id, Ok(found), is_known);
+                        self.outbox.finish(id, Ok(found), is_known);
                     }
                     Ok(None) if is_open && !is_writing => {
-                        return Action::task(self.take_back(id, place, pane));
+                        return Action::task(self.recover(id, place, pane));
                     }
                     Ok(None) => {}
                     Err(err) => {
                         tracing::warn!("Failed to look for a message: {err}");
-                        self.outbox.doubt(id);
+                        self.outbox.suspect(id);
                     }
                 }
                 return Action::none();
@@ -707,7 +708,7 @@ impl State {
                 // outdated. It must not apply to the channel.
                 let is_open = pane == Pane::Main || self.is_beside;
                 let open = open.filter(|_| is_open);
-                let open = open.map(|base| self.written_in(pane, base));
+                let open = open.map(|base| self.destination(pane, base));
                 let stream_id = open.as_ref().and_then(Place::stream_id);
                 let action = self.composer.update(msg, client, open, pane);
                 let written = action.task.map(Message::Composer);
@@ -722,9 +723,9 @@ impl State {
                     (Some(composer::Instruction::Context(target)), ..) => {
                         Action::instruction(Instruction::Context(target))
                     }
-                    (Some(composer::Instruction::Aim(topic)), ..) => {
+                    (Some(composer::Instruction::Choose(topic)), ..) => {
                         if let Some(stream_id) = stream_id.filter(|_| self.unrolls(pane)) {
-                            self.aim(stream_id, topic);
+                            self.choose(stream_id, topic);
                         }
                         Action::task(written)
                     }
@@ -761,8 +762,8 @@ impl State {
                 Action::task(self.load_passage(Part::Around, client))
             }
             Message::Reload => Action::task(self.load(place, client)),
-            Message::SeekAgain => Action::task(self.load_passage(Part::Around, client)),
-            Message::Near(Part::Older) if self.apart(&place).is_none() => {
+            Message::Seek => Action::task(self.load_passage(Part::Around, client)),
+            Message::Near(Part::Older) if self.detached(&place).is_none() => {
                 Action::task(self.load_older(place, client))
             }
             Message::Near(part) => Action::task(self.load_passage(part, client)),
@@ -770,22 +771,22 @@ impl State {
                 let Some(client) = client else {
                     return Action::none();
                 };
-                let Some(letter) = self.outbox.retry(id, time::now()) else {
+                let Some(request) = self.outbox.retry(id, time::now()) else {
                     return Action::none();
                 };
-                Action::task(self.deliver(id, letter, client))
+                Action::task(self.deliver(id, request, client))
             }
             // Don't replace a draft.
-            Message::Edit(_) if self.is_writing(&self.written_in(pane, base)) => Action::none(),
+            Message::Edit(_) if self.is_writing(&self.destination(pane, base)) => Action::none(),
             Message::Edit(id) => {
-                let to = self.outbox.get(id).map(|it| &it.letter.to);
+                let to = self.outbox.get(id).map(|it| &it.request.to);
                 let place = to.filter(|to| place.has(to)).map(Place::from);
                 let Some(place) = place.filter(|it| !self.is_writing(it)) else {
                     return Action::none();
                 };
                 let uncertain = self.outbox.uncertain().find(|(it, _)| *it == id);
-                let Some((_, letter)) = uncertain else {
-                    return Action::task(self.take_back(id, place, pane));
+                let Some((_, request)) = uncertain else {
+                    return Action::task(self.recover(id, place, pane));
                 };
                 // If the message did arrive, it must not go back into the
                 // composer. So ask the server first.
@@ -793,8 +794,8 @@ impl State {
                     return Action::none();
                 };
                 let others = self.outbox.arrived().clone();
-                let sought = letter.confirm(client.clone(), others);
-                Action::task(Task::perform(sought, move |found| Message::Sought {
+                let answer = request.confirm(client.clone(), others);
+                Action::task(Task::perform(answer, move |found| Message::Verified {
                     id,
                     place: place.clone(),
                     found,
@@ -810,7 +811,7 @@ impl State {
             }),
             Message::WriteTo(topic) => {
                 if let Some(stream_id) = base.channel().filter(|_| self.unrolls(pane)) {
-                    self.aim(stream_id, topic);
+                    self.choose(stream_id, topic);
                 }
                 Action::task(component::composer::focus(pane.text()))
             }
@@ -822,11 +823,11 @@ impl State {
                     let is_over = |it: &mut Passage| it.place == place && it.is_complete();
                     self.history.passage.take_if(is_over);
                 }
-                self.reading.see(pane, viewport, last);
+                self.reading.record(pane, viewport, last);
                 Action::none()
             }
             Message::Detached(is_far) => {
-                self.reading.stray(pane, is_far);
+                self.reading.detach(pane, is_far);
                 Action::none()
             }
             Message::JumpToNew => {
@@ -835,7 +836,7 @@ impl State {
                 };
                 let is_here = self.starts_at(&place, line.id).is_some();
                 Action::task(if is_here {
-                    self.history.sought = None;
+                    self.history.pending = None;
                     self.scroll_to(pane, key(Row::New, line.id))
                 } else {
                     self.go_to(Spot { place, pane }, line.id, client)
@@ -847,7 +848,7 @@ impl State {
             }
             Message::ScrollToEnd => {
                 self.history.leave(|it| it.place == place);
-                self.reading.stray(pane, false);
+                self.reading.detach(pane, false);
                 Action::task(conversation::scroll_to_end(pane.list()))
             }
             // A message is answered in its own conversation, so ignore a reply
@@ -864,7 +865,7 @@ impl State {
                 let Some(topic) = message.and_then(Topic::of) else {
                     return Action::none();
                 };
-                if !self.aim(topic.stream_id, topic.name.clone()) {
+                if !self.choose(topic.stream_id, topic.name.clone()) {
                     return Action::task(component::composer::focus(pane.text()));
                 }
                 let written = self.composer.answer(Place::Topic(topic), reply, pane);
@@ -882,9 +883,9 @@ impl State {
             | Message::OlderLoaded { .. }
             | Message::PassageLoaded { .. }
             | Message::Unmark(_)
-            | Message::GiveUp(_)
+            | Message::Dismiss(_)
             | Message::Sent { .. }
-            | Message::Sought { .. }
+            | Message::Verified { .. }
             | Message::Located { .. }
             | Message::Composer(_)
             | Message::Pictures(_)
@@ -896,14 +897,14 @@ impl State {
     }
 
     /// Put a failed message back into the composer of a place.
-    fn take_back(&mut self, id: u64, place: Place, pane: Pane) -> Task<Message> {
+    fn recover(&mut self, id: u64, place: Place, pane: Pane) -> Task<Message> {
         let Some(outgoing) = self.outbox.take(id) else {
             return Task::none();
         };
         if let Some(topic) = place.as_topic().filter(|_| self.unrolls(pane)) {
-            self.aims.set(topic.stream_id, topic.name.clone());
+            self.targets.set(topic.stream_id, topic.name.clone());
         }
-        let restored = self.composer.restore(place, outgoing.draft, pane);
+        let restored = self.composer.recover(place, outgoing.draft, pane);
         restored.map(Message::Composer)
     }
 
@@ -920,31 +921,31 @@ impl State {
     fn send(&mut self, draft: Draft, to: To, pane: Pane, client: &Client) -> Task<Message> {
         self.history.leave(|it| it.place.has(&to));
         self.reading.dismiss(pane);
-        let mut letter = delivery::Message::new(to, draft.content());
+        let mut request = delivery::Message::new(to, draft.content());
         // Without `after`, the server is asked for the newest message before
         // sending.
         let known = self.history.newest();
-        letter.after = self
+        request.after = self
             .newest
             .map(|id| known.map_or(id, |known| known.max(id)));
         let now = time::now();
         let message = self
             .history
-            .draft(&letter, self.me.unwrap_or_default(), now);
-        let content = self.history.read(&letter.content);
+            .draft(&request, self.me.unwrap_or_default(), now);
+        let content = self.history.read(&request.content);
         let id = self
             .outbox
-            .push(draft, letter.clone(), message, content, now);
+            .push(draft, request.clone(), message, content, now);
         Task::batch([
             conversation::scroll_to_end(pane.list()),
-            self.deliver(id, letter, client),
+            self.deliver(id, request, client),
         ])
     }
 
-    /// Send a letter that has this `id` in the outbox.
-    fn deliver(&self, id: u64, letter: delivery::Message, client: &Client) -> Task<Message> {
+    /// Send a message that has this `id` in the outbox.
+    fn deliver(&self, id: u64, request: delivery::Message, client: &Client) -> Task<Message> {
         let others = self.outbox.arrived().clone();
-        let sent = letter.deliver(client.clone(), others);
+        let sent = request.deliver(client.clone(), others);
         Task::perform(sent, move |result| Message::Sent { id, result })
     }
 
@@ -983,7 +984,7 @@ impl State {
     pub fn go_to(&mut self, spot: Spot, id: i64, client: Option<&Client>) -> Task<Message> {
         let Spot { place, pane } = spot;
         // This replaces an earlier jump that still loads.
-        self.history.sought = None;
+        self.history.pending = None;
         if self.shown(&place).any(|it| it.id == id) {
             let row = key(Row::Message, id);
             return Task::batch([self.scroll_to(pane, row), self.mark(id)]);
@@ -994,7 +995,7 @@ impl State {
         if is_empty {
             self.history.passage = Some(passage);
         } else {
-            self.history.sought = Some(passage);
+            self.history.pending = Some(passage);
         }
         self.load_passage(Part::Around, client)
     }
@@ -1008,22 +1009,22 @@ impl State {
     /// Load a part of the open passage, or the messages around the one to jump
     /// to. Does nothing if that part is loaded or loading.
     fn load_passage(&mut self, part: Part, client: Option<&Client>) -> Task<Message> {
-        let sought = self
+        let pending = self
             .history
-            .sought
+            .pending
             .as_mut()
             .filter(|_| part == Part::Around);
-        let is_sought = sought.is_some();
-        let Some(passage) = sought.or(self.history.passage.as_mut()) else {
+        let is_pending = pending.is_some();
+        let Some(passage) = pending.or(self.history.passage.as_mut()) else {
             return Task::none();
         };
         let id = passage.id;
         let Some(client) = client else {
-            if !is_sought {
+            if !is_pending {
                 return Task::none();
             }
             passage.fail(part);
-            return give_up(id);
+            return dismiss(id);
         };
         let Some(from) = passage.begin(part) else {
             return Task::none();
@@ -1048,9 +1049,9 @@ impl State {
     /// The passage around a message that could not be loaded, while the notice
     /// about it shows. Only for this place, or for any with `None`.
     fn missing(&self, place: Option<&Place>) -> Option<&Passage> {
-        let sought = self.history.sought.as_ref();
-        let sought = sought.filter(|it| it.load(Part::Around) == passage::Load::Failed);
-        sought.filter(|it| place.is_none_or(|place| it.place == *place))
+        let pending = self.history.pending.as_ref();
+        let pending = pending.filter(|it| it.load(Part::Around) == passage::Load::Failed);
+        pending.filter(|it| place.is_none_or(|place| it.place == *place))
     }
 
     /// The open passage, if it is in this place: the messages around the one
@@ -1062,7 +1063,7 @@ impl State {
 
     /// The open passage of this place, while messages between it and the newest
     /// ones are missing.
-    fn apart(&self, place: &Place) -> Option<&Passage> {
+    fn detached(&self, place: &Place) -> Option<&Passage> {
         self.passage(place).filter(|it| !it.is_complete())
     }
 
@@ -1073,7 +1074,7 @@ impl State {
 
     /// The messages of a place that a pane shows.
     fn shown(&self, place: &Place) -> impl Iterator<Item = &message::Message> {
-        let (apart, known) = match self.apart(place) {
+        let (apart, known) = match self.detached(place) {
             Some(passage) => (passage.messages.as_slice(), &[][..]),
             None => (&[][..], self.history.messages(&place.base())),
         };
@@ -1094,7 +1095,7 @@ impl State {
 
     /// Whether the oldest message of a place is among the shown ones.
     fn has_oldest(&self, place: &Place) -> bool {
-        match self.apart(place) {
+        match self.detached(place) {
             Some(passage) => passage.load(Part::Older) == passage::Load::Done,
             None => self.history.load(place) == Some(Load::Ready { has_oldest: true }),
         }
@@ -1157,7 +1158,7 @@ impl State {
         if self.is_beside {
             let closed = self.selected_topic.take();
             let is_closed = |it: &mut Passage| it.place.name() == closed.as_deref();
-            self.history.sought.take_if(is_closed);
+            self.history.pending.take_if(is_closed);
             self.is_beside = false;
             self.reading.close(Pane::Beside);
             self.reactions.close();
@@ -1165,7 +1166,7 @@ impl State {
     }
 
     /// Load the messages of a direct conversation, unless they are loaded or
-    /// loading. A channel waits for [`settle`](Self::settle).
+    /// loading. A channel waits for [`set_home`](Self::set_home).
     pub fn request_history(&mut self, base: &Base, client: Option<&Client>) -> Task<Message> {
         self.load(base.narrowed(None), client)
     }
@@ -1190,7 +1191,7 @@ impl State {
             .into_iter()
             .flatten()
             .chain(self.composer.topics().cloned())
-            .chain(self.aims.iter().map(|(id, name)| Topic::new(id, name)));
+            .chain(self.targets.iter().map(|(id, name)| Topic::new(id, name)));
         let topics: BTreeSet<Topic> = topics.chain(self.outbox.topics()).collect();
         // A channel's own chat (the topic with the empty name) can't be
         // renamed, so it does not have to wait.
@@ -1238,8 +1239,8 @@ impl State {
         // One after the other, as two messages can have the same text.
         let confirmed = async move {
             let mut arrived = Vec::new();
-            for (id, letter) in uncertain {
-                if let Ok(Some(found)) = letter.confirm(client.clone(), others.clone()).await {
+            for (id, request) in uncertain {
+                if let Ok(Some(found)) = request.confirm(client.clone(), others.clone()).await {
                     others.insert(found);
                     arrived.push((id, found));
                 }
@@ -1256,8 +1257,8 @@ impl State {
     }
 
     /// Render emoji shortcodes in messages with this catalog.
-    pub fn spell(&mut self, emoji: &Arc<Standard>) {
-        self.history.spell(emoji);
+    pub fn emojify(&mut self, emoji: &Arc<Standard>) {
+        self.history.emojify(emoji);
         self.outbox.read(|content| self.history.read(content));
     }
 
@@ -1335,22 +1336,22 @@ impl State {
     fn follow(&mut self, moves: &[Relocation], base: Option<&Base>) {
         self.outbox.relocate(moves);
         self.reading.relocate(moves);
-        let open = base.map(|base| [Pane::Main, Pane::Beside].map(|it| self.written_in(it, base)));
+        let open = base.map(|base| [Pane::Main, Pane::Beside].map(|it| self.destination(it, base)));
         self.composer
             .relocate(moves, open.as_slice().as_flattened());
-        self.aims.relocate(moves);
+        self.targets.relocate(moves);
         let Some(Base::Channel(stream_id)) = base else {
             return;
         };
         let moved = |name: &String| relocation::of_topic(moves, *stream_id, name);
         let edited = self.feed.as_mut().and_then(|feed| feed.edited.as_mut());
         if let Some(edited) = edited
-            && let Some(moved) = moved(edited).filter(|it| it.brings_along())
+            && let Some(moved) = moved(edited).filter(|it| it.follows())
         {
             edited.clone_from(&moved.to.name);
         }
         if let Some(home) = &mut self.home
-            && let Some(moved) = moved(home).filter(|it| it.brings_along() && it.stays())
+            && let Some(moved) = moved(home).filter(|it| it.follows() && it.stays())
         {
             home.clone_from(&moved.to.name);
         }
@@ -1369,12 +1370,12 @@ impl State {
     /// Close the open channel or direct conversation.
     pub fn leave(&mut self) {
         // Keep the chosen topic of channels with a draft, and reset the rest.
-        let aims = self.aims.iter();
-        let aims = aims.map(|(id, name)| (id, Place::topic(id, name)));
-        let left = aims.filter(|(_, place)| !self.is_writing(place));
+        let targets = self.targets.iter();
+        let targets = targets.map(|(id, name)| (id, Place::topic(id, name)));
+        let left = targets.filter(|(_, place)| !self.is_writing(place));
         let left: Vec<i64> = left.map(|(id, _)| id).collect();
         for stream_id in left {
-            self.aims.clear(stream_id);
+            self.targets.clear(stream_id);
         }
         self.composer.stop_choosing();
         self.feed = None;
@@ -1387,12 +1388,12 @@ impl State {
 }
 
 /// Hide the notice about a passage that could not be loaded after some seconds.
-fn give_up(id: u64) -> Task<Message> {
-    const WHILE: Duration = Duration::from_secs(8);
+fn dismiss(id: u64) -> Task<Message> {
+    const WAIT: Duration = Duration::from_secs(8);
 
     Task::future(async move {
-        tokio::time::sleep(WHILE).await;
-        Message::GiveUp(id)
+        tokio::time::sleep(WAIT).await;
+        Message::Dismiss(id)
     })
 }
 
@@ -1407,7 +1408,7 @@ pub fn view<'a>(
     pane: Pane,
     open: Option<Open<'a>>,
     org: &'a org::Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
     gallery: &'a Gallery,
     typing: &typing::State,
     threads: &[Thread<'a>],
@@ -1427,13 +1428,13 @@ pub fn view<'a>(
         let span = span.as_ref();
         span.is_some_and(|span| span.contains(&thread.first.id))
     });
-    let threads = threads.copied().map(Event::Began);
-    let messages = if let Some(passage) = state.apart(&place) {
+    let threads = threads.copied().map(Event::Thread);
+    let messages = if let Some(passage) = state.detached(&place) {
         match passage.load(Part::Around) {
             passage::Load::Done => {
-                let known = passage.messages.iter().map(Event::Said);
+                let known = passage.messages.iter().map(Event::Message);
                 let known = known.chain(threads).collect();
-                transcript(state, pane, open, known, org, look, gallery)
+                transcript(state, pane, open, known, org, settings, gallery)
             }
             passage::Load::Failed => notice::failed("Couldn't load messages", Message::Reload),
             passage::Load::More | passage::Load::Loading => conversation::loading(),
@@ -1442,23 +1443,23 @@ pub fn view<'a>(
         let floor = state.history.floor(&place);
         let known = state.history.messages(&base).iter();
         let known = known.filter(|message| place.shows(message) && message.id >= floor);
-        let known: Vec<Event<'a>> = known.map(Event::Said).chain(threads).collect();
+        let known: Vec<Event<'a>> = known.map(Event::Message).chain(threads).collect();
         let is_empty = known.is_empty() && state.outbox.shown_in(&place).next().is_none();
         match state.history.load(&place) {
             Some(Load::Failed) if is_empty => {
                 notice::failed("Couldn't load messages", Message::Reload)
             }
             None | Some(Load::Loading) if is_empty => conversation::loading(),
-            _ => transcript(state, pane, open, known, org, look, gallery),
+            _ => transcript(state, pane, open, known, org, settings, gallery),
         }
     };
     let failed = state.missing(Some(&place)).map(|_| {
         let words = "Couldn't load the message";
-        conversation::failed(words, Message::SeekAgain)
+        conversation::failed(words, Message::Seek)
     });
     let messages = conversation::overlay(messages, failed);
     // Users who may not post here can still edit their earlier messages.
-    let written = state.written_in(pane, &base);
+    let written = state.destination(pane, &base);
     let is_editing = state.composer.is_editing(&written);
     match open.is_read_only().filter(|_| !is_editing) {
         Some(reason) => conversation::read_only(messages, reason),
@@ -1469,9 +1470,9 @@ pub fn view<'a>(
                 open,
                 written,
                 is_unrolled,
-                look.several,
+                settings.several,
                 |reply| match reply.sender_id {
-                    Some(id) => look.names.tone(id, org.person(id)),
+                    Some(id) => settings.names.tone(id, org.person(id)),
                     None => component::Tone::Body,
                 },
             );
@@ -1498,7 +1499,7 @@ enum Row {
     /// The topic heading above messages of an unrolled channel.
     Topic = 8,
     /// The topic heading above messages that are being sent.
-    Goal = 9,
+    Heading = 9,
 }
 
 /// How many bits of a key hold the kind of row.
@@ -1525,10 +1526,10 @@ pub const START: u64 = Row::Welcome as u64;
 /// An entry in the message list.
 #[derive(Clone, Copy)]
 enum Event<'a> {
-    Said(&'a message::Message),
-    Began(Thread<'a>),
+    Message(&'a message::Message),
+    Thread(Thread<'a>),
     /// A message in the outbox. These come below all messages that arrived.
-    Sent(&'a Outgoing),
+    Outgoing(&'a Outgoing),
 }
 
 impl<'a> Event<'a> {
@@ -1536,9 +1537,9 @@ impl<'a> Event<'a> {
     /// by time.
     fn message(self) -> &'a message::Message {
         match self {
-            Self::Said(message) => message,
-            Self::Began(thread) => thread.first,
-            Self::Sent(outgoing) => &outgoing.message,
+            Self::Message(message) => message,
+            Self::Thread(thread) => thread.first,
+            Self::Outgoing(outgoing) => &outgoing.message,
         }
     }
 
@@ -1546,8 +1547,8 @@ impl<'a> Event<'a> {
     /// have been renamed since the message was written.
     fn topic(self) -> &'a str {
         match self {
-            Self::Sent(outgoing) => outgoing.letter.to.topic().map_or("", |it| &it.name),
-            Self::Said(_) | Self::Began(_) => &self.message().topic,
+            Self::Outgoing(outgoing) => outgoing.request.to.topic().map_or("", |it| &it.name),
+            Self::Message(_) | Self::Thread(_) => &self.message().topic,
         }
     }
 }
@@ -1558,18 +1559,18 @@ fn transcript<'a>(
     open: Open<'a>,
     mut events: Vec<Event<'a>>,
     org: &'a org::Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
     gallery: &'a Gallery,
 ) -> Element<'a, Message> {
     events.sort_by_key(|event| event.message().id);
-    let said = events.iter().filter_map(|event| match event {
-        Event::Said(message) => Some(*message),
-        Event::Began(_) | Event::Sent(_) => None,
+    let sent = events.iter().filter_map(|event| match event {
+        Event::Message(message) => Some(*message),
+        Event::Thread(_) | Event::Outgoing(_) => None,
     });
-    let messages: Vec<&message::Message> = said.collect();
+    let messages: Vec<&message::Message> = sent.collect();
     let base = open.base();
     let place = state.place_in(pane, &base);
-    let waiting = state.outbox.shown_in(&place).map(Event::Sent);
+    let waiting = state.outbox.shown_in(&place).map(Event::Outgoing);
     // The id for rows that exist once in a list, so that their keys differ
     // between conversations.
     let whole = match &base {
@@ -1577,14 +1578,14 @@ fn transcript<'a>(
         Base::Direct(people) => people.ids().iter().sum(),
     };
     let mut items: Vec<Item<'a, Message>> = Vec::with_capacity(events.len() + 1);
-    let written = state.written_in(pane, &base);
+    let written = state.destination(pane, &base);
     let is_writing = state.is_writing(&written);
     let can_write = open.is_read_only().is_none();
     let answering = state.composer.answered(&written).filter(|_| can_write);
     let passage = state.passage(&place);
     // Messages between the passage and the newest ones are missing, so messages
     // in the outbox don't show below it.
-    let apart = state.apart(&place);
+    let apart = state.detached(&place);
     if apart.is_none() {
         events.extend(waiting);
     }
@@ -1603,7 +1604,7 @@ fn transcript<'a>(
     if has_oldest {
         items.push(conversation::item(
             key(Row::Welcome, whole),
-            welcome(open, &place, messages.first().copied(), org, look),
+            welcome(open, &place, messages.first().copied(), org, settings),
         ));
     }
     if let Some((words, on_retry)) = problem {
@@ -1650,7 +1651,7 @@ fn transcript<'a>(
         });
         let news = start.filter(|(_, start)| *start == message.id);
         if let Some((line, _)) = news {
-            let date = is_new_day.then(|| time::date(message.timestamp, look.now));
+            let date = is_new_day.then(|| time::date(message.timestamp, settings.now));
             items.push(conversation::item(
                 key(Row::New, line),
                 conversation::divider(date),
@@ -1658,25 +1659,25 @@ fn transcript<'a>(
         } else if is_new_day {
             items.push(conversation::item(
                 key(Row::Day, message.id),
-                conversation::day(time::date(message.timestamp, look.now)),
+                conversation::day(time::date(message.timestamp, settings.now)),
             ));
         }
-        if let Event::Began(thread) = event {
-            let row = began(thread, state, org, look);
+        if let Event::Thread(thread) = event {
+            let row = card(thread, state, org, settings);
             items.push(conversation::item(key(Row::Thread, message.id), row));
             last_thread = Some(message.id);
             previous = Some(message);
             continue;
         }
         let outgoing = match event {
-            Event::Sent(outgoing) => Some(outgoing),
+            Event::Outgoing(outgoing) => Some(outgoing),
             _ => None,
         };
         let topic = event.topic();
         let is_other = is_unrolled && last_topic.replace(topic) != Some(topic);
         if is_other {
             let key = match outgoing {
-                Some(outgoing) => key(Row::Goal, outgoing.id.cast_signed()),
+                Some(outgoing) => key(Row::Heading, outgoing.id.cast_signed()),
                 None => key(Row::Topic, message.id),
             };
             items.push(conversation::item(key, heading(topic)));
@@ -1689,7 +1690,7 @@ fn transcript<'a>(
                     && message.timestamp.saturating_sub(last.timestamp) < GROUP_SECONDS
             });
         let is_writing =
-            is_writing || outgoing.is_some_and(|it| state.is_writing(&Place::from(&it.letter.to)));
+            is_writing || outgoing.is_some_and(|it| state.is_writing(&Place::from(&it.request.to)));
         let post = Post {
             message,
             pane,
@@ -1707,7 +1708,7 @@ fn transcript<'a>(
             answered: state.history.answered(message),
             reactions: &state.reactions,
         };
-        let mut post = post.view(org, look).map(Message::from).boxed();
+        let mut post = post.view(org, settings).map(Message::from).boxed();
         for (part, _) in [(Part::Older, first.or(gap)), (Part::Newer, last)]
             .into_iter()
             .filter(|(_, id)| *id == Some(message.id))
@@ -1753,7 +1754,7 @@ fn transcript<'a>(
         count => format!("{count} new messages"),
     };
     let first = state.message(line.id);
-    let words = match first.map(|first| time::since(first.timestamp, look.now)) {
+    let words = match first.map(|first| time::since(first.timestamp, settings.now)) {
         Some(since) => format!("{count} since {since}"),
         None => count,
     };
@@ -1762,11 +1763,11 @@ fn transcript<'a>(
 }
 
 /// The card of a thread in the message list, with its latest message.
-fn began<'a>(
+fn card<'a>(
     thread: Thread<'a>,
     state: &'a State,
     org: &'a org::Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
 ) -> Element<'a, Message> {
     let Thread {
         name,
@@ -1777,16 +1778,16 @@ fn began<'a>(
     let place = Place::topic(first.stream_id.unwrap_or_default(), name);
     let tally = org.tally(&place);
     let server = &org.account.server_url;
-    let words = content::gist(&latest.content, server, &org.emoji.catalog.standard);
+    let words = content::summary(&latest.content, server, &org.emoji.catalog.standard);
     let row = component::thread::start(
         stream::topic_name(name),
-        thread::author(org, first, look.names),
-        time::moment(first.timestamp, look.now),
+        thread::author(org, first, settings.names),
+        time::moment(first.timestamp, settings.now),
         thread.count(),
         (
-            thread::person(org, latest, look.names),
+            thread::person(org, latest, settings.names),
             words,
-            time::ago(latest.timestamp, look.now),
+            time::ago(latest.timestamp, settings.now),
         ),
         Message::SelectTopic(name.to_owned()),
         Message::ShowThreads,
@@ -1808,7 +1809,7 @@ fn welcome<'a>(
     place: &Place,
     first: Option<&'a message::Message>,
     org: &'a org::Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
 ) -> Element<'a, Message> {
     let open = match open {
         Open::Channel(open) => open,
@@ -1818,7 +1819,7 @@ fn welcome<'a>(
         let author = first.map(|first| {
             let person = org.person(first.sender_id);
             let name = person.map_or(&first.sender_full_name, |person| &person.full_name);
-            (name.into(), look.names.tone(first.sender_id, person))
+            (name.into(), settings.names.tone(first.sender_id, person))
         });
         let id = first.map(|first| first.sender_id).unwrap_or_default();
         let on_press = move |edges| Message::Profile { id, edges };
@@ -1849,7 +1850,7 @@ mod tests {
     const GENERAL: i64 = 2;
 
     /// Apply a message, and then every message that its tasks produce.
-    async fn settle(chat: &mut State, client: &Client, message: Message) {
+    async fn finish(chat: &mut State, client: &Client, message: Message) {
         let mut messages = vec![message];
         while let Some(message) = messages.pop() {
             let pane = chat.pane();
@@ -1872,15 +1873,15 @@ mod tests {
     }
 
     /// The conversation that the composer writes to.
-    fn here(chat: &State) -> Place {
+    fn current(chat: &State) -> Place {
         chat.place_in(chat.pane(), &Base::Channel(GENERAL))
     }
 
     /// Load the channel, with this topic as its own chat.
     async fn enter(chat: &mut State, client: &Client, home: &str) {
-        let loaded = chat.settle(&Base::Channel(GENERAL), Some(home), Some(client));
+        let loaded = chat.set_home(&Base::Channel(GENERAL), Some(home), Some(client));
         for message in testing::finish(loaded).await {
-            settle(chat, client, message).await;
+            finish(chat, client, message).await;
         }
     }
 
@@ -1889,7 +1890,12 @@ mod tests {
     }
 
     fn text(chat: &State) -> String {
-        chat.composer.draft(&here(chat)).text.text().trim().into()
+        chat.composer
+            .draft(&current(chat))
+            .text
+            .text()
+            .trim()
+            .into()
     }
 
     fn spot(place: &Place) -> Spot {
@@ -1926,7 +1932,7 @@ mod tests {
             from: Topic::new(GENERAL, "boats"),
             to,
             is_whole: true,
-            is_lost: false,
+            is_unsubscribed: false,
         }
     }
 
@@ -1950,10 +1956,10 @@ mod tests {
         let (_server, client) = fixture::server().await;
         let mut chat = State::new("https://harbor.example");
         enter(&mut chat, &client, "").await;
-        settle(&mut chat, &client, typed("a **new** one")).await;
-        let place = here(&chat);
+        finish(&mut chat, &client, typed("a **new** one")).await;
+        let place = current(&chat);
         assert_eq!(place, Place::topic(GENERAL, ""));
-        settle(&mut chat, &client, submit("")).await;
+        finish(&mut chat, &client, submit("")).await;
         assert!(text(&chat).is_empty());
         assert_eq!(chat.outbox.shown_in(&place).count(), 1);
         let newest = api::message::newest_of_topic(&client, GENERAL, "").await;
@@ -1961,7 +1967,7 @@ mod tests {
 
         // The app receives its own message through the event queue.
         let reload = loaded(&client, place.clone()).await;
-        settle(&mut chat, &client, reload).await;
+        finish(&mut chat, &client, reload).await;
         assert_eq!(chat.outbox.shown_in(&place).count(), 0);
         let sent = chat.shown(&place).last().unwrap().clone();
         assert_eq!(sent.content, "a **new** one");
@@ -1970,9 +1976,9 @@ mod tests {
             message_id: sent.id,
             emoji: tada(),
         });
-        settle(&mut chat, &client, reaction).await;
+        finish(&mut chat, &client, reaction).await;
         let reload = loaded(&client, place).await;
-        settle(&mut chat, &client, reload).await;
+        finish(&mut chat, &client, reload).await;
         let sent = chat.history.message(sent.id).unwrap();
         assert_eq!(sent.reactions[0].emoji_name, "tada");
     }
@@ -1994,21 +2000,21 @@ mod tests {
         let mut chat = State::new("https://harbor.example");
         // Messages of an old thread are loaded already.
         let boats = loaded(&client, Place::topic(GENERAL, "boats")).await;
-        settle(&mut chat, &client, boats).await;
+        finish(&mut chat, &client, boats).await;
         chat.unroll(Some(Some("")));
         assert_eq!(
             chat.shown(&whole).count(),
             0,
             "it is not known what is between"
         );
-        let load = chat.settle(&base, None, Some(&client));
+        let load = chat.set_home(&base, None, Some(&client));
         for message in testing::finish(load).await {
-            settle(&mut chat, &client, message).await;
+            finish(&mut chat, &client, message).await;
         }
         let has_first = |chat: &State| chat.shown(&whole).any(|it| it.id == first);
         assert_eq!(chat.shown(&whole).count(), 50);
         assert!(!has_first(&chat));
-        settle(&mut chat, &client, Message::Near(Part::Older)).await;
+        finish(&mut chat, &client, Message::Near(Part::Older)).await;
         assert!(has_first(&chat));
         let ids: Vec<i64> = chat.shown(&whole).map(|it| it.id).collect();
         assert!(ids.is_sorted());
@@ -2018,11 +2024,11 @@ mod tests {
         chat.unroll(Some(Some("")));
         let went = chat.go_to(spot(&whole), first, Some(&client));
         for message in testing::finish(went).await {
-            settle(&mut chat, &client, message).await;
+            finish(&mut chat, &client, message).await;
         }
         assert!(has_first(&chat));
         assert!(chat.shown(&whole).any(|it| it.topic == "tea"));
-        settle(&mut chat, &client, Message::Near(Part::Newer)).await;
+        finish(&mut chat, &client, Message::Near(Part::Newer)).await;
         assert!(chat.shown(&whole).any(|it| it.content == "line 59"));
     }
 
@@ -2033,11 +2039,11 @@ mod tests {
             let mut chat = chat();
             chat.home = Some(String::new());
             let _ = chat.narrow(GENERAL, "boats".into(), pane, None);
-            settle(&mut chat, &client, typed("ahoy")).await;
+            finish(&mut chat, &client, typed("ahoy")).await;
             // Enter that was meant for the chat does nothing here.
-            settle(&mut chat, &client, submit("")).await;
+            finish(&mut chat, &client, submit("")).await;
             assert_eq!(text(&chat), "ahoy");
-            settle(&mut chat, &client, submit("boats")).await;
+            finish(&mut chat, &client, submit("boats")).await;
             let newest = api::message::newest_of_topic(&client, GENERAL, "boats").await;
             assert_eq!(newest.unwrap().unwrap().content, "ahoy");
         }
@@ -2048,19 +2054,19 @@ mod tests {
     async fn a_message_that_was_not_sent_keeps_everything_and_is_sent_once() {
         let (server, client) = fixture::server().await;
         let mut chat = chat();
-        let place = here(&chat);
+        let place = current(&chat);
         for (condition, words) in [("fail", "refused"), ("lost", "unanswered")] {
             server.set("sends", condition).unwrap();
-            settle(&mut chat, &client, reply()).await;
-            settle(&mut chat, &client, typed(words)).await;
-            settle(&mut chat, &client, submit("boats")).await;
+            finish(&mut chat, &client, reply()).await;
+            finish(&mut chat, &client, typed(words)).await;
+            finish(&mut chat, &client, submit("boats")).await;
             let failed = chat.outbox.shown_in(&place).next().unwrap();
             assert!(matches!(failed.progress, outbox::Progress::Failed(_)));
             assert_eq!(failed.draft.text.text().trim(), words);
             assert!(failed.draft.reply.is_some());
-            let (id, content) = (failed.id, failed.letter.content.clone());
+            let (id, content) = (failed.id, failed.request.content.clone());
             server.set("sends", "ok").unwrap();
-            settle(&mut chat, &client, Message::Retry(id)).await;
+            finish(&mut chat, &client, Message::Retry(id)).await;
             assert_eq!(count(&client, &content).await, 1, "{words}");
             let arrived = chat.outbox.shown_in(&place).next().unwrap();
             let outbox::Progress::Arrived(message_id) = arrived.progress else {
@@ -2081,25 +2087,25 @@ mod tests {
             ..other.clone()
         });
         let edited = |chat: &State| {
-            let text = chat.composer.text(&here(chat)).text();
+            let text = chat.composer.text(&current(chat)).text();
             text.trim().to_owned()
         };
         // An edit without changes can be replaced.
         let _ = chat.edit(other.id, Pane::Main, &Base::Channel(GENERAL));
         assert_eq!(edited(&chat), "another");
         let _ = chat.edit(id, Pane::Main, &Base::Channel(GENERAL));
-        settle(&mut chat, &client, typed(", all")).await;
+        finish(&mut chat, &client, typed(", all")).await;
 
-        settle(&mut chat, &client, reply()).await;
+        finish(&mut chat, &client, reply()).await;
         assert_eq!(edited(&chat), "ahoy, all");
         for id in [other.id, id] {
             let _ = chat.edit(id, Pane::Main, &Base::Channel(GENERAL));
             assert_eq!(edited(&chat), "ahoy, all");
         }
-        settle(&mut chat, &client, save()).await;
+        finish(&mut chat, &client, save()).await;
         assert_eq!(count(&client, "ahoy, all").await, 1);
-        settle(&mut chat, &client, reply()).await;
-        assert!(chat.composer.draft(&here(&chat)).reply.is_some());
+        finish(&mut chat, &client, reply()).await;
+        assert!(chat.composer.draft(&current(&chat)).reply.is_some());
     }
 
     #[test]
@@ -2157,14 +2163,14 @@ mod tests {
         let id = id.unwrap();
         let mut chat = chat();
         enter(&mut chat, client, "boats").await;
-        settle(&mut chat, client, typed("a draft")).await;
+        finish(&mut chat, client, typed("a draft")).await;
         let _ = chat.edit(id, Pane::Main, &Base::Channel(GENERAL));
         (chat, id)
     }
 
     /// The text in the visible composer.
     fn in_sight(chat: &State) -> String {
-        let text = chat.composer.text(&here(chat)).text();
+        let text = chat.composer.text(&current(chat)).text();
         text.trim().to_owned()
     }
 
@@ -2178,19 +2184,19 @@ mod tests {
         for is_changed in [true, false] {
             let (mut chat, id) = editing(&client).await;
             if is_changed {
-                settle(&mut chat, &client, typed("!")).await;
+                finish(&mut chat, &client, typed("!")).await;
             }
-            settle(&mut chat, &client, save()).await;
-            assert!(!chat.composer.is_editing(&here(&chat)));
+            finish(&mut chat, &client, save()).await;
+            assert!(!chat.composer.is_editing(&current(&chat)));
             for _ in 0..3 {
-                settle(&mut chat, &client, submit("boats")).await;
+                finish(&mut chat, &client, submit("boats")).await;
             }
             assert_eq!(text(&chat), "a draft");
             assert_eq!(count(&client, "a draft").await, 0);
 
             // Enter sends the draft once the user has typed again.
-            settle(&mut chat, &client, typed(" of mine")).await;
-            settle(&mut chat, &client, submit("boats")).await;
+            finish(&mut chat, &client, typed(" of mine")).await;
+            finish(&mut chat, &client, submit("boats")).await;
             assert_eq!(count(&client, "a draft of mine").await, 1);
             api::message::delete(&client, id).await.unwrap();
             let own = api::message::newest_of_topic(&client, GENERAL, "boats").await;
@@ -2203,9 +2209,9 @@ mod tests {
     async fn a_draft_can_be_sent_a_moment_after_an_edit() {
         let (_server, client) = fixture::server().await;
         let (mut chat, _) = editing(&client).await;
-        settle(&mut chat, &client, save()).await;
+        finish(&mut chat, &client, save()).await;
         tokio::time::sleep(Duration::from_millis(700)).await;
-        settle(&mut chat, &client, submit("boats")).await;
+        finish(&mut chat, &client, submit("boats")).await;
         assert_eq!(count(&client, "a draft").await, 1);
     }
 
@@ -2213,14 +2219,14 @@ mod tests {
     async fn new_words_for_a_message_that_is_deleted_do_not_become_another() {
         let (_server, client) = fixture::server().await;
         let (mut chat, id) = editing(&client).await;
-        settle(&mut chat, &client, typed(", all")).await;
+        finish(&mut chat, &client, typed(", all")).await;
         chat.delete_messages(&[id]);
-        let place = here(&chat);
+        let place = current(&chat);
         assert_eq!(chat.composer.text(&place).text().trim(), "ahoy, all");
-        settle(&mut chat, &client, typed(" of you")).await;
-        settle(&mut chat, &client, save()).await;
+        finish(&mut chat, &client, typed(" of you")).await;
+        finish(&mut chat, &client, save()).await;
         assert_eq!(chat.composer.text(&place).text().trim(), "ahoy, all of you");
-        settle(
+        finish(
             &mut chat,
             &client,
             Message::Composer(composer::Message::CancelEdit),
@@ -2236,7 +2242,7 @@ mod tests {
 
         let (_server, client) = fixture::server().await;
         let (mut chat, id) = editing(&client).await;
-        settle(&mut chat, &client, typed(", all")).await;
+        finish(&mut chat, &client, typed(", all")).await;
         chat.relocate(
             &moved(vec![id], Topic::new(HELP, "boats")),
             Some(&Base::Channel(GENERAL)),
@@ -2250,7 +2256,7 @@ mod tests {
     async fn an_answer_about_an_edit_that_was_left_does_not_end_the_next() {
         let (_server, client) = fixture::server().await;
         let (mut chat, id) = editing(&client).await;
-        settle(&mut chat, &client, typed("!")).await;
+        finish(&mut chat, &client, typed("!")).await;
         let saved = chat.update(
             save(),
             Some(&client),
@@ -2260,7 +2266,7 @@ mod tests {
         let late = testing::finish(saved.task).await;
         update(&mut chat, Message::Composer(composer::Message::CancelEdit));
         let _ = chat.edit(id, Pane::Main, &Base::Channel(GENERAL));
-        settle(&mut chat, &client, typed(", all")).await;
+        finish(&mut chat, &client, typed(", all")).await;
         let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let saved = chat.update(
             save(),
@@ -2269,8 +2275,8 @@ mod tests {
             Pane::Main,
         );
         for answer in late.into_iter().chain(testing::finish(saved.task).await) {
-            settle(&mut chat, &client, answer).await;
-            assert!(chat.composer.is_editing(&here(&chat)));
+            finish(&mut chat, &client, answer).await;
+            assert!(chat.composer.is_editing(&current(&chat)));
         }
         assert_eq!(in_sight(&chat), "ahoy, all", "it was not saved");
     }
@@ -2279,20 +2285,20 @@ mod tests {
     async fn what_is_typed_while_an_edit_is_saved_is_not_lost() {
         let (_server, client) = fixture::server().await;
         let (mut chat, _) = editing(&client).await;
-        settle(&mut chat, &client, typed(", all")).await;
+        finish(&mut chat, &client, typed(", all")).await;
         let saved = chat.update(
             save(),
             Some(&client),
             Some(&Base::Channel(GENERAL)),
             Pane::Main,
         );
-        settle(&mut chat, &client, typed(" of you")).await;
+        finish(&mut chat, &client, typed(" of you")).await;
         for answer in testing::finish(saved.task).await {
-            settle(&mut chat, &client, answer).await;
+            finish(&mut chat, &client, answer).await;
         }
         assert_eq!(count(&client, "ahoy, all").await, 1);
         assert_eq!(in_sight(&chat), "ahoy, all of you");
-        settle(&mut chat, &client, save()).await;
+        finish(&mut chat, &client, save()).await;
         assert_eq!(count(&client, "ahoy, all of you").await, 1);
         assert_eq!(in_sight(&chat), "a draft");
     }
@@ -2309,7 +2315,7 @@ mod tests {
             }
             for topic in ["boats", "ships"] {
                 let loaded = loaded(&client, Place::topic(GENERAL, topic)).await;
-                settle(&mut chat, &client, loaded).await;
+                finish(&mut chat, &client, loaded).await;
             }
             let other = if open == "boats" { "ships" } else { "boats" };
             for topic in [other, open] {
@@ -2322,10 +2328,10 @@ mod tests {
             chat.relocate(&moved(vec![ids[0]], to), Some(&Base::Channel(GENERAL)));
             // The visible edit stays in the composer.
             assert_eq!(in_sight(&chat), format!("{open}!"));
-            settle(&mut chat, &client, save()).await;
+            finish(&mut chat, &client, save()).await;
             assert_eq!(in_sight(&chat), format!("{other}!"));
-            settle(&mut chat, &client, save()).await;
-            assert!(!chat.composer.is_editing(&here(&chat)));
+            finish(&mut chat, &client, save()).await;
+            assert!(!chat.composer.is_editing(&current(&chat)));
             for id in ids {
                 api::message::delete(&client, id).await.unwrap();
             }
@@ -2338,15 +2344,15 @@ mod tests {
             let (server, client) = fixture::server().await;
             server.set("sends", "lost").unwrap();
             let mut chat = chat();
-            settle(&mut chat, &client, typed("ahoy")).await;
-            settle(&mut chat, &client, submit("boats")).await;
-            let place = here(&chat);
+            finish(&mut chat, &client, typed("ahoy")).await;
+            finish(&mut chat, &client, submit("boats")).await;
+            let place = current(&chat);
             let id = chat.outbox.shown_in(&place).next().unwrap().id;
             if outcome == "unknown" {
                 // The server can't be reached, so the message stays in the
                 // outbox.
                 let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
-                settle(&mut chat, &nowhere, Message::Edit(id)).await;
+                finish(&mut chat, &nowhere, Message::Edit(id)).await;
                 assert_eq!(text(&chat), "");
                 assert!(matches!(
                     &chat.outbox.get(id).unwrap().progress,
@@ -2357,15 +2363,15 @@ mod tests {
                 assert!(chat.outbox.uncertain().next().is_some());
                 continue;
             }
-            settle(&mut chat, &client, Message::Edit(id)).await;
+            finish(&mut chat, &client, Message::Edit(id)).await;
             assert_eq!(text(&chat), "", "it did arrive");
             assert_eq!(count(&client, "ahoy").await, 1);
             // A message that did not arrive goes back into the composer.
             let own = api::message::newest_of_topic(&client, GENERAL, "boats").await;
             let own = own.unwrap().unwrap().id;
             server.set("sends", "lost").unwrap();
-            settle(&mut chat, &client, typed("again")).await;
-            settle(&mut chat, &client, submit("boats")).await;
+            finish(&mut chat, &client, typed("again")).await;
+            finish(&mut chat, &client, submit("boats")).await;
             let new = api::message::newest_of_topic(&client, GENERAL, "boats").await;
             let new = new.unwrap().unwrap().id;
             assert!(new > own);
@@ -2373,7 +2379,7 @@ mod tests {
             let mut failed = chat.outbox.shown_in(&place).filter(|it| it.is_failed());
             let id = failed.next().unwrap().id;
             drop(failed);
-            settle(&mut chat, &client, Message::Edit(id)).await;
+            finish(&mut chat, &client, Message::Edit(id)).await;
             assert_eq!(text(&chat), "again");
             assert!(chat.outbox.get(id).is_none());
         }
@@ -2384,10 +2390,10 @@ mod tests {
         let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut chat = chat();
         chat.learn_newest(1);
-        settle(&mut chat, &nowhere, typed("ahoy")).await;
-        settle(&mut chat, &nowhere, submit("boats")).await;
+        finish(&mut chat, &nowhere, typed("ahoy")).await;
+        finish(&mut chat, &nowhere, submit("boats")).await;
         assert_eq!(text(&chat), "");
-        settle(&mut chat, &nowhere, Message::Edit(0)).await;
+        finish(&mut chat, &nowhere, Message::Edit(0)).await;
         assert_eq!(text(&chat), "ahoy");
     }
 
@@ -2407,8 +2413,8 @@ mod tests {
             for topic in topics {
                 server.set("sends", "lost").unwrap();
                 let _ = chat.narrow(GENERAL, topic.into(), Pane::Main, None);
-                settle(&mut chat, &client, typed("ok")).await;
-                settle(&mut chat, &client, submit(topic)).await;
+                finish(&mut chat, &client, typed("ok")).await;
+                finish(&mut chat, &client, submit(topic)).await;
                 let own = api::message::newest_sent(&client).await;
                 arrived.extend(own.unwrap());
             }
@@ -2419,13 +2425,13 @@ mod tests {
             for message in
                 testing::finish(chat.catch_up(&client, Some(&Base::Channel(GENERAL)))).await
             {
-                settle(&mut chat, &client, message).await;
+                finish(&mut chat, &client, message).await;
             }
             assert_eq!(chat.outbox.arrived(), &arrived.into_iter().collect());
             let failed: Vec<_> = chat.outbox.uncertain().map(|(id, _)| id).collect();
             assert_eq!(failed, if is_whole { vec![] } else { vec![1] });
             for id in failed {
-                settle(&mut chat, &client, Message::Retry(id)).await;
+                finish(&mut chat, &client, Message::Retry(id)).await;
             }
             assert_eq!(count(&client, "ok").await, 2);
         }
@@ -2442,15 +2448,15 @@ mod tests {
             .await
             .unwrap();
         server.set("sends", "lost").unwrap();
-        settle(&mut chat, &client, typed("ok")).await;
-        settle(&mut chat, &client, submit("boats")).await;
+        finish(&mut chat, &client, typed("ok")).await;
+        finish(&mut chat, &client, submit("boats")).await;
         // Delete it, as if it had not arrived.
         let own = api::message::newest_of_topic(&client, GENERAL, "boats").await;
         let own = own.unwrap().unwrap().id;
         api::message::delete(&client, own).await.unwrap();
-        let place = here(&chat);
+        let place = current(&chat);
         let id = chat.outbox.shown_in(&place).next().unwrap().id;
-        settle(&mut chat, &client, Message::Retry(id)).await;
+        finish(&mut chat, &client, Message::Retry(id)).await;
         assert_eq!(count(&client, "ok").await, 1);
     }
 
@@ -2461,7 +2467,7 @@ mod tests {
         let id = api::message::send(&client, GENERAL, "boats", "ahoy").await;
         let id = id.unwrap();
         let loaded = loaded(&client, Place::topic(GENERAL, "boats")).await;
-        settle(&mut chat, &client, loaded).await;
+        finish(&mut chat, &client, loaded).await;
         let _ = chat.narrow(GENERAL, "boats".into(), Pane::Main, None);
         update(&mut chat, typed("an answer"));
         let first =
@@ -2502,7 +2508,7 @@ mod tests {
             let mut answers = testing::finish(narrowed).await;
             if is_answered {
                 for answer in std::mem::take(&mut answers) {
-                    settle(&mut chat, &client, answer).await;
+                    finish(&mut chat, &client, answer).await;
                 }
             }
             let own = api::message::newest_of_topic(&client, GENERAL, "boats").await;
@@ -2515,10 +2521,10 @@ mod tests {
             let loaded = chat.refresh(&client, Some(&Base::Channel(GENERAL)));
             answers.extend(testing::finish(loaded).await);
             for answer in answers {
-                settle(&mut chat, &client, answer).await;
+                finish(&mut chat, &client, answer).await;
             }
             let ships = Place::topic(GENERAL, "ships");
-            assert_eq!(here(&chat), ships);
+            assert_eq!(current(&chat), ships);
             let messages = chat.messages(&Base::Channel(GENERAL)).iter();
             let shown = messages.filter(|it| ships.shows(it)).map(|it| &*it.content);
             assert_eq!(
@@ -2540,7 +2546,7 @@ mod tests {
             from: Topic::new(GENERAL, "boats"),
             to,
             is_whole: true,
-            is_lost: false,
+            is_unsubscribed: false,
         }
     }
 
@@ -2552,7 +2558,7 @@ mod tests {
             let (server, client) = fixture::server().await;
             server.set("sends", "fail").unwrap();
             let mut chat = chat();
-            settle(&mut chat, &client, typed("ahoy")).await;
+            finish(&mut chat, &client, typed("ahoy")).await;
             let sent = chat.update(
                 submit("boats"),
                 Some(&client),
@@ -2565,14 +2571,14 @@ mod tests {
                 Some(&Base::Channel(GENERAL)),
             );
             for answer in answers {
-                settle(&mut chat, &client, answer).await;
+                finish(&mut chat, &client, answer).await;
             }
             let place = Place::topic(channel, to);
             let failed = chat.outbox.shown_in(&place).next().unwrap();
             assert!(failed.is_failed());
             let id = failed.id;
             server.set("sends", "ok").unwrap();
-            settle(&mut chat, &client, Message::Retry(id)).await;
+            finish(&mut chat, &client, Message::Retry(id)).await;
             let newest = api::message::newest_of_topic(&client, channel, to).await;
             assert_eq!(newest.unwrap().unwrap().content, "ahoy");
             assert_eq!(
@@ -2588,7 +2594,7 @@ mod tests {
             let (server, client) = fixture::server().await;
             server.set("sends", "lost").unwrap();
             let mut chat = chat();
-            settle(&mut chat, &client, typed("ahoy")).await;
+            finish(&mut chat, &client, typed("ahoy")).await;
             let sent = chat.update(
                 submit("boats"),
                 Some(&client),
@@ -2609,12 +2615,12 @@ mod tests {
                 Some(&Base::Channel(GENERAL)),
             );
             for answer in answers {
-                settle(&mut chat, &client, answer).await;
+                finish(&mut chat, &client, answer).await;
             }
             let ships = Place::topic(GENERAL, "ships");
             let id = chat.outbox.shown_in(&ships).next().unwrap().id;
             server.set("sends", "ok").unwrap();
-            settle(&mut chat, &client, Message::Retry(id)).await;
+            finish(&mut chat, &client, Message::Retry(id)).await;
             assert_eq!(count(&client, "ahoy").await, 1, "{is_moved}");
         }
     }
@@ -2624,12 +2630,12 @@ mod tests {
         let (server, client) = fixture::server().await;
         server.set("sends", "fail").unwrap();
         let mut chat = chat();
-        settle(&mut chat, &client, typed("ahoy")).await;
-        settle(&mut chat, &client, submit("boats")).await;
+        finish(&mut chat, &client, typed("ahoy")).await;
+        finish(&mut chat, &client, submit("boats")).await;
         assert!(text(&chat).is_empty());
-        let place = here(&chat);
+        let place = current(&chat);
         let id = chat.outbox.shown_in(&place).next().unwrap().id;
-        settle(&mut chat, &client, Message::Edit(id)).await;
+        finish(&mut chat, &client, Message::Edit(id)).await;
         assert_eq!(text(&chat), "ahoy");
         assert_eq!(chat.outbox.shown_in(&place).count(), 0);
     }
@@ -2639,10 +2645,10 @@ mod tests {
         let (server, client) = fixture::server().await;
         server.set("sends", "fail").unwrap();
         let mut chat = chat();
-        let place = here(&chat);
-        settle(&mut chat, &client, reply()).await;
-        settle(&mut chat, &client, typed("first")).await;
-        settle(&mut chat, &client, submit("boats")).await;
+        let place = current(&chat);
+        finish(&mut chat, &client, reply()).await;
+        finish(&mut chat, &client, typed("first")).await;
+        finish(&mut chat, &client, submit("boats")).await;
         let id = chat.outbox.shown_in(&place).next().unwrap().id;
 
         // A reply to another message.
@@ -2652,11 +2658,11 @@ mod tests {
             content: "Soup".into(),
             ..Default::default()
         });
-        settle(&mut chat, &client, other).await;
-        settle(&mut chat, &client, typed("second")).await;
-        settle(&mut chat, &client, Message::Edit(id)).await;
+        finish(&mut chat, &client, other).await;
+        finish(&mut chat, &client, typed("second")).await;
+        finish(&mut chat, &client, Message::Edit(id)).await;
         let answered = |chat: &State| {
-            let draft = chat.composer.draft(&here(chat));
+            let draft = chat.composer.draft(&current(chat));
             draft.reply.as_ref().map(|it| it.message_id)
         };
         assert_eq!(text(&chat), "second");
@@ -2665,8 +2671,8 @@ mod tests {
 
         // Once that reply is sent, the first message can be edited, with its
         // quote.
-        settle(&mut chat, &client, submit("boats")).await;
-        settle(&mut chat, &client, Message::Edit(id)).await;
+        finish(&mut chat, &client, submit("boats")).await;
+        finish(&mut chat, &client, Message::Edit(id)).await;
         assert_eq!(text(&chat), "first");
         assert_eq!(answered(&chat), Some(1));
     }
@@ -2676,13 +2682,13 @@ mod tests {
         let (server, client) = fixture::server().await;
         server.set("sends", "lost").unwrap();
         let mut chat = chat();
-        settle(&mut chat, &client, typed("ahoy")).await;
-        settle(&mut chat, &client, submit("boats")).await;
-        let place = here(&chat);
+        finish(&mut chat, &client, typed("ahoy")).await;
+        finish(&mut chat, &client, submit("boats")).await;
+        let place = current(&chat);
         for message in
             testing::finish(chat.resume(&client, Some(&Base::Channel(GENERAL)), Vec::new())).await
         {
-            settle(&mut chat, &client, message).await;
+            finish(&mut chat, &client, message).await;
         }
         assert_eq!(chat.outbox.shown_in(&place).count(), 0);
         assert_eq!(count(&client, "ahoy").await, 1);
@@ -2723,7 +2729,7 @@ mod tests {
         update(&mut chat, answer());
         update(&mut chat, Message::SelectTopic("boats".into()));
         assert!(text(&chat).is_empty());
-        assert!(chat.composer.draft(&here(&chat)).reply.is_none());
+        assert!(chat.composer.draft(&current(&chat)).reply.is_none());
         update(&mut chat, typed("for the thread"));
         // Another channel can have a chat and a thread with the same names.
         chat.leave();
@@ -2735,7 +2741,7 @@ mod tests {
         }
         chat.selected_topic = None;
         assert_eq!(text(&chat), "for the chat");
-        assert!(chat.composer.draft(&here(&chat)).reply.is_some());
+        assert!(chat.composer.draft(&current(&chat)).reply.is_some());
         update(&mut chat, Message::SelectTopic("boats".into()));
         assert_eq!(text(&chat), "for the thread");
     }
@@ -2780,7 +2786,7 @@ mod tests {
         assert!(chat.reading.is_far(Pane::Main) && !chat.reading.is_far(Pane::Beside));
 
         update(&mut chat, Message::Composer(composer::Message::Leave));
-        assert_eq!(here(&chat), Place::topic(GENERAL, ""));
+        assert_eq!(current(&chat), Place::topic(GENERAL, ""));
         assert!(chat.reading.is_far(Pane::Main));
         assert_eq!(written(&chat, Pane::Main), ("to all".into(), true));
     }
@@ -2790,9 +2796,9 @@ mod tests {
         let (server, client) = fixture::server().await;
         server.set("sends", "fail").unwrap();
         let mut chat = with_thread();
-        settle(&mut chat, &client, Message::SelectTopic("boats".into())).await;
-        settle(&mut chat, &client, typed("ahoy")).await;
-        settle(&mut chat, &client, submit("boats")).await;
+        finish(&mut chat, &client, Message::SelectTopic("boats".into())).await;
+        finish(&mut chat, &client, typed("ahoy")).await;
+        finish(&mut chat, &client, submit("boats")).await;
         let [main, beside] =
             [Pane::Main, Pane::Beside].map(|pane| chat.place_in(pane, &Base::Channel(GENERAL)));
         assert_eq!(chat.outbox.shown_in(&main).count(), 0);
@@ -2805,7 +2811,7 @@ mod tests {
             Pane::Main,
         );
         assert!(chat.composer.draft(&main).is_empty());
-        settle(&mut chat, &client, Message::Edit(id)).await;
+        finish(&mut chat, &client, Message::Edit(id)).await;
         assert_eq!(text(&chat), "ahoy");
     }
 
@@ -2819,7 +2825,7 @@ mod tests {
             image: testing::bitmap(),
         });
         update(&mut chat, pasted);
-        assert!(chat.composer.draft(&here(&chat)).attachments.is_empty());
+        assert!(chat.composer.draft(&current(&chat)).attachments.is_empty());
         let uploaded = Message::Composer(composer::Message::UploadCompleted {
             id: chat.composer.draft(&boats).attachments[0].id,
             result: Ok(composer::Uploaded {
@@ -2834,7 +2840,7 @@ mod tests {
     #[test]
     fn a_picture_that_failed_stays_when_the_text_is_sent() {
         let mut chat = chat();
-        let place = here(&chat);
+        let place = current(&chat);
         let pasted = Message::Composer(composer::Message::ImagePasted {
             place: place.clone(),
             image: testing::bitmap(),
@@ -2859,7 +2865,7 @@ mod tests {
         update(&mut chat, typed("Fixed"));
         chat.delete_messages(&[1]);
         assert_eq!(text(&chat), "Fixed");
-        assert!(chat.composer.draft(&here(&chat)).reply.is_none());
+        assert!(chat.composer.draft(&current(&chat)).reply.is_none());
     }
 
     #[test]
@@ -2880,7 +2886,7 @@ mod tests {
         );
         assert_eq!(chat.topic(pane), Some("leaks"));
         assert_eq!(text(&chat), "Fixed");
-        assert!(chat.composer.draft(&here(&chat)).reply.is_some());
+        assert!(chat.composer.draft(&current(&chat)).reply.is_some());
         assert_eq!(
             chat.history.messages(&Base::Channel(GENERAL))[0].topic,
             "leaks"
@@ -2906,13 +2912,13 @@ mod tests {
         let _ = chat.narrow(GENERAL, "boats".into(), Pane::Beside, None);
         update(&mut chat, typed("Fixed"));
         let lost = Relocation {
-            is_lost: true,
+            is_unsubscribed: true,
             ..renamed(Topic::new(99, "boats"))
         };
         chat.relocate(&lost, Some(&Base::Channel(GENERAL)));
-        assert_eq!(here(&chat), Place::topic(GENERAL, "boats"));
+        assert_eq!(current(&chat), Place::topic(GENERAL, "boats"));
         assert_eq!(text(&chat), "Fixed");
-        assert_eq!(chat.strays(GENERAL, &[]), ["boats"]);
+        assert_eq!(chat.unlisted(GENERAL, &[]), ["boats"]);
     }
 
     #[test]
@@ -2929,13 +2935,13 @@ mod tests {
             ..fixture::message(id, 2, topic, 100 + id, "")
         };
         let mut chat = chat();
-        let _ = chat.settle(&Base::Channel(GENERAL), Some(""), Some(&client));
+        let _ = chat.set_home(&Base::Channel(GENERAL), Some(""), Some(&client));
         let _ = chat.narrow(GENERAL, "boats".into(), pane, Some(&client));
         chat.relocate(
             &renamed(Topic::new(GENERAL, "leaks")),
             Some(&Base::Channel(GENERAL)),
         );
-        let open = here(&chat);
+        let open = current(&chat);
         assert_eq!(open, Place::topic(GENERAL, "leaks"));
         assert_eq!(chat.history.load(&open), Some(Load::Loading));
 
@@ -2964,7 +2970,7 @@ mod tests {
             from: Topic::new(GENERAL, "rope"),
             to: Topic::new(6, "rope"),
             is_whole: true,
-            is_lost: false,
+            is_unsubscribed: false,
         };
         chat.relocate(&gone, Some(&Base::Channel(GENERAL)));
         let late = Message::HistoryLoaded {
@@ -2983,7 +2989,7 @@ mod tests {
     #[test]
     fn messages_that_went_while_the_connection_was_gone_leave() {
         let mut chat = chat();
-        let place = here(&chat);
+        let place = current(&chat);
         let message = |id| message::Message {
             stream_id: Some(GENERAL),
             ..fixture::message(id, 2, "boats", 100 + id, "")
@@ -3040,7 +3046,7 @@ mod tests {
             let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
             let _ = chat.go_to(spot(&place), 7, Some(&nowhere));
             let around = Message::PassageLoaded {
-                id: chat.history.sought.as_ref().unwrap().id,
+                id: chat.history.pending.as_ref().unwrap().id,
                 part: Part::Around,
                 page: lost(),
             };
@@ -3056,8 +3062,8 @@ mod tests {
     fn what_failed_to_load_is_asked_for_again() {
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut chat = State::new("https://harbor.example");
-        let _ = chat.settle(&Base::Channel(GENERAL), Some(""), Some(&client));
-        let place = here(&chat);
+        let _ = chat.set_home(&Base::Channel(GENERAL), Some(""), Some(&client));
+        let place = current(&chat);
         assert_eq!(chat.history.load(&place), Some(Load::Loading));
         let failed = Message::HistoryLoaded {
             place: place.clone(),
@@ -3082,7 +3088,7 @@ mod tests {
             shape: Shape::of(&app.streams, org, &org.streams[0]),
             topics: app.streams.listing(org.streams[0].id).topics(),
         });
-        let look = Look {
+        let settings = Settings {
             theme: &testing::theme(),
             palette: &testing::palette(),
             names: name::Style::Plain,
@@ -3096,7 +3102,7 @@ mod tests {
                 Pane::Main,
                 Some(channel),
                 org,
-                look,
+                settings,
                 &app.gallery,
                 &app.typing,
                 &[],

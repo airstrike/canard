@@ -132,13 +132,13 @@ impl Search {
     /// mixed up with such a topic.
     pub fn moved(&self, answer: &Answer) -> Vec<Relocation> {
         let mut moves: Vec<Relocation> = Vec::new();
-        let mut settled: HashSet<Topic> = HashSet::new();
+        let mut done: HashSet<Topic> = HashSet::new();
         let mut uncertain: HashSet<Topic> = HashSet::new();
         for known in self.known.iter().filter(|it| !it.ids.is_empty()) {
             let from = &known.topic;
             match self.place(known, answer) {
                 Some(to) if to == *from => {
-                    settled.insert(from.clone());
+                    done.insert(from.clone());
                 }
                 Some(to) if answer.left.contains(&known.asked) => {
                     moves.push(Relocation {
@@ -146,7 +146,7 @@ impl Search {
                         from: from.clone(),
                         to,
                         is_whole: true,
-                        is_lost: false,
+                        is_unsubscribed: false,
                     });
                 }
                 _ => {
@@ -157,7 +157,7 @@ impl Search {
         // Two topics with the same name in the app can be in two places.
         for one in &moves {
             let is_same = |it: &Relocation| it.from == one.from && it.to != one.to;
-            if settled.contains(&one.from) || moves.iter().any(is_same) {
+            if done.contains(&one.from) || moves.iter().any(is_same) {
                 uncertain.insert(one.from.clone());
             }
         }
@@ -264,7 +264,7 @@ mod tests {
             from: Topic::new(BOATS, from),
             to: Topic::new(BOATS, to),
             is_whole: true,
-            is_lost: false,
+            is_unsubscribed: false,
         }
     }
 

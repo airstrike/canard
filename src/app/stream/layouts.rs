@@ -29,7 +29,7 @@ pub enum View {
 /// choice of their own and support it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Common {
+pub enum Fallback {
     /// Chats, or posts for channels where messages need a topic.
     #[default]
     Chats,
@@ -51,7 +51,8 @@ enum Conversation {
 pub struct Layouts {
     channels: Vec<Channel>,
     /// The default for channels without a choice of their own.
-    pub common: Common,
+    #[serde(rename = "common")]
+    pub fallback: Fallback,
 }
 
 /// How one channel is shown.
@@ -91,7 +92,7 @@ impl Layouts {
 
     /// Whether no layout was picked for the channel yet, so that its posts can
     /// decide.
-    pub fn is_open(&self, stream_id: i64) -> bool {
+    pub fn is_undecided(&self, stream_id: i64) -> bool {
         self.find(stream_id).is_none()
     }
 
@@ -108,12 +109,12 @@ impl Layouts {
 
     /// The view that the user chose for this channel, or else for the
     /// organization. `None` if there is no choice, or if the default is
-    /// [`Common::Chats`].
+    /// [`Fallback::Chats`].
     pub fn wanted(&self, stream_id: i64) -> Option<View> {
-        self.chosen(stream_id).or(match self.common {
-            Common::Chats => None,
-            Common::Unrolled => Some(View::Unrolled),
-            Common::Posts => Some(View::Posts(self.of(stream_id))),
+        self.chosen(stream_id).or(match self.fallback {
+            Fallback::Chats => None,
+            Fallback::Unrolled => Some(View::Unrolled),
+            Fallback::Posts => Some(View::Posts(self.of(stream_id))),
         })
     }
 
@@ -177,18 +178,29 @@ mod tests {
         for (id, view) in (1..).zip(own) {
             layouts.choose(id, Some(view));
         }
-        for (common, wanted) in [
-            (Common::Chats, None),
-            (Common::Unrolled, Some(View::Unrolled)),
-            (Common::Posts, Some(View::Posts(Layout::List))),
+        for (fallback, wanted) in [
+            (Fallback::Chats, None),
+            (Fallback::Unrolled, Some(View::Unrolled)),
+            (Fallback::Posts, Some(View::Posts(Layout::List))),
         ] {
-            layouts.common = common;
+            layouts.fallback = fallback;
             assert_eq!([1, 2, 3].map(|id| layouts.wanted(id)), own.map(Some));
             assert_eq!(layouts.wanted(4), wanted);
         }
         layouts.choose(1, None);
         assert_eq!(layouts.chosen(1), None);
         assert_eq!(layouts.wanted(1), Some(View::Posts(Layout::List)));
+    }
+
+    #[test]
+    fn a_file_of_an_older_version_keeps_the_choice_for_all_channels() {
+        let old = r#"{"channels": [{"stream_id": 1, "layout": "gallery", "is_chosen": true}],
+            "common": "posts"}"#;
+        let layouts: Layouts = serde_json::from_str(old).unwrap();
+        assert_eq!(layouts.fallback, Fallback::Posts);
+        assert_eq!(layouts.chosen(1), Some(POSTS));
+        let written = serde_json::to_value(&layouts).unwrap();
+        assert_eq!(written["common"], "posts");
     }
 
     #[test]
@@ -214,6 +226,6 @@ mod tests {
         let layouts: Layouts = serde_json::from_str(old).unwrap();
         assert_eq!(layouts.chosen(1), Some(POSTS));
         assert_eq!(layouts.chosen(2), None);
-        assert_eq!(layouts.common, Common::Chats);
+        assert_eq!(layouts.fallback, Fallback::Chats);
     }
 }

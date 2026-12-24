@@ -118,7 +118,7 @@ pub enum Instruction {
     /// Send this draft. It is no longer in the composer.
     Send { draft: Draft, to: To },
     /// Choose this topic for new messages.
-    Aim(String),
+    Choose(String),
     /// Close the thread beside the channel.
     Leave,
     /// Open this link.
@@ -174,12 +174,12 @@ impl State {
 
     /// The unfinished edits.
     pub fn changed(&self) -> impl Iterator<Item = Changed> {
-        let edits = self.edits.iter().filter(|(_, edit)| !edit.is_settled());
+        let edits = self.edits.iter().filter(|(_, edit)| !edit.is_finished());
         edits.map(|(place, edit)| Changed::new(place, edit))
     }
 
     /// Restore the drafts and edits from before the app restarted.
-    pub fn take_up(&mut self, written: Vec<Written>, changed: Vec<Changed>) {
+    pub fn restore(&mut self, written: Vec<Written>, changed: Vec<Changed>) {
         for written in written {
             let place = written.place.clone();
             let draft = written.into_draft(&mut self.next_id);
@@ -318,7 +318,7 @@ impl State {
                     return Action::none();
                 };
                 let is_done = match result {
-                    Ok(()) => edit.settle(),
+                    Ok(()) => edit.finish(),
                     Err(error) => {
                         tracing::warn!("Failed to edit a message: {error}");
                         edit.fail(&error);
@@ -357,7 +357,7 @@ impl State {
                     return Action::none();
                 };
                 let number = edit.number;
-                if edit.is_settled() {
+                if edit.is_finished() {
                     self.end_edit(number);
                     return Action::none();
                 }
@@ -404,7 +404,8 @@ impl State {
             }
             Message::TopicChosen(topic) => {
                 self.search = None;
-                Action::task(composer::focus(pane.text())).with_instruction(Instruction::Aim(topic))
+                Action::task(composer::focus(pane.text()))
+                    .with_instruction(Instruction::Choose(topic))
             }
             Message::CancelChoice => {
                 self.search = None;
@@ -485,9 +486,9 @@ impl State {
 
     /// Whether the edit in a place can be replaced. If it has changed text it
     /// can't, and shows an error that says so.
-    fn makes_way(&mut self, place: &Place) -> bool {
+    fn can_release(&mut self, place: &Place) -> bool {
         match self.edits.get_mut(place) {
-            Some(edit) if !edit.is_settled() => {
+            Some(edit) if !edit.is_finished() => {
                 edit.block();
                 false
             }
@@ -497,8 +498,8 @@ impl State {
 
     /// End the edit in a place, unless it has changed text. Returns whether the
     /// place is free of edits.
-    pub fn make_way(&mut self, place: &Place) -> bool {
-        let is_free = self.makes_way(place);
+    pub fn release(&mut self, place: &Place) -> bool {
+        let is_free = self.can_release(place);
         if is_free {
             self.edits.remove(place);
         }
@@ -523,7 +524,7 @@ impl State {
     /// is not finished.
     pub fn edit(&mut self, place: Place, id: i64, content: String, pane: Pane) -> Task<Message> {
         let is_open = self.edits.get(&place).is_some_and(|edit| edit.id == id);
-        if !is_open && self.makes_way(&place) {
+        if !is_open && self.can_release(&place) {
             self.edits.remove(&place);
             self.edits_begun += 1;
             let edit = Edit::new(self.edits_begun, id, content);
@@ -534,7 +535,7 @@ impl State {
 
     /// Start a reply to a message. It replaces an edit without changes.
     pub fn answer(&mut self, place: Place, reply: Reply, pane: Pane) -> Task<Message> {
-        if self.makes_way(&place) {
+        if self.can_release(&place) {
             self.edits.remove(&place);
             self.draft_mut(place).reply = Some(reply);
         }
@@ -543,7 +544,7 @@ impl State {
 
     /// Put back a draft that could not be sent. It replaces the draft there,
     /// which must be empty: the two can reply to different messages.
-    pub fn restore(&mut self, place: Place, sent: Draft, pane: Pane) -> Task<Message> {
+    pub fn recover(&mut self, place: Place, sent: Draft, pane: Pane) -> Task<Message> {
         self.drafts.insert(place, sent);
         composer::focus(pane.text())
     }
@@ -579,7 +580,7 @@ impl State {
         }
         // Take all of them out first, as a topic can get the old name of
         // another.
-        let whole = moves.iter().filter(|it| it.brings_along());
+        let whole = moves.iter().filter(|it| it.follows());
         let taken: Vec<_> = whole
             .map(|relocation| {
                 let old = Place::Topic(relocation.from.clone());

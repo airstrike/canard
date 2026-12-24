@@ -22,7 +22,7 @@ pub enum Verdict {
     /// It is out of date, so request them again.
     Outdated,
     /// Ignore it, as nothing waits for it.
-    Stray,
+    Unknown,
 }
 
 impl Reach {
@@ -54,7 +54,7 @@ impl Reach {
     /// What to do with the answer to a request for the messages before `from`.
     pub fn judge(&mut self, from: i64) -> Verdict {
         if self.older != Load::Loading || self.from != from {
-            Verdict::Stray
+            Verdict::Unknown
         } else if self.is_outdated {
             self.older = Load::More;
             Verdict::Outdated

@@ -12,7 +12,7 @@ use canard_model::message;
 use canard_model::people::People;
 use ui::runtime::Task;
 
-use super::{Org, kept};
+use super::{Org, disk};
 use crate::app::chat::Place;
 use crate::app::relocation::Relocation;
 
@@ -398,7 +398,7 @@ impl Org {
             }
         };
         Tally {
-            is_unread: is_unread && !self.hearing.local.is_muted,
+            is_unread: is_unread && !self.alerts.local.is_muted,
             mentions: self.unread.mentions(place),
         }
     }
@@ -435,7 +435,7 @@ impl Org {
         is_cut: bool,
     ) -> Task<Message> {
         /// The most mentions to request. Nobody catches up with more than that.
-        const MOST: u32 = 1000;
+        const MAX: u32 = 1000;
 
         let shown = self.unread.fresh.sort(unread, is_cut);
         self.unread.reset(shown);
@@ -449,7 +449,7 @@ impl Org {
         let mentions = async move {
             let narrow = r#"[{"operator": "is", "operand": "unread"},
                 {"operator": "is", "operand": "mentioned"}]"#;
-            let range = api::message::Range::newest(narrow, MOST);
+            let range = api::message::Range::newest(narrow, MAX);
             let page = api::message::get(&client, range).await;
             page.map(|page| page.messages)
         };
@@ -460,7 +460,7 @@ impl Org {
     pub(super) fn keep_unread(&mut self) {
         if self.unread.saved.as_ref() != Some(self.unread.fresh.start()) {
             self.unread.saved = Some(self.unread.fresh.start().clone());
-            kept::save(kept::UNREAD, &self.account, &self.unread.saved);
+            disk::save(disk::UNREAD, &self.account, &self.unread.saved);
         }
     }
 
@@ -681,7 +681,7 @@ mod tests {
             from: Topic::new(FORUM, "ships"),
             to: Topic::new(OPEN, "ships"),
             is_whole: true,
-            is_lost: false,
+            is_unsubscribed: false,
         };
         org.unread.relocate(&elsewhere);
         assert_eq!(org.unread.mentions(&channel()), 1);

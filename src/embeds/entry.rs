@@ -18,7 +18,7 @@ const SHORTEST: i64 = DAY;
 const LONGEST: i64 = 7 * DAY;
 /// How long an entry can be shown after the site last confirmed it, while newer
 /// visits fail.
-pub const LAST: i64 = 30 * DAY;
+pub const MAX_AGE: i64 = 30 * DAY;
 
 /// The version of the file format. Files with another version are ignored.
 const VERSION: u32 = 1;
@@ -169,7 +169,7 @@ impl Entry {
 
     /// Whether it has content that can still be shown.
     fn is_usable(&self, now: i64) -> bool {
-        self.content != Content::Nothing && now < self.confirmed + LAST
+        self.content != Content::Nothing && now < self.confirmed + MAX_AGE
     }
 
     /// The version to send to the site, so that it only responds with the
@@ -312,14 +312,14 @@ mod tests {
             assert_eq!(kept.content, old.content);
             assert_eq!(kept.age(later + DAY - 1), Age::Fresh);
             assert_eq!(kept.age(later + DAY), Age::Stale);
-            assert_eq!(kept.age(NOW + LAST), Age::Spent);
+            assert_eq!(kept.age(NOW + MAX_AGE), Age::Spent);
         }
-        let late = after(Some(&old), refused(404, None), NOW + LAST);
+        let late = after(Some(&old), refused(404, None), NOW + MAX_AGE);
         assert_eq!(late.content, Content::Nothing);
 
         let same = after(Some(&old), answer(None, None), later);
         assert_eq!(same.content, old.content);
-        assert_eq!(same.age(later + LAST - 1), Age::Stale);
+        assert_eq!(same.age(later + MAX_AGE - 1), Age::Stale);
         let new = after(Some(&old), answer(Some(page("B")), None), later);
         assert_eq!(new.content, page("B"));
     }

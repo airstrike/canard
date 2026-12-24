@@ -74,7 +74,7 @@ fn push(content: &str) -> Option<Card> {
     static MORE_RE: LazyLock<Regex> =
         LazyLock::new(|| pattern(r"^\[and (?:\d+ )?more commit\(s\)\]$"));
     /// How many commits a card shows.
-    const MOST: usize = 10;
+    const MAX: usize = 10;
 
     let found = PUSH_RE.captures(content)?;
     let url = &found["url"];
@@ -85,7 +85,7 @@ fn push(content: &str) -> Option<Card> {
     let rows = rows.filter(|rows| !rows.is_empty())?;
     let mut lines: Vec<String> = rows
         .iter()
-        .take(MOST)
+        .take(MAX)
         .map(|row| {
             let (id, words) = (&row["id"][..7], literal(&row["words"]));
             format!("[`{id}`]({}) {words}", &row["url"])

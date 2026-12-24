@@ -26,7 +26,7 @@ pub enum Progress {
 pub struct Outgoing {
     pub id: u64,
     pub draft: Draft,
-    pub letter: delivery::Message,
+    pub request: delivery::Message,
     pub progress: Progress,
     /// The message as it will be in the conversation, but without an id.
     pub message: message::Message,
@@ -40,9 +40,9 @@ impl Outgoing {
     /// Whether sending takes so long that the user should be told.
     pub fn is_late(&self, now: i64) -> bool {
         /// Most messages arrive within this many seconds.
-        const PATIENCE: i64 = 10;
+        const LIMIT: i64 = 10;
 
-        self.is_sending() && now.saturating_sub(self.since) >= PATIENCE
+        self.is_sending() && now.saturating_sub(self.since) >= LIMIT
     }
 
     fn is_sending(&self) -> bool {
@@ -50,19 +50,19 @@ impl Outgoing {
     }
 
     /// Whether this message of the conversation can be the one that was sent.
-    fn can_be(&self, message: &message::Message) -> bool {
-        let can_be = self.is_sending() || self.is_failed() && self.letter.is_uncertain;
-        let is_there = match &self.letter.to {
+    fn matches(&self, message: &message::Message) -> bool {
+        let is_possible = self.is_sending() || self.is_failed() && self.request.is_uncertain;
+        let is_there = match &self.request.to {
             To::Topic(topic) => {
-                let mut topics = self.letter.others.iter().chain([topic]);
+                let mut topics = self.request.others.iter().chain([topic]);
                 topics.any(|it| message.stream_id == Some(it.stream_id) && message.topic == it.name)
             }
             To::Direct(people) => message.conversation().as_ref() == Some(people),
         };
-        can_be
+        is_possible
             && is_there
             && message.sender_id == self.message.sender_id
-            && message.content.trim_end() == self.letter.content.trim_end()
+            && message.content.trim_end() == self.request.content.trim_end()
     }
 
     /// Whether sending failed.
@@ -81,7 +81,7 @@ pub struct Outbox {
     arrived: HashSet<i64>,
     /// Those that arrived as events before the server answered the request.
     /// They were matched by their text only.
-    heard: HashSet<i64>,
+    matched: HashSet<i64>,
 }
 
 impl Outbox {
@@ -89,7 +89,7 @@ impl Outbox {
     pub fn push(
         &mut self,
         draft: Draft,
-        letter: delivery::Message,
+        request: delivery::Message,
         message: message::Message,
         content: Content,
         now: i64,
@@ -99,7 +99,7 @@ impl Outbox {
         self.outgoing.push(Outgoing {
             id,
             draft,
-            letter,
+            request,
             progress: Progress::Sending,
             message,
             content,
@@ -126,7 +126,7 @@ impl Outbox {
     /// Parse all messages again with `read`.
     pub fn read(&mut self, read: impl Fn(&str) -> Content) {
         for outgoing in &mut self.outgoing {
-            outgoing.content = read(&outgoing.letter.content);
+            outgoing.content = read(&outgoing.request.content);
         }
     }
 
@@ -134,27 +134,27 @@ impl Outbox {
     pub fn shown_in(&self, place: &Place) -> impl Iterator<Item = &Outgoing> {
         self.outgoing
             .iter()
-            .filter(move |outgoing| place.has(&outgoing.letter.to))
+            .filter(move |outgoing| place.has(&outgoing.request.to))
     }
 
     /// The topics of all messages in the outbox.
     pub fn topics(&self) -> impl Iterator<Item = Topic> {
-        let letters = self.outgoing.iter().map(|it| &it.letter);
-        letters.filter_map(|it| it.to.topic().cloned())
+        let requests = self.outgoing.iter().map(|it| &it.request);
+        requests.filter_map(|it| it.to.topic().cloned())
     }
 
     /// The topics that have a failed message.
     pub fn failed(&self) -> impl Iterator<Item = &Topic> {
         let failed = self.outgoing.iter().filter(|it| it.is_failed());
-        failed.filter_map(|it| it.letter.to.topic())
+        failed.filter_map(|it| it.request.to.topic())
     }
 
     /// The failed messages, as drafts for the places they were written to.
     pub fn written(&self) -> impl Iterator<Item = Written> {
         let failed = self.outgoing.iter().filter(|it| it.is_failed());
         failed.map(|it| Written {
-            place: Place::from(&it.letter.to),
-            text: it.letter.content.clone(),
+            place: Place::from(&it.request.to),
+            text: it.request.content.clone(),
             reply: None,
             pictures: Vec::new(),
         })
@@ -163,13 +163,13 @@ impl Outbox {
     /// The direct conversations that have a failed message.
     pub fn people(&self) -> impl Iterator<Item = &People> {
         let failed = self.outgoing.iter().filter(|it| it.is_failed());
-        failed.filter_map(|it| match &it.letter.to {
+        failed.filter_map(|it| match &it.request.to {
             To::Direct(people) => Some(people),
             To::Topic(_) => None,
         })
     }
 
-    /// Mark a failed message as sending again. Returns its letter.
+    /// Mark a failed message as sending again. Returns its request.
     pub fn retry(&mut self, id: u64, now: i64) -> Option<delivery::Message> {
         let outgoing = self
             .outgoing
@@ -178,15 +178,15 @@ impl Outbox {
         outgoing.progress = Progress::Sending;
         outgoing.since = now;
         outgoing.message.timestamp = outgoing.message.timestamp.max(now);
-        Some(outgoing.letter.clone())
+        Some(outgoing.request.clone())
     }
 
     /// The failed messages that may have arrived after all.
     pub fn uncertain(&self) -> impl Iterator<Item = (u64, delivery::Message)> {
         self.outgoing
             .iter()
-            .filter(|it| matches!(it.progress, Progress::Failed(_)) && it.letter.is_uncertain)
-            .map(|it| (it.id, it.letter.clone()))
+            .filter(|it| matches!(it.progress, Progress::Failed(_)) && it.request.is_uncertain)
+            .map(|it| (it.id, it.request.clone()))
     }
 
     /// Remove a failed message and return it.
@@ -200,7 +200,7 @@ impl Outbox {
 
     /// Apply the result of an attempt to send. `is_known` tells whether the
     /// conversation has a message already.
-    pub fn settle(
+    pub fn finish(
         &mut self,
         id: u64,
         result: Result<i64, Box<Failure>>,
@@ -210,7 +210,7 @@ impl Outbox {
         // maybe to another outgoing message. This was the last answer about it,
         // so this entry is done.
         if let Ok(message_id) = &result
-            && self.heard.remove(message_id)
+            && self.matched.remove(message_id)
         {
             self.outgoing.retain(|it| it.id != id);
             return;
@@ -238,7 +238,7 @@ impl Outbox {
             Err(failure) => {
                 let outgoing = &mut self.outgoing[index];
                 let reason = failure.reason();
-                outgoing.letter.learn(failure.letter);
+                outgoing.request.learn(failure.request);
                 outgoing.progress = Progress::Failed(reason);
             }
         }
@@ -246,7 +246,7 @@ impl Outbox {
 
     /// Set the error for a failed message when the server could not say whether
     /// it arrived.
-    pub fn doubt(&mut self, id: u64) {
+    pub fn suspect(&mut self, id: u64) {
         let outgoing = self.outgoing.iter_mut().find(|it| it.id == id);
         if let Some(outgoing) = outgoing.filter(|it| it.is_failed()) {
             outgoing.progress =
@@ -264,15 +264,15 @@ impl Outbox {
                 continue;
             }
             let is_later = |it: &Outgoing| {
-                let after = it.letter.after;
+                let after = it.request.after;
                 after.map_or(is_new, |after| message.id > after)
             };
             let mut own = self.outgoing.iter();
-            let position = own.position(|it| it.can_be(message) && is_later(it));
+            let position = own.position(|it| it.matches(message) && is_later(it));
             if let Some(index) = position {
                 self.outgoing.remove(index);
                 self.arrived.insert(message.id);
-                self.heard.insert(message.id);
+                self.matched.insert(message.id);
             }
         }
     }
@@ -289,7 +289,7 @@ impl Outbox {
     /// there.
     pub fn relocate(&mut self, moves: &[Relocation]) {
         for outgoing in &mut self.outgoing {
-            let delivery::Message { to, others, .. } = &mut outgoing.letter;
+            let delivery::Message { to, others, .. } = &mut outgoing.request;
             let To::Topic(topic) = to else {
                 continue;
             };
@@ -297,7 +297,7 @@ impl Outbox {
             let Some(moved) = relocation::of_topic(moves, topic.stream_id, &topic.name) else {
                 continue;
             };
-            if moved.brings_along() {
+            if moved.follows() {
                 others.push(moved.from.clone());
                 topic.clone_from(&moved.to);
             } else {

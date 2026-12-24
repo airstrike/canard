@@ -17,9 +17,9 @@ use canard_model::topic::Visibility;
 use serde::{Deserialize, Serialize};
 use ui::runtime::Task;
 
-use super::{Org, kept};
+use super::{Org, disk};
 use crate::app::chat::Place;
-use crate::notification::decision::Wishes;
+use crate::notification::decision::Rules;
 use crate::session::Account;
 
 /// Which messages in channels cause notifications.
@@ -46,7 +46,7 @@ impl From<bool> for Level {
 
 /// A change that the user makes to the notification settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Wish {
+pub enum Change {
     /// Mute or unmute the whole organization.
     Mute(bool),
     /// Set the level for all channels.
@@ -100,12 +100,13 @@ pub struct Local {
 }
 
 /// A local choice that replaces a setting on the server. It is valid while the
-/// server has the value `beside`. If the server has another value, the user
+/// server still has the value `server`. If the server has another value, the user
 /// chose that later in another client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct Kept {
     choice: Choice,
-    beside: Option<bool>,
+    #[serde(rename = "beside")]
+    server: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,7 +126,7 @@ struct Pending {
     /// The last value that the server is known to have.
     known: Option<bool>,
     /// Whether the server reported that value after the request was sent.
-    is_heard: bool,
+    is_reported: bool,
     /// The local choice from before the change, which is restored if the server
     /// refuses.
     kept: Option<Kept>,
@@ -134,7 +135,7 @@ struct Pending {
 impl State {
     /// Load the choices that are saved on this computer.
     pub fn load(account: &Account) -> Self {
-        let local: Local = kept::load(kept::HEARING, account).unwrap_or_default();
+        let local: Local = disk::load(disk::ALERTS, account).unwrap_or_default();
         Self {
             saved: local.clone(),
             local,
@@ -158,7 +159,7 @@ impl State {
     /// no setting for it.
     pub fn level(&self) -> Option<Level> {
         let value = self.settings.get(Name::AllMessages)?;
-        let kept = self.local.all.filter(|it| it.beside == Some(value));
+        let kept = self.local.all.filter(|it| it.server == Some(value));
         Some(match kept {
             Some(_) => Level::Nothing,
             None => value.into(),
@@ -169,7 +170,7 @@ impl State {
     /// for all channels.
     pub fn level_of(&self, stream: &Stream) -> Option<Level> {
         let kept = self.local.channels.get(&stream.id);
-        match kept.filter(|it| it.beside == stream.notifies_all) {
+        match kept.filter(|it| it.server == stream.notifies_all) {
             Some(Kept {
                 choice: Choice::Nothing,
                 ..
@@ -203,8 +204,8 @@ impl State {
 
 impl Org {
     /// The notification settings that apply to a conversation.
-    pub fn wishes(&self, place: &unread::Place) -> Wishes {
-        let is_on = |name| self.hearing.get(name).unwrap_or(true);
+    pub fn rules(&self, place: &unread::Place) -> Rules {
+        let is_on = |name| self.alerts.get(name).unwrap_or(true);
         let topic = match place {
             unread::Place::Topic { stream_id, topic } => {
                 Some((*stream_id, Place::topic(*stream_id, topic)))
@@ -214,17 +215,17 @@ impl Org {
         let channel = topic
             .as_ref()
             .and_then(|(id, _)| self.streams.iter().find(|stream| stream.id == *id));
-        let level = channel.and_then(|stream| self.hearing.level_of(stream));
+        let level = channel.and_then(|stream| self.alerts.level_of(stream));
         let everyone = channel.and_then(|stream| stream.notifies_mentions_of_all);
-        Wishes {
+        Rules {
             is_direct: topic.is_none(),
-            is_muted: self.hearing.local.is_muted
+            is_muted: self.alerts.local.is_muted
                 || topic
                     .as_ref()
                     .is_some_and(|(_, topic)| self.is_muted(topic)),
             is_followed: topic
                 .is_some_and(|(_, topic)| self.chosen(&topic) == Visibility::Followed),
-            level: level.or(self.hearing.level()).unwrap_or(Level::Mentions),
+            level: level.or(self.alerts.level()).unwrap_or(Level::Mentions),
             wants_personal: is_on(Name::Personal),
             wants_everyone: everyone.unwrap_or_else(|| is_on(Name::MentionsOfAll)),
             wants_followed: is_on(Name::FollowedTopics),
@@ -233,27 +234,29 @@ impl Org {
 
     /// Replace the settings with those that the server sends when a connection
     /// starts.
-    pub fn reset_hearing(&mut self, settings: Settings) {
-        self.hearing.reset(settings);
-        self.settle(Subject::Setting(Name::AllMessages));
+    pub fn reset_alerts(&mut self, settings: Settings) {
+        self.alerts.reset(settings);
+        self.prune(Subject::Setting(Name::AllMessages));
         let ids: Vec<_> = self.streams.iter().map(|stream| stream.id).collect();
         for id in ids {
-            self.settle(Subject::Channel(id));
+            self.prune(Subject::Channel(id));
         }
         self.save_choices();
     }
 
     /// Apply a change that the user made. It is shown at once, before the
     /// server responds.
-    pub fn grant(&mut self, wish: Wish) -> Task<Answer> {
-        let asked = match wish {
-            Wish::Mute(is_muted) => {
-                self.hearing.local.is_muted = is_muted;
+    pub fn apply(&mut self, change: Change) -> Task<Answer> {
+        let asked = match change {
+            Change::Mute(is_muted) => {
+                self.alerts.local.is_muted = is_muted;
                 Task::none()
             }
-            Wish::Level(level) => self.choose_for(Subject::Setting(Name::AllMessages), Some(level)),
-            Wish::LevelOf(id, level) => self.choose_for(Subject::Channel(id), level),
-            Wish::Setting(name, value) => self.ask(Subject::Setting(name), value, None),
+            Change::Level(level) => {
+                self.choose_for(Subject::Setting(Name::AllMessages), Some(level))
+            }
+            Change::LevelOf(id, level) => self.choose_for(Subject::Channel(id), level),
+            Change::Setting(name, value) => self.ask(Subject::Setting(name), value, None),
         };
         self.save_choices();
         asked
@@ -270,16 +273,16 @@ impl Org {
             // gets the current value of the organization, as in Zulip's own
             // client, and other clients behave the same for now.
             None => {
-                let all = self.hearing.get(Name::AllMessages);
+                let all = self.alerts.get(Name::AllMessages);
                 (Some(Choice::Default), Some(all.unwrap_or_default()))
             }
         };
-        let before = self.hearing.kept(subject);
+        let before = self.alerts.kept(subject);
         let kept = kept.map(|choice| Kept {
             choice,
-            beside: wanted,
+            server: wanted,
         });
-        self.hearing.keep(subject, kept);
+        self.alerts.keep(subject, kept);
         match wanted.filter(|_| wanted != now) {
             Some(value) => self.ask(subject, value, before),
             None => Task::none(),
@@ -289,21 +292,21 @@ impl Org {
     /// Remove a local choice if the server has another value than the one it
     /// belongs to. Otherwise, it would apply again when the server gets back to
     /// that value.
-    fn settle(&mut self, subject: Subject) {
+    fn prune(&mut self, subject: Subject) {
         let value = self.value(subject);
         if self
-            .hearing
+            .alerts
             .kept(subject)
-            .is_some_and(|it| it.beside != value)
+            .is_some_and(|it| it.server != value)
         {
-            self.hearing.keep(subject, None);
+            self.alerts.keep(subject, None);
         }
     }
 
     fn save_choices(&mut self) {
-        if self.hearing.local != self.hearing.saved {
-            kept::save(kept::HEARING, &self.account, &self.hearing.local);
-            self.hearing.saved.clone_from(&self.hearing.local);
+        if self.alerts.local != self.alerts.saved {
+            disk::save(disk::ALERTS, &self.account, &self.alerts.local);
+            self.alerts.saved.clone_from(&self.alerts.local);
         }
     }
 
@@ -312,7 +315,7 @@ impl Org {
     fn ask(&mut self, subject: Subject, value: bool, kept: Option<Kept>) -> Task<Answer> {
         let known = self.value(subject);
         self.show_value(subject, Some(value));
-        if let Some(pending) = self.hearing.pending.get_mut(&subject) {
+        if let Some(pending) = self.alerts.pending.get_mut(&subject) {
             pending.wanted = value;
             return Task::none();
         }
@@ -322,62 +325,62 @@ impl Org {
     /// Handle the response of the server to a change. Sends the next change if
     /// there is one.
     pub fn finish_choice(&mut self, Answer { subject, result }: Answer) -> Task<Answer> {
-        let Some(pending) = self.hearing.pending.remove(&subject) else {
+        let Some(pending) = self.alerts.pending.remove(&subject) else {
             return Task::none();
         };
         let Pending {
             sent,
             wanted,
             known,
-            is_heard,
+            is_reported: is_heard,
             kept,
         } = pending;
         match result {
             Ok(()) if wanted != sent => {
-                let kept = self.hearing.kept(subject);
+                let kept = self.alerts.kept(subject);
                 return self.send_value(subject, wanted, Some(sent), kept);
             }
             Ok(()) => self.show_value(subject, if is_heard { known } else { Some(sent) }),
             Err(error) => {
                 tracing::warn!("Failed to change what is notified of: {error}");
-                let kept = match self.hearing.kept(subject) {
+                let kept = match self.alerts.kept(subject) {
                     // "Nothing" is a local choice that the server can't refuse,
                     // so it stays.
                     Some(it) if it.choice == Choice::Nothing => Some(Kept {
-                        beside: known,
+                        server: known,
                         ..it
                     }),
                     _ => kept,
                 };
-                self.hearing.keep(subject, kept);
+                self.alerts.keep(subject, kept);
                 self.show_value(subject, known);
             }
         }
-        self.settle(subject);
+        self.prune(subject);
         self.save_choices();
         self.persist();
         Task::none()
     }
 
     /// The server reported a new value for a setting.
-    pub fn hear_setting(&mut self, name: Name, value: bool) {
-        self.hear_value(Subject::Setting(name), Some(value));
+    pub fn receive_setting(&mut self, name: Name, value: bool) {
+        self.receive_value(Subject::Setting(name), Some(value));
     }
 
     /// The server reported a new value for a channel.
-    pub fn hear_level_of(&mut self, id: i64, value: Option<bool>) {
-        self.hear_value(Subject::Channel(id), value);
+    pub fn receive_level(&mut self, id: i64, value: Option<bool>) {
+        self.receive_value(Subject::Channel(id), value);
     }
 
-    fn hear_value(&mut self, subject: Subject, value: Option<bool>) {
-        match self.hearing.pending.get_mut(&subject) {
+    fn receive_value(&mut self, subject: Subject, value: Option<bool>) {
+        match self.alerts.pending.get_mut(&subject) {
             Some(pending) => {
                 pending.known = value;
-                pending.is_heard = true;
+                pending.is_reported = true;
             }
             None => {
                 self.show_value(subject, value);
-                self.settle(subject);
+                self.prune(subject);
                 self.save_choices();
             }
         }
@@ -394,17 +397,17 @@ impl Org {
             sent: value,
             wanted: value,
             known,
-            is_heard: false,
+            is_reported: false,
             kept,
         };
-        self.hearing.pending.insert(subject, pending);
+        self.alerts.pending.insert(subject, pending);
         let request = request(self.client.clone(), subject, value);
         Task::perform(request, move |result| Answer { subject, result })
     }
 
     fn value(&self, subject: Subject) -> Option<bool> {
         match subject {
-            Subject::Setting(name) => self.hearing.settings.get(name),
+            Subject::Setting(name) => self.alerts.settings.get(name),
             Subject::Channel(id) => {
                 let stream = self.streams.iter().find(|stream| stream.id == id);
                 stream.and_then(|stream| stream.notifies_all)
@@ -416,7 +419,7 @@ impl Org {
         match subject {
             Subject::Setting(name) => {
                 if let Some(value) = value {
-                    self.hearing.settings.set(name, value);
+                    self.alerts.settings.set(name, value);
                 }
             }
             Subject::Channel(id) => {
@@ -449,13 +452,13 @@ mod tests {
             (Name::MentionsOfAll, true),
             (Name::MobilePush, true),
         ];
-        org.hearing.reset(settings.into_iter().collect());
+        org.alerts.reset(settings.into_iter().collect());
         org
     }
 
     fn level(org: &Org) -> Option<Level> {
         let stream = org.streams.iter().find(|it| it.id == OPEN).unwrap();
-        org.hearing.level_of(stream)
+        org.alerts.level_of(stream)
     }
 
     fn answer(org: &mut Org, subject: Subject, is_taken: bool) {
@@ -483,35 +486,35 @@ mod tests {
     #[test]
     fn a_choice_for_the_organization_shows_at_once_and_is_taken_back_if_refused() {
         let mut org = org();
-        assert_eq!(org.hearing.level(), Some(Level::Mentions));
-        let _ = org.grant(Wish::Level(Level::All));
-        assert_eq!(org.hearing.level(), Some(Level::All));
+        assert_eq!(org.alerts.level(), Some(Level::Mentions));
+        let _ = org.apply(Change::Level(Level::All));
+        assert_eq!(org.alerts.level(), Some(Level::All));
         answer(&mut org, ALL, false);
-        assert_eq!(org.hearing.level(), Some(Level::Mentions));
+        assert_eq!(org.alerts.level(), Some(Level::Mentions));
 
-        let _ = org.grant(Wish::Level(Level::All));
+        let _ = org.apply(Change::Level(Level::All));
         answer(&mut org, ALL, true);
-        assert_eq!(org.hearing.level(), Some(Level::All));
+        assert_eq!(org.alerts.level(), Some(Level::All));
 
-        let _ = org.grant(Wish::Setting(Name::MentionsOfAll, false));
-        assert_eq!(org.hearing.get(Name::MentionsOfAll), Some(false));
+        let _ = org.apply(Change::Setting(Name::MentionsOfAll, false));
+        assert_eq!(org.alerts.get(Name::MentionsOfAll), Some(false));
         answer(&mut org, Subject::Setting(Name::MentionsOfAll), false);
-        assert_eq!(org.hearing.get(Name::MentionsOfAll), Some(true));
+        assert_eq!(org.alerts.get(Name::MentionsOfAll), Some(true));
     }
 
     #[test]
     fn nothing_stays_here_and_holds_until_the_server_has_another_value() {
         let mut org = org();
-        let _ = org.grant(Wish::Level(Level::Nothing));
-        let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::Nothing)));
-        assert!(org.hearing.pending.is_empty(), "the server is not asked");
-        assert_eq!(org.hearing.level(), Some(Level::Nothing));
+        let _ = org.apply(Change::Level(Level::Nothing));
+        let _ = org.apply(Change::LevelOf(OPEN, Some(Level::Nothing)));
+        assert!(org.alerts.pending.is_empty(), "the server is not asked");
+        assert_eq!(org.alerts.level(), Some(Level::Nothing));
         assert_eq!(level(&org), Some(Level::Nothing));
 
         // The choices are still there after a restart.
-        let _ = org.grant(Wish::Mute(true));
+        let _ = org.apply(Change::Mute(true));
         let restarted = State::load(&org.account);
-        assert_eq!(restarted.local, org.hearing.local);
+        assert_eq!(restarted.local, org.alerts.local);
         assert!(restarted.local.is_muted);
 
         // Then the setting is changed in another client.
@@ -520,7 +523,7 @@ mod tests {
             value: true,
         };
         let _ = org.handle_event(event);
-        assert_eq!(org.hearing.level(), Some(Level::All));
+        assert_eq!(org.alerts.level(), Some(Level::All));
         elsewhere(&mut org, Some(false));
         assert_eq!(level(&org), Some(Level::Mentions));
         // The local choice doesn't return when the server gets back to the
@@ -528,24 +531,37 @@ mod tests {
         elsewhere(&mut org, None);
         assert_eq!(level(&org), None);
 
-        kept::forget(&org.account);
+        disk::forget(&org.account);
         assert_eq!(State::load(&org.account).local, Local::default());
+    }
+
+    #[test]
+    fn the_choices_of_an_older_version_are_read() {
+        let old = r#"{"is_muted": true, "all": {"choice": "nothing", "beside": false},
+            "channels": {"7": {"choice": "default", "beside": null}}}"#;
+        let local: Local = serde_json::from_str(old).unwrap();
+        assert!(local.is_muted);
+        let kept = |choice, server| Kept { choice, server };
+        assert_eq!(local.all, Some(kept(Choice::Nothing, Some(false))));
+        assert_eq!(local.channels[&7], kept(Choice::Default, None));
+        let written = serde_json::to_value(&local).unwrap();
+        assert_eq!(written["all"]["beside"], false);
     }
 
     #[test]
     fn a_channel_goes_back_to_what_goes_for_the_organization() {
         let mut org = org();
-        let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::All)));
+        let _ = org.apply(Change::LevelOf(OPEN, Some(Level::All)));
         answer(&mut org, CHANNEL, true);
         assert_eq!(level(&org), Some(Level::All));
 
-        let _ = org.grant(Wish::LevelOf(OPEN, None));
+        let _ = org.apply(Change::LevelOf(OPEN, None));
         assert_eq!(level(&org), None);
         // The server gets the current value of the organization.
-        assert!(!org.hearing.pending[&CHANNEL].sent);
+        assert!(!org.alerts.pending[&CHANNEL].sent);
         answer(&mut org, CHANNEL, true);
         assert_eq!(level(&org), None);
-        let _ = org.grant(Wish::Level(Level::All));
+        let _ = org.apply(Change::Level(Level::All));
         assert_eq!(level(&org), None, "it follows the organization");
 
         elsewhere(&mut org, Some(true));
@@ -557,16 +573,16 @@ mod tests {
     #[test]
     fn a_refusal_goes_back_to_what_was_there_before() {
         let mut org = org();
-        let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::Nothing)));
-        let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::All)));
+        let _ = org.apply(Change::LevelOf(OPEN, Some(Level::Nothing)));
+        let _ = org.apply(Change::LevelOf(OPEN, Some(Level::All)));
         assert_eq!(level(&org), Some(Level::All));
         answer(&mut org, CHANNEL, false);
         assert_eq!(level(&org), Some(Level::Nothing));
 
         // The second choice is only local, so the refusal of the first one
         // doesn't affect it.
-        let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::All)));
-        let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::Nothing)));
+        let _ = org.apply(Change::LevelOf(OPEN, Some(Level::All)));
+        let _ = org.apply(Change::LevelOf(OPEN, Some(Level::Nothing)));
         answer(&mut org, CHANNEL, false);
         assert_eq!(level(&org), Some(Level::Nothing));
     }
@@ -574,26 +590,26 @@ mod tests {
     #[test]
     fn a_second_choice_waits_for_the_answer_to_the_first() {
         let mut org = org();
-        let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::All)));
-        let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::Mentions)));
-        assert!(org.hearing.pending[&CHANNEL].sent);
+        let _ = org.apply(Change::LevelOf(OPEN, Some(Level::All)));
+        let _ = org.apply(Change::LevelOf(OPEN, Some(Level::Mentions)));
+        assert!(org.alerts.pending[&CHANNEL].sent);
         elsewhere(&mut org, None);
         assert_eq!(level(&org), Some(Level::Mentions), "the last choice counts");
         answer(&mut org, CHANNEL, true);
-        assert!(!org.hearing.pending[&CHANNEL].sent);
+        assert!(!org.alerts.pending[&CHANNEL].sent);
         answer(&mut org, CHANNEL, true);
-        assert!(org.hearing.pending.is_empty());
+        assert!(org.alerts.pending.is_empty());
         assert_eq!(level(&org), Some(Level::Mentions));
     }
 
     #[test]
     fn a_server_without_the_setting_has_no_level() {
         let mut org = org();
-        org.hearing.reset(Settings::default());
-        assert_eq!(org.hearing.level(), None);
-        let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::All)));
+        org.alerts.reset(Settings::default());
+        assert_eq!(org.alerts.level(), None);
+        let _ = org.apply(Change::LevelOf(OPEN, Some(Level::All)));
         answer(&mut org, CHANNEL, true);
-        let _ = org.grant(Wish::LevelOf(OPEN, None));
+        let _ = org.apply(Change::LevelOf(OPEN, None));
         assert_eq!(level(&org), None);
     }
 
@@ -606,8 +622,8 @@ mod tests {
         org.streams.clone_from(&known);
         org.client = client.clone();
         for task in [
-            org.grant(Wish::LevelOf(id, Some(Level::All))),
-            org.grant(Wish::Setting(Name::MobilePush, false)),
+            org.apply(Change::LevelOf(id, Some(Level::All))),
+            org.apply(Change::Setting(Name::MobilePush, false)),
         ] {
             for answer in testing::finish(task).await {
                 assert!(answer.result.is_ok(), "{:?}", answer.result);
@@ -617,6 +633,6 @@ mod tests {
         let known = api::stream::list_subscribed(&client).await.unwrap();
         let channel = known.iter().find(|it| it.id == id).unwrap();
         assert_eq!(channel.notifies_all, Some(true));
-        assert_eq!(org.hearing.get(Name::MobilePush), Some(false));
+        assert_eq!(org.alerts.get(Name::MobilePush), Some(false));
     }
 }

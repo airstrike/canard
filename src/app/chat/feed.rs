@@ -7,7 +7,7 @@ use crate::app::relocation::{self, Relocation};
 
 /// The state of the open channel while it is unrolled.
 #[derive(Debug, Default)]
-pub struct Feed {
+pub struct State {
     /// The topic for messages without a topic, if the channel allows them.
     pub unnamed: Option<String>,
     /// The topic of the message that is being edited. The composer belongs to
@@ -18,9 +18,9 @@ pub struct Feed {
 /// The topic that new messages go to in each unrolled channel, once the user
 /// chose one or began to type.
 #[derive(Debug, Default)]
-pub struct Aims(HashMap<i64, String>);
+pub struct Targets(HashMap<i64, String>);
 
-impl Aims {
+impl Targets {
     /// The chosen topic of a channel.
     pub fn get(&self, stream_id: i64) -> Option<&str> {
         self.0.get(&stream_id).map(String::as_str)
@@ -48,7 +48,7 @@ impl Aims {
     pub fn relocate(&mut self, moves: &[Relocation]) {
         self.0.retain(|stream_id, name| {
             let moved = relocation::of_topic(moves, *stream_id, name);
-            let Some(moved) = moved.filter(|it| it.brings_along()) else {
+            let Some(moved) = moved.filter(|it| it.follows()) else {
                 return true;
             };
             name.clone_from(&moved.to.name);

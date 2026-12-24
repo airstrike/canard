@@ -10,7 +10,7 @@ use crate::session::Account;
 use crate::{cache, directory, storage};
 
 /// The folder for notification settings.
-pub const HEARING: &str = "notifications";
+pub const ALERTS: &str = "notifications";
 /// The folder for messages that were unread when the account was added.
 pub const UNREAD: &str = "unread";
 /// The folder for channel layouts.
@@ -49,7 +49,7 @@ pub fn secure(folder: &str, account: &Account, kept: &impl Serialize) -> std::io
 
 /// Delete all files of an account that signed out.
 pub fn forget(account: &Account) {
-    for folder in [HEARING, UNREAD, CHANNELS, UNSENT] {
+    for folder in [ALERTS, UNREAD, CHANNELS, UNSENT] {
         remove(folder, account);
     }
 }

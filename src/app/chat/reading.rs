@@ -14,7 +14,7 @@ use crate::org::unread;
 /// The "new messages" line: where the messages start that were unread when a
 /// conversation was opened, or that arrived unseen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Line {
+pub struct Divider {
     /// The first new message.
     pub id: i64,
     /// How many new messages there are.
@@ -33,7 +33,7 @@ pub struct Shown {
 /// The reading state of a conversation since it was opened.
 struct Reading {
     place: Place,
-    line: Option<Line>,
+    line: Option<Divider>,
     /// The newest message that is included in the line's count.
     counted: i64,
     /// Whether the line has been visible, so the bar with the count is not
@@ -44,12 +44,12 @@ struct Reading {
     is_new: bool,
     /// Whether a message was marked as unread while the conversation is open.
     /// Scrolling does not mark it as read then.
-    is_held: bool,
+    is_retained: bool,
     /// Whether the message list has reported what it shows.
     is_placed: bool,
     /// The newest message that was unread when the line was dismissed. The next
     /// line goes below it.
-    passed: i64,
+    dismissed: i64,
     /// Whether the line was dismissed since the last [`State::follow`].
     is_dismissed: bool,
 }
@@ -68,7 +68,7 @@ pub struct State {
 impl State {
     /// Store which rows of its list a pane shows. `last` is the newest message
     /// in the list.
-    pub fn see(&mut self, pane: Pane, viewport: Viewport, last: Option<i64>) {
+    pub fn record(&mut self, pane: Pane, viewport: Viewport, last: Option<i64>) {
         self.viewports.insert(pane, (viewport, last));
     }
 
@@ -88,7 +88,7 @@ impl State {
     }
 
     /// Store whether a pane is scrolled far up from the end of its list.
-    pub fn stray(&mut self, pane: Pane, is_far: bool) {
+    pub fn detach(&mut self, pane: Pane, is_far: bool) {
         if is_far {
             self.far.insert(pane);
         } else {
@@ -132,11 +132,11 @@ impl State {
         }
         if reading.is_dismissed {
             reading.is_dismissed = false;
-            let newest = unread.after(&reading.place, reading.passed).pop();
-            reading.passed = newest.unwrap_or(reading.passed);
+            let newest = unread.after(&reading.place, reading.dismissed).pop();
+            reading.dismissed = newest.unwrap_or(reading.dismissed);
         }
-        reading.is_held &= unread.first(&reading.place).is_some();
-        let new = unread.after(&reading.place, reading.passed);
+        reading.is_retained &= unread.first(&reading.place).is_some();
+        let new = unread.after(&reading.place, reading.dismissed);
         let first = new.first().copied();
         if reading.is_new {
             reading.is_new = false;
@@ -153,7 +153,7 @@ impl State {
         let is_at_end = shown.is_latest && viewport.is_some_and(|(viewport, _)| viewport.is_at_end);
         let read = shown
             .last
-            .filter(|_| is_at_end && watching && !reading.is_held);
+            .filter(|_| is_at_end && watching && !reading.is_retained);
         if read.is_none_or(|last| first > Some(last)) {
             // The message arrived while the user was not looking.
             reading.draw(first);
@@ -169,7 +169,7 @@ impl State {
     /// message `last`, while the user is `watching`. Empty if a message was
     /// marked as unread.
     pub fn seen(&self, pane: Pane, last: Option<i64>, watching: bool) -> Vec<i64> {
-        let is_held = |it: &Reading| it.is_held;
+        let is_held = |it: &Reading| it.is_retained;
         let viewport = self.viewports.get(&pane).filter(|(_, it)| *it == last);
         let Some((viewport, _)) = viewport.filter(|_| watching) else {
             return Vec::new();
@@ -214,14 +214,14 @@ impl State {
     /// Apply that messages were marked as unread, on this device or another.
     /// They stay unread while the conversation is open, and the line moves to
     /// them.
-    pub fn hold(&mut self, change: &Change, unread: &unread::State) {
+    pub fn retain(&mut self, change: &Change, unread: &unread::State) {
         let Change::Unread(messages) = change else {
             return;
         };
         for reading in self.readings.values_mut() {
             if messages.iter().any(|it| unread.has(&reading.place, it.id)) {
-                reading.is_held = true;
-                reading.passed = 0;
+                reading.is_retained = true;
+                reading.dismissed = 0;
                 reading.line = None;
                 reading.is_done = false;
             }
@@ -236,13 +236,13 @@ impl State {
     }
 
     /// The "new messages" line of a pane.
-    pub fn line(&self, pane: Pane) -> Option<Line> {
+    pub fn line(&self, pane: Pane) -> Option<Divider> {
         self.readings.get(&pane)?.line
     }
 
     /// The same line, unless it has been visible already. The bar above the
     /// messages shows it.
-    pub fn unseen(&self, pane: Pane) -> Option<Line> {
+    pub fn unseen(&self, pane: Pane) -> Option<Divider> {
         let reading = self.readings.get(&pane)?;
         reading
             .line
@@ -268,9 +268,9 @@ impl Reading {
             counted: 0,
             is_done: false,
             is_new: true,
-            is_held: false,
+            is_retained: false,
             is_placed: false,
-            passed: 0,
+            dismissed: 0,
             is_dismissed: false,
         }
     }
@@ -278,7 +278,7 @@ impl Reading {
     /// Put the line at this message, unless there is a line already.
     fn draw(&mut self, first: Option<i64>) {
         if let (None, Some(id)) = (self.line, first) {
-            self.line = Some(Line { id, count: 0 });
+            self.line = Some(Divider { id, count: 0 });
             self.counted = id.saturating_sub(1);
         }
     }
@@ -352,9 +352,9 @@ mod tests {
         }
 
         /// Scroll to the end of the messages, or to an earlier part.
-        fn look(&mut self, is_at_end: bool, rows: Vec<u64>) -> Option<i64> {
+        fn view(&mut self, is_at_end: bool, rows: Vec<u64>) -> Option<i64> {
             let viewport = Viewport { is_at_end, rows };
-            self.state.see(PANE, viewport, Some(self.last));
+            self.state.record(PANE, viewport, Some(self.last));
             self.go_on()
         }
 
@@ -373,30 +373,30 @@ mod tests {
     fn a_conversation_is_read_once_its_end_is_in_view() {
         let mut desk = Desk::new([8, 9, 10]);
         assert_eq!(desk.go_on(), None, "nothing is on the screen yet");
-        assert_eq!(desk.look(false, vec![]), None);
-        assert_eq!(desk.look(true, vec![]), Some(10));
-        assert_eq!(desk.look(true, vec![]), None, "there is nothing new");
+        assert_eq!(desk.view(false, vec![]), None);
+        assert_eq!(desk.view(true, vec![]), Some(10));
+        assert_eq!(desk.view(true, vec![]), None, "there is nothing new");
         assert_eq!(desk.line(), Some((8, 3)));
     }
 
     #[test]
     fn a_message_is_not_read_before_it_is_in_view() {
         let mut desk = Desk::new([]);
-        assert_eq!(desk.look(true, vec![]), None);
+        assert_eq!(desk.view(true, vec![]), None);
         desk.arrive();
         assert_eq!(desk.go_on(), None);
-        assert_eq!(desk.look(true, vec![]), Some(11));
+        assert_eq!(desk.view(true, vec![]), Some(11));
     }
 
     #[test]
     fn nothing_is_read_while_nobody_looks() {
         let mut desk = Desk::new([]);
-        desk.look(true, vec![]);
+        desk.view(true, vec![]);
         desk.is_watching = false;
         desk.arrive();
-        assert_eq!(desk.look(true, vec![]), None);
+        assert_eq!(desk.view(true, vec![]), None);
         desk.arrive();
-        assert_eq!(desk.look(true, vec![]), None);
+        assert_eq!(desk.view(true, vec![]), None);
         assert_eq!(desk.line(), Some((11, 2)));
         desk.is_watching = true;
         assert_eq!(desk.go_on(), Some(12));
@@ -406,37 +406,37 @@ mod tests {
     #[test]
     fn what_is_marked_as_unread_stays_so_while_it_is_open() {
         let mut desk = Desk::new([]);
-        desk.look(true, vec![]);
+        desk.view(true, vec![]);
         let change = Change::Unread(unread([7, 8]));
         desk.unread.apply(change.clone());
-        desk.state.hold(&change, &desk.unread);
-        assert_eq!(desk.look(true, vec![]), None);
+        desk.state.retain(&change, &desk.unread);
+        assert_eq!(desk.view(true, vec![]), None);
         desk.arrive();
-        assert_eq!(desk.look(true, vec![]), None);
+        assert_eq!(desk.view(true, vec![]), None);
         assert_eq!(desk.line(), Some((7, 3)));
         // Marked as read with the menu or on another device.
         desk.unread.apply(Change::AllRead);
         desk.go_on();
         desk.arrive();
-        assert_eq!(desk.look(true, vec![]), Some(12));
+        assert_eq!(desk.view(true, vec![]), Some(12));
     }
 
     #[test]
     fn a_line_that_was_dismissed_is_back_only_for_later_messages() {
         for is_read in [true, false] {
             let mut desk = Desk::new([8, 9, 10]);
-            desk.look(is_read, vec![]);
+            desk.view(is_read, vec![]);
             assert_eq!(desk.line(), Some((8, 3)));
             desk.state.dismiss(PANE);
             desk.go_on();
-            assert_eq!(desk.look(false, vec![]), None);
+            assert_eq!(desk.view(false, vec![]), None);
             assert_eq!(desk.line(), None);
             assert_eq!(desk.state.unseen(PANE), None);
 
             desk.is_watching = false;
             desk.arrive();
             desk.arrive();
-            desk.look(true, vec![]);
+            desk.view(true, vec![]);
             assert_eq!(desk.line(), Some((11, 2)));
         }
     }
@@ -444,12 +444,12 @@ mod tests {
     #[test]
     fn a_message_marked_as_unread_has_a_line_after_one_was_dismissed() {
         let mut desk = Desk::new([8, 9]);
-        desk.look(true, vec![]);
+        desk.view(true, vec![]);
         desk.state.dismiss(PANE);
         desk.go_on();
         let change = Change::Unread(unread([7, 8]));
         desk.unread.apply(change.clone());
-        desk.state.hold(&change, &desk.unread);
+        desk.state.retain(&change, &desk.unread);
         desk.go_on();
         assert_eq!(desk.line(), Some((7, 2)));
         desk.state.dismiss(PANE);
@@ -462,11 +462,11 @@ mod tests {
         let mut desk = Desk::new([8, 9]);
         desk.go_on();
         assert_eq!(desk.state.unseen(PANE), None);
-        desk.look(true, vec![]);
-        assert_eq!(desk.state.unseen(PANE), Some(Line { id: 8, count: 2 }));
-        desk.look(false, vec![key(Row::New, 8)]);
+        desk.view(true, vec![]);
+        assert_eq!(desk.state.unseen(PANE), Some(Divider { id: 8, count: 2 }));
+        desk.view(false, vec![key(Row::New, 8)]);
         assert_eq!(desk.state.unseen(PANE), None);
-        assert_eq!(desk.look(true, vec![]), None);
+        assert_eq!(desk.view(true, vec![]), None);
         assert_eq!(desk.state.unseen(PANE), None);
         assert_eq!(desk.line(), Some((8, 2)));
     }

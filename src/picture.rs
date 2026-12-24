@@ -91,14 +91,14 @@ pub fn forget(server_url: &str) {
 /// most `largest` pixels per side. It is not saved.
 pub async fn glimpse(client: Client, url: String, largest: u32) -> Option<image::Handle> {
     /// The largest download, in bytes.
-    const MOST: usize = 8 * 1024 * 1024;
+    const MAX: usize = 8 * 1024 * 1024;
 
     let request = client.get(&url).timeout(Duration::from_secs(30));
     let response = request.send().await.ok()?;
     let mut response = response.error_for_status().ok()?;
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.ok()? {
-        if bytes.len() + chunk.len() > MOST {
+        if bytes.len() + chunk.len() > MAX {
             return None;
         }
         bytes.extend_from_slice(&chunk);

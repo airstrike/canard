@@ -50,7 +50,7 @@ impl Card {
     }
 
     /// The recipient and the text of the message, unless it is empty.
-    pub fn letter(&self) -> Option<(i64, &str)> {
+    pub fn message(&self) -> Option<(i64, &str)> {
         let words = self.words.trim();
         (!words.is_empty()).then_some((self.id, words))
     }
@@ -191,10 +191,10 @@ fn local_time(user: &User, now: i64) -> Option<String> {
 /// The start of a long text, cut at the end of a word.
 fn short(words: String) -> String {
     /// About as many characters as fit in four lines.
-    const MOST: usize = 140;
+    const MAX: usize = 140;
 
     let lines: Vec<&str> = words.lines().take(4).collect();
-    let start: String = lines.join("\n").chars().take(MOST).collect();
+    let start: String = lines.join("\n").chars().take(MAX).collect();
     if start.chars().count() == words.chars().count() {
         return words;
     }

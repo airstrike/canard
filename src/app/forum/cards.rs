@@ -20,16 +20,16 @@ const MAX_LOADING: usize = 4;
 
 /// How many cards may load within a [`WINDOW`]. A card can take two requests,
 /// and Zulip allows 200 requests in a minute for the whole app.
-const MOST_ASKED: usize = 60;
+const MAX_REQUESTS: usize = 60;
 const WINDOW: Duration = Duration::from_secs(60);
 
 /// How many answers of a topic are counted at most.
-const MOST_ANSWERS: u32 = 50;
+const MAX_ANSWERS: u32 = 50;
 
 /// The layout of a forum is chosen from this many of its newest posts, and only
-/// if at least `LEAST` of them could be loaded.
+/// if at least `MIN` of them could be loaded.
 const SAMPLE: usize = 5;
-const LEAST: usize = 3;
+const MIN: usize = 3;
 
 /// The messages of a topic after its first one.
 #[derive(Debug, Clone, Default)]
@@ -94,7 +94,7 @@ pub struct Cards {
     answers: HashMap<(i64, String), Answers>,
     loading: HashSet<(i64, String)>,
     /// The start times of the most recent loads.
-    asked: VecDeque<Instant>,
+    requests: VecDeque<Instant>,
 }
 
 impl Cards {
@@ -164,7 +164,7 @@ impl Cards {
                 Post::Ready(None) | Post::Failed => {}
             }
         }
-        (found >= LEAST).then_some(if 2 * with_pictures > found {
+        (found >= MIN).then_some(if 2 * with_pictures > found {
             Layout::Gallery
         } else {
             Layout::List
@@ -182,7 +182,7 @@ impl Cards {
 
     /// Load the first messages of these topics, skipping those that were
     /// requested before.
-    pub fn seek<'a>(
+    pub fn request<'a>(
         &mut self,
         stream_id: i64,
         topics: impl IntoIterator<Item = &'a Topic>,
@@ -220,7 +220,7 @@ impl Cards {
     }
 
     /// Handle the result of loading a card, and load the next ones.
-    pub fn settle(&mut self, loaded: Loaded, client: Option<&Client>) -> Task<Loaded> {
+    pub fn finish(&mut self, loaded: Loaded, client: Option<&Client>) -> Task<Loaded> {
         let key = (loaded.stream_id, loaded.topic);
         self.loading.remove(&key);
         let post = match loaded.result {
@@ -282,16 +282,16 @@ impl Cards {
     fn wait(&mut self) -> Duration {
         let now = Instant::now();
         while self
-            .asked
+            .requests
             .front()
             .is_some_and(|asked| now.saturating_duration_since(*asked) > WINDOW)
         {
-            self.asked.pop_front();
+            self.requests.pop_front();
         }
-        let before = self.asked.len().checked_sub(MOST_ASKED);
-        let at = before.and_then(|index| self.asked.get(index));
+        let before = self.requests.len().checked_sub(MAX_REQUESTS);
+        let at = before.and_then(|index| self.requests.get(index));
         let at = at.map_or(now, |asked| (*asked + WINDOW).max(now));
-        self.asked.push_back(at);
+        self.requests.push_back(at);
         at.saturating_duration_since(now)
     }
 
@@ -428,7 +428,7 @@ async fn preview(
     topic: &Topic,
     knows_newest: bool,
 ) -> Result<Preview, Error> {
-    let count = 1 + MOST_ANSWERS;
+    let count = 1 + MAX_ANSWERS;
     let start = api::message::start_of_topic(client, stream_id, &topic.name, count).await?;
     let mut messages = start.messages.into_iter();
     let first = messages.next();
@@ -490,7 +490,7 @@ mod tests {
             topic: "0".into(),
             result: Err(fixture::lost()),
         };
-        let _ = cards.settle(failed, Some(&client));
+        let _ = cards.finish(failed, Some(&client));
         assert_eq!(cards.loading.len(), MAX_LOADING);
         assert!(cards.loading.contains(&(FORUM, "5".into())));
         assert!(!cards.loading.contains(&(FORUM, "4".into())));
@@ -523,7 +523,7 @@ mod tests {
         let mut cards = Cards::default();
         let task = cards.show(PROJECTS, shown, Some(&client));
         for loaded in ui::testing::finish(task).await {
-            let _ = cards.settle(loaded, Some(&client));
+            let _ = cards.finish(loaded, Some(&client));
         }
         let label = |cards: &Cards| cards.answers(PROJECTS, NAME).unwrap().label();
         assert_eq!(label(&cards), "2");
@@ -539,7 +539,7 @@ mod tests {
         assert_eq!(label(&cards), "2");
         assert!(cards.latest(PROJECTS, NAME).is_none());
         for loaded in ui::testing::finish(task).await {
-            let _ = cards.settle(loaded, Some(&client));
+            let _ = cards.finish(loaded, Some(&client));
         }
         assert!(cards.latest(PROJECTS, NAME).is_some(), "the one before");
     }
@@ -590,7 +590,7 @@ mod tests {
             from: relocation::Topic::new(FORUM, "boats"),
             to: relocation::Topic::new(FORUM, "\u{2714} boats"),
             is_whole: true,
-            is_lost: false,
+            is_unsubscribed: false,
         };
         let _ = cards.relocate(&relocation, false, &nowhere());
         let new = "\u{2714} boats";
@@ -614,7 +614,7 @@ mod tests {
             from: relocation::Topic::new(FORUM, "boats"),
             to: relocation::Topic::new(FORUM, "ships"),
             is_whole: true,
-            is_lost: false,
+            is_unsubscribed: false,
         };
         let _ = cards.relocate(&relocation, true, &nowhere());
         assert!(cards.post(FORUM, "boats").is_none());
@@ -625,10 +625,10 @@ mod tests {
     #[test]
     fn no_more_cards_load_in_a_minute_than_a_server_allows() {
         let mut cards = Cards::default();
-        let waits: Vec<Duration> = (0..=2 * MOST_ASKED).map(|_| cards.wait()).collect();
-        assert!(waits[..MOST_ASKED].iter().all(Duration::is_zero));
+        let waits: Vec<Duration> = (0..=2 * MAX_REQUESTS).map(|_| cards.wait()).collect();
+        assert!(waits[..MAX_REQUESTS].iter().all(Duration::is_zero));
         let minute = WINDOW - Duration::from_secs(5);
-        assert!(waits[MOST_ASKED] > minute, "{:?}", waits[MOST_ASKED]);
-        assert!(waits[2 * MOST_ASKED] > 2 * minute);
+        assert!(waits[MAX_REQUESTS] > minute, "{:?}", waits[MAX_REQUESTS]);
+        assert!(waits[2 * MAX_REQUESTS] > 2 * minute);
     }
 }

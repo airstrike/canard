@@ -16,7 +16,7 @@ use super::*;
 use crate::app::chat::{Base, Pane, Place, composer};
 use crate::app::context::{self, Target};
 use crate::app::menu;
-use crate::app::stream::layouts::{Common, View};
+use crate::app::stream::layouts::{Fallback, View};
 
 const GENERAL: i64 = 2;
 const ENGINEERING: i64 = 4;
@@ -40,7 +40,7 @@ fn topic(name: &str) -> Place {
 /// The topic that the next message will be sent to.
 fn goal(canard: &Canard) -> Place {
     let base = Base::Channel(GENERAL);
-    state(canard).chat.written_in(Pane::Main, &base)
+    state(canard).chat.destination(Pane::Main, &base)
 }
 
 fn draft(canard: &Canard, name: &str) -> String {
@@ -138,7 +138,7 @@ async fn the_menus_unroll_a_channel_and_open_the_thread_of_a_message() {
 
     choose(&mut canard, GENERAL, None).await;
     assert!(!shows(&canard, "Posting in"));
-    let common = menu::Message::ShowAs(Common::Unrolled);
+    let common = menu::Message::ShowAs(Fallback::Unrolled);
     settle(&mut canard, app(app::Message::Menu(common))).await;
     assert!(shows(&canard, "Posting in"), "at once");
     visit(&mut canard, HELP).await;
@@ -285,7 +285,7 @@ async fn a_channel_that_needs_topics_offers_no_general_chat() {
     visit(&mut canard, HELP).await;
     choose(&mut canard, HELP, Some(View::Unrolled)).await;
     let base = Base::Channel(HELP);
-    let goal = state(&canard).chat.written_in(Pane::Main, &base);
+    let goal = state(&canard).chat.destination(Pane::Main, &base);
     assert!(goal.name().is_some_and(|name| !name.is_empty()));
     for query in ["", "general chat"] {
         compose(&mut canard, composer::Message::ChooseTopic).await;

@@ -12,7 +12,7 @@ use super::chat::Place;
 use super::context;
 use super::stream::Shape;
 use crate::org::Org;
-use crate::org::hearing::{Level, Wish};
+use crate::org::alerts::{Change, Level};
 
 type Groups<'a, Message> = Vec<Vec<menu::Item<'a, Message>>>;
 
@@ -26,25 +26,25 @@ fn words(level: Level) -> &'static str {
 
 /// The items to mute an organization and to choose its notifications. Settings
 /// that the server does not have are left out.
-pub fn organization<'a>(org: &Org) -> Vec<menu::Item<'a, Wish>> {
-    let is_muted = org.hearing.local.is_muted;
+pub fn organization<'a>(org: &Org) -> Vec<menu::Item<'a, Change>> {
+    let is_muted = org.alerts.local.is_muted;
     let mute = if is_muted {
-        menu::item(icon::bell, "Unmute Organization", Wish::Mute(false))
+        menu::item(icon::bell, "Unmute Organization", Change::Mute(false))
     } else {
-        menu::item(icon::bell_off, "Mute Organization", Wish::Mute(true))
+        menu::item(icon::bell_off, "Mute Organization", Change::Mute(true))
     };
-    let now = org.hearing.level();
+    let now = org.alerts.level();
     let levels = now.into_iter().flat_map(|now| {
         [Level::All, Level::Mentions, Level::Nothing]
-            .map(|level| menu::plain(words(level), Wish::Level(level)).chosen(level == now))
+            .map(|level| menu::plain(words(level), Change::Level(level)).chosen(level == now))
     });
-    let mentions = org.hearing.get(Name::MentionsOfAll).map(|notifies| {
-        let wish = Wish::Setting(Name::MentionsOfAll, !notifies);
-        menu::plain("Suppress @all", wish).checked(!notifies)
+    let mentions = org.alerts.get(Name::MentionsOfAll).map(|notifies| {
+        let change = Change::Setting(Name::MentionsOfAll, !notifies);
+        menu::plain("Suppress @all", change).checked(!notifies)
     });
-    let push = org.hearing.get(Name::MobilePush).map(|pushes| {
-        let wish = Wish::Setting(Name::MobilePush, !pushes);
-        menu::plain("Mobile Push Notifications", wish).checked(pushes)
+    let push = org.alerts.get(Name::MobilePush).map(|pushes| {
+        let change = Change::Setting(Name::MobilePush, !pushes);
+        menu::plain("Mobile Push Notifications", change).checked(pushes)
     });
     let groups = [
         levels.collect(),
@@ -78,8 +78,8 @@ pub fn topic<'a>(
     shape: Shape<'_>,
 ) -> Vec<menu::Item<'a, context::Message>> {
     let is_muted = org.is_muted(place);
-    let hear = |visibility| context::Message::Hear(place.clone(), visibility);
-    let mute = hear(Visibility::muting(!is_muted, stream.is_muted));
+    let set = |visibility| context::Message::Mute(place.clone(), visibility);
+    let mute = set(Visibility::muting(!is_muted, stream.is_muted));
     let mut items = vec![if is_muted {
         menu::item(icon::bell, shape.word("Unmute Thread", "Unmute Post"), mute)
     } else {
@@ -88,10 +88,10 @@ pub fn topic<'a>(
     if api::stream::can_follow(&org.client) {
         items.push(if org.chosen(place) == Visibility::Followed {
             let words = shape.word("Unfollow Thread", "Unfollow Post");
-            menu::item(icon::eye_off, words, hear(Visibility::Inherit))
+            menu::item(icon::eye_off, words, set(Visibility::Inherit))
         } else {
             let words = shape.word("Follow Thread", "Follow Post");
-            menu::item(icon::bell_ring, words, hear(Visibility::Followed))
+            menu::item(icon::bell_ring, words, set(Visibility::Followed))
         });
     }
     items
@@ -100,30 +100,30 @@ pub fn topic<'a>(
 fn mute_channel<'a>(stream: &Stream) -> menu::Item<'a, context::Message> {
     let place = Place::channel(stream.id);
     if stream.is_muted {
-        let hear = context::Message::Hear(place, Visibility::Inherit);
-        menu::item(icon::bell, "Unmute Channel", hear)
+        let unmute = context::Message::Mute(place, Visibility::Inherit);
+        menu::item(icon::bell, "Unmute Channel", unmute)
     } else {
-        let mute = context::Message::Hear(place, Visibility::Muted);
+        let mute = context::Message::Mute(place, Visibility::Muted);
         menu::item(icon::bell_off, "Mute Channel", mute)
     }
 }
 
 fn levels<'a>(org: &Org, stream: &Stream) -> Vec<menu::Item<'a, context::Message>> {
-    let now = org.hearing.level_of(stream);
-    let wish = |level| context::Message::Wish(Wish::LevelOf(stream.id, level));
-    let default = menu::plain("Use Organization Default", wish(None))
-        .detail(org.hearing.level().map(words))
+    let now = org.alerts.level_of(stream);
+    let change = |level| context::Message::Notify(Change::LevelOf(stream.id, level));
+    let default = menu::plain("Use Organization Default", change(None))
+        .detail(org.alerts.level().map(words))
         .chosen(now.is_none());
     let own = [Level::All, Level::Mentions, Level::Nothing]
-        .map(|level| menu::plain(words(level), wish(Some(level))).chosen(now == Some(level)));
+        .map(|level| menu::plain(words(level), change(Some(level))).chosen(now == Some(level)));
     [default].into_iter().chain(own).collect()
 }
 
 /// The current notification level of a channel: its own, or else the level of
 /// the organization.
 fn shown(org: &Org, stream: &Stream) -> Option<&'static str> {
-    let own = org.hearing.level_of(stream);
-    own.or(org.hearing.level()).map(words)
+    let own = org.alerts.level_of(stream);
+    own.or(org.alerts.level()).map(words)
 }
 
 /// The "Notification Settings" item with these groups in a submenu, and the

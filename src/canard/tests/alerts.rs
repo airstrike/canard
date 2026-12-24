@@ -4,7 +4,7 @@ use canard_client::event_queue::setting::Name;
 
 use super::*;
 use crate::app::context::{self, Target};
-use crate::org::hearing::Level;
+use crate::org::alerts::Level;
 
 /// The default settings on a current server.
 fn settings() -> [(Name, bool); 5] {
@@ -19,7 +19,7 @@ fn settings() -> [(Name, bool); 5] {
 
 fn harbor() -> Canard {
     let mut org = fixture::org();
-    org.hearing.reset(settings().into_iter().collect());
+    org.alerts.reset(settings().into_iter().collect());
     canard(vec![org])
 }
 
@@ -56,9 +56,9 @@ const SETTINGS: &str = "Notification Settings";
 #[test]
 fn the_menu_of_the_organization_chooses_what_it_notifies_of() {
     let mut canard = harbor();
-    let hearing = |canard: &Canard| {
-        let hearing = &canard.orgs[0].hearing;
-        (hearing.level(), hearing.get(Name::MentionsOfAll))
+    let alerts = |canard: &Canard| {
+        let alerts = &canard.orgs[0].alerts;
+        (alerts.level(), alerts.get(Name::MentionsOfAll))
     };
     for (item, level) in [
         ("All Messages", Level::All),
@@ -66,18 +66,18 @@ fn the_menu_of_the_organization_chooses_what_it_notifies_of() {
         ("Only @mentions", Level::Mentions),
     ] {
         pick(&mut canard, "chevron_down", &[SETTINGS, item]);
-        assert_eq!(hearing(&canard), (Some(level), Some(true)), "{item}");
+        assert_eq!(alerts(&canard), (Some(level), Some(true)), "{item}");
     }
     pick(&mut canard, "chevron_down", &[SETTINGS, "Suppress @all"]);
-    assert_eq!(hearing(&canard).1, Some(false));
+    assert_eq!(alerts(&canard).1, Some(false));
     let push = "Mobile Push Notifications";
     pick(&mut canard, "chevron_down", &[SETTINGS, push]);
-    assert_eq!(canard.orgs[0].hearing.get(Name::MobilePush), Some(false));
+    assert_eq!(canard.orgs[0].alerts.get(Name::MobilePush), Some(false));
 
     pick(&mut canard, "chevron_down", &["Mute Organization"]);
-    assert!(canard.orgs[0].hearing.local.is_muted);
+    assert!(canard.orgs[0].alerts.local.is_muted);
     pick(&mut canard, "chevron_down", &["Unmute Organization"]);
-    assert!(!canard.orgs[0].hearing.local.is_muted);
+    assert!(!canard.orgs[0].alerts.local.is_muted);
 }
 
 #[test]
@@ -88,12 +88,12 @@ fn an_older_server_has_fewer_items() {
     assert!(has(&menu(&canard, &[SETTINGS]), "Suppress @all"));
 
     let few = [(Name::AllMessages, true)];
-    canard.orgs[0].hearing.reset(few.into_iter().collect());
+    canard.orgs[0].alerts.reset(few.into_iter().collect());
     let words = menu(&canard, &[SETTINGS]);
     assert!(has(&words, "All Messages") && !has(&words, "Suppress @all"));
     assert!(!has(&words, "Mobile Push Notifications"));
 
-    canard.orgs[0].hearing.reset(Default::default());
+    canard.orgs[0].alerts.reset(Default::default());
     let words = menu(&canard, &[]);
     assert!(!has(&words, SETTINGS));
     // These items don't need a setting on the server.
@@ -106,7 +106,7 @@ fn the_bell_offers_what_can_be_chosen_for_the_open_channel_or_topic() {
     let level = |canard: &Canard| {
         let org = &canard.orgs[0];
         let stream = org.streams.iter().find(|it| it.id == fixture::OPEN);
-        org.hearing.level_of(stream.unwrap())
+        org.alerts.level_of(stream.unwrap())
     };
     let select = stream::Message::Select(fixture::OPEN);
     let _ = canard.update(app(app::Message::Stream(select)));
@@ -169,7 +169,7 @@ fn a_channel_says_what_goes_for_it_now() {
 }
 
 /// Saves pictures of the menus: `PREVIEW=/some/folder THEME=dark cargo test
-/// hearings::previews -- --ignored`.
+/// alerts::previews -- --ignored`.
 #[test]
 #[ignore = "draws pictures"]
 fn previews() {
@@ -192,7 +192,7 @@ fn previews() {
         Target::Channel(fixture::OPEN),
     ))));
     save("channel", &canard, &[]);
-    canard.orgs[0].hearing.local.is_muted = true;
+    canard.orgs[0].alerts.local.is_muted = true;
     let _ = canard.update(app(app::Message::Context(context::Message::Close)));
     save("muted", &canard, &[]);
 }

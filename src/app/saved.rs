@@ -21,7 +21,7 @@ pub struct Saved {
     /// The emoji that the signed-in user reacts with the most.
     pub favorites: chat::Favorites,
     /// The layouts of forums, read from old cache files. They have a file of
-    /// their own, see [`crate::org::kept`], and are not written here.
+    /// their own, see [`crate::org::disk`], and are not written here.
     #[serde(skip_serializing)]
     pub layouts: Vec<stream::layouts::Channel>,
 }

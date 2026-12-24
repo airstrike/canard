@@ -12,7 +12,7 @@ use crate::app::stream::{self, Shape};
 /// The widget id of the search field.
 pub const FIELD: &str = "message topic";
 /// How many topics the list shows at most. The others are found by searching.
-const MOST: usize = 50;
+const MAX: usize = 50;
 /// The longest topic name that Zulip does not cut.
 const MAX_NAME: usize = 60;
 
@@ -50,12 +50,12 @@ pub fn view<'a>(
     let named = named.filter(|name| !api::message::is_unnamed(name) && Some(*name) != unnamed);
     let names: Vec<&'a str> = unnamed.into_iter().chain(named).collect();
 
-    let sought = search.query.trim().to_lowercase();
+    let query = search.query.trim().to_lowercase();
     let title = |name: &str| stream::topic_name(name).to_lowercase();
-    let is_known = names.iter().any(|name| title(name) == sought);
+    let is_known = names.iter().any(|name| title(name) == query);
     // A name that stands for "no topic" is not offered as a new topic, since
     // the channel may not allow messages without one.
-    let is_new = !is_known && !api::message::is_unnamed(&sought);
+    let is_new = !is_known && !api::message::is_unnamed(&query);
     let new = is_new.then(|| {
         search
             .query
@@ -64,8 +64,8 @@ pub fn view<'a>(
             .take(MAX_NAME)
             .collect::<String>()
     });
-    let found = names.iter().filter(|name| title(name).contains(&sought));
-    let found = found.take(MOST).map(|name| {
+    let found = names.iter().filter(|name| title(name).contains(&query));
+    let found = found.take(MAX).map(|name| {
         let kind = if Some(*name) == current {
             Kind::Current
         } else {
@@ -75,9 +75,9 @@ pub fn view<'a>(
     });
     let found: Vec<(Kind, String)> = found.chain(new.map(|name| (Kind::New, name))).collect();
 
-    let at = |sought: &str| found.iter().position(|(_, name)| name == sought);
+    let at = |wanted: &str| found.iter().position(|(_, name)| name == wanted);
     let reached = search.reached.as_deref().and_then(at);
-    let current = current.filter(|_| sought.is_empty()).and_then(at);
+    let current = current.filter(|_| query.is_empty()).and_then(at);
     let rows = found
         .iter()
         .enumerate()
@@ -95,7 +95,7 @@ pub fn view<'a>(
         query: &search.query,
         on_query: super::Message::FindTopic,
         active: reached.or(current).unwrap_or(0),
-        count: names.len().clamp(1, MOST),
+        count: names.len().clamp(1, MAX),
         rows: rows.collect(),
     }
 }

@@ -10,7 +10,7 @@ use super::harbor::{harbor, hear, look, settle, signed_in, visit};
 use super::*;
 use crate::app::chat::{Pane, Place, composer};
 use crate::app::context::{self, Target};
-use crate::app::stream::layouts::{Common, Layout, View};
+use crate::app::stream::layouts::{Fallback, Layout, View};
 use crate::app::{forum, menu, thread};
 
 const GENERAL: i64 = 2;
@@ -33,7 +33,7 @@ pub async fn choose(canard: &mut Canard, stream_id: i64, view: Option<View>) {
 }
 
 /// Set the default view for all channels.
-async fn choose_all(canard: &mut Canard, common: Common) {
+async fn choose_all(canard: &mut Canard, common: Fallback) {
     let message = menu::Message::ShowAs(common);
     settle(canard, app(app::Message::Menu(message))).await;
 }
@@ -196,7 +196,7 @@ async fn the_choice_for_all_goes_for_channels_without_one_of_their_own() {
     open_menu(&mut canard, ENGINEERING).await;
     press_on(&mut canard, &["View As", "Use Organization Default"]).await;
     assert!(shows_posts(&canard));
-    choose_all(&mut canard, Common::Chats).await;
+    choose_all(&mut canard, Fallback::Chats).await;
     assert!(!shows_posts(&canard));
     visit(&mut canard, HELP).await;
     assert!(shows_posts(&canard));
@@ -309,7 +309,7 @@ async fn showing_posts_marks_nothing_as_read() {
     drop(ui);
     let list = Some(LIST);
     choose(&mut canard, ENGINEERING, list).await;
-    choose_all(&mut canard, Common::Posts).await;
+    choose_all(&mut canard, Fallback::Posts).await;
     assert_eq!(unread(&canard), [true, true]);
 }
 
@@ -344,7 +344,7 @@ async fn a_message_opens_in_the_view_of_its_channel() {
 #[tokio::test]
 async fn a_restart_goes_on_with_what_was_chosen() {
     let (_server, mut canard) = boats().await;
-    choose_all(&mut canard, Common::Posts).await;
+    choose_all(&mut canard, Fallback::Posts).await;
     choose(&mut canard, ENGINEERING, Some(View::Chat)).await;
     let client = canard.orgs[0].client.clone();
     drop(canard);
@@ -355,7 +355,7 @@ async fn a_restart_goes_on_with_what_was_chosen() {
     assert!(!shows_posts(&canard));
 
     // The chat was saved while it was shown as a post.
-    choose_all(&mut canard, Common::Chats).await;
+    choose_all(&mut canard, Fallback::Chats).await;
     let place = Place::topic(GENERAL, "");
     let restored = canard.orgs[0].app.as_mut().unwrap();
     let restored = restored.restore(place.into(), &client);

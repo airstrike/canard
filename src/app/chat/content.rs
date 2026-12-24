@@ -156,9 +156,9 @@ pub fn quote(content: &str) -> String {
 
 /// Cut a text to the length that fits above a reply.
 fn shorten(pieces: Vec<Piece>) -> Vec<Piece> {
-    const MOST: usize = 80;
+    const MAX: usize = 80;
 
-    let mut left = MOST;
+    let mut left = MAX;
     let mut kept = Vec::new();
     for piece in pieces {
         let (Piece::Words(words) | Piece::Link(words)) = &piece;
@@ -241,9 +241,9 @@ pub fn read(message: &message::Message, server: &str, emoji: &Standard) -> Conte
     let Some(mut card) = github::parse(message) else {
         return parse(&message.content, server, emoji);
     };
-    card.person = spell(&card.person, emoji).into_owned();
-    card.title = spell(&card.title, emoji).into_owned();
-    card.note = card.note.map(|note| spell(&note, emoji).into_owned());
+    card.person = emojify(&card.person, emoji).into_owned();
+    card.title = emojify(&card.title, emoji).into_owned();
+    card.note = card.note.map(|note| emojify(&note, emoji).into_owned());
     let body = card.body.as_deref().unwrap_or_default();
     let mut references = Vec::new();
     let text = lines(body, emoji, &mut Names::Marked(&mut references)).join("\n");
@@ -364,7 +364,7 @@ fn pieces(content: &str, emoji: &Standard) -> Vec<Piece> {
     // bold, italic, code or strikethrough.
     static MARK_RE: LazyLock<Regex> =
         LazyLock::new(|| pattern(r"(?m)^[\s>]*(?:```|~~~).*$|^\s*(?:>|#+|[-*])\s+|~~|[*`]"));
-    let content = prepare(&conceal(content), emoji).replace([START, END], "");
+    let content = prepare(&redact(content), emoji).replace([START, END], "");
     let content = NAMED_RE.replace_all(&content, |found: &regex::Captures<'_>| {
         let words = found.get(1).or(found.get(2)).map_or("", |it| it.as_str());
         if words.trim().is_empty() {
@@ -389,7 +389,7 @@ fn pieces(content: &str, emoji: &Standard) -> Vec<Piece> {
 
 /// The [`snippet`] of a message, or the name of its first picture if it has no
 /// text.
-pub fn gist(content: &str, server: &str, emoji: &Standard) -> String {
+pub fn summary(content: &str, server: &str, emoji: &Standard) -> String {
     let (text, pictures) = split(content, server);
     let words = snippet(&text, emoji);
     match pictures.into_iter().next() {
@@ -399,7 +399,7 @@ pub fn gist(content: &str, server: &str, emoji: &Standard) -> String {
 }
 
 /// Remove the hidden text of spoilers, and keep their titles.
-fn conceal(content: &str) -> String {
+fn redact(content: &str) -> String {
     let mut kept = Vec::new();
     let mut rest = content.lines();
     while let Some(line) = rest.next() {
@@ -481,7 +481,7 @@ fn fence(line: &str) -> Option<(&str, &str)> {
 }
 
 /// Replace emoji shortcodes with emoji, and mentions with names.
-pub fn spell<'a>(text: &'a str, emoji: &Standard) -> Cow<'a, str> {
+pub fn emojify<'a>(text: &'a str, emoji: &Standard) -> Cow<'a, str> {
     static NAME_RE: LazyLock<Regex> = LazyLock::new(|| {
         let reference = Reference::PATTERN;
         pattern(&format!(
@@ -868,7 +868,7 @@ mod tests {
         let content = "@**Ada|7** see #**boats>A leak@42** or `#**boats**`";
         let plain = "@Ada see #boats \u{203a} A leak or";
         let emoji = Standard::default();
-        assert_eq!(spell(content, &emoji), format!("{plain} `#**boats**`"));
+        assert_eq!(emojify(content, &emoji), format!("{plain} `#**boats**`"));
         let words = snippet("@**Ada|7** see #**boats>A leak@42** or", &emoji);
         assert_eq!(words, plain);
     }

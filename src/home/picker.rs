@@ -125,7 +125,7 @@ impl State {
 /// Draw the dialog.
 pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
     /// The most users in the list. The others can be found by name.
-    const MOST: usize = 100;
+    const MAX: usize = 100;
 
     let org = orgs.iter().find(|org| state.org == Some(org.id));
     let people = org.map(|org| People::new(state.chosen.iter().copied().chain([org.me()])));
@@ -142,7 +142,7 @@ pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
         Some((org, user)) if !state.query.trim().is_empty() => Message::Toggle(org.id, user.id),
         _ => done.clone().unwrap_or(Message::Nothing),
     };
-    let choices = found.into_iter().take(MOST).map(|(org, user)| {
+    let choices = found.into_iter().take(MAX).map(|(org, user)| {
         let people = People::new([user.id, org.me()]);
         let you = (user.id == org.me()).then(|| "(you)".to_owned());
         let distinction = org.distinction(&people, orgs.len() > 1);

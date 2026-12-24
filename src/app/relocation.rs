@@ -37,7 +37,7 @@ pub struct Relocation {
     /// Whether all messages of the topic moved, so that the topic was renamed.
     pub is_whole: bool,
     /// Whether the signed-in user is not subscribed to the new channel.
-    pub is_lost: bool,
+    pub is_unsubscribed: bool,
 }
 
 impl Relocation {
@@ -65,13 +65,13 @@ impl Relocation {
             from,
             to,
             is_whole: *is_whole_topic,
-            is_lost: false,
+            is_unsubscribed: false,
         })
     }
 
     /// Whether a message is one of these and still in the old topic. The topic
     /// is compared too, because a new topic can have the old name.
-    pub fn takes(&self, message: &message::Message) -> bool {
+    pub fn covers(&self, message: &message::Message) -> bool {
         self.ids.contains(&message.id)
             && message.topic == self.from.name
             && message.stream_id == Some(self.from.stream_id)
@@ -80,7 +80,7 @@ impl Relocation {
     /// Move a message to the new topic, if it is one of these and still in the
     /// old one.
     pub fn apply(&self, message: &mut message::Message) {
-        if self.takes(message) {
+        if self.covers(message) {
             message.topic.clone_from(&self.to.name);
             message.stream_id = Some(self.to.stream_id);
         }
@@ -90,8 +90,8 @@ impl Relocation {
     /// and the user is subscribed to the new channel. The topic with an empty
     /// name, a channel's own chat, still exists without its messages, so it
     /// does not move along.
-    pub fn brings_along(&self) -> bool {
-        self.is_whole && !self.is_lost && !self.from.name.is_empty()
+    pub fn follows(&self) -> bool {
+        self.is_whole && !self.is_unsubscribed && !self.from.name.is_empty()
     }
 
     /// Whether the messages stay in the same channel.

@@ -361,7 +361,7 @@ async fn a_muted_organization_has_counts_and_no_other_marks() {
     let (_server, mut canard) = harbor().await;
     let everyone = canard.orgs[0].personal();
     assert_eq!(channel(&canard, GENERAL), (true, 1));
-    canard.orgs[0].hearing.local.is_muted = true;
+    canard.orgs[0].alerts.local.is_muted = true;
     assert_eq!(channel(&canard, GENERAL), (false, 1));
     assert!(!canard.orgs[0].total().is_unread);
     assert_eq!(canard.orgs[0].personal(), everyone);

@@ -285,7 +285,7 @@ pub fn reveal(state: &State, orgs: &[Org]) -> Task<Message> {
 /// conversation with unread messages.
 pub fn tiles<'a>(state: &State, orgs: &'a [Org]) -> Vec<Element<'a, Message>> {
     /// The most conversations to show, to leave room for the organizations.
-    const MOST: usize = 8;
+    const MAX: usize = 8;
 
     let count = orgs.iter().map(|org| org.unread.direct()).sum::<usize>();
     let place = organization::icon(icon::messages_square(), NAME)
@@ -301,7 +301,7 @@ pub fn tiles<'a>(state: &State, orgs: &'a [Org]) -> Vec<Element<'a, Message>> {
         let count = it.org.unread.count(&it.people);
         (count > 0).then_some((it, count))
     });
-    for (listed, count) in unread.take(MOST) {
+    for (listed, count) in unread.take(MAX) {
         let Listed { org, people } = &listed;
         let title = org.title(people);
         let name = match org.distinction(people, orgs.len() > 1) {

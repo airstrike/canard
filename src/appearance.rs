@@ -41,7 +41,7 @@ pub enum Message {
     /// A color of a custom theme is being dragged, and has this value now.
     Tint(Mode, Part, Tint),
     /// The drag ended.
-    Settled,
+    Released,
     /// The hex code of a color is being typed. It applies as soon as it is
     /// valid.
     Hex(Mode, Part, String),
@@ -198,7 +198,7 @@ impl State {
                 self.apply();
                 return;
             }
-            Message::Settled => {
+            Message::Released => {
                 if !self.is_dragged && !self.code.is_dragged() {
                     return;
                 }
@@ -346,7 +346,7 @@ mod tests {
         state.update(Message::Tint(Mode::Dark, Part::First, tint));
         // It is saved when the drag ends.
         assert_ne!(State::load().custom.get(Mode::Dark).first, tint);
-        state.update(Message::Settled);
+        state.update(Message::Released);
         assert_eq!(State::load().custom.get(Mode::Dark).first, tint);
         state.update(Message::Reset(Mode::Dark, Part::Second));
         assert_eq!(state.names, name::Style::Plain);
@@ -381,7 +381,7 @@ mod tests {
         let mut state = State::load();
         let text = Tint::new(80.0, 0.3, 0.9);
         state.update(Message::Tint(Mode::Dark, Part::Text, text));
-        state.update(Message::Settled);
+        state.update(Message::Released);
         let dark = state.custom.get(Mode::Dark);
         state.update(Message::Customize(built_in("classic-gruvbox-light")));
         assert_eq!(state.choice, Choice::Fixed(Pick::Custom(Mode::Light)));
@@ -468,7 +468,7 @@ mod tests {
         ];
         for (mode, tint) in colors {
             state.update(Message::Tint(mode, Part::First, tint));
-            state.update(Message::Settled);
+            state.update(Message::Released);
         }
         let mut restarted = State::load();
         assert_eq!(restarted.choice, Choice::Device);
@@ -495,7 +495,7 @@ mod tests {
             let tint = white.with_lightness(lightness);
             state.update(Message::Tint(Mode::Dark, Part::First, tint));
         }
-        state.update(Message::Settled);
+        state.update(Message::Released);
         let limit = white.with_lightness(0.68);
         assert_eq!(state.custom.get(Mode::Dark).first, limit);
         state.update(Message::Hex(Mode::Dark, Part::First, "#ffffff".into()));

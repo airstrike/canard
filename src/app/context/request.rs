@@ -167,7 +167,7 @@ impl Request {
 /// Write a file to a folder. If the name exists already, a number is added to
 /// it.
 fn save(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
-    const MOST: usize = 1000;
+    const MAX: usize = 1000;
 
     // The name is from the server, so it must not lead out of the folder.
     let name = storage::file_name(name);
@@ -180,7 +180,7 @@ fn save(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
         None => (name, String::new()),
     };
     std::fs::create_dir_all(folder)?;
-    for number in 0..MOST {
+    for number in 0..MAX {
         let name = match number {
             0 => format!("{stem}{extension}"),
             _ => format!("{stem} ({number}){extension}"),

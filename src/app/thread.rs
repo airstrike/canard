@@ -201,7 +201,7 @@ pub fn near<'a>(
     topics: &'a [Topic],
 ) -> Vec<&'a Topic> {
     /// How many threads to return in addition to one for each message.
-    const LEAST: usize = 10;
+    const MIN: usize = 10;
 
     let (Some(open), Some((near, below))) = (place.as_topic(), chat.near(place)) else {
         return Vec::new();
@@ -216,7 +216,7 @@ pub fn near<'a>(
     };
     let mut topics: Vec<&Topic> = topics.iter().filter(is_near).collect();
     topics.sort_by_key(|topic| std::cmp::Reverse(topic.max_id));
-    topics.truncate(LEAST + below);
+    topics.truncate(MIN + below);
     topics
 }
 
@@ -256,7 +256,7 @@ pub fn list<'a>(
     let words = list.map_or("", |list| list.words.as_str());
     let shown = list.map_or(PAGE, |list| list.shown);
     let can_create = channel.is_read_only().is_none();
-    let sought = words.trim().to_lowercase();
+    let query = words.trim().to_lowercase();
     let home = channel.shape.home();
     let as_posts = Message::Forum(forum::Message::Arrange {
         stream_id,
@@ -275,7 +275,7 @@ pub fn list<'a>(
     };
     let topics = topics.iter().filter(|topic| Some(&*topic.name) != home);
     let mut topics: Vec<&Topic> = topics
-        .filter(|topic| topic.name.to_lowercase().contains(&sought))
+        .filter(|topic| topic.name.to_lowercase().contains(&query))
         .collect();
     // Message ids grow with time, so this sorts by activity.
     topics.sort_by_key(|topic| std::cmp::Reverse(topic.max_id));
@@ -330,7 +330,7 @@ pub fn list<'a>(
     let list = thread::list(words, Message::Find, Message::List(false), rows, height)
         .on_enter(
             first
-                .filter(|_| !sought.is_empty())
+                .filter(|_| !query.is_empty())
                 .cloned()
                 .map(Message::Open),
         )
@@ -341,7 +341,7 @@ pub fn list<'a>(
     }
     list.nothing(match app.streams.listing(stream_id) {
         Listing::Loading => "Loading...",
-        _ if !sought.is_empty() => "No threads found.",
+        _ if !query.is_empty() => "No threads found.",
         _ if can_create => "Start one to talk about something without filling the chat.",
         _ => "Nobody has started one yet.",
     })
@@ -383,7 +383,7 @@ fn card<'a>(
             if is_old {
                 card.started(person(org, first, names), ago)
             } else {
-                let words = content::gist(
+                let words = content::summary(
                     &latest.content,
                     &org.account.server_url,
                     &org.emoji.catalog.standard,

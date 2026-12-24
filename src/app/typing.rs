@@ -32,7 +32,7 @@ struct Typist {
 
 /// The last typing notice that was sent, until typing stops.
 #[derive(Debug)]
-struct Told {
+struct Sent {
     to: To,
     at: Instant,
 }
@@ -45,8 +45,8 @@ pub struct State {
     pub policy: Policy,
     typists: Vec<Typist>,
     /// How many typing notices were received. Numbers the notices.
-    heard: u64,
-    told: Option<Told>,
+    received: u64,
+    sent: Option<Sent>,
     /// How many key presses were counted. Numbers the key presses.
     keys: u64,
     /// Where the last key was pressed. It can differ from the open place,
@@ -60,7 +60,7 @@ pub struct State {
 impl State {
     /// Handle a typing notice from the server. Notices of `me`, the signed-in
     /// user, are ignored.
-    pub fn hear(&mut self, notice: Notice, me: i64) -> Task<Message> {
+    pub fn handle(&mut self, notice: Notice, me: i64) -> Task<Message> {
         let Notice {
             sender_id,
             place,
@@ -70,8 +70,8 @@ impl State {
         if op != Op::Start || sender_id == me {
             return Task::none();
         }
-        self.heard += 1;
-        let number = self.heard;
+        self.received += 1;
+        let number = self.received;
         self.typists.push(Typist {
             number,
             user_id: sender_id,
@@ -124,7 +124,7 @@ impl State {
 
     /// Whether `follow` may have a notice to send.
     pub fn is_due(&self) -> bool {
-        self.is_pressed || self.told.is_some()
+        self.is_pressed || self.sent.is_some()
     }
 
     /// Send the typing notices that are due. `to` is the recipient of the text
@@ -132,18 +132,18 @@ impl State {
     pub fn follow(&mut self, to: Option<To>, client: &Client) -> Task<Message> {
         let is_pressed = std::mem::take(&mut self.is_pressed);
         let mut tasks = Vec::new();
-        if let Some(told) = self.told.take_if(|told| Some(&told.to) != to.as_ref()) {
-            tasks.push(tell(client, told.to, Op::Stop));
+        if let Some(sent) = self.sent.take_if(|sent| Some(&sent.to) != to.as_ref()) {
+            tasks.push(send(client, sent.to, Op::Stop));
         }
-        let to = to.filter(|to| is_pressed && self.is_told(to));
+        let to = to.filter(|to| is_pressed && self.is_allowed(to));
         if let Some(to) = to {
             self.keys += 1;
             let key = self.keys;
-            let is_known = |told: &Told| told.at.elapsed() < self.policy.interval;
-            if !self.told.as_ref().is_some_and(is_known) {
-                tasks.push(tell(client, to.clone(), Op::Start));
+            let is_known = |sent: &Sent| sent.at.elapsed() < self.policy.interval;
+            if !self.sent.as_ref().is_some_and(is_known) {
+                tasks.push(send(client, to.clone(), Op::Start));
                 let at = Instant::now();
-                self.told = Some(Told { to, at });
+                self.sent = Some(Sent { to, at });
             }
             let wait = self.policy.pause;
             let paused = async move { tokio::time::sleep(wait).await };
@@ -154,7 +154,7 @@ impl State {
 
     /// Whether the settings allow typing notices for this recipient. A direct
     /// conversation with oneself gets none.
-    fn is_told(&self, to: &To) -> bool {
+    fn is_allowed(&self, to: &To) -> bool {
         match to {
             To::Topic(_) => self.policy.is_sent_in_channels,
             To::Direct(people) => self.policy.is_sent_direct && people.ids().len() > 1,
@@ -168,8 +168,8 @@ impl State {
                 self.typists.retain(|it| it.number != number);
                 Task::none()
             }
-            Message::Paused(key) if key == self.keys => match (self.told.take(), client) {
-                (Some(told), Some(client)) => tell(client, told.to, Op::Stop),
+            Message::Paused(key) if key == self.keys => match (self.sent.take(), client) {
+                (Some(sent), Some(client)) => send(client, sent.to, Op::Stop),
                 _ => Task::none(),
             },
             Message::Paused(_) => Task::none(),
@@ -190,7 +190,7 @@ fn is_in(place: &Place, typed: &place::Place) -> bool {
     }
 }
 
-fn tell(client: &Client, to: To, op: Op) -> Task<Message> {
+fn send(client: &Client, to: To, op: Op) -> Task<Message> {
     let client = client.clone();
     let place = match to {
         To::Topic(Topic { stream_id, name }) => place::Place::Topic {
@@ -199,14 +199,14 @@ fn tell(client: &Client, to: To, op: Op) -> Task<Message> {
         },
         To::Direct(people) => place::Place::Direct(people),
     };
-    let told = async move {
+    let sent = async move {
         // A lost typing notice does no harm, so it is only logged for
         // debugging.
         if let Err(error) = api::typing::send(&client, &place, op).await {
             tracing::debug!("Others were not told of typing: {error}");
         }
     };
-    Task::future(told).discard()
+    Task::future(sent).discard()
 }
 
 /// The names of those who are typing in a place, and the text that follows

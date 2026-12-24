@@ -18,9 +18,9 @@ use super::chat::{self, Base, Pane, Place, composer, reactions};
 use super::relocation::{Relocation, Topic};
 use super::stream::group;
 use super::stream::layouts::{Layout, View};
-use super::{App, forum, gallery, hearing, stream};
+use super::{App, alerts, forum, gallery, stream};
 use crate::org::Org;
-use crate::org::hearing::Wish;
+use crate::org::alerts::Change;
 
 use self::dialog::Dialog;
 
@@ -88,9 +88,9 @@ pub enum Message {
     Organization(super::menu::Message),
     Copy(String),
     /// Mute, unmute or follow a channel or topic.
-    Hear(Place, Visibility),
+    Mute(Place, Visibility),
     /// Change a notification setting.
-    Wish(Wish),
+    Notify(Change),
     /// Edit a message.
     Edit {
         id: i64,
@@ -117,8 +117,8 @@ pub enum Instruction {
     Gallery(gallery::Message),
     Forum(forum::Message),
     Organization(super::menu::Message),
-    Hear(Place, Visibility),
-    Wish(Wish),
+    Mute(Place, Visibility),
+    Notify(Change),
     Edit {
         id: i64,
         pane: Pane,
@@ -193,8 +193,8 @@ impl State {
             Message::Organization(message) => {
                 Action::instruction(Instruction::Organization(message))
             }
-            Message::Hear(place, value) => Action::instruction(Instruction::Hear(place, value)),
-            Message::Wish(wish) => Action::instruction(Instruction::Wish(wish)),
+            Message::Mute(place, value) => Action::instruction(Instruction::Mute(place, value)),
+            Message::Notify(change) => Action::instruction(Instruction::Notify(change)),
             Message::Edit { id, pane } => Action::instruction(Instruction::Edit { id, pane }),
             Message::Write(words) => Action::instruction(Instruction::Write(words)),
             Message::Copy(text) => Action::task(clipboard::write(text).discard()),
@@ -318,7 +318,7 @@ fn channel<'a>(app: &App, org: &Org, stream: &Stream) -> Groups<'a> {
     let read = Message::Send(Request::Read(Some(place.clone())));
     let mut choices = Vec::new();
     if !stream.is_archived {
-        choices.extend(hearing::channel(org, stream));
+        choices.extend(alerts::channel(org, stream));
         let pin = Message::Send(Request::Pin {
             id: stream.id,
             is_pinned: !stream.is_pinned,
@@ -371,7 +371,7 @@ fn view<'a>(app: &App, org: &Org, stream: &Stream) -> Option<Item<'a>> {
         let arrange = forum::Message::Arrange { stream_id, view };
         menu::plain(name, Message::Forum(arrange)).chosen(view == chosen)
     };
-    let default = match Shape::by_default(streams, org, stream) {
+    let default = match Shape::fallback(streams, org, stream) {
         Shape::Chat { .. } => Some("Chat"),
         Shape::Unrolled { .. } => Some("Unrolled"),
         Shape::Posts => Some("Posts"),
@@ -423,10 +423,10 @@ pub fn topic<'a>(app: &App, org: &Org, place: &Place, now: i64) -> Option<Groups
     };
     let read = Message::Send(Request::Read(Some(place.clone())));
 
-    let mut heard = Vec::new();
+    let mut alerts = Vec::new();
     let mut changes = Vec::new();
     if !stream.is_archived {
-        heard = hearing::topic(org, place, stream, shape);
+        alerts = alerts::topic(org, place, stream, shape);
         let rename = |name: String| Request::Rename {
             place: place.clone(),
             name,
@@ -460,7 +460,7 @@ pub fn topic<'a>(app: &App, org: &Org, place: &Place, now: i64) -> Option<Groups
     Some(vec![
         vec![view],
         vec![menu::item(icon::check_check, "Mark as Read", read)],
-        heard,
+        alerts,
         changes,
         vec![menu::item(icon::link, "Copy Link", Message::Copy(address))],
     ])
@@ -641,14 +641,14 @@ fn direct<'a>(org: &Org, people: &People) -> Groups<'a> {
 /// Up to four names. If there are more, three names and the number of the
 /// others.
 fn names(people: &[&str]) -> String {
-    const MOST: usize = 4;
+    const MAX: usize = 4;
 
     match people {
         [] => String::new(),
         [only] => (*only).to_owned(),
-        _ if people.len() > MOST => {
-            let more = people.len() - (MOST - 1);
-            format!("{} and {more} others", people[..MOST - 1].join(", "))
+        _ if people.len() > MAX => {
+            let more = people.len() - (MAX - 1);
+            format!("{} and {more} others", people[..MAX - 1].join(", "))
         }
         [others @ .., last] => format!("{} and {last}", others.join(", ")),
     }
@@ -680,7 +680,7 @@ fn person<'a>(app: &App, org: &Org, id: i64, can_write: bool) -> Option<Groups<'
     let direct = People::new([org.me(), id]);
     let is_open = app.streams.people() == Some(&direct);
     let can_open = org.refusal(&direct).is_none() || org.direct.has(&direct);
-    let write = Message::Stream(stream::Message::Converse(direct));
+    let write = Message::Stream(stream::Message::Direct(direct));
     let write = menu::item(icon::message_circle, "Message", write);
     let write = (can_open && !is_open).then_some(write);
     let name = &user.full_name;
@@ -709,7 +709,7 @@ fn person<'a>(app: &App, org: &Org, id: i64, can_write: bool) -> Option<Groups<'
 
 fn outgoing<'a>(app: &App, id: u64, pane: Pane) -> Option<Groups<'a>> {
     let outgoing = app.chat.outgoing(id)?;
-    let words = Message::Copy(outgoing.letter.content.clone());
+    let words = Message::Copy(outgoing.request.content.clone());
     let copy = vec![menu::item(icon::copy, "Copy Text", words)];
     if !outgoing.is_failed() {
         return Some(vec![copy]);

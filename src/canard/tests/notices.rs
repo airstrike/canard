@@ -13,7 +13,7 @@ use crate::app::chat::time;
 use crate::notification::delivery::{self, Delivery, Notice, Trouble};
 use crate::notification::setting::{Change, Settings};
 use crate::notification::{self, News};
-use crate::org::hearing::{Level, Wish};
+use crate::org::alerts::{self, Level};
 
 const GENERAL: i64 = 2;
 const DESIGN: i64 = 3;
@@ -117,7 +117,7 @@ async fn nothing_muted_is_told_of_and_the_badge_still_counts_it() {
     arrive(&mut canard, post(LATER + 1, DESIGN, "colors", "a", &[])).await;
     assert_eq!(bodies(&canard), ["a"], "a followed topic is not muted");
 
-    let _ = canard.orgs[0].grant(Wish::Mute(true));
+    let _ = canard.orgs[0].apply(alerts::Change::Mute(true));
     arrive(&mut canard, mention(LATER + 2)).await;
     let hello = direct(&canard, LATER + 3, "hello");
     arrive(&mut canard, hello).await;
@@ -137,22 +137,22 @@ async fn the_choices_for_a_channel_come_before_those_for_the_organization() {
     };
     let everyone = ["stream_wildcard_mentioned"];
     assert!(tells(&mut canard, &everyone).await);
-    let _ = canard.orgs[0].grant(Wish::Setting(Name::MentionsOfAll, false));
+    let _ = canard.orgs[0].apply(alerts::Change::Setting(Name::MentionsOfAll, false));
     assert!(!tells(&mut canard, &everyone).await);
     for stream in &mut canard.orgs[0].streams {
         stream.notifies_mentions_of_all = Some(true);
     }
     assert!(tells(&mut canard, &everyone).await);
 
-    let _ = canard.orgs[0].grant(Wish::Level(Level::All));
+    let _ = canard.orgs[0].apply(alerts::Change::Level(Level::All));
     assert!(tells(&mut canard, &[]).await);
-    let _ = canard.orgs[0].grant(Wish::LevelOf(DESIGN, Some(Level::Nothing)));
+    let _ = canard.orgs[0].apply(alerts::Change::LevelOf(DESIGN, Some(Level::Nothing)));
     assert!(!tells(&mut canard, &["mentioned"]).await);
-    let _ = canard.orgs[0].grant(Wish::Level(Level::Nothing));
-    let _ = canard.orgs[0].grant(Wish::LevelOf(DESIGN, Some(Level::Mentions)));
+    let _ = canard.orgs[0].apply(alerts::Change::Level(Level::Nothing));
+    let _ = canard.orgs[0].apply(alerts::Change::LevelOf(DESIGN, Some(Level::Mentions)));
     assert!(tells(&mut canard, &["mentioned"]).await);
     assert!(!tells(&mut canard, &[]).await);
-    let _ = canard.orgs[0].grant(Wish::LevelOf(DESIGN, None));
+    let _ = canard.orgs[0].apply(alerts::Change::LevelOf(DESIGN, None));
     assert!(!tells(&mut canard, &["mentioned"]).await);
 }
 

@@ -7,7 +7,7 @@ use ui::{Element, Widget, icon};
 use super::chat::content;
 use super::direct::portrait;
 use super::stream;
-use super::{App, chat, context, hearing, search, thread};
+use super::{App, alerts, chat, context, search, thread};
 use crate::org::Org;
 
 /// The messages of the header.
@@ -34,20 +34,20 @@ pub fn view<'a>(
     app: &'a App,
     channel: Option<chat::Open<'a>>,
     org: &'a Org,
-    look: chat::Look<'_>,
+    settings: chat::Settings<'_>,
     room: window::Room,
     most: f32,
 ) -> Element<'a, Message> {
     let open = match channel {
         Some(chat::Open::Channel(open)) => open,
-        Some(chat::Open::Direct(open)) => return direct(app, open, room, look.several),
+        Some(chat::Open::Direct(open)) => return direct(app, open, room, settings.several),
         None => return component::header::blank(),
     };
     let chat::open::Channel { stream, kind, .. } = open;
     let topic = app.chat.topic(chat::Pane::Main);
     let mut header = component::header(kind, &stream.name).description(
         &content::prepare(&stream.description, &org.emoji.catalog.standard),
-        look.theme,
+        settings.theme,
         Message::LinkClicked,
     );
     if let Some(topic) = topic {
@@ -59,7 +59,7 @@ pub fn view<'a>(
         };
     }
     if open.shape.is_threaded() && open.shape.has_topics() {
-        let (names, now) = (look.names, look.now);
+        let (names, now) = (settings.names, settings.now);
         header = header.threads(
             app.threads.is_listed(),
             |is_open| Message::Threads(thread::Message::List(is_open)),
@@ -77,14 +77,14 @@ pub fn view<'a>(
             icon::bell
         };
         let groups = match topic {
-            Some(_) => vec![hearing::topic(org, &place, stream, open.shape)],
-            None => hearing::channel_groups(org, stream),
+            Some(_) => vec![alerts::topic(org, &place, stream, open.shape)],
+            None => alerts::channel_groups(org, stream),
         };
         header = header.choices(bell, "Notification Settings", in_menu(groups));
     }
     if let Some(topic) = topic {
         let place = chat::Place::topic(stream.id, topic);
-        let groups = context::topic(app, org, &place, look.now);
+        let groups = context::topic(app, org, &place, settings.now);
         header = header.menu(in_menu(groups.unwrap_or_default()));
     }
     let header = with_members(header, app, room);
@@ -198,7 +198,7 @@ pub fn beside<'a>(
         } else {
             icon::bell
         };
-        let groups = vec![hearing::topic(org, &place, stream, open.shape)];
+        let groups = vec![alerts::topic(org, &place, stream, open.shape)];
         header.choices(bell, "Notification Settings", in_menu(groups))
     } else {
         header

@@ -41,7 +41,7 @@ const LIMIT: usize = 96 * 1024 * 1024;
 const AHEAD: f32 = 600.0;
 
 /// The most link previews to show for one message.
-const MOST: usize = 5;
+const MAX: usize = 5;
 
 /// The source of a picture.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -141,7 +141,7 @@ struct Entry {
     until: Option<i64>,
     /// Whether to remove the picture once it is out of view, because the
     /// website previews were cleared.
-    is_spent: bool,
+    is_stale: bool,
     /// In how many places the picture is visible.
     shown: usize,
     /// When it was last visible, as a value of the gallery's `clock`.
@@ -154,7 +154,7 @@ impl Entry {
             state: State::Absent,
             pixels: None,
             until: None,
-            is_spent: false,
+            is_stale: false,
             shown: 0,
             seen: 0,
         }
@@ -204,10 +204,10 @@ pub struct Previews<'a> {
     pub embeds: Vec<Element<'a, Message>>,
     /// An invisible element that loads the missing previews when the message is
     /// close to the visible area. It takes up no space.
-    pub scout: Option<Element<'a, Message>>,
+    pub sensor: Option<Element<'a, Message>>,
     /// Whether all previews can be removed by putting the links in angle
     /// brackets.
-    pub can_go: bool,
+    pub is_removable: bool,
 }
 
 /// A link preview, by its source.
@@ -236,7 +236,7 @@ impl Gallery {
                 let entry = self.entry(&source);
                 entry.shown = entry.shown.saturating_sub(1);
                 let is_hidden = entry.shown == 0;
-                let is_spent = is_hidden && entry.is_spent;
+                let is_spent = is_hidden && entry.is_stale;
                 if is_hidden && entry.is_pending() {
                     entry.state = State::Absent;
                     self.queue.retain(|waiting| *waiting != source);
@@ -307,7 +307,7 @@ impl Gallery {
                 Task::none()
             }
             Message::Links(loaded) => {
-                self.links.settle(loaded);
+                self.links.finish(loaded);
                 Task::none()
             }
             Message::Near(urls) => {
@@ -321,7 +321,7 @@ impl Gallery {
                 visits.map(Message::Visited)
             }
             Message::Visited(visited) => {
-                let visits = self.pages.settle(visited, time::now());
+                let visits = self.pages.finish(visited, time::now());
                 visits.map(Message::Visited)
             }
         }
@@ -352,7 +352,7 @@ impl Gallery {
     }
 
     /// Cancel everything that loads from other sites, including pictures.
-    pub fn stay(&mut self) {
+    pub fn cancel(&mut self) {
         let is_away = |source: &Source| matches!(source, Source::Site(_));
         self.pages.stop();
         self.queue.retain(|source| !is_away(source));
@@ -369,7 +369,7 @@ impl Gallery {
         self.pages.forget();
         self.pictures.retain(|source, entry| {
             let is_away = matches!(source, Source::Site(_));
-            entry.is_spent |= is_away;
+            entry.is_stale |= is_away;
             !is_away || entry.shown > 0
         });
     }
@@ -400,7 +400,7 @@ impl Gallery {
         self.queue.clear();
         self.pages.stop();
         self.open = None;
-        self.pictures.retain(|_, entry| !entry.is_spent);
+        self.pictures.retain(|_, entry| !entry.is_stale);
         for entry in self.pictures.values_mut() {
             entry.shown = 0;
             if !matches!(entry.state, State::Ready(_)) {
@@ -524,7 +524,7 @@ impl Gallery {
         for link in links.iter().filter(|link| !link.is_refused()) {
             if let Some(preview) = server.iter().find(|it| link.is_to(&it.url)) {
                 known.push(Known::Server(preview));
-            } else if visits && link.is_page() && pages.len() < MOST {
+            } else if visits && link.is_page() && pages.len() < MAX {
                 pages.push(link.url.clone());
                 let page = self.pages.get(&link.url);
                 known.extend(page.map(|page| Known::Page(&link.url, page)));
@@ -534,22 +534,22 @@ impl Gallery {
         // recognize.
         let is_found = |preview: &&Preview| links.iter().any(|link| link.is_to(&preview.url));
         let mut others = server.iter().filter(|it| !is_found(it)).peekable();
-        let can_go = others.peek().is_none();
+        let is_removable = others.peek().is_none();
         known.extend(others.map(Known::Server));
         let embeds = known.into_iter().filter_map(|it| self.view_link(it));
 
         // While the server's previews are still loading, don't load the pages.
         let has_scout = !pages.is_empty() && !self.links.is_loading(id);
         Previews {
-            embeds: embeds.take(MOST).collect(),
-            scout: has_scout.then(|| self.scout(pages)),
-            can_go,
+            embeds: embeds.take(MAX).collect(),
+            sensor: has_scout.then(|| self.sensor(pages)),
+            is_removable,
         }
     }
 
     /// The invisible element that reports when a message with links to these
     /// pages is close to the visible area.
-    fn scout<'a>(&self, urls: Vec<Url>) -> Element<'a, Message> {
+    fn sensor<'a>(&self, urls: Vec<Url>) -> Element<'a, Message> {
         let near = urls.clone();
         sensor(embed::sensor())
             .key((self.visit, urls.clone()))
@@ -724,7 +724,7 @@ mod tests {
     }
 
     /// Apply a message, and then all messages that its tasks publish.
-    async fn settle(gallery: &mut Gallery, client: &Client, message: Message) {
+    async fn finish(gallery: &mut Gallery, client: &Client, message: Message) {
         let mut messages = vec![message];
         while let Some(message) = messages.pop() {
             let task = gallery.update(message, client);
@@ -754,7 +754,7 @@ mod tests {
         let shown = seen(&gallery, &pictures);
         assert_eq!(shown.len(), names.len());
         for message in shown {
-            settle(&mut gallery, &client, message).await;
+            finish(&mut gallery, &client, message).await;
         }
         let is_there = names.map(|name| gallery.uploaded(&path(&client, name)).is_some());
         assert_eq!(is_there, [true, true, true, false, false]);
@@ -777,7 +777,7 @@ mod tests {
         assert!(matches!(refused, Err(Error::Status(status)) if status == 400));
         let mut gallery = Gallery::default();
         let shown = Message::Shown(Source::Upload(harbour.clone()));
-        settle(&mut gallery, &client, shown).await;
+        finish(&mut gallery, &client, shown).await;
         assert!(gallery.uploaded(&harbour).is_some());
     }
 
@@ -801,7 +801,7 @@ mod tests {
         assert_eq!(upload.origin(&client), "an upload on 127.0.0.1");
 
         let mut gallery = Gallery::default();
-        settle(&mut gallery, &client, Message::Shown(source.clone())).await;
+        finish(&mut gallery, &client, Message::Shown(source.clone())).await;
         assert!(gallery.is_missing(&source));
         let mut ui = testing::view(
             gallery.view_link(Known::Server(&previews[0])).unwrap(),
@@ -815,7 +815,7 @@ mod tests {
         let (server, client) = fixture::server().await;
         let page = fixture::elsewhere(&server).join("almanac").unwrap();
         let mut gallery = Gallery::default();
-        settle(&mut gallery, &client, Message::Near(vec![page.clone()])).await;
+        finish(&mut gallery, &client, Message::Near(vec![page.clone()])).await;
         let picture = gallery.pages.get(&page).unwrap().picture.clone().unwrap();
         let source = Source::Site(picture);
         let _ = gallery.update(Message::Shown(source.clone()), &client);
@@ -828,7 +828,7 @@ mod tests {
         assert!(gallery.is_missing(&source));
         gallery.retry(&[page], 100);
         assert!(!gallery.is_missing(&source));
-        settle(&mut gallery, &client, Message::Shown(source.clone())).await;
+        finish(&mut gallery, &client, Message::Shown(source.clone())).await;
         assert!(gallery.bitmap(&source).is_some());
     }
 
@@ -847,7 +847,7 @@ mod tests {
             let _ = gallery.update(Message::Hidden(Source::Upload(harbour.clone())), &client);
             assert!(testing::finish(task).await.is_empty());
         }
-        settle(
+        finish(
             &mut gallery,
             &client,
             Message::Shown(Source::Upload(harbour.clone())),
@@ -898,7 +898,7 @@ mod tests {
         let mut ui = testing::view(gallery.view(&pictures).unwrap(), WINDOW);
         testing::click(&mut ui, 100.0, 100.0);
         let open = ui.into_messages().find(|it| matches!(it, Message::Open(_)));
-        settle(&mut gallery, &client, open.unwrap()).await;
+        finish(&mut gallery, &client, open.unwrap()).await;
         let original = gallery
             .open
             .as_ref()
@@ -920,7 +920,7 @@ mod tests {
         assert!(closes(|ui| testing::click(ui, 10.0, 650.0)));
         assert!(closes(|ui| testing::click(ui, 880.0, 20.0)));
         assert!(!closes(|ui| testing::click(ui, 450.0, 300.0)));
-        settle(&mut gallery, &client, Message::Close).await;
+        finish(&mut gallery, &client, Message::Close).await;
         assert!(gallery.open.is_none());
     }
 }

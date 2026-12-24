@@ -190,8 +190,8 @@ impl State {
                 // The keyboard can leave the section while a color picker is
                 // open.
                 if self.appearance.picking.take().is_some() {
-                    let settled = crate::appearance::Message::Settled;
-                    return Action::instruction(Instruction::Appearance(settled));
+                    let released = crate::appearance::Message::Released;
+                    return Action::instruction(Instruction::Appearance(released));
                 }
             }
             Message::Search(query) => self.query = query,
@@ -251,8 +251,8 @@ impl State {
                 // Another color picker may be open by now, so close only this
                 // one.
                 self.appearance.picking.take_if(|it| *it == part);
-                let settled = crate::appearance::Message::Settled;
-                return Action::instruction(Instruction::Appearance(settled));
+                let released = crate::appearance::Message::Released;
+                return Action::instruction(Instruction::Appearance(released));
             }
             Message::More(mode, is_open) => self.appearance.show_more(mode, is_open),
             Message::Stay => self.is_asking = false,
@@ -415,7 +415,7 @@ fn window<'a>(
             let is_open = open == Some(section);
             let entry = settings::section(icon, section.name(), is_open, Message::Select(section));
             if section == Section::About {
-                entry.apart()
+                entry.separate()
             } else {
                 entry
             }
@@ -457,7 +457,9 @@ mod tests {
         assert!(state.appearance.picking.is_none());
         assert!(matches!(
             action.instruction,
-            Some(Instruction::Appearance(crate::appearance::Message::Settled))
+            Some(Instruction::Appearance(
+                crate::appearance::Message::Released
+            ))
         ));
     }
 }

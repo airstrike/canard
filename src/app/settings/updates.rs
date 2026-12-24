@@ -57,8 +57,8 @@ pub(super) fn rows(state: &update::State) -> Vec<Row<'_, update::Message>> {
     let updates = updates.description(words(state.progress()));
     let updates = match state.progress() {
         Progress::Unknown | Progress::Latest | Progress::Failed => {
-            let look = button::small("Check for Updates");
-            updates.control(look.on_press(update::Message::Look(Asker::Person)))
+            let check = button::small("Check for Updates");
+            updates.control(check.on_press(update::Message::Look(Asker::Person)))
         }
         Progress::Available { offer, .. } => {
             let get = button::small(match offer {

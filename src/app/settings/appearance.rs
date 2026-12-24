@@ -226,7 +226,7 @@ fn own<'a>(
                     return super::Message::Pick { part, is_open };
                 }
                 color::Event::To(tint) => appearance::Message::Tint(mode, part, tint),
-                color::Event::Done => appearance::Message::Settled,
+                color::Event::Done => appearance::Message::Released,
                 color::Event::Typed(text) => appearance::Message::Hex(mode, part, text),
                 color::Event::Pressed => appearance::Message::Reset(mode, part),
             })
@@ -329,7 +329,7 @@ fn code_theme<'a>(
                         return super::Message::Pick { part, is_open };
                     }
                     color::Event::Done => {
-                        return super::Message::Appearance(appearance::Message::Settled);
+                        return super::Message::Appearance(appearance::Message::Released);
                     }
                     color::Event::To(tint) => appearance::code::Message::Tint(part, tint),
                     color::Event::Typed(text) => appearance::code::Message::Hex(part, tint, text),

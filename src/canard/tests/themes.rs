@@ -324,7 +324,7 @@ fn previews() {
             canard
                 .appearance
                 .update(appearance::Message::Hex(Mode::Dark, Part::First, color));
-            canard.appearance.update(appearance::Message::Settled);
+            canard.appearance.update(appearance::Message::Released);
             click(&mut canard, "Color");
             save("picker", &canard, 2);
             break;

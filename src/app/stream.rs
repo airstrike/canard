@@ -34,7 +34,7 @@ pub use shape::Shape;
 pub enum Message {
     Select(i64),
     /// Open the direct conversation between these people.
-    Converse(People),
+    Direct(People),
     /// Open or collapse a group of channels.
     Toggle(group::Key),
     /// Open a topic of any channel in the main pane.
@@ -356,7 +356,7 @@ impl State {
                 place: Place::topic(stream_id, &topic),
                 pane: Pane::Beside,
             })),
-            Message::Converse(people) => Some(Instruction::Open(Place::Direct(people).into())),
+            Message::Direct(people) => Some(Instruction::Open(Place::Direct(people).into())),
             Message::Context(target) => Some(Instruction::Context(target)),
             Message::Toggle(key) => {
                 self.collapsed.toggle(key);
@@ -469,9 +469,9 @@ fn mark(org: &org::Org, stream_id: i64, home: Option<&str>, listed: &[&str]) -> 
     };
     let tally = org.tally(&Place::topic(stream_id, home));
     let rows = listed.iter().map(|name| Place::topic(stream_id, name));
-    let told: usize = rows.map(|place| org.unread.mentions(&place)).sum();
+    let listed: usize = rows.map(|place| org.unread.mentions(&place)).sum();
     org::unread::Tally {
-        mentions: org.unread.mentions(&whole).saturating_sub(told),
+        mentions: org.unread.mentions(&whole).saturating_sub(listed),
         ..tally
     }
 }
@@ -559,8 +559,8 @@ fn listed<'a>(
     let room = joined::MAX_TOPICS.saturating_sub(topics.len());
     topics.extend(unread.into_iter().map(|(topic, _)| topic).take(room));
     let known = state.topics.get(&stream_id);
-    let strays = known.map(|known| chat.strays(stream_id, known));
-    for name in strays.unwrap_or_default().into_iter().chain(open) {
+    let unlisted = known.map(|known| chat.unlisted(stream_id, known));
+    for name in unlisted.unwrap_or_default().into_iter().chain(open) {
         if !topics.contains(&name) && Some(name) != home {
             topics.push(name);
         }

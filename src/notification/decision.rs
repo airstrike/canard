@@ -1,10 +1,10 @@
 //! Decides whether a message gets a notification.
 
-use crate::org::hearing::Level;
+use crate::org::alerts::Level;
 
 /// The notification settings that apply to the conversation of a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Wishes {
+pub struct Rules {
     /// Whether it is a direct conversation instead of a channel.
     pub is_direct: bool,
     /// Whether the conversation or its whole organization is muted.
@@ -68,22 +68,22 @@ pub enum Outcome {
 }
 
 /// Decide whether a message gets a notification.
-pub fn decide(post: Post, wishes: Wishes) -> Outcome {
+pub fn decide(post: Post, rules: Rules) -> Outcome {
     let is_known = post.is_own || post.is_read || post.is_in_view;
-    if is_known || wishes.is_muted {
+    if is_known || rules.is_muted {
         return Outcome::Silence;
     }
     let is_personal = match post.mention {
-        Mention::Nobody => wishes.is_direct,
+        Mention::Nobody => rules.is_direct,
         Mention::Person => true,
-        Mention::Everyone => wishes.is_direct || wishes.wants_everyone,
+        Mention::Everyone => rules.is_direct || rules.wants_everyone,
     };
-    let is_wanted = match wishes.level {
+    let is_wanted = match rules.level {
         // The levels only apply to channels.
-        _ if wishes.is_direct => wishes.wants_personal,
+        _ if rules.is_direct => rules.wants_personal,
         Level::All => true,
         Level::Mentions => {
-            (is_personal && wishes.wants_personal) || (wishes.is_followed && wishes.wants_followed)
+            (is_personal && rules.wants_personal) || (rules.is_followed && rules.wants_followed)
         }
         Level::Nothing => false,
     };
@@ -116,7 +116,7 @@ mod tests {
         ..POST
     };
     /// A channel with the default settings.
-    const CHANNEL: Wishes = Wishes {
+    const CHANNEL: Rules = Rules {
         is_direct: false,
         is_muted: false,
         is_followed: false,
@@ -125,25 +125,25 @@ mod tests {
         wants_everyone: true,
         wants_followed: true,
     };
-    const DIRECT: Wishes = Wishes {
+    const DIRECT: Rules = Rules {
         is_direct: true,
         ..CHANNEL
     };
-    const MUTED: Wishes = Wishes {
+    const MUTED: Rules = Rules {
         is_muted: true,
         ..CHANNEL
     };
-    const FOLLOWED: Wishes = Wishes {
+    const FOLLOWED: Rules = Rules {
         is_followed: true,
         ..CHANNEL
     };
-    const SUPPRESSED: Wishes = Wishes {
+    const SUPPRESSED: Rules = Rules {
         wants_everyone: false,
         ..CHANNEL
     };
 
-    const fn at(level: Level, wishes: Wishes) -> Wishes {
-        Wishes { level, ..wishes }
+    const fn at(level: Level, rules: Rules) -> Rules {
+        Rules { level, ..rules }
     }
 
     #[test]
@@ -168,12 +168,12 @@ mod tests {
             arrival: Arrival::History,
             ..post
         };
-        let impersonal = |wishes| Wishes {
+        let impersonal = |rules| Rules {
             wants_personal: false,
             wants_followed: false,
-            ..wishes
+            ..rules
         };
-        for (name, post, wishes, expected) in [
+        for (name, post, rules, expected) in [
             ("in a channel", POST, CHANNEL, Silence),
             ("a mention by name", MENTION, CHANNEL, Notice),
             ("a mention of everyone", EVERYONE, CHANNEL, Notice),
@@ -189,7 +189,7 @@ mod tests {
             (
                 "direct, in a muted organization",
                 POST,
-                Wishes {
+                Rules {
                     is_muted: true,
                     ..DIRECT
                 },
@@ -242,7 +242,7 @@ mod tests {
                 Notice,
             ),
         ] {
-            assert_eq!(decide(post, wishes), expected, "{name}");
+            assert_eq!(decide(post, rules), expected, "{name}");
         }
     }
 }

@@ -3,7 +3,7 @@
 use canard_client::api;
 use canard_model::stream::{Stream, topics};
 
-use super::layouts::{Common, View};
+use super::layouts::{Fallback, View};
 use super::{State, kind};
 use crate::org;
 
@@ -40,7 +40,7 @@ impl<'a> Shape<'a> {
                 Self::unrolled(state, org, stream)
             }
             Some(View::Chat) if kind::allows_chat(org, stream) => {
-                match Self::unasked(state, org, stream) {
+                match Self::initial(state, org, stream) {
                     chat @ Self::Chat { .. } => chat,
                     Self::Posts | Self::Unrolled { .. } | Self::Unknown => Self::Chat {
                         home: unnamed(state, stream.id),
@@ -48,18 +48,18 @@ impl<'a> Shape<'a> {
                     },
                 }
             }
-            _ => Self::by_default(state, org, stream),
+            _ => Self::fallback(state, org, stream),
         }
     }
 
     /// What `stream` opens to without a choice for this channel.
-    pub fn by_default(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
-        match state.layouts.common {
-            Common::Posts if kind::allows_topics(org, stream) => Self::Posts,
-            Common::Unrolled if kind::allows_topics(org, stream) => {
+    pub fn fallback(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
+        match state.layouts.fallback {
+            Fallback::Posts if kind::allows_topics(org, stream) => Self::Posts,
+            Fallback::Unrolled if kind::allows_topics(org, stream) => {
                 Self::unrolled(state, org, stream)
             }
-            _ => Self::unasked(state, org, stream),
+            _ => Self::initial(state, org, stream),
         }
     }
 
@@ -73,7 +73,7 @@ impl<'a> Shape<'a> {
     /// The topics policy decides whether a channel has a chat of its own. Older
     /// servers have no policies. There, a channel opens to posts if it had
     /// several topics when it was opened.
-    fn unasked(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
+    fn initial(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
         let chat = |has_threads| Self::Chat {
             home: "",
             has_threads,
@@ -218,7 +218,7 @@ mod tests {
     const POSTS: View = View::Posts(Layout::List);
 
     fn all_posts(it: &mut Layouts) {
-        it.common = Common::Posts;
+        it.fallback = Fallback::Posts;
     }
 
     #[test]
@@ -226,7 +226,7 @@ mod tests {
         let names = Some(&["", "iced"][..]);
         let as_posts = |it: &mut Layouts| it.choose(9, Some(POSTS));
         let as_chat = |it: &mut Layouts| {
-            it.common = Common::Posts;
+            it.fallback = Fallback::Posts;
             it.choose(9, Some(View::Chat));
         };
         assert_eq!(shown(names, allows, as_posts), "Posts");
@@ -253,7 +253,7 @@ mod tests {
         let unnamed = |it: &mut Stream| it.topics_policy = Some(topics::Policy::EmptyTopicOnly);
         let names = Some(&["", "iced"][..]);
         let own = |it: &mut Layouts| it.choose(9, Some(View::Unrolled));
-        let all = |it: &mut Layouts| it.common = Common::Unrolled;
+        let all = |it: &mut Layouts| it.fallback = Fallback::Unrolled;
         for chose in [own as fn(&mut Layouts), all] {
             assert_eq!(
                 shown(names, allows, chose),

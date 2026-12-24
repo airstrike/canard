@@ -3,10 +3,10 @@
 use ui::component::{menu, organization};
 use ui::{Element, icon};
 
-use crate::app::stream::layouts::Common;
-use crate::app::{App, hearing};
+use crate::app::stream::layouts::Fallback;
+use crate::app::{App, alerts};
 use crate::org;
-use crate::org::hearing::Wish;
+use crate::org::alerts::Change;
 
 /// What is chosen in the menu of an organization.
 #[derive(Debug, Clone)]
@@ -14,10 +14,10 @@ pub enum Message {
     /// Leave muted channels out of the sidebar, or show them again.
     HideMuted(bool),
     /// Change a notification setting.
-    Wish(Wish),
+    Notify(Change),
     /// Set the default view of channels, for those without a choice of their
     /// own.
-    ShowAs(Common),
+    ShowAs(Fallback),
     /// Collapse every group of channels.
     CollapseGroups,
     /// Mark every message as read.
@@ -32,7 +32,7 @@ pub enum Message {
 /// The name of the organization, which opens its menu.
 pub fn view<'a>(app: &App, org: &'a org::Org) -> Element<'a, Message> {
     let groups = groups(app, org);
-    organization::heading(&org.info.name, org.hearing.local.is_muted, groups)
+    organization::heading(&org.info.name, org.alerts.local.is_muted, groups)
 }
 
 /// The items of the organization menu.
@@ -48,16 +48,16 @@ pub fn groups<'a>(app: &App, org: &org::Org) -> Vec<Vec<menu::Item<'a, Message>>
         "Collapse All Groups",
         Message::CollapseGroups,
     );
-    let common = app.streams.layouts.common;
-    let name = |common| match common {
-        Common::Chats => "Chats",
-        Common::Unrolled => "Unrolled",
-        Common::Posts => "Posts",
+    let fallback = app.streams.layouts.fallback;
+    let name = |fallback| match fallback {
+        Fallback::Chats => "Chats",
+        Fallback::Unrolled => "Unrolled",
+        Fallback::Posts => "Posts",
     };
-    let views = [Common::Chats, Common::Unrolled, Common::Posts]
-        .map(|it| menu::plain(name(it), Message::ShowAs(it)).chosen(it == common));
+    let views = [Fallback::Chats, Fallback::Unrolled, Fallback::Posts]
+        .map(|it| menu::plain(name(it), Message::ShowAs(it)).chosen(it == fallback));
     let view = menu::submenu(icon::layout_list, "View Channels As", vec![views.into()])
-        .detail(Some(name(common)));
+        .detail(Some(name(fallback)));
     let browser = menu::item(
         icon::external_link,
         "Open in Browser",
@@ -69,9 +69,9 @@ pub fn groups<'a>(app: &App, org: &org::Org) -> Vec<Vec<menu::Item<'a, Message>>
             "Mark All as Read",
             Message::ReadAll,
         )],
-        hearing::organization(org)
+        alerts::organization(org)
             .into_iter()
-            .map(|item| item.map(Message::Wish))
+            .map(|item| item.map(Message::Notify))
             .chain([muted.checked(hides_muted)])
             .collect(),
         vec![view, collapse],

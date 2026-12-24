@@ -21,7 +21,7 @@ use crate::visit::Visits;
 use finder::{Entry, Kind, Query};
 
 /// The most results in the list. The user finds the others by typing more.
-const MOST: usize = 50;
+const MAX: usize = 50;
 
 /// Where to go: a conversation in an organization. If `place` is `None`, it is
 /// what was last open there.
@@ -212,7 +212,7 @@ impl State {
         let targets = if query.is_empty() {
             overview(orgs, visits, open)
         } else {
-            let found = finder::find(&self.entries, &query, MOST).into_iter();
+            let found = finder::find(&self.entries, &query, MAX).into_iter();
             found.map(|entry| entry.target.clone()).collect()
         };
         let found = targets.into_iter().filter_map(|target| {
@@ -351,7 +351,7 @@ fn overview(orgs: &[Org], visits: &Visits, open: Option<&Target>) -> Vec<Target>
     unread
         .chain(visited)
         .filter(|target| Some(target) != open && seen.insert(target.clone()))
-        .take(MOST)
+        .take(MAX)
         .collect()
 }
 

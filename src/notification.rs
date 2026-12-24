@@ -205,7 +205,7 @@ impl State {
         if !self.settings.is_on {
             return Task::none();
         }
-        match decision::decide(news.post, org.wishes(&news.place)) {
+        match decision::decide(news.post, org.rules(&news.place)) {
             Outcome::Silence => Task::none(),
             Outcome::Notice => {
                 let conversation = Target::conversation(&org.account, &news.place);

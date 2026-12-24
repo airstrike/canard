@@ -75,7 +75,7 @@ impl<'a, Message> Cover<'a, Message> {
         self
     }
 
-    /// Show up to [`MOST`] pictures. Create each with the right [`corners`].
+    /// Show up to [`MAX`] pictures. Create each with the right [`corners`].
     /// `more` is how many pictures are left out.
     pub fn pictures(mut self, pictures: Vec<Element<'a, Message>>, more: usize) -> Self {
         self.face = Face::Pictures(pictures);

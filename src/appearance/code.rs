@@ -162,7 +162,7 @@ mod tests {
         )));
         let kept = |part| appearance::State::load().code.saved.custom.get(part);
         assert_eq!(kept(Part::Strings), None);
-        state.update(appearance::Message::Settled);
+        state.update(appearance::Message::Released);
         assert_eq!(kept(Part::Strings), Some(tint));
 
         let write =

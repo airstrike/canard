@@ -3,7 +3,7 @@
 //! available right after the start.
 
 pub mod catalog;
-mod kept;
+mod disk;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use ui::content::image;
 use ui::runtime::{Task, task};
 
 pub use catalog::Catalog;
-pub use kept::forget;
+pub use disk::forget;
 
 /// The most images that are downloaded at the same time.
 const DOWNLOADS: usize = 6;
@@ -79,7 +79,7 @@ impl State {
     /// server can't be reached.
     pub fn restore(&mut self, client: &Client) -> Task<Message> {
         let server = client.base_url().to_owned();
-        let names = Task::perform(kept::names(server), Message::Named);
+        let names = Task::perform(disk::names(server), Message::Named);
         Task::batch([names, self.load(client)])
     }
 
@@ -94,7 +94,7 @@ impl State {
         let names = names_url
             .filter(|url| self.source.as_ref() != Some(url))
             .map(|url| {
-                let names = kept::refresh(client.clone(), url);
+                let names = disk::refresh(client.clone(), url);
                 let (names, load) = Task::perform(names, Message::Named).abortable();
                 self.loads.push(load.abort_on_drop());
                 names
@@ -155,7 +155,7 @@ impl State {
             let (code, url) = (code.to_owned(), url.to_owned());
             tasks.push(Task::future(async move {
                 let _permit = gate.acquire().await;
-                let picture = kept::picture(&client, &url).await;
+                let picture = disk::picture(&client, &url).await;
                 Message::Drawn { code, picture }
             }));
         }

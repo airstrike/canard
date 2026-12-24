@@ -1,6 +1,7 @@
 //! The main screen of one organization: the sidebar, the open conversation or
 //! list of posts, and the panels, menus and dialogs around them.
 
+mod alerts;
 pub mod avatar;
 pub mod chat;
 pub mod context;
@@ -9,7 +10,6 @@ pub mod direct;
 pub mod forum;
 pub mod gallery;
 pub mod header;
-mod hearing;
 pub mod members;
 pub mod menu;
 pub mod name;
@@ -45,7 +45,7 @@ use self::relocation::{Relocation, Topic};
 use crate::appearance;
 use crate::notification;
 use crate::org;
-use crate::org::hearing::Wish;
+use crate::org::alerts::Change;
 use crate::update;
 
 pub use saved::Saved;
@@ -104,11 +104,11 @@ pub enum Instruction {
     ForgetSites,
     /// Mute, unmute or follow a channel or topic. The org knows which are
     /// muted.
-    Hear(chat::Place, Visibility),
+    Mute(chat::Place, Visibility),
     /// Change a notification setting of the organization or of a channel.
-    Wish(Wish),
+    Notify(Change),
     /// Switch to this organization.
-    Focus,
+    Switch,
     /// Collapse every group of channels. The org knows which there are.
     CollapseGroups,
     /// Open the target of a link. The org knows whether it is a place in the
@@ -153,7 +153,7 @@ pub struct App {
     /// The open dialog with the reactions to a message, if any.
     reacted: Option<Reacted>,
     /// The channel to return to when the open direct conversation is closed.
-    below: Option<chat::Spot>,
+    previous: Option<chat::Spot>,
     /// The width of the pane beside a channel, if the user dragged its divider.
     beside: Option<f32>,
     /// The place that was opened again after a restart.
@@ -209,7 +209,7 @@ impl App {
             profile: members::State::default(),
             card: None,
             reacted: None,
-            below: None,
+            previous: None,
             beside: None,
             restored: None,
             is_unsure: false,
@@ -278,7 +278,7 @@ impl App {
 
     fn apply(&mut self, message: Message, client: Option<&Client>) -> Action<Instruction, Message> {
         match message {
-            Message::Gallery(msg) => Action::task(self.look(msg, client)),
+            Message::Gallery(msg) => Action::task(self.gallery(msg, client)),
             Message::Typing(msg) => {
                 Action::task(self.typing.update(msg, client).map(Message::Typing))
             }
@@ -318,7 +318,7 @@ impl App {
                 header::Message::Threads(msg) => self.apply(Message::Threads(msg), client),
                 header::Message::Context(target) => self.open_menu(target),
                 header::Message::Search(msg) => self.apply(Message::Search(msg), client),
-                header::Message::Menu(msg) => self.command(msg, client),
+                header::Message::Menu(msg) => self.context(msg, client),
                 header::Message::ToggleMembers(room) => {
                     let is_taken = self.has_beside() || self.search.is_shown(room);
                     if is_taken {
@@ -339,8 +339,8 @@ impl App {
                     Action::instruction(Instruction::Persist)
                 }
             },
-            Message::Context(msg) => self.command(msg, client),
-            Message::Profile(msg) => self.tell(msg, client),
+            Message::Context(msg) => self.context(msg, client),
+            Message::Profile(msg) => self.profile(msg, client),
             Message::Reacted(msg) => match msg {
                 reacted::Message::Select(emoji) => {
                     if let Some(reacted) = &mut self.reacted {
@@ -350,7 +350,7 @@ impl App {
                 }
                 reacted::Message::Seen(id) => Action::instruction(Instruction::AvatarRequest(id)),
                 reacted::Message::Profile { id, edges } => {
-                    self.tell(profile::Message::Open { id, edges }, client)
+                    self.profile(profile::Message::Open { id, edges }, client)
                 }
                 reacted::Message::Close => {
                     self.card = None;
@@ -375,9 +375,9 @@ impl App {
                 }
                 let pane = self.chat.pane();
                 let open = self.streams.selected.as_ref();
-                let place = open.map(|open| self.chat.written_in(pane, open));
+                let place = open.map(|open| self.chat.destination(pane, open));
                 if let Some(cancel) = place.and_then(|it| self.chat.composer.cancel(&it)) {
-                    return self.converse(chat::Message::Composer(cancel), pane, client);
+                    return self.chat(chat::Message::Composer(cancel), pane, client);
                 }
                 if pane == chat::Pane::Beside {
                     self.chat.close_beside();
@@ -386,7 +386,7 @@ impl App {
                 if self.search.is_shown(window::Room::Beside) {
                     return Action::none();
                 }
-                self.converse(chat::Message::MarkAsRead, pane, client)
+                self.chat(chat::Message::MarkAsRead, pane, client)
             }
             Message::Drag(window::Drag::To(width)) => {
                 self.beside = Some(width);
@@ -419,25 +419,25 @@ impl App {
                     Action::instruction(Instruction::Persist)
                 }
                 menu::Message::ShowAs(common) => {
-                    self.streams.layouts.common = common;
+                    self.streams.layouts.fallback = common;
                     Action::instruction(Instruction::Persist)
                 }
-                menu::Message::Wish(wish) => Action::instruction(Instruction::Wish(wish)),
+                menu::Message::Notify(change) => Action::instruction(Instruction::Notify(change)),
                 menu::Message::CollapseGroups => Action::instruction(Instruction::CollapseGroups),
                 menu::Message::CopyAddress => Action::instruction(Instruction::CopyAddress),
                 menu::Message::OpenInBrowser => Action::instruction(Instruction::OpenInBrowser),
                 menu::Message::ReadAll => {
                     let read = context::Request::Read(None);
-                    let asked = self.command(context::Message::Ask(read), client);
-                    asked.with_instruction(Instruction::Focus)
+                    let asked = self.context(context::Message::Ask(read), client);
+                    asked.with_instruction(Instruction::Switch)
                 }
                 menu::Message::Settings => {
                     self.settings.open();
-                    Action::instruction(Instruction::Focus)
+                    Action::instruction(Instruction::Switch)
                 }
                 menu::Message::SignOut => {
                     self.settings.ask_sign_out();
-                    Action::instruction(Instruction::Focus)
+                    Action::instruction(Instruction::Switch)
                 }
             },
             Message::Stream(stream::Message::JoinedLoaded(joined)) => {
@@ -446,9 +446,9 @@ impl App {
                     self.chat.learn_newest(id);
                 }
                 let loaded = stream::Message::JoinedLoaded(joined);
-                self.sync(loaded, client)
+                self.stream(loaded, client)
             }
-            Message::Stream(msg) => self.sync(msg, client),
+            Message::Stream(msg) => self.stream(msg, client),
             Message::Forum(msg) => {
                 let action = self.forum.update(msg, client, self.streams.channel());
                 let task = action.task.map(Message::Forum);
@@ -469,7 +469,7 @@ impl App {
                     {
                         self.open(beside(stream_id, title), client)
                     }
-                    (Some(forum::Instruction::Pictures(msg)), _) => self.look(msg, client),
+                    (Some(forum::Instruction::Pictures(msg)), _) => self.gallery(msg, client),
                     (Some(forum::Instruction::Arrange { stream_id, view }), _) => {
                         self.streams.layouts.choose(stream_id, view);
                         self.arrange(stream_id);
@@ -483,7 +483,7 @@ impl App {
                         let action = Action::task(Task::batch([task, links]));
                         // Pick a list or a gallery once enough posts are
                         // loaded, and keep it while the channel is open.
-                        if self.streams.layouts.is_open(stream_id) && self.arrange(stream_id) {
+                        if self.streams.layouts.is_undecided(stream_id) && self.arrange(stream_id) {
                             return action.with_instruction(Instruction::Persist);
                         }
                         return action;
@@ -541,13 +541,13 @@ impl App {
                     None => Action::none(),
                 }
             }
-            Message::Chat(msg) => self.converse(msg, chat::Pane::Main, client),
-            Message::Beside(msg) => self.converse(msg, chat::Pane::Beside, client),
+            Message::Chat(msg) => self.chat(msg, chat::Pane::Main, client),
+            Message::Beside(msg) => self.chat(msg, chat::Pane::Beside, client),
         }
     }
 
     /// Handle a message of the sidebar.
-    fn sync(
+    fn stream(
         &mut self,
         message: stream::Message,
         client: Option<&Client>,
@@ -569,7 +569,7 @@ impl App {
     }
 
     /// Handle a message of one of the two conversation panes.
-    fn converse(
+    fn chat(
         &mut self,
         message: chat::Message,
         pane: chat::Pane,
@@ -582,7 +582,7 @@ impl App {
         {
             let place = match message {
                 chat::composer::Message::TextPasted { place, .. }
-                    if *place != self.chat.written_in(pane, open) =>
+                    if *place != self.chat.destination(pane, open) =>
                 {
                     place.clone()
                 }
@@ -620,7 +620,7 @@ impl App {
                 out = out.with_instruction(Instruction::Persist);
             }
             Some(chat::Instruction::Pictures(msg)) => {
-                out = Action::task(self.look(msg, client));
+                out = Action::task(self.gallery(msg, client));
             }
             Some(chat::Instruction::Uploaded(chat::composer::Uploaded { url, thumbnail })) => {
                 let path = client.and_then(|it| upload::Path::parse(it.base_url(), &url));
@@ -636,14 +636,14 @@ impl App {
                 } else {
                     context::Message::Ask(request)
                 };
-                return self.command(message, client);
+                return self.context(message, client);
             }
             Some(chat::Instruction::ShowThreads) => {
                 let shown = thread::Message::List(true);
                 return self.apply(Message::Threads(shown), client);
             }
             Some(chat::Instruction::Profile { id, edges }) => {
-                let opened = self.tell(profile::Message::Open { id, edges }, client);
+                let opened = self.profile(profile::Message::Open { id, edges }, client);
                 out = Action::task(Task::batch([out.task, opened.task]));
             }
             Some(chat::Instruction::Reactions { message_id, emoji }) => {
@@ -664,7 +664,7 @@ impl App {
     }
 
     /// Handle a message of the profile card.
-    fn tell(
+    fn profile(
         &mut self,
         message: profile::Message,
         client: Option<&Client>,
@@ -692,9 +692,9 @@ impl App {
                 Action::none()
             }
             profile::Message::Send => {
-                let letter = self.card.as_ref().and_then(profile::Card::letter);
-                let letter = letter.map(|(id, words)| (id, words.to_owned()));
-                let (Some((id, words)), Some(client)) = (letter, client) else {
+                let message = self.card.as_ref().and_then(profile::Card::message);
+                let message = message.map(|(id, words)| (id, words.to_owned()));
+                let (Some((id, words)), Some(client)) = (message, client) else {
                     return Action::none();
                 };
                 self.card = None;
@@ -708,7 +708,7 @@ impl App {
             profile::Message::Context(msg) => {
                 self.card = None;
                 self.reacted = None;
-                self.command(msg, client)
+                self.context(msg, client)
             }
         }
     }
@@ -728,7 +728,7 @@ impl App {
     }
 
     /// Handle a message of a context menu or of the dialog that it opened.
-    fn command(
+    fn context(
         &mut self,
         message: context::Message,
         client: Option<&Client>,
@@ -738,15 +738,17 @@ impl App {
             return Action::task(action.task.map(Message::Context));
         };
         match instruction {
-            context::Instruction::Chat(pane, msg) => self.converse(msg, pane, client),
+            context::Instruction::Chat(pane, msg) => self.chat(msg, pane, client),
             context::Instruction::Stream(msg) => self.apply(Message::Stream(msg), client),
-            context::Instruction::Gallery(msg) => Action::task(self.look(msg, client)),
+            context::Instruction::Gallery(msg) => Action::task(self.gallery(msg, client)),
             context::Instruction::Forum(msg) => self.apply(Message::Forum(msg), client),
             context::Instruction::Organization(msg) => self.apply(Message::Menu(msg), client),
-            context::Instruction::Hear(place, value) => {
-                Action::instruction(Instruction::Hear(place, value))
+            context::Instruction::Mute(place, value) => {
+                Action::instruction(Instruction::Mute(place, value))
             }
-            context::Instruction::Wish(wish) => Action::instruction(Instruction::Wish(wish)),
+            context::Instruction::Notify(change) => {
+                Action::instruction(Instruction::Notify(change))
+            }
             context::Instruction::Edit { id, pane } => match &self.streams.selected {
                 Some(open) => Action::task(self.chat.edit(id, pane, open).map(route(pane))),
                 None => Action::none(),
@@ -772,7 +774,7 @@ impl App {
     /// opens to a conversation. For a channel with its own chat, also load the
     /// first messages of the threads that may have started near the visible
     /// messages.
-    pub fn settle(&mut self, front: &Front, client: &Client) -> Task<Message> {
+    pub fn set_front(&mut self, front: &Front, client: &Client) -> Task<Message> {
         // A new thread or post that is being written stays open if the channel
         // changes between a chat and posts.
         if let Some(stream_id) = self.streams.channel() {
@@ -796,17 +798,17 @@ impl App {
             Front::Posts | Front::Unknown => (None, None),
         };
         self.chat.unroll(unnamed);
-        let settled = self.chat.settle(base, home, Some(client));
-        let settled = settled.map(Message::Chat);
+        let messages = self.chat.set_home(base, home, Some(client));
+        let messages = messages.map(Message::Chat);
         let has_chat = home.is_some() && self.chat.is_home();
         let Some(stream_id) = base.channel().filter(|_| has_chat) else {
-            return settled;
+            return messages;
         };
         let place = self.chat.place_in(chat::Pane::Main, base);
         let topics = self.streams.listing(stream_id).topics();
         let near = thread::near(&self.chat, &self.forum.cards, &place, topics);
-        let threads = self.forum.seek(stream_id, near, client);
-        Task::batch([settled, threads.map(Message::Forum)])
+        let threads = self.forum.request(stream_id, near, client);
+        Task::batch([messages, threads.map(Message::Forum)])
     }
 
     /// Whether a topic or the form for a new thread is open beside the channel.
@@ -832,7 +834,7 @@ impl App {
         }
     }
 
-    fn look(&mut self, message: gallery::Message, client: Option<&Client>) -> Task<Message> {
+    fn gallery(&mut self, message: gallery::Message, client: Option<&Client>) -> Task<Message> {
         match client {
             Some(client) => self.gallery.update(message, client).map(Message::Gallery),
             None => Task::none(),
@@ -878,7 +880,7 @@ impl App {
     /// open, that is the channel to return to.
     pub fn channel_spot(&self) -> Option<chat::Spot> {
         match self.streams.people() {
-            Some(_) => self.below.clone(),
+            Some(_) => self.previous.clone(),
             None => self.spot(),
         }
     }
@@ -909,11 +911,11 @@ impl App {
     /// Who receives the text that the last key was typed into, for typing
     /// notices. `None` if the text is empty, the recipient is not known or the
     /// conversation is no longer open.
-    pub fn writes_to(&self, org: &org::Org) -> Option<delivery::To> {
+    pub fn recipient(&self, org: &org::Org) -> Option<delivery::To> {
         let chat::Spot { place, pane } = self.typing.at()?;
         let open = self.opened(org)?;
         let is_there = self.conversation_in(*pane).as_ref() == Some(place);
-        is_there.then(|| self.chat.writes_to(open, *pane))?
+        is_there.then(|| self.chat.recipient(open, *pane))?
     }
 
     /// Whether the open channel or topic is still the one that was opened after
@@ -929,7 +931,7 @@ impl App {
         self.restored = Some(spot.place.clone());
         self.is_unsure = true;
         if self.streams.people().is_some() {
-            self.below = Some(spot);
+            self.previous = Some(spot);
             return Task::none();
         }
         self.open(spot, Some(client))
@@ -937,7 +939,7 @@ impl App {
 
     /// Close the open channel, because the sidebar has none.
     pub fn close_channel(&mut self) {
-        self.below = None;
+        self.previous = None;
         if self.streams.people().is_none() {
             self.close();
         }
@@ -956,11 +958,11 @@ impl App {
     /// list of the channel, `stream_id`, is used for that: a topic that is
     /// missing in a later one can have been renamed.
     fn leave_missing_topic(&mut self, stream_id: i64) {
-        let is_told = self
+        let is_here = self
             .restored
             .as_ref()
             .is_some_and(|it| it.stream_id() == Some(stream_id));
-        if !self.is_unsure || !is_told || self.chat.is_catching_up() {
+        if !self.is_unsure || !is_here || self.chat.is_catching_up() {
             return;
         }
         self.is_unsure = false;
@@ -975,8 +977,8 @@ impl App {
         };
         let is_missing = !topics.iter().any(|topic| topic.name == name);
         if is_missing && !self.chat.is_writing(&place) {
-            match &mut self.below {
-                Some(below) => *below = chat::Place::channel(stream_id).into(),
+            match &mut self.previous {
+                Some(previous) => *previous = chat::Place::channel(stream_id).into(),
                 None => self.chat.close_topic(),
             }
         }
@@ -987,7 +989,7 @@ impl App {
         let chat::Spot { place, pane } = spot;
         self.threads.close();
         let base = place.base();
-        self.below = base.people().and_then(|_| self.channel_spot());
+        self.previous = base.people().and_then(|_| self.channel_spot());
         self.search.enter(match &base {
             chat::Base::Channel(_) => Scope::Channels,
             chat::Base::Direct(people) => Scope::Direct(people.clone()),
@@ -1111,7 +1113,7 @@ impl App {
         channels: &[i64],
     ) -> Task<Message> {
         let relocation = Relocation::from_event(&event).map(|it| Relocation {
-            is_lost: !channels.contains(&it.to.stream_id),
+            is_unsubscribed: !channels.contains(&it.to.stream_id),
             ..it
         });
         match event {
@@ -1196,13 +1198,13 @@ impl App {
         client: &Client,
     ) -> Task<Message> {
         for relocation in &mut moves {
-            relocation.is_lost = !channels.contains(&relocation.to.stream_id);
+            relocation.is_unsubscribed = !channels.contains(&relocation.to.stream_id);
         }
-        if let Some(below) = &mut self.below {
-            below.place.relocate(&moves);
+        if let Some(previous) = &mut self.previous {
+            previous.place.relocate(&moves);
         }
-        let elsewhere = self.elsewhere(&moves);
-        if elsewhere.is_some() {
+        let destination = self.destination(&moves);
+        if destination.is_some() {
             // The open topic moved to another channel. Close it here and open
             // it there below, with its draft.
             self.close();
@@ -1220,7 +1222,7 @@ impl App {
         let changed = moves.iter();
         let changed = changed.flat_map(|it| [it.from.stream_id, it.to.stream_id]);
         tasks.push(self.reload_topics(changed.collect::<HashSet<i64>>(), client));
-        if let Some(spot) = elsewhere {
+        if let Some(spot) = destination {
             tasks.push(self.open(spot, Some(client)));
         }
         let messages = self.chat.catch_up(client, self.streams.selected.as_ref());
@@ -1230,22 +1232,22 @@ impl App {
 
     /// The new place of the open topic, if it moved to another channel that the
     /// signed-in user is subscribed to.
-    fn elsewhere(&self, moves: &[Relocation]) -> Option<chat::Spot> {
+    fn destination(&self, moves: &[Relocation]) -> Option<chat::Spot> {
         let chat::Spot { place, pane } = self.spot()?;
         let open = place.as_topic()?;
         let moved = relocation::of_topic(moves, open.stream_id, &open.name)?;
         let place = chat::Place::topic(moved.to.stream_id, &moved.to.name);
-        (!moved.stays() && !moved.is_lost).then_some(chat::Spot { place, pane })
+        (!moved.stays() && !moved.is_unsubscribed).then_some(chat::Spot { place, pane })
     }
 
     /// Apply a move of messages to another topic in every pane.
     fn relocate(&mut self, relocation: &Relocation, client: &Client) -> Task<Message> {
         // During the search for moved topics, another topic can already have
         // the old name.
-        let elsewhere = self
-            .elsewhere(slice::from_ref(relocation))
+        let destination = self
+            .destination(slice::from_ref(relocation))
             .filter(|_| !self.chat.is_catching_up());
-        if elsewhere.is_some() {
+        if destination.is_some() {
             // The open topic moved to another channel. Close it here and open
             // it there below, with its draft.
             self.close();
@@ -1254,8 +1256,8 @@ impl App {
         let mut there = self.streams.listing(to.stream_id).topics().iter();
         let joins = from != to && there.any(|topic| topic.name == to.name);
         self.streams.relocate(relocation);
-        if let Some(below) = &mut self.below {
-            below.place.relocate(slice::from_ref(relocation));
+        if let Some(previous) = &mut self.previous {
+            previous.place.relocate(slice::from_ref(relocation));
         }
         self.search
             .follow(search::Change::Moved(relocation.clone()));
@@ -1264,7 +1266,7 @@ impl App {
         self.chat.relocate(relocation, base);
         let cards = self.forum.relocate(relocation, joins, client);
         let cards = cards.map(Message::Forum);
-        let opened = match elsewhere {
+        let opened = match destination {
             Some(spot) => self.open(spot, Some(client)),
             None => Task::none(),
         };
@@ -1359,7 +1361,7 @@ pub fn user_bar<'a>(
 pub fn conversation<'a>(
     app: &'a App,
     org: &'a org::Org,
-    look: chat::Look<'a>,
+    settings: chat::Settings<'a>,
 ) -> Element<'a, Message> {
     let open = app.opened(org);
     let channel = open.and_then(chat::Open::channel);
@@ -1387,14 +1389,14 @@ pub fn conversation<'a>(
             {
                 return form.map(Message::Threads).boxed();
             }
-            let header = header::beside(app, open, org, is_alone, look.now);
+            let header = header::beside(app, open, org, is_alone, settings.now);
             let pane = chat::Pane::Beside;
             let messages = chat::view(
                 &app.chat,
                 pane,
                 Some(chat::Open::Channel(open)),
                 org,
-                look,
+                settings,
                 &app.gallery,
                 &app.typing,
                 &[],
@@ -1410,12 +1412,12 @@ pub fn conversation<'a>(
     });
     let conversation = window::conversation(
         move |room, most| {
-            header::view(app, open, org, look, room, most)
+            header::view(app, open, org, settings, room, most)
                 .map(Message::Header)
                 .boxed()
         },
         move || match list {
-            Some(list) => forum::view(&app.forum, list, org, look)
+            Some(list) => forum::view(&app.forum, list, org, settings)
                 .map(Message::Forum)
                 .boxed(),
             None => chat::view(
@@ -1423,7 +1425,7 @@ pub fn conversation<'a>(
                 chat::Pane::Main,
                 open,
                 org,
-                look,
+                settings,
                 &app.gallery,
                 &app.typing,
                 &threads,
@@ -1433,7 +1435,7 @@ pub fn conversation<'a>(
         },
         move |room| {
             if app.search.is_shown(room) {
-                let found = search::view(&app.search, org, look, room);
+                let found = search::view(&app.search, org, settings, room);
                 return Some(found.map(Message::Search).boxed());
             }
             let is_shown = app.shows_members(room);
@@ -1444,10 +1446,10 @@ pub fn conversation<'a>(
             let on_press = |id, edges| Message::Profile(profile::Message::Open { id, edges });
             is_shown.then(|| match app.streams.people() {
                 Some(people) => match org.partner(people) {
-                    Some(id) => profile::view(org, id, look.now),
-                    None => members::group(org, people, look.names, on_press, on_menu),
+                    Some(id) => profile::view(org, id, settings.now),
+                    None => members::group(org, people, settings.names, on_press, on_menu),
                 },
-                None => members::view(org, look.names, on_press, on_menu),
+                None => members::view(org, settings.names, on_press, on_menu),
             })
         },
         Message::LeaveMembers,
@@ -1607,7 +1609,7 @@ mod tests {
             from: Topic::new(OPEN, "night shift"),
             to: Topic::new(OPEN, resolved),
             is_whole: true,
-            is_lost: false,
+            is_unsubscribed: false,
         };
         let _ = app.handle_event(event(&relocation), &nowhere(), &[]);
         assert_eq!(app.chat.selected_topic.as_deref(), Some(resolved));
@@ -1686,7 +1688,7 @@ mod tests {
         let composer = chat::Message::Composer(chat::composer::Message::Typed(typed()));
         update(&mut app, Message::Chat(composer));
 
-        let look = chat::Look {
+        let settings = chat::Settings {
             theme: &testing::theme(),
             palette: &testing::palette(),
             names: name::Style::Plain,
@@ -1694,7 +1696,7 @@ mod tests {
             several: false,
             previews: true,
         };
-        let mut ui = testing::view(conversation(&app, &org, look), (1000.0, 800.0));
+        let mut ui = testing::view(conversation(&app, &org, settings), (1000.0, 800.0));
         // The header still shows the topic, and its deleted message is gone.
         assert!(ui.find("boats").is_ok());
         assert!(ui.find("lunch").is_err());
@@ -1715,7 +1717,7 @@ mod tests {
         update(&mut app, Message::Chat(shown));
         let key = || chat::Message::Composer(chat::composer::Message::Typed(typed()));
         let topic = |app: &App| {
-            let to = app.writes_to(&org)?;
+            let to = app.recipient(&org)?;
             Some(to.topic()?.name.clone())
         };
         assert_eq!(topic(&app), None);

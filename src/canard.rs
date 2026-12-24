@@ -308,7 +308,7 @@ impl Canard {
             "Couldn't remove your account from this computer.",
         );
         cache::forget(&account);
-        org::kept::forget(&account);
+        org::disk::forget(&account);
         // Images and emoji are saved per server, so other accounts on it still
         // need them.
         let is_same = |one: &str, other: &str| {
@@ -852,10 +852,10 @@ impl Canard {
                             Some(app::Instruction::AvatarRequest(user_id)) => org
                                 .handle_avatar_request(user_id)
                                 .map(move |m| Message::Org { id, msg: m }),
-                            Some(app::Instruction::Hear(place, value)) => {
+                            Some(app::Instruction::Mute(place, value)) => {
                                 org.choose(place, value).map(muted)
                             }
-                            Some(app::Instruction::Wish(wish)) => org.grant(wish).map(chosen),
+                            Some(app::Instruction::Notify(change)) => org.apply(change).map(chosen),
                             Some(app::Instruction::Read(place)) => {
                                 org.read(&place, i64::MAX).map(unread)
                             }
@@ -871,7 +871,7 @@ impl Canard {
                             Some(app::Instruction::EditLast(pane)) => org
                                 .edit_last(pane, self.now)
                                 .map(move |msg| Message::Org { id, msg }),
-                            Some(app::Instruction::Focus) => {
+                            Some(app::Instruction::Switch) => {
                                 let position = self.orgs.iter().position(|org| org.id == id);
                                 self.active_org = position.unwrap_or(self.active_org);
                                 self.home.leave();
@@ -885,7 +885,7 @@ impl Canard {
                                 if self.appearance.hides_previews {
                                     let apps = self.orgs.iter_mut();
                                     let apps = apps.filter_map(|org| org.app.as_mut());
-                                    apps.for_each(|app| app.gallery.stay());
+                                    apps.for_each(|app| app.gallery.cancel());
                                     embeds::Cache::shared().stop();
                                 }
                                 Task::none()
@@ -1191,8 +1191,8 @@ impl Canard {
     }
 
     /// The settings that decide how messages are drawn.
-    fn manner(&self) -> app::chat::Look<'_> {
-        app::chat::Look {
+    fn manner(&self) -> app::chat::Settings<'_> {
+        app::chat::Settings {
             theme: self.appearance.theme(),
             palette: self.appearance.palette(),
             names: self.appearance.names,
@@ -1434,12 +1434,12 @@ fn start_event_queue(client: &Client, id: org::Id) -> Task<Message> {
 #[cfg(test)]
 mod tests {
     mod about;
+    mod alerts;
     mod channels;
     mod directs;
     mod embeds;
     mod galleries;
     mod harbor;
-    mod hearings;
     mod integrations;
     mod mentions;
     mod menus;
@@ -2223,10 +2223,10 @@ mod tests {
         let draft = app.chat.composer.draft(&place());
         assert_eq!(draft.text.text().trim(), "This one is not sent yet.");
         assert_eq!(draft.attachments.len(), 1);
-        let letter = app.chat.outgoing(0).unwrap().letter.clone();
+        let letter = app.chat.outgoing(0).unwrap().request.clone();
         assert_eq!(letter.content, "This one fails.");
         let failed = app::delivery::Failure {
-            letter,
+            request: letter,
             error: fixture::lost(),
         };
         let _ = canard.update(chat(chat::Message::Sent {

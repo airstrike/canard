@@ -50,7 +50,7 @@ impl Links {
 
     /// Handle an answer. If an event brought the previews of a message in the
     /// meantime, those are newer and are kept.
-    pub fn settle(&mut self, Loaded { ids, result }: Loaded) {
+    pub fn finish(&mut self, Loaded { ids, result }: Loaded) {
         let found = result.unwrap_or_else(|error| {
             tracing::warn!("Failed to load the previews of links: {error}");
             Vec::new()
@@ -122,7 +122,7 @@ mod tests {
         assert!(links.is_loading(1));
         links.learn(1, &page("new"), SERVER);
         let old = preview::parse(SERVER, &page("old"));
-        links.settle(Loaded {
+        links.finish(Loaded {
             ids: vec![1, 2, 3],
             result: Ok(vec![(1, old.clone()), (2, old)]),
         });
@@ -136,7 +136,7 @@ mod tests {
         let mut links = Links::default();
         assert_eq!(links.ask([1], &client()).units(), 1);
         assert_eq!(links.ask([1], &client()).units(), 0);
-        links.settle(Loaded {
+        links.finish(Loaded {
             ids: vec![1],
             result: Err(crate::fixture::lost()),
         });

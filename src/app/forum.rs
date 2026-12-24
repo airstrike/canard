@@ -21,7 +21,7 @@ use ui::{Action, Element, Widget};
 
 use self::cards::{Cards, Post};
 use crate::app::chat::content::links::{self, Link};
-use crate::app::chat::{Look, Place, content, reactions, time};
+use crate::app::chat::{Place, Settings, content, reactions, time};
 use crate::app::context::Target;
 use crate::app::delivery::{self, Failure, To};
 use crate::app::gallery::{self, Gallery, Source};
@@ -238,7 +238,7 @@ impl State {
     }
 
     /// Restore the drafts from before the restart.
-    pub fn take_up(&mut self, posts: Vec<Unsent>) {
+    pub fn restore(&mut self, posts: Vec<Unsent>) {
         for post in posts {
             let draft = Draft {
                 title: post.title,
@@ -287,13 +287,13 @@ impl State {
     }
 
     /// Load the first messages of these topics of a channel.
-    pub fn seek<'a>(
+    pub fn request<'a>(
         &mut self,
         stream_id: i64,
         topics: impl IntoIterator<Item = &'a Topic>,
         client: &Client,
     ) -> Task<Message> {
-        let starts = self.cards.seek(stream_id, topics, client);
+        let starts = self.cards.request(stream_id, topics, client);
         starts.map(Message::Loaded)
     }
 
@@ -313,7 +313,7 @@ impl State {
                     stream_id: loaded.stream_id,
                     linked: linked.map(|first| first.id),
                 };
-                let next = self.cards.settle(loaded, client).map(Message::Loaded);
+                let next = self.cards.finish(loaded, client).map(Message::Loaded);
                 return Action::task(next).with_instruction(loads);
             }
             Message::Arrange { stream_id, view } => {
@@ -323,7 +323,7 @@ impl State {
                 id,
                 stream_id,
                 result,
-            } => return self.settle(id, stream_id, result),
+            } => return self.finish(id, stream_id, result),
             message => message,
         };
 
@@ -388,9 +388,9 @@ impl State {
                 let uncertain = draft
                     .uncertain
                     .take()
-                    .filter(|letter| letter.to == to && letter.content == content);
-                let letter = uncertain.unwrap_or_else(|| delivery::Message::new(to, content));
-                let sent = letter.deliver(client.clone(), HashSet::new());
+                    .filter(|request| request.to == to && request.content == content);
+                let request = uncertain.unwrap_or_else(|| delivery::Message::new(to, content));
+                let sent = request.deliver(client.clone(), HashSet::new());
                 Action::task(Task::perform(sent, move |result| Message::Published {
                     id,
                     stream_id,
@@ -424,7 +424,7 @@ impl State {
 
     /// Handle the result of an attempt to send a post. A draft that was started
     /// since then is not changed.
-    fn settle(
+    fn finish(
         &mut self,
         id: u64,
         stream_id: i64,
@@ -444,7 +444,7 @@ impl State {
                 tracing::error!("Failed to send a post: {}", failure.error);
                 draft.sending = None;
                 draft.error = Some(failure.reason());
-                draft.uncertain = failure.letter.is_uncertain.then_some(failure.letter);
+                draft.uncertain = failure.request.is_uncertain.then_some(failure.request);
                 Action::none()
             }
         }
@@ -490,7 +490,7 @@ pub fn view<'a>(
     state: &'a State,
     list: List<'a>,
     org: &'a org::Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
 ) -> Element<'a, Message> {
     let stream = list.stream;
     let draft = state.drafts.get(&stream.id);
@@ -529,7 +529,7 @@ pub fn view<'a>(
         None => finder,
     };
     let layout = list.layout;
-    let cards = cards(state, list, title, org, look);
+    let cards = cards(state, list, title, org, settings);
     let others = [
         (View::Chat, forum::Layout::Chat),
         (View::Posts(Layout::List), forum::Layout::List),
@@ -563,7 +563,7 @@ fn cards<'a>(
     list: List<'a>,
     title: &str,
     org: &'a org::Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
 ) -> Posts<'a> {
     let stream = list.stream;
     let topics = match list.topics {
@@ -578,17 +578,17 @@ fn cards<'a>(
             return Err(notice::problem("Couldn't load posts.", Message::Reload));
         }
     };
-    let sought = title.trim().to_lowercase();
+    let query = title.trim().to_lowercase();
     let mut topics: Vec<&Topic> = topics
         .iter()
         .filter(|topic| {
             stream::topic_name(&topic.name)
                 .to_lowercase()
-                .contains(&sought)
+                .contains(&query)
         })
         .collect();
     if topics.is_empty() {
-        let words = if sought.is_empty() {
+        let words = if query.is_empty() {
             "No posts yet."
         } else {
             "No posts found."
@@ -601,9 +601,9 @@ fn cards<'a>(
     let activity = |topic: &Topic| state.cards.activity(stream.id, &topic.name);
     // The position of the first post that is known to be old. All that follow
     // are older.
-    let first_old = topics
-        .iter()
-        .position(|topic| activity(topic).is_some_and(|time| look.now.saturating_sub(time) > OLD));
+    let first_old = topics.iter().position(|topic| {
+        activity(topic).is_some_and(|time| settings.now.saturating_sub(time) > OLD)
+    });
     let mut cards = Vec::new();
     let count = topics.len();
     let shown = topics.into_iter().take(state.shown).enumerate();
@@ -613,10 +613,10 @@ fn cards<'a>(
                 if first_old == Some(index) {
                     cards.push(forum::older());
                 }
-                let ago = activity(topic).map(|time| time::ago(time, look.now));
-                card(state, list, topic, ago, org, look)
+                let ago = activity(topic).map(|time| time::ago(time, settings.now));
+                card(state, list, topic, ago, org, settings)
             }
-            Layout::Gallery => cover(state, list, topic, org, look),
+            Layout::Gallery => cover(state, list, topic, org, settings),
         };
         let card = attached(card, list, topic);
         cards.push(if index + 1 == state.shown && index + 1 < count {
@@ -692,7 +692,7 @@ fn cover<'a>(
     list: List<'a>,
     topic: &'a Topic,
     org: &'a org::Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
 ) -> Element<'a, Message> {
     let stream_id = list.stream.id;
     let open = Message::Open(topic.name.clone());
@@ -719,14 +719,14 @@ fn cover<'a>(
     let has_gif = uploads.iter().any(|picture| picture.path.is_gif());
     let has_video = content::has_video(&first.content, server)
         || linked(list.gallery, first).iter().any(|it| it.is_video);
-    let reaction = reactions::counts(first, org, look.theme, show_reactions)
+    let reaction = reactions::counts(first, org, settings.theme, show_reactions)
         .into_iter()
         .next();
     let cover = cover
         .author(
             name,
-            look.names.tone(first.sender_id, user),
-            time::ago(first.timestamp, look.now),
+            settings.names.tone(first.sender_id, user),
+            time::ago(first.timestamp, settings.now),
         )
         .moving(has_gif, has_video)
         .reaction(reaction);
@@ -754,7 +754,7 @@ fn card<'a>(
     topic: &'a Topic,
     ago: Option<String>,
     org: &'a org::Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
 ) -> Element<'a, Message> {
     let tally = org.tally(&Place::topic(list.stream.id, &topic.name));
     let card = forum::card(
@@ -776,17 +776,22 @@ fn card<'a>(
             let user = org.person(first.sender_id);
             let name = user.map_or(&first.sender_full_name, |user| &user.full_name);
             let server = &org.account.server_url;
-            let words = content::gist(&first.content, server, &org.emoji.catalog.standard);
+            let words = content::summary(&first.content, server, &org.emoji.catalog.standard);
             let (_, uploads) = content::split(&first.content, server);
             let picture = pictures(list.gallery, first, &uploads)
                 .first()
                 .and_then(|picture| list.gallery.card(picture, forum::PICTURE))
                 .map(|picture| picture.map(Message::Pictures).boxed());
-            card.preview(name, look.names.tone(first.sender_id, user), words)
+            card.preview(name, settings.names.tone(first.sender_id, user), words)
                 .picture(picture)
                 // The reactions can't be pressed. A press opens the post, like
                 // the rest of the card.
-                .reactions(reactions::counts(first, org, look.theme, show_reactions))
+                .reactions(reactions::counts(
+                    first,
+                    org,
+                    settings.theme,
+                    show_reactions,
+                ))
         }
         Some(Post::Failed | Post::Ready(None)) => card.missing(),
         Some(Post::Loading) | None => card,
@@ -836,7 +841,7 @@ mod tests {
                 gallery: &gallery,
                 open: None,
             };
-            let look = Look {
+            let settings = Settings {
                 theme: &testing::theme(),
                 palette: &testing::palette(),
                 names: name::Style::Plain,
@@ -844,7 +849,7 @@ mod tests {
                 several: false,
                 previews: true,
             };
-            let list = view(&forum, list, &org, look);
+            let list = view(&forum, list, &org, settings);
             let mut ui = testing::view(list, (900.0, 700.0));
             ui.click("Post").unwrap();
             ui.into_messages()
@@ -864,7 +869,7 @@ mod tests {
             id: 0,
             stream_id: FORUM,
             result: Err(Box::new(Failure {
-                letter: delivery::Message::new(
+                request: delivery::Message::new(
                     To::Topic(relocation::Topic::new(FORUM, "Rust")),
                     "It is back.".into(),
                 ),

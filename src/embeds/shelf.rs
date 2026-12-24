@@ -251,7 +251,7 @@ fn list(folder: &Path, now: i64) -> Stock {
         // A time in the future would keep the file forever.
         let used = about.modified().ok().map_or(0, seconds).min(now);
         let is_entry = name.len() == 64 && name.bytes().all(|it| it.is_ascii_hexdigit());
-        let most = if is_entry { entry::LAST } else { DRAFT };
+        let most = if is_entry { entry::MAX_AGE } else { DRAFT };
         if now - used > most {
             delete(&file.path());
         } else if is_entry {
@@ -393,7 +393,10 @@ mod tests {
         assert!(size > 0 && draft.exists());
         assert_eq!(Shelf::new(folder(), FILES).size(NOW + DRAFT + 1), size);
         assert!(!draft.exists());
-        assert_eq!(Shelf::new(folder(), FILES).size(NOW + entry::LAST + 1), 0);
+        assert_eq!(
+            Shelf::new(folder(), FILES).size(NOW + entry::MAX_AGE + 1),
+            0
+        );
         assert_eq!(count(&folder()), 0);
     }
 

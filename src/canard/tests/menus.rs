@@ -452,8 +452,8 @@ fn a_topic_is_followed_and_opened_in_full() {
     open(&mut canard, Target::Topic(place.clone()));
     choose_last(&mut canard, "Mute Thread");
     assert_eq!(canard.orgs[0].chosen(&place), Visibility::Muted);
-    let hear = context::Message::Hear(place.clone(), Visibility::Followed);
-    let _ = canard.update(context(hear));
+    let mute = context::Message::Mute(place.clone(), Visibility::Followed);
+    let _ = canard.update(context(mute));
     assert_eq!(canard.orgs[0].chosen(&place), Visibility::Followed);
     open(&mut canard, Target::Topic(place));
     choose_last(&mut canard, "Open in Full View");

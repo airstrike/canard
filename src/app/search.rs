@@ -11,7 +11,7 @@ use ui::runtime::Task;
 use ui::{Action, Element, Widget};
 
 use super::chat::content;
-use super::chat::{Look, Place, time};
+use super::chat::{Place, Settings, time};
 use super::relocation::Relocation;
 use super::stream;
 use crate::org::Org;
@@ -291,14 +291,14 @@ pub fn field<'a>(state: &'a State, org: &Org) -> Element<'a, Message> {
 pub fn view<'a>(
     state: &'a State,
     org: &'a Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
     room: Room,
 ) -> Element<'a, Message> {
     let field = (room == Room::Over).then(|| field(state, org));
     let results = state.search.as_ref();
     let results = results.map_or_else(
         || search::results(Vec::new()),
-        |it| results_of(&state.scope, it, org, look),
+        |it| results_of(&state.scope, it, org, settings),
     );
     search::panel(field, results)
 }
@@ -307,7 +307,7 @@ fn results_of<'a>(
     scope: &Scope,
     search: &'a Search,
     org: &'a Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
 ) -> Element<'a, Message> {
     let mut rows: Vec<Element<'a, Message>> = Vec::with_capacity(search.found.len() + 1);
     for found in &search.found {
@@ -331,12 +331,14 @@ fn results_of<'a>(
             place,
             id: message.id,
         };
-        let time = time::short(message.timestamp, look.now);
+        let time = time::short(message.timestamp, settings.now);
         let row = search::found(name, time, choose)
-            .tone(sender.map_or(Tone::Body, |_| look.names.tone(message.sender_id, sender)))
+            .tone(sender.map_or(Tone::Body, |_| {
+                settings.names.tone(message.sender_id, sender)
+            }))
             .text(
                 excerpt(&found.text, &org.emoji.catalog.standard),
-                look.theme,
+                settings.theme,
             );
         rows.push(match name_of_place {
             Some(words) => row.place(words).into(),
@@ -361,13 +363,13 @@ fn results_of<'a>(
 fn excerpt(text: &[Part], emoji: &Standard) -> Vec<(String, bool)> {
     /// How many characters to show before the first match, and in total.
     const BEFORE: usize = 40;
-    const MOST: usize = 180;
+    const MAX: usize = 180;
 
     let mut parts: Vec<(String, bool)> = text
         .iter()
         .map(|part| {
             (
-                content::spell(&part.text, emoji).into_owned(),
+                content::emojify(&part.text, emoji).into_owned(),
                 part.is_match,
             )
         })
@@ -383,7 +385,7 @@ fn excerpt(text: &[Part], emoji: &Standard) -> Vec<(String, bool)> {
             *words = format!("\u{2026}{start}");
         }
     }
-    let mut left = MOST;
+    let mut left = MAX;
     let mut shown = Vec::new();
     for (words, is_match) in parts {
         let count = words.chars().count();

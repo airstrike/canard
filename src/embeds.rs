@@ -170,7 +170,7 @@ impl Cache {
 
     /// Wait for all visits that refresh old entries.
     #[cfg(test)]
-    pub async fn settle(&self) {
+    pub async fn wait(&self) {
         let mut refreshes = std::mem::take(&mut *lock(&self.0.refreshes));
         while refreshes.join_next().await.is_some() {}
     }
@@ -374,14 +374,14 @@ mod tests {
         assert_eq!(old.content.unwrap().title, "First edition");
         // The entry was stale, so a later lookup should check again right away.
         assert_eq!(old.until, NOW + 2 * DAY);
-        cache.settle().await;
+        cache.wait().await;
         let new = title(&cache, &page, NOW + 2 * DAY).await;
         assert_eq!(new.unwrap(), "Second edition");
         assert_eq!(visits(&server), 1);
         // The site answers that the page is unchanged, which keeps the entry
         // fresh for another day.
         cache.page(&page, NOW + 4 * DAY).await;
-        cache.settle().await;
+        cache.wait().await;
         let same = cache.page(&page, NOW + 4 * DAY).await;
         assert_eq!(same.content.unwrap().title, "Second edition");
         assert_eq!(same.until, NOW + 5 * DAY);
@@ -406,7 +406,7 @@ mod tests {
             (NOW + 2 * DAY + HOUR, 1),
         ] {
             assert!(title(&cache, &page, now).await.is_some());
-            cache.settle().await;
+            cache.wait().await;
             assert_eq!(visits(&server), count);
         }
         assert_eq!(title(&cache, &page, NOW + 30 * DAY).await, None);
@@ -469,12 +469,12 @@ mod tests {
             let hit = offline.page(&page, later).await;
             assert!(hit.content.is_some());
             assert_eq!(hit.until, until);
-            offline.settle().await;
+            offline.wait().await;
         }
         server.requests();
         let cache = Cache::restarted();
         assert!(title(&cache, &page, later).await.is_some());
-        cache.settle().await;
+        cache.wait().await;
         assert_eq!(visits(&server), 1);
     }
 

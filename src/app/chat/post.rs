@@ -56,7 +56,7 @@ pub enum Message {
 
 /// The settings and the time that all messages are drawn with.
 #[derive(Clone, Copy)]
-pub struct Look<'a> {
+pub struct Settings<'a> {
     pub theme: &'a Theme,
     /// The syntax colors of code.
     pub palette: &'a Palette,
@@ -98,7 +98,7 @@ pub struct Post<'a> {
 
 impl<'a> Post<'a> {
     /// Draw the message.
-    pub fn view(self, org: &'a org::Org, look: Look<'_>) -> Element<'a, Message> {
+    pub fn view(self, org: &'a org::Org, settings: Settings<'_>) -> Element<'a, Message> {
         let Self {
             message,
             pane,
@@ -119,7 +119,9 @@ impl<'a> Post<'a> {
         // The text is dimmed while the message is being sent.
         let is_dim = outgoing.is_some_and(|it| matches!(it.progress, Progress::Sending));
         let body = match self.content {
-            Some(parsed) => parsed.view(org, look.theme, look.palette, is_dim, Message::Link),
+            Some(parsed) => {
+                parsed.view(org, settings.theme, settings.palette, is_dim, Message::Link)
+            }
             None => text::body(&message.content).into(),
         };
         let post = if continues && quoted.is_none() {
@@ -131,9 +133,9 @@ impl<'a> Post<'a> {
             let author = component::message::author(
                 name,
                 portrait,
-                time::moment(message.timestamp, look.now),
+                time::moment(message.timestamp, settings.now),
             )
-            .tone(look.names.tone(message.sender_id, sender))
+            .tone(settings.names.tone(message.sender_id, sender))
             .app(sender.is_some_and(|sender| sender.is_bot))
             .on_press(|edges| Message::Profile {
                 id: message.sender_id,
@@ -148,7 +150,10 @@ impl<'a> Post<'a> {
                 let link = reply.link.clone();
                 let link = link.filter(|link| link::Target::parse(server, link).is_some());
                 let link = link.or_else(|| org.address_of(answered?));
-                post.reply(quote(reply, answered, org, look), link.map(Message::Link))
+                post.reply(
+                    quote(reply, answered, org, settings),
+                    link.map(Message::Link),
+                )
             }
             None => post,
         };
@@ -166,7 +171,7 @@ impl<'a> Post<'a> {
             let stage = match &outgoing.progress {
                 Progress::Arrived(_) => Stage::Arrived,
                 Progress::Sending => Stage::Sending {
-                    is_late: outgoing.is_late(look.now),
+                    is_late: outgoing.is_late(settings.now),
                 },
                 Progress::Failed(reason) => Stage::Failed(Failure {
                     reason: reason.into(),
@@ -198,19 +203,20 @@ impl<'a> Post<'a> {
         let linked = self.content.filter(|parsed| !parsed.is_card());
         let previews = linked.map(|parsed| {
             self.gallery
-                .view_links(message.id, &parsed.links, look.previews)
+                .view_links(message.id, &parsed.links, settings.previews)
         });
-        let can_go = !open.is_archived() && app::context::can_edit(org, message, look.now);
-        let links = links(previews.unwrap_or_default(), message.id, can_go);
+        let is_removable =
+            !open.is_archived() && app::context::can_edit(org, message, settings.now);
+        let links = links(previews.unwrap_or_default(), message.id, is_removable);
         let post = post.target(is_marked).replying(is_answered).links(links);
         if open.is_archived() {
             let show = |message_id, emoji| {
                 Message::Reactions(reactions::Message::Show { message_id, emoji })
             };
-            let post = post.reactions(reactions::counts(message, org, look.theme, show));
+            let post = post.reactions(reactions::counts(message, org, settings.theme, show));
             return with_menu(post.into(), message, pane);
         }
-        let chips = reactions::chips(message, org, look.theme).into_iter();
+        let chips = reactions::chips(message, org, settings.theme).into_iter();
         let post = post
             .reactions(
                 chips
@@ -224,18 +230,22 @@ impl<'a> Post<'a> {
 
 /// The link previews of a message. With `can_go` they have a button to remove
 /// them. The caller sets it if the signed-in user may edit the message.
-fn links(previews: gallery::Previews<'_>, id: i64, can_go: bool) -> Option<Element<'_, Message>> {
-    let can_go = can_go && previews.can_go;
-    let is_empty = previews.embeds.is_empty() && previews.scout.is_none();
-    let scout = previews.scout.map(|it| it.map(Message::Pictures).boxed());
+fn links(
+    previews: gallery::Previews<'_>,
+    id: i64,
+    is_removable: bool,
+) -> Option<Element<'_, Message>> {
+    let is_removable = is_removable && previews.is_removable;
+    let is_empty = previews.embeds.is_empty() && previews.sensor.is_none();
+    let sensor = previews.sensor.map(|it| it.map(Message::Pictures).boxed());
     let shown = previews.embeds.into_iter().map(|preview| {
         let preview = preview.map(Message::Pictures).boxed();
-        if !can_go {
+        if !is_removable {
             return preview;
         }
         embed::with_remove(preview, move |is_sure| Message::Strip { id, is_sure })
     });
-    (!is_empty).then(|| embed::list(shown.collect(), scout))
+    (!is_empty).then(|| embed::list(shown.collect(), sensor))
 }
 
 /// Add a context menu to a message, and one to each link, picture and reaction
@@ -301,15 +311,15 @@ fn quote<'a>(
     reply: content::Reply,
     answered: Option<&message::Message>,
     org: &'a org::Org,
-    look: Look<'_>,
+    settings: Settings<'_>,
 ) -> reply::Quote<'a> {
     let user = author(&reply, answered, org);
     let sender = user.map_or(reply.sender, |user| user.full_name.clone());
-    let quote = reply::quote(sender, reply.preview, look.theme);
+    let quote = reply::quote(sender, reply.preview, settings.theme);
     match user {
         Some(user) => {
             let picture = app::avatar::picture(&org.avatar_cache, user.id);
-            quote.person(user.id, look.names.tone(user.id, Some(user)), picture)
+            quote.person(user.id, settings.names.tone(user.id, Some(user)), picture)
         }
         None => quote,
     }

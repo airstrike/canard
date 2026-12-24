@@ -110,7 +110,7 @@ async fn an_account_from_before_this_starts_afresh_once() {
     assert!(shown(&canard).len() > newcomer.mentions.len());
     // Earlier versions had the cache, but not this file.
     let account = canard.orgs[0].account.clone();
-    org::kept::forget(&account);
+    org::disk::forget(&account);
     assert!(cache::load(&account).is_some());
     let canard = added(&newcomer.client).await;
     assert_eq!(shown(&canard), newcomer.mentions);
@@ -131,7 +131,7 @@ async fn when_an_account_was_added_is_written_down_before_it_connects() {
         ..fixture::account()
     };
     let added_at = || {
-        let kept: Option<serde_json::Value> = org::kept::load(org::kept::UNREAD, &account);
+        let kept: Option<serde_json::Value> = org::disk::load(org::disk::UNREAD, &account);
         kept.and_then(|kept| kept["added"].as_i64())
     };
     let before = jiff::Timestamp::now().as_second();
