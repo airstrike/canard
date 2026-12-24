@@ -53,7 +53,9 @@ pub fn lightbox<'a, Message: Clone + 'static>(
                 .width(width)
                 .height(height)
                 .border_radius(theme::RADIUS);
-            let browse = button::small("Open in Browser").on_press(on_browse.clone());
+            let browse = button::small("Open in Browser")
+                .style(theme::button::floating)
+                .on_press(on_browse.clone());
             let content = column![
                 opaque(picture),
                 container(browse).height(FOOT).padding([16, 0, 0, 0]),

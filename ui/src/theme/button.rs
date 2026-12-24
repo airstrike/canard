@@ -28,6 +28,14 @@ pub fn secondary(theme: &Theme, status: Status) -> Style {
     solid(theme.muted.base, color, color, status)
 }
 
+/// The [`secondary`] button when it floats over other content, which must not
+/// show through.
+pub fn floating(theme: &Theme, status: Status) -> Style {
+    let color = theme.neutral.foreground;
+    let fill = theme.muted.base.over(theme.popover.base);
+    solid(fill, color, color, status)
+}
+
 /// An action that signs out or destroys something.
 pub fn danger(theme: &Theme, status: Status) -> Style {
     let role = &theme.destructive;
