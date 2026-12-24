@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - You now see a tooltip only after you point at something for half a second. In the Appearance settings, you still see the names of themes and colors right away. [`33b86f3`](https://github.com/airstrike/canard/commit/33b86f3209a64e6f0b4b3a769979b85fd6c91b35)
 - When you point at the gear, you now see a circle behind it instead of a square. [`3b8507e`](https://github.com/airstrike/canard/commit/3b8507efeb73a2da6ce139aad79f6ebe0816053d)
 
+### Fixed
+
+- When you opened a picture, you could see the conversation through the “Open in Browser” button. [`e0d75c6`](https://github.com/airstrike/canard/commit/e0d75c6e983456d9245c377a2a39658e7b3c5c83)
+
 ## [0.1.2] - 2026-12-24
 
 ### Added
