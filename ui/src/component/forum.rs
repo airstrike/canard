@@ -211,7 +211,7 @@ impl<'a, Message: Clone + 'static> Finder<'a, Message> {
                 let mut parts: Vec<View<'a, Message>> = vec![
                     head(Vec::new()).into(),
                     divider::card().into(),
-                    editor.boxed().into(),
+                    editor.into(),
                 ];
                 if let Some(error) = draft.error {
                     let error = container(notice::error(error))

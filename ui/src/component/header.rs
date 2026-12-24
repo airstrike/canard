@@ -287,7 +287,7 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
                 let mark = if is_thread {
                     thread::mark().size(20.0).into()
                 } else {
-                    layout::space().boxed().into()
+                    layout::space().into()
                 };
                 (
                     mark,

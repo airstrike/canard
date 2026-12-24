@@ -15,7 +15,7 @@ pub(super) use picker::WIDTH;
 pub use picker::{Choice, Picker, Section, focus, picker, scroll_to_start};
 
 use super::{Tone, View, text};
-use crate::{Widget, font, theme};
+use crate::{font, theme};
 
 /// What to draw for an emoji.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,7 +66,6 @@ fn drawing<'a, Message: 'a>(picture: Handle, width: f32, height: f32) -> View<'a
         .width(width)
         .height(height)
         .content_fit(ContentFit::Contain)
-        .boxed()
         .into()
 }
 

@@ -53,7 +53,7 @@ pub fn above<'a, Message: Clone + 'static>(
         .padding([4, 12])
         .width(Fill)
         .into(),
-        None => layout::space().boxed().into(),
+        None => layout::space().into(),
     };
     column![strip, container(content).width(Fill).height(Fill)]
         .width(Fill)

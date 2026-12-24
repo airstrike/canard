@@ -113,7 +113,6 @@ pub fn place_card<'a, Message: 'a>(
             .width(EMBLEM)
             .height(EMBLEM)
             .border_radius(theme::RADIUS_TILE)
-            .boxed()
             .into(),
         None => community::monogram(name, EMBLEM, theme::TEXT_DISPLAY),
     };

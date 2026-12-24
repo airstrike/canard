@@ -10,7 +10,7 @@ use icedcn::widget::spinner::spinner;
 
 use super::{Tone, View, button, column, container, notice, row, scroll_area, text};
 use crate::runtime::Task;
-use crate::{Center, Element, Fill, Widget, layout, padding, theme};
+use crate::{Center, Element, Fill, layout, padding, theme};
 
 /// The id of the list.
 const LIST: &str = "communities";
@@ -75,7 +75,6 @@ impl<'a, Message: Clone + 'static> Choice<'a, Message> {
                 .width(MARK)
                 .height(MARK)
                 .border_radius(theme::RADIUS)
-                .boxed()
                 .into(),
             None => monogram(&self.name, MARK, theme::TEXT_LABEL),
         };

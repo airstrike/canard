@@ -80,7 +80,7 @@ impl<'a, Message: Clone + 'static> Lines<'a, Message> {
             let first = first.min(last);
             let space = |count: usize| {
                 let space = layout::space().height(self.height * count as f32);
-                View::from(space.boxed())
+                View::from(space)
             };
             let above = self.above.as_ref().map(|above| {
                 let above = super::container(above()).height(self.top).width(Fill);

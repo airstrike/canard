@@ -11,7 +11,7 @@ use super::{
     Tone, View, avatar, button, column, container, divider, entry, glyph, header, menu, row,
     scroll_area, text,
 };
-use crate::{Center, Element, Fill, Theme, Widget, icon, layout, padding, theme};
+use crate::{Center, Element, Fill, Theme, icon, layout, padding, theme};
 
 /// The width of the list of sections.
 const LIST: f32 = 232.0;
@@ -164,7 +164,7 @@ pub fn window<'a, Message: Clone + 'static>(
         .height(Fill)
         .into()
     });
-    container(body.boxed())
+    container(body)
         .width(Fill)
         // A dialog is as high as its content, but never higher than the window.
         .height(HEIGHT)

@@ -53,7 +53,7 @@ pub fn thumbnail<'a, Message: Clone + 'static>(
         .height(Fill)
         .content_fit(ContentFit::Cover)
         .border_radius(theme::RADIUS);
-    let picture = aspect_ratio(Element::from(picture.boxed()), width / height).width(width);
+    let picture = aspect_ratio(picture, width / height).width(width);
     button::bare(View::from(picture)).on_press(on_press).into()
 }
 
