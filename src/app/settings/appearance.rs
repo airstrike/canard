@@ -93,7 +93,14 @@ pub(super) fn rows<'a>(
     let family = opened.family.unwrap_or_else(|| state.current().family());
     let themes = |family| themes(state, family).map(|row| row.map(super::Message::Appearance));
 
-    let mut rows = vec![device.map(super::Message::Appearance)];
+    let gradient = row(
+        "apply gradient themes blend smooth",
+        settings::setting("Apply Gradient").control(settings::switch(
+            state.has_gradient,
+            appearance::Message::Gradient,
+        )),
+    );
+    let mut rows = Vec::from([device, gradient].map(|row| row.map(super::Message::Appearance)));
     if query.is_empty() {
         let tab = |it: Family| (it.name(), it == family, super::Message::Themes(it));
         rows.push(row("themes", tabs::tabs(Family::ALL.map(tab))));
@@ -101,14 +108,6 @@ pub(super) fn rows<'a>(
     } else {
         rows.extend(Family::ALL.into_iter().flat_map(themes));
     }
-    let gradient = row(
-        "gradient themes blend smooth",
-        settings::setting("Gradient").control(settings::switch(
-            state.has_gradient,
-            appearance::Message::Gradient,
-        )),
-    );
-    rows.push(gradient.map(super::Message::Appearance));
     if family == Family::Canard || !query.is_empty() {
         rows.extend(Mode::ALL.map(|mode| {
             let custom = state.custom.get(mode);

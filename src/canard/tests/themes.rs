@@ -74,9 +74,9 @@ fn one_switch_on_both_tabs_takes_the_gradient_from_all_themes() {
     let mut canard = wearing("classic-nord");
     open_appearance(&mut canard);
     let blended = canard.theme();
-    assert!(shows(&canard, "Gradient") && canard.appearance.has_gradient);
+    assert!(shows(&canard, "Apply Gradient") && canard.appearance.has_gradient);
     press(&mut canard, "Canard");
-    assert!(shows(&canard, "Gradient"));
+    assert!(shows(&canard, "Apply Gradient"));
     let gradient = appearance::Message::Gradient(false);
     let _ = canard.update(settings(settings::Message::Appearance(gradient)));
     assert!(canard.theme().design() != blended.design());
