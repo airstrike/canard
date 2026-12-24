@@ -1,6 +1,8 @@
 //! The messages of a conversation: the list that scrolls, where it starts, and
 //! the lines that divide it.
 
+mod jump;
+
 use std::borrow::Cow;
 
 use iced::Task;
@@ -95,9 +97,9 @@ pub fn list<'a, Message: Clone + 'static>(
     on_far: impl Fn(bool) -> Message + 'a,
     on_end: Message,
 ) -> Element<'a, Message> {
-    let position = match opening {
-        Opening::End => Position::End,
-        Opening::Row(_) => Position::LastAnchor,
+    let (position, start) = match opening {
+        Opening::End => (Position::End, None),
+        Opening::Row(row) => (Position::LastAnchor, Some(row)),
     };
     let items: Vec<_> = items.into_iter().collect();
     let keys: Vec<u64> = items.iter().map(|item| item.key).collect();
@@ -118,7 +120,8 @@ pub fn list<'a, Message: Clone + 'static>(
     };
     let list = scroller::scroller(items.into_iter().map(|item| {
         let is_opening = opening == Opening::Row(item.key);
-        scroller::item(item.key, View::from(item.content)).anchor(is_opening)
+        let content = container(item.content).id(jump::row(item.key)).width(Fill);
+        scroller::item(item.key, View::from(content)).anchor(is_opening)
     }))
     .id(id)
     .height(iced::Shrink)
@@ -126,29 +129,31 @@ pub fn list<'a, Message: Clone + 'static>(
     .padding(0.0)
     .default_scroll_position(position)
     // Some of what is before a message is in view with it.
-    .scroll_margin(96.0)
+    .scroll_margin(jump::MARGIN)
     .auto_scroll(end.is_followed)
     .preserve_scroll_on_prepend(true)
     .on_reader_change(on_reader)
     .end_control(end.has_button, older(on_end));
     // A few rows are at the bottom, next to where one writes.
-    layout::bottom(distance(list.into(), on_far).boxed())
+    layout::bottom(distance(list.into(), start, on_far).boxed())
         .width(Fill)
         .into()
 }
 
 /// Says that the messages in view are older ones, with a way to the latest.
 fn older<'a, Message: Clone + 'static>(on_latest: Message) -> View<'a, Message> {
-    let words = text::role(
-        "You're Viewing Older Messages",
-        theme::TEXT_BASE,
-        Weight::Semibold,
-        Tone::Title,
-    );
-    let present = button::small("Jump to Present")
-        .style(theme::button::primary)
-        .on_press(on_latest);
-    let pill = row![text::snug(words), present]
+    let present = button::small("Jump to Present").on_press(on_latest);
+    pill("You're Viewing Older Messages".into(), present)
+}
+
+/// Words that float over the messages, with something to do about it.
+fn pill<'a, Message: Clone + 'static>(
+    words: Cow<'a, str>,
+    button: button::Button<'a, Message>,
+) -> View<'a, Message> {
+    let words = text::role(words, theme::TEXT_BASE, Weight::Semibold, Tone::Title);
+    let button = button.style(theme::button::primary);
+    let pill = row![text::snug(words), button]
         .spacing(12)
         .align_y(Center)
         .width(text::own());
@@ -208,16 +213,47 @@ pub fn scroll_to_end<Message: Send + 'static>(id: impl Into<Id>) -> Task<Message
 }
 
 /// Move the list with this id to the row with this key, with some of what is
-/// before it.
-pub fn scroll_to_row<Message: Send + 'static>(id: impl Into<Id>, key: u64) -> Task<Message> {
-    scroller::scroll_to(id, Target::Item(key), Animation::Instant)
+/// before it, unless all of the row is in view. Some of the list is behind the
+/// bar of [`unseen`] if it `has_bar`.
+pub fn scroll_to_row<Message: Send + 'static>(
+    id: impl Into<Id>,
+    key: u64,
+    has_bar: bool,
+) -> Task<Message> {
+    let list = id.into();
+    let covered = if has_bar { BAR } else { 0.0 };
+    jump::way(list.clone(), key, covered)
+        .then(move |target| scroller::scroll_to(list.clone(), target, Animation::Instant))
 }
 
-/// Say above `messages` that there are new ones out of view. The bar leads
+/// Show something over `messages`, if there is anything to say. They stay where
+/// they are when that comes or goes.
+pub fn under<'a, Message: 'a>(
+    messages: Element<'a, Message>,
+    said: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let said = said.unwrap_or_else(|| layout::space().boxed());
+    layout::stack![messages, said].boxed()
+}
+
+/// Says over the messages that others could not be shown in their place.
+pub fn unreached<'a, Message: Clone + 'static>(
+    words: impl Into<Cow<'a, str>>,
+    on_retry: Message,
+) -> Element<'a, Message> {
+    let pill = pill(words.into(), button::small("Retry").on_press(on_retry));
+    layout::center_x(pill)
+        .padding(padding::top(theme::MARGIN))
+        .into()
+}
+
+/// How high the bar of [`unseen`] is.
+const BAR: f32 = 32.0;
+
+/// Says over the messages that there are new ones out of view. The bar leads
 /// there with `on_jump`, but for the part that marks them as read with
 /// `on_read`.
 pub fn unseen<'a, Message: Clone + 'static>(
-    messages: Element<'a, Message>,
     words: impl Into<Cow<'a, str>>,
     on_jump: Message,
     on_read: Message,
@@ -238,14 +274,14 @@ pub fn unseen<'a, Message: Clone + 'static>(
         .spacing(theme::MARGIN)
         .align_y(Center)
         .width(Fill);
-    let bar = button::block(content, 32)
+    let bar = button::block(content, BAR)
         .padding(padding::left(12).right(4))
         .style(theme::button::news_bar)
         .on_press(on_jump);
-    let bar = container(bar)
+    container(bar)
         .padding(padding::horizontal(theme::GUTTER_INSET))
-        .width(Fill);
-    layout::stack![messages, Element::from(bar)].boxed()
+        .width(Fill)
+        .into()
 }
 
 /// The line above the first new message. It stands for the line between two
@@ -510,6 +546,52 @@ mod tests {
         assert_eq!(place(10, "line 50"), before, "earlier ones move nothing");
     }
 
+    #[test]
+    fn other_messages_open_at_their_row_even_if_some_were_there_before() {
+        let mut frames = crate::testing::Frames::new((400.0, 300.0));
+        let mut show = |rows: std::ops::Range<u64>, opening, words: &str| {
+            let rows = rows.map(|key| {
+                let line = container(text::body(format!("line {key}"))).height(30);
+                item(key, Element::from(line))
+            });
+            let list = list("list", rows, opening, LATEST, |_| (), |_| (), ());
+            frames.show(list, 0.0, words).map(f32::round)
+        };
+        assert!(show(60..160, Opening::End, "line 159").is_some());
+        let place = show(20..90, Opening::Row(50), "line 50");
+        assert_eq!(place, Some(jump::MARGIN));
+        // They stay where they are once nothing is missing after them.
+        assert_eq!(show(20..160, Opening::End, "line 50"), place);
+    }
+
+    #[test]
+    fn a_list_stays_where_it_is_while_something_is_said_over_it() {
+        let mut frames = crate::testing::Frames::new((400.0, 300.0));
+        let mut show = |over: u8, scroll| {
+            let list = list(
+                "list",
+                lines(60),
+                Opening::End,
+                LATEST,
+                |_| None,
+                Some,
+                None,
+            );
+            let said = match over {
+                1 => Some(unreached("Lost", None)),
+                2 => Some(unseen("New", None, None)),
+                _ => None,
+            };
+            frames
+                .show(under(list, said), scroll, "line 48")
+                .map(f32::round)
+        };
+        show(0, 5.0);
+        let before = show(0, 0.0);
+        assert!(before.is_some_and(|it| it > 0.0), "{before:?}");
+        assert_eq!([1, 0, 2, 0].map(|over| show(over, 0.0)), [before; 4]);
+    }
+
     /// Lines of 30 pixels.
     fn lines<'a>(count: u64) -> impl Iterator<Item = Item<'a, Option<bool>>> {
         (0..count).map(|key| {
@@ -568,7 +650,7 @@ mod tests {
     #[test]
     fn new_messages_can_be_gone_to_and_marked_as_read() {
         let messages = || Element::from(container(text::body("Now")).width(Fill).height(Fill));
-        let bar = || unseen(messages(), "3 new messages", "jump", "read");
+        let bar = || under(messages(), Some(unseen("3 new messages", "jump", "read")));
         let mut ui = simulator(bar());
         ui.click("3 new messages").unwrap();
         ui.click("Mark as Read").unwrap();
@@ -589,7 +671,7 @@ mod tests {
         let size = (600.0, 60.0);
         let picture = |pointer: Option<(f32, f32)>| {
             let messages = layout::space().width(Fill).height(Fill).boxed();
-            let bar = unseen(messages, "3 new messages", (), ());
+            let bar = under(messages, Some(unseen("3 new messages", (), ())));
             crate::testing::picture(bar, size, pointer, &crate::testing::theme(), 1.0).pixels
         };
         let plain = picture(None);

@@ -100,6 +100,12 @@ async fn otters(canard: &Canard) -> Vec<i64> {
     found.map(|found| found.message.id).collect()
 }
 
+fn spot(place: &chat::Place) -> chat::Spot {
+    let place = place.clone();
+    let pane = chat::Pane::Main;
+    chat::Spot { place, pane }
+}
+
 fn go_to(id: i64) -> Message {
     let place = chat::Place::topic(BUOY_LOG, "");
     say(search::Message::Choose { place, id })
@@ -254,7 +260,7 @@ async fn a_message_that_was_gone_to_is_marked_for_a_moment() {
     let client = canard.orgs[0].client.clone();
     let place = chat::Place::topic(BUOY_LOG, "");
     let app = canard.orgs[0].app.as_mut().unwrap();
-    let asked = app.chat.go_to(place, old, Some(&client));
+    let asked = app.chat.go_to(spot(&place), old, Some(&client));
     let answer = testing::finish(asked).await.remove(0);
     let marking = canard.update(chat(answer));
     assert_eq!(state(&canard).chat.marked(), Some(old));
@@ -273,8 +279,8 @@ async fn a_late_answer_does_not_bring_a_passage_back() {
     let place = chat::Place::topic(BUOY_LOG, "");
     let app = canard.orgs[0].app.as_mut().unwrap();
     let last = *found.last().unwrap();
-    let first = app.chat.go_to(place.clone(), found[0], Some(&client));
-    let second = app.chat.go_to(place, last, Some(&client));
+    let first = app.chat.go_to(spot(&place), found[0], Some(&client));
+    let second = app.chat.go_to(spot(&place), last, Some(&client));
     for asked in [second, first] {
         for answer in testing::finish(asked).await {
             let _ = canard.update(chat(answer));

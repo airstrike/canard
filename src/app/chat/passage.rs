@@ -111,6 +111,11 @@ impl Passage {
         })
     }
 
+    /// Take in that a part can't be asked for.
+    pub fn fail(&mut self, part: Part) {
+        *self.load_mut(part) = Load::Failed;
+    }
+
     /// Take in how loading a part went.
     pub fn settle(&mut self, part: Part, page: Result<Page, Error>) {
         let page = match page {

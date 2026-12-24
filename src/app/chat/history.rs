@@ -59,6 +59,9 @@ pub struct History {
     /// The messages that someone went to, apart from the others as long as it
     /// is not known what is between them.
     pub passage: Option<Passage>,
+    /// The one that takes its place once it is here. The conversation stays as
+    /// it is up to then.
+    pub sought: Option<Passage>,
 }
 
 /// A request for the messages of a place.
@@ -94,6 +97,7 @@ impl History {
             stale: HashSet::new(),
             asked: Vec::new(),
             passage: None,
+            sought: None,
         }
     }
 
@@ -332,9 +336,18 @@ impl History {
     }
 
     /// Take in some of the messages of the passage with this id. Once it goes
-    /// on to the newest, they are among the others. Returns whether that is
-    /// the one that is open.
+    /// on to the newest, they are among the others. One that was sought is open
+    /// from now on, unless that failed. Returns whether that is the one that is
+    /// open.
     pub fn settle_passage(&mut self, id: u64, part: Part, page: Result<Page, Error>) -> bool {
+        if self.sought.as_ref().is_some_and(|it| it.id == id) {
+            if page.is_ok() {
+                self.passage = self.sought.take();
+            } else if let Some(sought) = &mut self.sought {
+                sought.settle(part, page);
+                return false;
+            }
+        }
         let Some(passage) = self.passage.as_mut().filter(|it| it.id == id) else {
             return false;
         };
@@ -358,6 +371,13 @@ impl History {
             self.loads.insert(place, Load::Ready { has_oldest });
         }
         true
+    }
+
+    /// Forget the passages that are left, whether they are open or sought.
+    pub fn leave(&mut self, is_left: impl Fn(&Passage) -> bool) {
+        for passage in [&mut self.passage, &mut self.sought] {
+            passage.take_if(|it| is_left(it));
+        }
     }
 
     /// Bring the messages of a place up to date with the server.
@@ -418,7 +438,7 @@ impl History {
     /// Take in the new text of a message.
     pub fn edit(&mut self, id: i64, text: String) {
         self.outdate();
-        if let Some(passage) = &mut self.passage {
+        for passage in self.passage.iter_mut().chain(&mut self.sought) {
             passage.edit(id, &text);
         }
         let mut is_known = false;
@@ -454,7 +474,7 @@ impl History {
     /// Drop messages. Returns the topics that lost some.
     pub fn delete(&mut self, ids: &[i64]) -> HashSet<Topic> {
         self.outdate();
-        if let Some(passage) = &mut self.passage {
+        for passage in self.passage.iter_mut().chain(&mut self.sought) {
             passage.delete(ids);
         }
         let mut topics = HashSet::new();
@@ -483,7 +503,7 @@ impl History {
         for relocation in moves {
             self.take(relocation);
         }
-        if let Some(passage) = &mut self.passage {
+        for passage in self.passage.iter_mut().chain(&mut self.sought) {
             for message in &mut passage.messages {
                 // They are in one topic, so only one of these fits.
                 if let Some(relocation) = moves.iter().find(|it| it.takes(message)) {
@@ -518,7 +538,7 @@ impl History {
         for asked in &mut self.asked {
             asked.moves.push(relocation.clone());
         }
-        if let Some(passage) = &mut self.passage {
+        for passage in self.passage.iter_mut().chain(&mut self.sought) {
             passage.relocate(relocation);
         }
         self.take(relocation);

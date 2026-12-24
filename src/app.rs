@@ -1056,7 +1056,8 @@ impl App {
             let place = place.clone();
             self.open(chat::Spot { place, pane }, client)
         };
-        let found = self.chat.go_to(place, id, client).map(route(pane));
+        let spot = chat::Spot { place, pane };
+        let found = self.chat.go_to(spot, id, client).map(route(pane));
         Task::batch([opened, found])
     }
 

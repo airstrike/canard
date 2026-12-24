@@ -86,6 +86,10 @@ pub enum Message {
     Near(Part),
     /// The message that was gone to is not marked any longer.
     Unmark(u64),
+    /// Go to the message again that could not be reached.
+    SeekAgain,
+    /// Say no longer that this passage could not be loaded.
+    GiveUp(u64),
     /// Load the open conversation again after that failed.
     Reload,
     Composer(composer::Message),
@@ -237,8 +241,10 @@ pub struct State {
     is_beside: bool,
     /// How far what is open was read.
     pub reading: reading::State,
-    /// The message that someone went to, with the number of that passage.
+    /// The message that someone went to, with the number of that mark.
     marked: Option<(u64, i64)>,
+    /// How many marks there were.
+    marks: u64,
     /// How many passages were opened.
     passages: u64,
     /// What is looked for since the connection is back.
@@ -266,6 +272,7 @@ impl State {
             is_beside: false,
             reading: reading::State::default(),
             marked: None,
+            marks: 0,
             passages: 0,
             absence: None,
             absences: 0,
@@ -580,6 +587,9 @@ impl State {
                     self.outbox.receive(&page.messages, false);
                 }
                 let is_open = self.history.settle_passage(id, part, page);
+                if self.unreached(None).is_some_and(|it| it.id == id) {
+                    return Action::task(give_up(id));
+                }
                 let passage = self.history.passage.as_ref().filter(|_| is_open);
                 let Some(passage) = passage else {
                     return Action::none();
@@ -587,11 +597,22 @@ impl State {
                 let base = passage.place.base();
                 let is_here = passage.load(Part::Around) == passage::Load::Done;
                 let marked = if part == Part::Around && is_here {
-                    self.mark(id, passage.target())
+                    let target = passage.target();
+                    Task::batch([
+                        self.scroll_to(pane, key(Row::Message, target)),
+                        self.mark(target),
+                    ])
                 } else {
                     Task::none()
                 };
                 return Action::task(marked).with_instruction(Instruction::Loaded(base));
+            }
+            Message::GiveUp(id) => {
+                let is_over = |it: &mut Passage| {
+                    it.id == id && it.load(Part::Around) == passage::Load::Failed
+                };
+                self.history.sought.take_if(is_over);
+                return Action::none();
             }
             Message::Unmark(id) => {
                 self.marked.take_if(|(marked, _)| *marked == id);
@@ -726,6 +747,7 @@ impl State {
                 Action::task(self.load_passage(Part::Around, client))
             }
             Message::Reload => Action::task(self.load(place, client)),
+            Message::SeekAgain => Action::task(self.load_passage(Part::Around, client)),
             Message::Near(Part::Older) if self.apart(&place).is_none() => {
                 Action::task(self.load_older(place, client))
             }
@@ -797,9 +819,10 @@ impl State {
                 };
                 let is_here = self.starts_at(&place, line.id).is_some();
                 Action::task(if is_here {
-                    conversation::scroll_to_row(pane.list(), key(Row::New, line.id))
+                    self.history.sought = None;
+                    self.scroll_to(pane, key(Row::New, line.id))
                 } else {
-                    self.go_to(place, line.id, client)
+                    self.go_to(Spot { place, pane }, line.id, client)
                 })
             }
             Message::MarkAsRead => {
@@ -807,7 +830,7 @@ impl State {
                 Action::instruction(Instruction::Read(place))
             }
             Message::ScrollToEnd => {
-                self.history.passage.take_if(|it| it.place == place);
+                self.history.leave(|it| it.place == place);
                 self.reading.stray(pane, false);
                 Action::task(conversation::scroll_to_end(pane.list()))
             }
@@ -842,6 +865,7 @@ impl State {
             | Message::OlderLoaded { .. }
             | Message::PassageLoaded { .. }
             | Message::Unmark(_)
+            | Message::GiveUp(_)
             | Message::Sent { .. }
             | Message::Sought { .. }
             | Message::Located { .. }
@@ -877,7 +901,7 @@ impl State {
 
     /// Send what was written in a pane.
     fn send(&mut self, draft: Draft, to: To, pane: Pane, client: &Client) -> Task<Message> {
-        self.history.passage.take_if(|it| it.place.has(&to));
+        self.history.leave(|it| it.place.has(&to));
         self.reading.dismiss(pane);
         let mut letter = Letter::new(to, draft.content());
         // Without that, the server is asked first.
@@ -932,35 +956,80 @@ impl State {
         Task::perform(page, move |page| Message::OlderLoaded { place, from, page })
     }
 
-    /// Go to a message of a place that is open in one of the panes, and mark it
-    /// for a moment.
-    pub fn go_to(&mut self, place: Place, id: i64, client: Option<&Client>) -> Task<Message> {
+    /// Go to a message of a place that is open in a pane, and mark it for a
+    /// moment. One that shows there is only scrolled to. Otherwise the messages
+    /// around it are loaded, and what shows stays in sight up to then.
+    pub fn go_to(&mut self, spot: Spot, id: i64, client: Option<&Client>) -> Task<Message> {
+        let Spot { place, pane } = spot;
+        // Who goes elsewhere does not want to go there any more.
+        self.history.sought = None;
+        if self.shown(&place).any(|it| it.id == id) {
+            let row = key(Row::Message, id);
+            return Task::batch([self.scroll_to(pane, row), self.mark(id)]);
+        }
+        let is_empty = self.shown(&place).next().is_none();
         self.passages += 1;
-        self.history.passage = Some(Passage::new(self.passages, place, id));
+        let passage = Passage::new(self.passages, place, id);
+        if is_empty {
+            self.history.passage = Some(passage);
+        } else {
+            self.history.sought = Some(passage);
+        }
         self.load_passage(Part::Around, client)
     }
 
-    /// Load a part of the open passage, unless it is here or on its way.
+    /// Scroll to a row of a pane that has it, unless it is in view.
+    fn scroll_to(&self, pane: Pane, row: u64) -> Task<Message> {
+        let has_bar = self.reading.unseen(pane).is_some();
+        conversation::scroll_to_row(pane.list(), row, has_bar)
+    }
+
+    /// Load a part of the open passage, or what is around the message that is
+    /// sought, unless it is here or on its way.
     fn load_passage(&mut self, part: Part, client: Option<&Client>) -> Task<Message> {
-        let (Some(client), Some(passage)) = (client, &mut self.history.passage) else {
+        let sought = self
+            .history
+            .sought
+            .as_mut()
+            .filter(|_| part == Part::Around);
+        let is_sought = sought.is_some();
+        let Some(passage) = sought.or(self.history.passage.as_mut()) else {
             return Task::none();
+        };
+        let id = passage.id;
+        let Some(client) = client else {
+            if !is_sought {
+                return Task::none();
+            }
+            passage.fail(part);
+            return give_up(id);
         };
         let Some(from) = passage.begin(part) else {
             return Task::none();
         };
-        let id = passage.id;
         let page = passage::load(client.clone(), passage.place.clone(), part, from);
         Task::perform(page, move |page| Message::PassageLoaded { id, part, page })
     }
 
-    /// Mark the message that a passage was opened at, for a moment.
-    fn mark(&mut self, passage: u64, id: i64) -> Task<Message> {
+    /// Mark a message that someone went to, for a moment.
+    fn mark(&mut self, id: i64) -> Task<Message> {
         const MOMENT: Duration = Duration::from_millis(2_500);
 
-        self.marked = Some((passage, id));
-        Task::perform(tokio::time::sleep(MOMENT), move |()| {
-            Message::Unmark(passage)
+        self.marks += 1;
+        let mark = self.marks;
+        self.marked = Some((mark, id));
+        Task::future(async move {
+            tokio::time::sleep(MOMENT).await;
+            Message::Unmark(mark)
         })
+    }
+
+    /// What is around a message that could not be reached, if that is to be
+    /// said in this place, or in any.
+    fn unreached(&self, place: Option<&Place>) -> Option<&Passage> {
+        let sought = self.history.sought.as_ref();
+        let sought = sought.filter(|it| it.load(Part::Around) == passage::Load::Failed);
+        sought.filter(|it| place.is_none_or(|place| it.place == *place))
     }
 
     /// The messages around the one that someone went to, if they are in this
@@ -1039,8 +1108,8 @@ impl State {
     ) -> Task<Message> {
         // The chat stays where it was scrolled while a thread opens beside it.
         let chat = self.place_in(Pane::Main, &Base::Channel(stream_id));
-        let is_left = |it: &mut Passage| pane == Pane::Main || it.place != chat;
-        self.history.passage.take_if(is_left);
+        self.history
+            .leave(|it| pane == Pane::Main || it.place != chat);
         self.selected_topic = Some(topic);
         self.is_beside = pane == Pane::Beside;
         let messages = self.load(self.place(&Base::Channel(stream_id)), client);
@@ -1051,7 +1120,7 @@ impl State {
     pub fn close_topic(&mut self) {
         self.close_beside();
         self.selected_topic = None;
-        self.history.passage = None;
+        self.history.leave(|_| true);
     }
 
     /// Go from a thread or a post to its channel.
@@ -1063,7 +1132,9 @@ impl State {
     /// Close the thread beside the channel, which stays as it is.
     pub fn close_beside(&mut self) {
         if self.is_beside {
-            self.selected_topic = None;
+            let closed = self.selected_topic.take();
+            let is_closed = |it: &mut Passage| it.place.name() == closed.as_deref();
+            self.history.sought.take_if(is_closed);
             self.is_beside = false;
             self.reading.close(Pane::Beside);
             self.reactions.close();
@@ -1284,9 +1355,19 @@ impl State {
         self.home = None;
         self.selected_topic = None;
         self.is_beside = false;
-        self.history.passage = None;
+        self.history.leave(|_| true);
         self.reactions.close();
     }
+}
+
+/// Say for a while that a passage could not be loaded.
+fn give_up(id: u64) -> Task<Message> {
+    const WHILE: Duration = Duration::from_secs(8);
+
+    Task::future(async move {
+        tokio::time::sleep(WHILE).await;
+        Message::GiveUp(id)
+    })
 }
 
 /// Messages by one person within this many seconds share a heading.
@@ -1345,6 +1426,11 @@ pub fn view<'a>(
             _ => transcript(state, pane, open, known, org, look, gallery),
         }
     };
+    let unreached = state.unreached(Some(&place)).map(|_| {
+        let words = "Couldn't load the message";
+        conversation::unreached(words, Message::SeekAgain)
+    });
+    let messages = conversation::under(messages, unreached);
     // One who may not write here can still change what they wrote before.
     let written = state.written_in(pane, &base);
     let is_editing = state.composer.is_editing(&written);
@@ -1629,7 +1715,7 @@ fn transcript<'a>(
         Message::ScrollToEnd,
     );
     let Some(line) = state.reading.unseen(pane) else {
-        return list;
+        return conversation::under(list, None);
     };
     let count = match line.count {
         1 => "1 new message".to_owned(),
@@ -1640,7 +1726,8 @@ fn transcript<'a>(
         Some(since) => format!("{count} since {since}"),
         None => count,
     };
-    conversation::unseen(list, words, Message::JumpToNew, Message::MarkAsRead)
+    let bar = conversation::unseen(words, Message::JumpToNew, Message::MarkAsRead);
+    conversation::under(list, Some(bar))
 }
 
 /// Where a thread started, with what was said in it last.
@@ -1774,6 +1861,14 @@ mod tests {
         chat.composer.draft(&here(chat)).text.text().trim().into()
     }
 
+    fn spot(place: &Place) -> Spot {
+        let place = place.clone();
+        Spot {
+            place,
+            pane: Pane::Main,
+        }
+    }
+
     /// The only topic of a channel, "boats", with message 1 by someone.
     fn chat() -> State {
         let mut chat = State::new("https://harbor.example");
@@ -1890,7 +1985,7 @@ mod tests {
         // Going to a message leads there among all of them.
         let mut chat = State::new("https://harbor.example");
         chat.unroll(Some(Some("")));
-        let went = chat.go_to(whole.clone(), first, Some(&client));
+        let went = chat.go_to(spot(&whole), first, Some(&client));
         for message in testing::finish(went).await {
             settle(&mut chat, &client, message).await;
         }
@@ -2910,9 +3005,9 @@ mod tests {
             };
             update(&mut chat, older);
             let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
-            let _ = chat.go_to(place.clone(), 7, Some(&nowhere));
+            let _ = chat.go_to(spot(&place), 7, Some(&nowhere));
             let around = Message::PassageLoaded {
-                id: chat.history.passage.as_ref().unwrap().id,
+                id: chat.history.sought.as_ref().unwrap().id,
                 part: Part::Around,
                 page: lost(),
             };

@@ -11,18 +11,23 @@ use crate::{Element, Renderer, Theme};
 /// Content that scrolls, which tells when its end is far off or near again.
 pub(super) struct Distance<'a, Message> {
     content: Element<'a, Message>,
+    opening: Option<u64>,
     on_change: Box<dyn Fn(bool) -> Message + 'a>,
 }
 
 /// Publish with `on_change` whether the end of what scrolls in `content` is
 /// further below its view than the view is high, at first and each time
-/// that changes.
+/// that changes. A list that opens at another row than before, its `opening`,
+/// is a new one: what is kept of the old one says nothing about where it
+/// starts.
 pub(super) fn distance<'a, Message>(
     content: Element<'a, Message>,
+    opening: Option<u64>,
     on_change: impl Fn(bool) -> Message + 'a,
 ) -> Distance<'a, Message> {
     Distance {
         content,
+        opening,
         on_change: Box::new(on_change),
     }
 }
@@ -31,6 +36,7 @@ pub(super) fn distance<'a, Message>(
 struct State {
     /// What was told last.
     is_far: Option<bool>,
+    opening: Option<u64>,
 }
 
 /// Finds whether the end of the outermost list is far.
@@ -79,6 +85,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Distance<'_, Message> {
     }
 
     fn diff(&mut self, tree: &mut Tree) {
+        let state = tree.state.downcast_mut::<State>();
+        let old = std::mem::replace(&mut state.opening, self.opening);
+        if self.opening.is_some() && self.opening != old {
+            tree.children.clear();
+        }
         tree.diff_children(slice::from_mut(&mut self.content));
     }
 
