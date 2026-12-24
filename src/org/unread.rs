@@ -1,6 +1,6 @@
 //! The unread messages, and marking messages as read on the server.
 
-pub mod fresh;
+pub mod hidden;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
@@ -20,7 +20,7 @@ use crate::app::relocation::Relocation;
 #[derive(Debug, Clone)]
 pub enum Message {
     /// The server responded to the request to mark messages as read.
-    Told(Result<(), Error>),
+    Sent(Result<(), Error>),
     /// The pause after a failure is over.
     Retry,
     /// The server responded with the unread messages that mention the user or
@@ -48,14 +48,14 @@ pub struct State {
     /// Messages that were read in this app, until the server has confirmed it.
     unconfirmed: BTreeSet<i64>,
     /// The ids in the running request.
-    told: Option<Vec<i64>>,
+    sent: Option<Vec<i64>>,
     /// The number of failed requests in a row.
     failures: u32,
     /// The messages that were unread when the account was added. They are not
     /// included in the fields above.
-    pub fresh: fresh::State,
-    /// The state of `fresh` as it is on disk.
-    saved: Option<fresh::Start>,
+    pub hidden: hidden::State,
+    /// The state of `hidden` as it is on disk.
+    saved: Option<hidden::Start>,
 }
 
 #[derive(Default)]
@@ -84,10 +84,10 @@ impl State {
     /// Hide mentions of everyone, after the server has sent the flags of these
     /// messages.
     fn hide(&mut self, mentions: &[message::Message]) {
-        for id in self.fresh.settle(mentions) {
+        for id in self.hidden.resolve(mentions) {
             if let Some(place) = self.places.get(&id).cloned() {
                 self.remove(id);
-                self.fresh.hide(unread::Message {
+                self.hidden.hide(unread::Message {
                     id,
                     place,
                     is_mention: true,
@@ -125,13 +125,13 @@ impl State {
             Change::Read(ids) => self.forget(&ids),
             Change::AllRead => {
                 self.unconfirmed.clear();
-                self.fresh.clear();
+                self.hidden.clear();
                 self.reset(Vec::new());
             }
             Change::Unread(messages) => {
                 for message in messages {
                     self.unconfirmed.remove(&message.id);
-                    self.fresh.forget(message.id);
+                    self.hidden.forget(message.id);
                     self.insert(message);
                 }
             }
@@ -142,14 +142,14 @@ impl State {
     pub fn forget(&mut self, ids: &[i64]) {
         for id in ids {
             self.unconfirmed.remove(id);
-            self.fresh.forget(*id);
+            self.hidden.forget(*id);
             self.remove(*id);
         }
     }
 
     /// Handle messages that were moved to another topic.
     pub fn relocate(&mut self, relocation: &Relocation) {
-        self.fresh.relocate(relocation);
+        self.hidden.relocate(relocation);
         for &id in &relocation.ids {
             let is_mention = self.mentions.contains(&id);
             if self.remove(id) {
@@ -167,9 +167,9 @@ impl State {
 
     /// Remove the messages of a channel that the user unsubscribed from.
     pub fn leave(&mut self, stream_id: i64) {
-        self.fresh.leave(stream_id);
-        let gone = self.after(&Place::channel(stream_id), 0);
-        self.forget(&gone);
+        self.hidden.leave(stream_id);
+        let removed = self.after(&Place::channel(stream_id), 0);
+        self.forget(&removed);
     }
 
     /// The oldest unread message of a conversation or channel.
@@ -248,7 +248,7 @@ impl State {
     /// The oldest message of a conversation or channel that is unread on the
     /// server, including hidden ones.
     pub fn oldest(&self, place: &Place) -> Option<i64> {
-        let hidden = self.fresh.within(place);
+        let hidden = self.hidden.within(place);
         let hidden = hidden.filter(|id| !self.unconfirmed.contains(id)).min();
         self.first(place).into_iter().chain(hidden).min()
     }
@@ -257,7 +257,7 @@ impl State {
     /// includes hidden messages. They stay in the hidden list until the server
     /// has confirmed it.
     fn read(&mut self, place: &Place, last: i64) {
-        let hidden = self.fresh.within(place).filter(|id| *id <= last);
+        let hidden = self.hidden.within(place).filter(|id| *id <= last);
         self.unconfirmed.extend(hidden);
         let mut read = self.after(place, 0);
         read.retain(|id| *id <= last);
@@ -269,34 +269,34 @@ impl State {
 
     /// The ids for the next request. `None` if a request is running or there is
     /// nothing to report.
-    fn tell(&mut self) -> Option<Vec<i64>> {
+    fn batch(&mut self) -> Option<Vec<i64>> {
         /// The most messages in one request.
         const BATCH: usize = 1000;
 
-        if self.told.is_some() || self.unconfirmed.is_empty() {
+        if self.sent.is_some() || self.unconfirmed.is_empty() {
             return None;
         }
         let ids: Vec<i64> = self.unconfirmed.iter().take(BATCH).copied().collect();
-        self.told = Some(ids.clone());
+        self.sent = Some(ids.clone());
         Some(ids)
     }
 
     /// Handle the result of a request. After a failure, returns the time to
     /// wait before the next one.
-    fn settle(&mut self, result: &Result<(), Error>) -> Option<Duration> {
+    fn finish(&mut self, result: &Result<(), Error>) -> Option<Duration> {
         /// The wait after the first failure and the longest wait, in seconds.
         const FIRST: u64 = 2;
         const LONGEST: u64 = 300;
 
-        let told = self.told.take().unwrap_or_default();
+        let sent = self.sent.take().unwrap_or_default();
         match result {
             Ok(()) => {
                 self.failures = 0;
-                for id in told {
+                for id in sent {
                     // If the user marked the message as unread in the meantime,
                     // it is not in the list any more.
                     if self.unconfirmed.remove(&id) {
-                        self.fresh.forget(id);
+                        self.hidden.forget(id);
                     }
                 }
                 None
@@ -437,10 +437,10 @@ impl Org {
         /// The most mentions to request. Nobody catches up with more than that.
         const MAX: u32 = 1000;
 
-        let shown = self.unread.fresh.sort(unread, is_cut);
+        let shown = self.unread.hidden.sort(unread, is_cut);
         self.unread.reset(shown);
         self.keep_unread();
-        if !self.unread.fresh.is_unsure() {
+        if !self.unread.hidden.is_unsure() {
             return Task::none();
         }
         // The server's list doesn't distinguish mentions of everyone from
@@ -458,8 +458,8 @@ impl Org {
 
     /// Save the hidden messages, if they changed.
     pub(super) fn keep_unread(&mut self) {
-        if self.unread.saved.as_ref() != Some(self.unread.fresh.start()) {
-            self.unread.saved = Some(self.unread.fresh.start().clone());
+        if self.unread.saved.as_ref() != Some(self.unread.hidden.start()) {
+            self.unread.saved = Some(self.unread.hidden.start().clone());
             disk::save(disk::UNREAD, &self.account, &self.unread.saved);
         }
     }
@@ -468,23 +468,23 @@ impl Org {
     /// shown at once, before the server responds.
     pub fn read(&mut self, place: &Place, last: i64) -> Task<Message> {
         self.unread.read(place, last);
-        self.tell()
+        self.send_read()
     }
 
     /// Report read messages to the server, unless a request is already running.
-    pub fn tell(&mut self) -> Task<Message> {
+    pub fn send_read(&mut self) -> Task<Message> {
         // After a failure, the request is repeated after a pause anyway.
         if self.unread.failures > 0 {
             return Task::none();
         }
-        self.tell_now()
+        self.send_read_now()
     }
 
-    /// Like [`tell`](Self::tell), but without waiting for the pause after a
-    /// failure.
-    pub fn tell_now(&mut self) -> Task<Message> {
-        match self.unread.tell() {
-            Some(ids) => Task::perform(request(self.client.clone(), ids), Message::Told),
+    /// Like [`send_read`](Self::send_read), but without waiting for the pause
+    /// after a failure.
+    pub fn send_read_now(&mut self) -> Task<Message> {
+        match self.unread.batch() {
+            Some(ids) => Task::perform(request(self.client.clone(), ids), Message::Sent),
             None => Task::none(),
         }
     }
@@ -492,8 +492,8 @@ impl Org {
     /// Handle the response of the server, or repeat the request after a pause.
     pub fn update_unread(&mut self, message: Message) -> Task<Message> {
         let result = match message {
-            Message::Told(result) => result,
-            Message::Retry => return self.tell_now(),
+            Message::Sent(result) => result,
+            Message::Retry => return self.send_read_now(),
             Message::Mentions(Ok(mentions)) => {
                 self.unread.hide(&mentions);
                 self.keep_unread();
@@ -507,7 +507,7 @@ impl Org {
                 return Task::none();
             }
         };
-        let wait = self.unread.settle(&result);
+        let wait = self.unread.finish(&result);
         self.keep_unread();
         match (result, wait) {
             (Err(error), Some(wait)) => {
@@ -515,7 +515,7 @@ impl Org {
                 let slept = async move { tokio::time::sleep(wait).await };
                 Task::perform(slept, |()| Message::Retry)
             }
-            _ => self.tell_now(),
+            _ => self.send_read_now(),
         }
     }
 }
@@ -708,14 +708,14 @@ mod tests {
         let messages = || (50..53).map(|id| unread(id, OPEN, "boats")).collect();
         let mut org = org(messages());
         let _ = org.read(&topic("boats"), 51);
-        assert_eq!(org.unread.told, Some(vec![50, 51]));
+        assert_eq!(org.unread.sent, Some(vec![50, 51]));
         assert_eq!(org.unread.first(&channel()), Some(52));
         // Messages that are read during a request are reported after the
         // response.
         let _ = org.read(&topic("boats"), 52);
-        assert_eq!(org.unread.told, Some(vec![50, 51]));
-        let _ = org.update_unread(Message::Told(Err(refused())));
-        assert_eq!(org.unread.told, None);
+        assert_eq!(org.unread.sent, Some(vec![50, 51]));
+        let _ = org.update_unread(Message::Sent(Err(refused())));
+        assert_eq!(org.unread.sent, None);
 
         // The server still lists them as unread after a reconnect.
         let mut initial = Initial::default();
@@ -723,8 +723,8 @@ mod tests {
         initial.unread = messages();
         let _ = org.connect(initial);
         assert_eq!(org.unread.first(&channel()), None);
-        assert_eq!(org.unread.told, Some(vec![50, 51, 52]));
-        let _ = org.update_unread(Message::Told(Ok(())));
+        assert_eq!(org.unread.sent, Some(vec![50, 51, 52]));
+        let _ = org.update_unread(Message::Sent(Ok(())));
         assert!(org.unread.unconfirmed.is_empty());
         org.unread.reset(messages());
         assert_eq!(org.unread.first(&channel()), Some(50));
@@ -733,7 +733,7 @@ mod tests {
     #[test]
     fn older_messages_that_a_server_names_later_are_hidden_too() {
         let mut org = org(vec![]);
-        org.unread.fresh.restore(fresh::Start::due(0));
+        org.unread.hidden.restore(hidden::Start::due(0));
         let mut connect = |ids: &[i64], is_cut| {
             let mut initial = Initial::default();
             initial.self_user_id = 1;
@@ -755,16 +755,16 @@ mod tests {
         let _ = org.read(&channel(), 50);
         let again = Change::Unread(vec![unread(50, OPEN, "boats")]);
         hear(&mut org, Event::Unread(again));
-        let _ = org.update_unread(Message::Told(Err(refused())));
+        let _ = org.update_unread(Message::Sent(Err(refused())));
         let _ = org.update_unread(Message::Retry);
-        assert_eq!(org.unread.told, None);
+        assert_eq!(org.unread.sent, None);
         assert_eq!(org.unread.first(&channel()), Some(50));
     }
 
     #[test]
     fn a_server_that_fails_is_asked_less_and_less() {
         let mut state = State::default();
-        let mut waits = (0..12).map(|_| state.settle(&Err(refused())).unwrap());
+        let mut waits = (0..12).map(|_| state.finish(&Err(refused())).unwrap());
         assert_eq!(waits.next(), Some(Duration::from_secs(2)));
         assert_eq!(waits.next(), Some(Duration::from_secs(4)));
         assert_eq!(waits.last(), Some(Duration::from_secs(300)));

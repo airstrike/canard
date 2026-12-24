@@ -194,7 +194,7 @@ mod tests {
     const DAY: i64 = 24 * 60 * 60;
 
     fn url(server: &fake::Server, path: &str) -> Url {
-        fixture::elsewhere(server).join(path).unwrap()
+        fixture::external(server).join(path).unwrap()
     }
 
     /// Wait for the pages to load, and for the ones that load after them.

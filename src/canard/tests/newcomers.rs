@@ -274,7 +274,7 @@ async fn what_is_hidden_is_read_once_someone_looks_at_the_end_of_its_chat() {
     look(&mut canard, WINDOW).await;
     assert!(unread_there(client, id, Some(&topic)).await.is_empty());
     assert!(shown(&canard).is_empty());
-    let is_hidden = |it: &&unread::Message| canard.orgs[0].unread.fresh.is_hidden(it.id);
+    let is_hidden = |it: &&unread::Message| canard.orgs[0].unread.hidden.is_hidden(it.id);
     let left = newcomer.early.iter().filter(is_hidden).count();
     assert_eq!(left, newcomer.early.len() - hidden.len());
     // It is only reported once.

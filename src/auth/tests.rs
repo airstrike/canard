@@ -22,8 +22,8 @@ fn words(auth: &Auth) -> Vec<String> {
     testing::words(&mut ui)
 }
 
-fn shows(auth: &Auth, sought: &str) -> bool {
-    words(auth).iter().any(|it| it.contains(sought))
+fn shows(auth: &Auth, text: &str) -> bool {
+    words(auth).iter().any(|it| it.contains(text))
 }
 
 /// Handle messages and everything that follows from them. Returns the account
@@ -76,8 +76,8 @@ async fn find(auth: &mut Auth, typed: &str) {
     settle(auth, vec![Message::Server(typed)]).await;
 }
 
-async fn fill(auth: &mut Auth, message: entrance::Message) {
-    settle(auth, vec![Message::Entrance(message)]).await;
+async fn fill(auth: &mut Auth, message: login::Message) {
+    settle(auth, vec![Message::Login(message)]).await;
 }
 
 /// The login screen after this server was chosen.
@@ -96,14 +96,14 @@ async fn the_server_comes_first_and_then_what_it_offers() {
     find(&mut auth, server.url()).await;
     tap(&mut auth, "Server", Named::Enter).await;
     let shown = words(&auth);
-    for sought in [
+    for text in [
         "Tidepool Workshop",
         server.url(),
         "Email",
         "Password",
         "Continue with GitHub",
     ] {
-        assert!(shown.iter().any(|it| it == sought), "{sought}");
+        assert!(shown.iter().any(|it| it == text), "{text}");
     }
 
     server.set("entrance", "browser").unwrap();
@@ -176,15 +176,15 @@ async fn only_the_logos_of_communities_that_match_are_loaded_and_only_once() {
 async fn a_logo_that_is_missing_or_not_encrypted_leaves_the_initials() {
     let server = tidepool().await;
     let mut auth = Auth::beside(&server);
-    for (name, initials, asked) in [
+    for (name, initials, count) in [
         ("Uist Knitters", "UK", 1),
         ("Saltmarsh Observatory", "SO", 0),
         ("Tugboat", "T", 0),
     ] {
-        for asked in [asked, 0] {
+        for count in [count, 0] {
             find(&mut auth, name).await;
             assert!(words(&auth).iter().any(|it| it == initials), "{name}");
-            assert_eq!(logos(&server).len(), asked, "{name}");
+            assert_eq!(logos(&server).len(), count, "{name}");
         }
     }
     server.set("pictures", "fail").unwrap();
@@ -234,14 +234,14 @@ async fn a_logo_that_is_known_is_there_at_once_after_the_choice() {
     find(&mut auth, server.url()).await;
     let address = canard_client::address::Server::parse(server.url()).unwrap();
     let logo = Some(Handle::from_rgba(1, 1, vec![255; 4]));
-    let pictured = server::Message::Pictured { address, logo };
-    settle(&mut auth, vec![Message::Server(pictured)]).await;
+    let loaded = server::Message::Logo { address, logo };
+    settle(&mut auth, vec![Message::Server(loaded)]).await;
     let ask = auth.update(Message::Server(server::Message::Submit)).task;
     for answer in testing::finish(ask).await {
         drop(auth.update(answer));
     }
     assert!(shows(&auth, "Tidepool Workshop") && !shows(&auth, "TW"));
-    fill(&mut auth, entrance::Message::Pictured(None)).await;
+    fill(&mut auth, login::Message::Logo(None)).await;
     assert!(!shows(&auth, "TW"), "it stays if there is no better one");
 }
 
@@ -268,9 +268,9 @@ async fn the_arrows_move_through_the_places() {
     let taken = |auth: &mut Auth| {
         let submit = Message::Server(server::Message::Submit);
         drop(auth.update(submit));
-        let asked = auth.server.asked().unwrap();
+        let address = auth.server.requested().unwrap();
         let _ = auth.update(Message::Server(server::Message::Back));
-        asked
+        address
     };
     let first = taken(&mut auth);
     tap(&mut auth, "Server", Named::ArrowDown).await;
@@ -291,7 +291,7 @@ async fn a_server_is_asked_only_once_it_was_chosen() {
     let messages = testing::finish(task).await;
     let is_listing = |it: &Message| matches!(it, Message::Server(server::Message::Listed(_)));
     assert!(messages.iter().all(is_listing), "{messages:?}");
-    assert!(auth.server.asked().is_none());
+    assert!(auth.server.requested().is_none());
 }
 
 #[tokio::test]
@@ -321,7 +321,7 @@ async fn a_server_that_does_not_answer_is_named_and_can_be_changed() {
 async fn escape_goes_back_one_step_at_a_time() {
     let server = tidepool().await;
     let mut auth = entered(&server).await;
-    fill(&mut auth, entrance::Message::UseKey).await;
+    fill(&mut auth, login::Message::UseKey).await;
     assert!(shows(&auth, "API key"));
     tap(&mut auth, "Email", Named::Escape).await;
     assert!(shows(&auth, "Password"));
@@ -338,11 +338,11 @@ async fn escape_goes_back_one_step_at_a_time() {
 async fn the_server_decides_whether_a_password_is_right() {
     let server = tidepool().await;
     let mut auth = entered(&server).await;
-    fill(&mut auth, entrance::Message::Login(format!(" {EMAIL} "))).await;
-    fill(&mut auth, entrance::Message::Password("wrong".into())).await;
+    fill(&mut auth, login::Message::Login(format!(" {EMAIL} "))).await;
+    fill(&mut auth, login::Message::Password("wrong".into())).await;
     assert!(tap(&mut auth, "Password", Named::Enter).await.is_none());
     assert!(shows(&auth, "Your username or password is incorrect"));
-    fill(&mut auth, entrance::Message::Password("right".into())).await;
+    fill(&mut auth, login::Message::Password("right".into())).await;
     let account = press(&mut auth, "Sign In").await.unwrap();
     assert_eq!(account.email, EMAIL);
     assert_eq!(account.server_url, server.url());
@@ -359,12 +359,12 @@ async fn where_the_browser_cannot_come_back_a_key_signs_in() {
     assert!(shows(&auth, "Your browser can't bring you back"));
     assert!(shows(&auth, "sign in with GitLab."));
     press(&mut auth, "Open Browser").await;
-    fill(&mut auth, entrance::Message::Login(EMAIL.into())).await;
-    fill(&mut auth, entrance::Message::Key("nonsense".into())).await;
+    fill(&mut auth, login::Message::Login(EMAIL.into())).await;
+    fill(&mut auth, login::Message::Key("nonsense".into())).await;
     assert!(press(&mut auth, "Sign In").await.is_none());
     assert!(shows(&auth, "Invalid API key"));
     let key = format!(" {}\n", crate::fixture::KEY);
-    fill(&mut auth, entrance::Message::Key(key.into())).await;
+    fill(&mut auth, login::Message::Key(key.into())).await;
     let account = tap(&mut auth, "API key", Named::Enter).await.unwrap();
     assert_eq!(account.email, EMAIL);
     assert_eq!(account.api_key.reveal(), crate::fixture::KEY);
@@ -374,7 +374,7 @@ async fn where_the_browser_cannot_come_back_a_key_signs_in() {
 async fn the_browser_signs_in_where_it_can_come_back() {
     let server = tidepool().await;
     let mut auth = entered(&server).await;
-    auth.entrance.as_mut().unwrap().take_links();
+    auth.login.as_mut().unwrap().take_links();
     press(&mut auth, "Continue with GitHub").await;
     assert!(shows(&auth, "Sign in with GitHub in your browser."));
     assert!(!shows(&auth, "Your browser can't bring you back"));
@@ -413,19 +413,19 @@ fn the_browser_signs_in_only_to_the_server_that_was_asked() {
 async fn a_password_that_was_given_up_does_not_sign_in_later() {
     let server = tidepool().await;
     let mut auth = entered(&server).await;
-    fill(&mut auth, entrance::Message::Login(EMAIL.into())).await;
-    fill(&mut auth, entrance::Message::Password("right".into())).await;
-    let submit = Message::Entrance(entrance::Message::Submit);
+    fill(&mut auth, login::Message::Login(EMAIL.into())).await;
+    fill(&mut auth, login::Message::Password("right".into())).await;
+    let submit = Message::Login(login::Message::Submit);
     let task = auth.update(submit.clone()).task;
     assert!(shows(&auth, "Signing in..."));
-    let _ = auth.update(Message::Entrance(entrance::Message::Back));
+    let _ = auth.update(Message::Login(login::Message::Back));
     assert!(testing::finish(task).await.is_empty());
 
-    let answer = entrance::Message::Answered(Ok(session::Account {
+    let answer = login::Message::Answered(Ok(session::Account {
         email: EMAIL.into(),
         ..crate::fixture::account()
     }));
-    let late = auth.update(Message::Entrance(answer));
+    let late = auth.update(Message::Login(answer));
     assert!(late.instruction.is_none());
     let task = auth.update(submit).task;
     drop(auth);
@@ -443,21 +443,21 @@ async fn what_is_typed_goes_to_the_labeled_field_and_tab_to_the_next() {
         let _ = ui.typewrite("s");
     })
     .await;
-    let entrance = auth.entrance.as_ref().unwrap();
-    assert_eq!(entrance.typed(), ("a", "s"));
+    let login = auth.login.as_ref().unwrap();
+    assert_eq!(login.typed(), ("a", "s"));
 }
 
 #[tokio::test]
 async fn neither_a_message_nor_the_log_shows_a_secret() {
     let server = tidepool().await;
     let mut auth = entered(&server).await;
-    auth.entrance.as_mut().unwrap().take_links();
+    auth.login.as_mut().unwrap().take_links();
     let messages = [
-        Message::Entrance(entrance::Message::Browse(0)),
+        Message::Login(login::Message::Browse(0)),
         Message::Returned("zulip://login?email=hush&key=hush".into()),
         callback("https://elsewhere.example"),
-        Message::Entrance(entrance::Message::Password("hush".into())),
-        Message::Entrance(entrance::Message::Key("hush".into())),
+        Message::Login(login::Message::Password("hush".into())),
+        Message::Login(login::Message::Key("hush".into())),
     ];
     let shown = format!("{messages:?}");
     assert!(

@@ -50,7 +50,7 @@ pub enum Event {
     /// The notification with this key was clicked.
     Opened(String),
     /// Whether notifications can be shown, or why not.
-    Checked(Result<(), Trouble>),
+    Checked(Result<(), Error>),
 }
 
 impl fmt::Debug for Event {
@@ -66,9 +66,9 @@ impl fmt::Debug for Event {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
     not(target_os = "macos"),
-    allow(dead_code, reason = "each system has its own trouble")
+    allow(dead_code, reason = "each system has its own errors")
 )]
-pub enum Trouble {
+pub enum Error {
     /// The app doesn't run from its app bundle, which macOS requires.
     Unpackaged,
     /// The user turned them off in the system settings.
@@ -77,7 +77,7 @@ pub enum Trouble {
     Broken,
 }
 
-impl Trouble {
+impl Error {
     /// The explanation for the settings.
     pub fn words(self) -> &'static str {
         match self {
@@ -90,10 +90,10 @@ impl Trouble {
 
 /// Sends the events of the system to the app. It can be used from any thread.
 #[derive(Debug, Clone)]
-pub struct Teller(mpsc::UnboundedSender<Event>);
+pub struct Sender(mpsc::UnboundedSender<Event>);
 
-impl Teller {
-    fn tell(&self, event: Event) {
+impl Sender {
+    fn send(&self, event: Event) {
         // Sending fails when the app is quitting. That doesn't matter.
         let _ = self.0.send(event);
     }
@@ -102,7 +102,7 @@ impl Teller {
 /// The connection to the notifications of the system.
 pub struct Delivery {
     pub system: system::System,
-    trouble: Option<Trouble>,
+    error: Option<Error>,
 }
 
 impl Delivery {
@@ -110,22 +110,22 @@ impl Delivery {
     /// runs as long as the app and returns the events.
     pub fn start() -> (Self, Task<Event>) {
         let (sender, receiver) = mpsc::unbounded_channel();
-        let system = system::System::start(Teller(sender));
+        let system = system::System::start(Sender(sender));
         let delivery = Self {
-            trouble: system.trouble(),
+            error: system.error(),
             system,
         };
         (delivery, listen(receiver))
     }
 
     /// Why no notifications can be shown, if that is known.
-    pub fn trouble(&self) -> Option<Trouble> {
-        self.trouble
+    pub fn error(&self) -> Option<Error> {
+        self.error
     }
 
     /// Store the result of a check whether notifications can be shown.
-    pub fn check(&mut self, result: Result<(), Trouble>) {
-        self.trouble = result.err();
+    pub fn check(&mut self, result: Result<(), Error>) {
+        self.error = result.err();
     }
 
     /// Ask the user for permission, if the system requires it.

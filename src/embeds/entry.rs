@@ -40,7 +40,7 @@ pub enum Age {
     /// The entry is shown while the site is visited again.
     Stale,
     /// The entry can't be used any more.
-    Spent,
+    Expired,
 }
 
 /// The cached result of visits to an address.
@@ -86,7 +86,7 @@ impl Entry {
                 match (content.unwrap_or(Content::Nothing), old) {
                     // The site had a preview before, so this may be a temporary
                     // problem.
-                    (Content::Nothing, Some(old)) => return old.rested(now + DAY),
+                    (Content::Nothing, Some(old)) => return old.delayed(now + DAY),
                     (Content::Nothing, None) => {
                         return Self {
                             is_temporary: caching.is_temporary,
@@ -97,18 +97,18 @@ impl Entry {
                 }
             }
             (Err(failure), old) => {
-                let rest = failure.delay.map_or(0, seconds);
+                let pause = failure.delay.map_or(0, seconds);
                 let is_unreachable = failure.is_unreachable();
-                let rest = if is_unreachable {
+                let pause = if is_unreachable {
                     5 * MINUTE
                 } else if failure.is_passing() {
-                    rest.clamp(HOUR, DAY)
+                    pause.clamp(HOUR, DAY)
                 } else {
                     DAY
                 };
                 let entry = match old {
-                    Some(old) => old.rested(now + rest),
-                    None => Self::nothing(address, now, rest),
+                    Some(old) => old.delayed(now + pause),
+                    None => Self::nothing(address, now, pause),
                 };
                 return Self {
                     is_unreachable,
@@ -133,12 +133,12 @@ impl Entry {
         }
     }
 
-    fn nothing(address: String, now: i64, rest: i64) -> Self {
+    fn nothing(address: String, now: i64, pause: i64) -> Self {
         Self {
             address,
             content: Content::Nothing,
             confirmed: now,
-            until: now + rest,
+            until: now + pause,
             validator: Validator::default(),
             is_temporary: false,
             is_unreachable: false,
@@ -146,7 +146,7 @@ impl Entry {
     }
 
     /// The same entry, with the next visit at a later time.
-    fn rested(self, until: i64) -> Self {
+    fn delayed(self, until: i64) -> Self {
         Self {
             until,
             is_unreachable: false,
@@ -163,7 +163,7 @@ impl Entry {
         match is_fresh {
             true if is_nothing || self.is_usable(now) => Age::Fresh,
             false if self.is_usable(now) => Age::Stale,
-            _ => Age::Spent,
+            _ => Age::Expired,
         }
     }
 
@@ -260,11 +260,11 @@ mod tests {
         })
     }
 
-    fn refused(status: u16, rest: Option<i64>) -> Result<Answer<Content>, Failure> {
+    fn refused(status: u16, pause: Option<i64>) -> Result<Answer<Content>, Failure> {
         let status = reqwest::StatusCode::from_u16(status).unwrap();
         Err(Failure {
             error: Error::Status(status),
-            delay: rest.map(|it| Duration::from_secs(it.cast_unsigned())),
+            delay: pause.map(|it| Duration::from_secs(it.cast_unsigned())),
         })
     }
 
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn failures_are_remembered_by_what_went_wrong() {
-        for (result, rest) in [
+        for (result, pause) in [
             (Err(Error::Slow.into()), 5 * MINUTE),
             (refused(500, None), HOUR),
             (refused(503, Some(60)), HOUR),
@@ -295,11 +295,11 @@ mod tests {
             (Err(Error::Private.into()), DAY),
             (answer(Some(Content::Nothing), Some(7 * DAY)), DAY),
         ] {
-            let told = format!("{result:?}");
+            let name = format!("{result:?}");
             let entry = after(None, result, NOW);
-            assert_eq!(entry.content, Content::Nothing, "{told}");
-            assert_eq!(entry.age(NOW + rest - 1), Age::Fresh, "{told}");
-            assert_eq!(entry.age(NOW + rest), Age::Spent, "{told}");
+            assert_eq!(entry.content, Content::Nothing, "{name}");
+            assert_eq!(entry.age(NOW + pause - 1), Age::Fresh, "{name}");
+            assert_eq!(entry.age(NOW + pause), Age::Expired, "{name}");
         }
     }
 
@@ -312,7 +312,7 @@ mod tests {
             assert_eq!(kept.content, old.content);
             assert_eq!(kept.age(later + DAY - 1), Age::Fresh);
             assert_eq!(kept.age(later + DAY), Age::Stale);
-            assert_eq!(kept.age(NOW + MAX_AGE), Age::Spent);
+            assert_eq!(kept.age(NOW + MAX_AGE), Age::Expired);
         }
         let late = after(Some(&old), refused(404, None), NOW + MAX_AGE);
         assert_eq!(late.content, Content::Nothing);
@@ -330,8 +330,8 @@ mod tests {
         let lost = after(Some(&old), Err(Error::Slow.into()), NOW + 2 * DAY);
         assert!(lost.is_unreachable && lost.content == old.content);
         for result in [answer(None, None), refused(500, None), refused(404, None)] {
-            let heard = after(Some(&lost), result, NOW + 3 * DAY);
-            assert!(!heard.is_unreachable && heard.content == old.content);
+            let entry = after(Some(&lost), result, NOW + 3 * DAY);
+            assert!(!entry.is_unreachable && entry.content == old.content);
         }
     }
 

@@ -252,10 +252,10 @@ fn names(keys: &'static Keys) -> Vec<String> {
 
 /// Listen for the shortcuts, whatever has the focus.
 pub fn listen() -> Subscription<Action> {
-    event::listen_with(hear)
+    event::listen_with(handle)
 }
 
-fn hear(event: Event, status: Status, _window: window::Id) -> Option<Action> {
+fn handle(event: Event, status: Status, _window: window::Id) -> Option<Action> {
     let Event::Keyboard(keyboard::Event::KeyPressed {
         key,
         modified_key,
@@ -351,46 +351,49 @@ mod tests {
     use super::*;
     use ui::testing::press;
 
-    fn heard(event: Event) -> Option<Action> {
-        hear(event, Status::Captured, window::Id::unique())
+    fn handled(event: Event) -> Option<Action> {
+        handle(event, Status::Captured, window::Id::unique())
     }
 
     #[test]
     fn a_shortcut_counts_with_its_own_keys_alone() {
-        assert_eq!(heard(press(Modifiers::COMMAND, 'k')), Some(Action::Switch));
-        assert_eq!(heard(press(NONE, 'k')), None);
+        assert_eq!(
+            handled(press(Modifiers::COMMAND, 'k')),
+            Some(Action::Switch)
+        );
+        assert_eq!(handled(press(NONE, 'k')), None);
         let more = Modifiers::COMMAND | Modifiers::SHIFT;
-        assert_eq!(heard(press(more, 'k')), None);
+        assert_eq!(handled(press(more, 'k')), None);
     }
 
     #[test]
     fn the_list_opens_with_or_without_shift_where_there_is_no_menu_bar() {
         let expected = (!cfg!(target_os = "macos")).then_some(Action::List);
-        assert_eq!(heard(press(Modifiers::COMMAND, '/')), expected);
+        assert_eq!(handled(press(Modifiers::COMMAND, '/')), expected);
         let shifted = Modifiers::COMMAND | Modifiers::SHIFT;
-        assert_eq!(heard(press(shifted, '/')), expected);
+        assert_eq!(handled(press(shifted, '/')), expected);
         assert_eq!(of_list(), Some((Modifiers::COMMAND, '/')));
     }
 
     #[test]
     fn the_arrows_and_the_digits_go_places() {
-        let arrow = |modifiers, name| heard(ui::testing::press_named(modifiers, name));
+        let arrow = |modifiers, name| handled(ui::testing::press_named(modifiers, name));
         let up = arrow(Modifiers::ALT, Named::ArrowUp);
         assert_eq!(up, Some(Action::Go(Step::Up)));
         let down = arrow(ALT_SHIFT, Named::ArrowDown);
         assert_eq!(down, Some(Action::GoUnread(Step::Down)));
         assert_eq!(arrow(NONE, Named::ArrowUp), None);
-        let digit = |digit| heard(press(Modifiers::COMMAND, digit));
+        let digit = |digit| handled(press(Modifiers::COMMAND, digit));
         assert_eq!(digit('1'), Some(Action::Direct));
         assert_eq!(digit('2'), Some(Action::Organization(1)));
         assert_eq!(digit('9'), Some(Action::Organization(8)));
         assert_eq!(digit('0'), None);
-        assert_eq!(heard(press(NONE, '2')), None);
+        assert_eq!(handled(press(NONE, '2')), None);
     }
 
     #[test]
     fn control_with_tab_or_a_page_key_changes_the_section_on_every_platform() {
-        let pressed = |modifiers, name| heard(ui::testing::press_named(modifiers, name));
+        let pressed = |modifiers, name| handled(ui::testing::press_named(modifiers, name));
         let (previous, next) = (Action::Section(Step::Up), Action::Section(Step::Down));
         assert_eq!(pressed(Modifiers::CTRL, Named::Tab), Some(next));
         assert_eq!(pressed(CTRL_SHIFT, Named::Tab), Some(previous));
@@ -432,8 +435,8 @@ mod tests {
     #[test]
     fn escape_counts_only_if_nothing_else_took_it() {
         let escape = || ui::testing::press_named(NONE, Named::Escape);
-        assert_eq!(heard(escape()), None);
-        let free = hear(escape(), Status::Ignored, window::Id::unique());
+        assert_eq!(handled(escape()), None);
+        let free = handle(escape(), Status::Ignored, window::Id::unique());
         assert_eq!(free, Some(Action::Read));
     }
 

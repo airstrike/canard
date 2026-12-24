@@ -54,7 +54,7 @@ impl Website {
     /// Check for a newer version. The address of the latest release redirects
     /// to its own page, and that address contains the version. GitHub's API has
     /// more information, but limits the requests per hour.
-    pub async fn look(self) -> Result<Option<Version>, Error> {
+    pub async fn fetch(self) -> Result<Option<Version>, Error> {
         let address = format!("{}/latest", self.releases);
         let answer = self.client.head(address).send().await;
         let answer = answer.and_then(Response::error_for_status)?;
@@ -113,7 +113,7 @@ pub mod tests {
     }
 
     async fn found(tag: &'static str) -> Option<String> {
-        let found = serve(Some(tag)).await.look().await.unwrap();
+        let found = serve(Some(tag)).await.fetch().await.unwrap();
         found.map(|it| it.to_string())
     }
 
@@ -127,6 +127,6 @@ pub mod tests {
 
     #[tokio::test]
     async fn a_server_that_fails_is_an_error() {
-        assert!(serve(None).await.look().await.is_err());
+        assert!(serve(None).await.fetch().await.is_err());
     }
 }

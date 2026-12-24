@@ -342,7 +342,7 @@ async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
     settle(&mut canard, Message::Home(home::Message::Enter)).await;
     canard
         .visits
-        .converse(Some((&canard.orgs[0].account, &with(&[INES]))));
+        .set_direct(Some((&canard.orgs[0].account, &with(&[INES]))));
     canard.visits.is_home = true;
     canard.visits.save();
     saved(&mut canard.orgs[0]);

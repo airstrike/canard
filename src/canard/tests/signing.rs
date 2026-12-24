@@ -9,8 +9,8 @@ fn server(message: auth::server::Message) -> Message {
     Message::Auth(auth::Message::Server(message))
 }
 
-fn entrance(message: auth::entrance::Message) -> Message {
-    Message::Auth(auth::Message::Entrance(message))
+fn login(message: auth::login::Message) -> Message {
+    Message::Auth(auth::Message::Login(message))
 }
 
 #[tokio::test]
@@ -23,14 +23,14 @@ async fn whoever_chooses_a_server_and_has_a_password_gets_in() {
     settle(&mut canard, server(typed)).await;
     settle(&mut canard, server(auth::server::Message::Submit)).await;
     for message in [
-        auth::entrance::Message::Login("wren@tidepool.test".into()),
-        auth::entrance::Message::Password("right".into()),
+        auth::login::Message::Login("wren@tidepool.test".into()),
+        auth::login::Message::Password("right".into()),
     ] {
-        settle(&mut canard, entrance(message)).await;
+        settle(&mut canard, login(message)).await;
     }
     // The task of the event queue never ends, so only the first message is
     // handled.
-    let submit = canard.update(entrance(auth::entrance::Message::Submit));
+    let submit = canard.update(login(auth::login::Message::Submit));
     let answer = testing::first(submit).await.unwrap();
     drop(canard.update(answer));
     assert_eq!(canard.orgs.len(), 1);
@@ -147,18 +147,18 @@ async fn previews() {
             save("ways-narrow", &canard, small);
         }
         if ways == "browser" {
-            settle(&mut canard, entrance(auth::entrance::Message::Browse(0))).await;
+            settle(&mut canard, login(auth::login::Message::Browse(0))).await;
             save("key", &canard, size);
             save("key-narrow", &canard, small);
-            settle(&mut canard, entrance(auth::entrance::Message::Submit)).await;
+            settle(&mut canard, login(auth::login::Message::Submit)).await;
             save("key-refused", &canard, size);
         }
     }
-    let wrong = auth::entrance::Message::Password("wrong".into());
-    settle(&mut canard, entrance(wrong)).await;
-    settle(&mut canard, entrance(auth::entrance::Message::Submit)).await;
+    let wrong = auth::login::Message::Password("wrong".into());
+    settle(&mut canard, login(wrong)).await;
+    settle(&mut canard, login(auth::login::Message::Submit)).await;
     save("ways-refused", &canard, size);
-    let _ = canard.update(entrance(auth::entrance::Message::Submit));
+    let _ = canard.update(login(auth::login::Message::Submit));
     save("ways-busy", &canard, size);
     canard.screen = Screen::Auth(auth::Auth::waiting());
     save("browser", &canard, size);

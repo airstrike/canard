@@ -40,7 +40,7 @@ pub enum Message {
     /// The system reported something.
     Delivery(delivery::Event),
     /// Show the notification for the missed messages of an organization.
-    SumUp(org::Id),
+    Summarize(org::Id),
 }
 
 /// A message that may get a notification.
@@ -187,12 +187,12 @@ impl State {
                 self.keep(|shown| shown.key != key);
                 return Target::parse(&key);
             }
-            Message::SumUp(id) => {
+            Message::Summarize(id) => {
                 let position = self.missed.iter().position(|missed| missed.org == id);
                 let missed = position.map(|position| self.missed.swap_remove(position));
                 let org = orgs.iter().find(|org| org.id == id);
                 if let Some((missed, org)) = missed.zip(org) {
-                    self.sum_up(missed, org);
+                    self.summarize(missed, org);
                 }
             }
         }
@@ -201,7 +201,7 @@ impl State {
 
     /// Show a notification for a message, if the settings ask for one. With
     /// `several` organizations, it includes the name of the organization.
-    pub fn hear(&mut self, news: News, org: &Org, several: bool) -> Task<Message> {
+    pub fn receive(&mut self, news: News, org: &Org, several: bool) -> Task<Message> {
         if !self.settings.is_on {
             return Task::none();
         }
@@ -221,7 +221,7 @@ impl State {
                 let notice = match news.text.filter(|_| self.settings.shows_text) {
                     Some(text) => Notice {
                         title: text.author,
-                        subtitle: whereabouts(&news.place, org, several),
+                        subtitle: location(&news.place, org, several),
                         body: words(&text.content, org).unwrap_or(notice.body),
                         ..notice
                     },
@@ -244,14 +244,14 @@ impl State {
                     org: id,
                     ids: vec![news.id],
                 });
-                Task::perform(tokio::time::sleep(MOMENT), move |()| Message::SumUp(id))
+                Task::perform(tokio::time::sleep(MOMENT), move |()| Message::Summarize(id))
             }
         }
     }
 
     /// Withdraw the notifications whose messages were read, and update the
     /// count on the Dock icon.
-    pub fn settle(&mut self, orgs: &[Org]) {
+    pub fn refresh(&mut self, orgs: &[Org]) {
         self.keep(|shown| {
             let org = orgs.iter().find(|org| org.id == shown.org);
             org.is_some_and(|org| shown.ids.iter().any(|id| org.unread.is_unread(*id)))
@@ -267,7 +267,7 @@ impl State {
         }
     }
 
-    fn sum_up(&mut self, missed: Missed, org: &Org) {
+    fn summarize(&mut self, missed: Missed, org: &Org) {
         let target = Target::organization(&org.account).key();
         // If a notification for missed messages is already shown, the new one
         // replaces it and includes its messages.
@@ -304,16 +304,16 @@ impl State {
     /// Withdraw all notifications except those for which `is_kept` returns
     /// true.
     fn keep(&mut self, is_kept: impl Fn(&Shown) -> bool) {
-        let gone = self.shown.extract_if(.., |shown| !is_kept(shown));
-        let gone: Vec<String> = gone.map(|shown| shown.key).collect();
-        self.delivery.withdraw(&gone);
+        let removed = self.shown.extract_if(.., |shown| !is_kept(shown));
+        let removed: Vec<String> = removed.map(|shown| shown.key).collect();
+        self.delivery.withdraw(&removed);
     }
 }
 
 /// The organization and conversation of a message, for the subtitle. A direct
 /// conversation with one person is left out, because the sender's name is the
 /// title.
-fn whereabouts(place: &Place, org: &Org, several: bool) -> Option<String> {
+fn location(place: &Place, org: &Org, several: bool) -> Option<String> {
     let place = match place {
         Place::Topic { stream_id, topic } => {
             let channel = org.streams.iter().find(|stream| stream.id == *stream_id);

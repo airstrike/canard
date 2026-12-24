@@ -3137,7 +3137,7 @@ mod tests {
     fn messages_in_a_row_share_a_heading() {
         let mut org = fixture::org();
         org.app.as_mut().unwrap().chat = State::new("https://harbor.example");
-        let _ = org.settle_channel();
+        let _ = org.arrange_channel();
         let history = |second| Message::HistoryLoaded {
             place: Place::topic(fixture::OPEN, ""),
             page: Ok(Page {
@@ -3306,7 +3306,7 @@ mod tests {
     fn a_channel_that_failed_to_load_can_be_tried_again() {
         let mut org = fixture::org();
         org.app.as_mut().unwrap().chat = State::new("https://harbor.example");
-        let _ = org.settle_channel();
+        let _ = org.arrange_channel();
         let failed = Message::HistoryLoaded {
             place: Place::topic(fixture::OPEN, ""),
             page: Err(fixture::lost()),

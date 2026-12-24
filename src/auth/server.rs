@@ -11,7 +11,7 @@ use ui::{Action, Element};
 use canard_client::address;
 use canard_client::{Error, api};
 
-use crate::picture;
+use crate::logo;
 
 /// The id of the search field.
 const FIELD: &str = "server";
@@ -36,13 +36,13 @@ pub struct State {
     /// The position of the selected choice, which Enter opens.
     chosen: usize,
     /// The server whose login methods are being requested.
-    asked: Option<Asked>,
+    request: Option<Request>,
     error: Option<String>,
 }
 
 /// The public communities. They are only loaded when the user starts typing.
 enum Communities {
-    Unasked,
+    Unknown,
     Loading { _request: task::Handle },
     Known(Vec<api::community::Community>),
     Failed,
@@ -58,7 +58,7 @@ enum Logo {
     Missing,
 }
 
-struct Asked {
+struct Request {
     address: address::Server,
     /// The running request. Dropping the handle cancels it.
     _request: task::Handle,
@@ -85,7 +85,7 @@ pub enum Message {
     Typed(String),
     Listed(Result<Vec<api::community::Community>, Error>),
     /// The download of a logo finished. `None` if it failed.
-    Pictured {
+    Logo {
         address: address::Server,
         logo: Option<image::Handle>,
     },
@@ -122,11 +122,11 @@ impl State {
         Self {
             typed: String::new(),
             page: page.into(),
-            communities: Communities::Unasked,
+            communities: Communities::Unknown,
             logos: HashMap::new(),
             client: reqwest::Client::new(),
             chosen: 0,
-            asked: None,
+            request: None,
             error: None,
         }
     }
@@ -171,10 +171,10 @@ impl State {
         let icons = missing.filter_map(|it| Some((it.address, it.community?.icon.clone()?)));
         let next: Vec<_> = icons.take(DOWNLOADS.saturating_sub(loading)).collect();
         Task::batch(next.into_iter().map(|(address, icon)| {
-            let logo = picture::glimpse(self.client.clone(), icon.into(), LOGO);
+            let logo = logo::preview(self.client.clone(), icon.into(), LOGO);
             let place = address.clone();
             let request = async move {
-                Message::Pictured {
+                Message::Logo {
                     address: place,
                     logo: logo.await,
                 }
@@ -205,10 +205,10 @@ impl State {
         match message {
             Message::Typed(typed) => {
                 self.typed = typed;
-                self.asked = None;
+                self.request = None;
                 self.error = None;
                 self.chosen = 0;
-                let is_first = matches!(self.communities, Communities::Unasked);
+                let is_first = matches!(self.communities, Communities::Unknown);
                 let list = if is_first && !self.typed.trim().is_empty() {
                     self.load()
                 } else {
@@ -228,7 +228,7 @@ impl State {
                 };
                 Action::task(self.load_logos())
             }
-            Message::Pictured { address, logo } => {
+            Message::Logo { address, logo } => {
                 let logo = logo.map_or(Logo::Missing, Logo::Loaded);
                 self.logos.insert(address, logo);
                 Action::task(self.load_logos())
@@ -242,7 +242,7 @@ impl State {
                     None => Action::none(),
                 }
             }
-            Message::Choose(_) if self.asked.is_some() => Action::none(),
+            Message::Choose(_) if self.request.is_some() => Action::none(),
             Message::Choose(address) => {
                 self.error = None;
                 self.chosen = self
@@ -258,7 +258,7 @@ impl State {
                     }
                 };
                 let (request, handle) = Task::future(request).abortable();
-                self.asked = Some(Asked {
+                self.request = Some(Request {
                     address,
                     _request: handle.abort_on_drop(),
                 });
@@ -267,8 +267,8 @@ impl State {
             Message::Answered { address, answer } => {
                 // The response of a cancelled request can still arrive.
                 if self
-                    .asked
-                    .take_if(|asked| asked.address == address)
+                    .request
+                    .take_if(|request| request.address == address)
                     .is_none()
                 {
                     return Action::none();
@@ -289,7 +289,7 @@ impl State {
                 }
             }
             Message::Back => {
-                if self.asked.take().is_some() {
+                if self.request.take().is_some() {
                     Action::none()
                 } else {
                     Action::instruction(Instruction::Leave)
@@ -300,20 +300,20 @@ impl State {
 
     /// The server whose login methods are being requested.
     #[cfg(test)]
-    pub fn asked(&self) -> Option<address::Server> {
-        self.asked.as_ref().map(|asked| asked.address.clone())
+    pub fn requested(&self) -> Option<address::Server> {
+        self.request.as_ref().map(|request| request.address.clone())
     }
 
     /// Draw the page.
     pub fn view(&self, can_leave: bool) -> Element<'_, Message> {
         let choices = self.choices();
         let has_choices = !choices.is_empty();
-        let is_asking = self.asked.is_some();
+        let is_asking = self.request.is_some();
         let note = match &self.communities {
             _ if self.typed.trim().is_empty() => {
                 community::Note::Words("Public communities show up here as you type.")
             }
-            Communities::Loading { .. } | Communities::Unasked => community::Note::Searching,
+            Communities::Loading { .. } | Communities::Unknown => community::Note::Searching,
             Communities::Failed => community::Note::Problem(
                 "Couldn't load the public communities. You can still type an address.",
                 Message::Reload,

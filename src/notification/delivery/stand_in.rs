@@ -1,9 +1,9 @@
 //! Stands in for the system in tests, and records what would be shown.
 
-use super::{Event, Notice, Teller, Trouble};
+use super::{Error, Event, Notice, Sender};
 
 pub struct System {
-    pub teller: Teller,
+    pub sender: Sender,
     /// How often the user was asked for permission.
     pub asked: usize,
     pub shown: Vec<Notice>,
@@ -11,22 +11,22 @@ pub struct System {
 }
 
 impl System {
-    pub fn start(teller: Teller) -> Self {
+    pub fn start(sender: Sender) -> Self {
         Self {
-            teller,
+            sender,
             asked: 0,
             shown: Vec::new(),
             count: 0,
         }
     }
 
-    pub fn trouble(&self) -> Option<Trouble> {
+    pub fn error(&self) -> Option<Error> {
         None
     }
 
     pub fn ask(&mut self) {
         self.asked += 1;
-        self.teller.tell(Event::Checked(Ok(())));
+        self.sender.send(Event::Checked(Ok(())));
     }
 
     pub fn show(&mut self, notice: Notice) {

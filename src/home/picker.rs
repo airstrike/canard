@@ -90,7 +90,7 @@ impl State {
     /// by name. After the first user is selected, only users of the same
     /// organization are listed.
     fn found<'a>(&self, orgs: &'a [Org]) -> Vec<(&'a Org, &'a User)> {
-        let sought = self.query.trim().to_lowercase();
+        let query = self.query.trim().to_lowercase();
         let mut found = Vec::new();
         let left = orgs.iter();
         for org in left.filter(|org| self.org.is_none_or(|chosen| chosen == org.id)) {
@@ -104,10 +104,8 @@ impl State {
             let users = org.users.iter().chain(&org.others);
             for user in users.filter(|user| user.is_active) {
                 let name = user.full_name.to_lowercase();
-                if name.contains(&sought) || user.email.to_lowercase().starts_with(&sought) {
-                    let is_first = name
-                        .split_whitespace()
-                        .any(|word| word.starts_with(&sought));
+                if name.contains(&query) || user.email.to_lowercase().starts_with(&query) {
+                    let is_first = name.split_whitespace().any(|word| word.starts_with(&query));
                     let last = recent.iter().position(|id| *id == user.id);
                     let last = last.unwrap_or(usize::MAX);
                     found.push(((!is_first, last, name), org, user));

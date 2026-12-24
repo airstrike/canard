@@ -42,9 +42,9 @@ pub fn save(folder: &str, account: &Account, kept: &impl Serialize) {
 
 /// Save a file with data that would otherwise be lost, and wait until it is on
 /// disk.
-pub fn secure(folder: &str, account: &Account, kept: &impl Serialize) -> std::io::Result<()> {
+pub fn persist(folder: &str, account: &Account, kept: &impl Serialize) -> std::io::Result<()> {
     let bytes = serde_json::to_vec(kept)?;
-    storage::write_precious(&path(folder, account), &bytes)
+    storage::persist(&path(folder, account), &bytes)
 }
 
 /// Delete all files of an account that signed out.

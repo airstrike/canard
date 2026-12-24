@@ -247,7 +247,7 @@ impl Org {
     /// Apply a change that the user made. It is shown at once, before the
     /// server responds.
     pub fn apply(&mut self, change: Change) -> Task<Answer> {
-        let asked = match change {
+        let sent = match change {
             Change::Mute(is_muted) => {
                 self.alerts.local.is_muted = is_muted;
                 Task::none()
@@ -259,7 +259,7 @@ impl Org {
             Change::Setting(name, value) => self.ask(Subject::Setting(name), value, None),
         };
         self.save_choices();
-        asked
+        sent
     }
 
     fn choose_for(&mut self, subject: Subject, level: Option<Level>) -> Task<Answer> {

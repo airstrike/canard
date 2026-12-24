@@ -15,7 +15,7 @@ const TITLE: &str = "Check for Updates\u{2026}";
 
 /// What the item is connected to: `chosen` receives the clicks, and
 /// `is_enabled` says whether it can be clicked.
-pub struct Wires {
+pub struct Connections {
     chosen: mpsc::UnboundedSender<()>,
     is_enabled: Arc<AtomicBool>,
 }
@@ -24,7 +24,7 @@ define_class!(
     // SAFETY: `NSObject` can be subclassed freely, and there is no `Drop`.
     #[unsafe(super(NSObject))]
     #[name = "CanardUpdateItem"]
-    #[ivars = Wires]
+    #[ivars = Connections]
     struct Target;
 
     impl Target {
@@ -42,7 +42,7 @@ define_class!(
     }
 );
 
-impl Wires {
+impl Connections {
     pub fn new(chosen: mpsc::UnboundedSender<()>, is_enabled: Arc<AtomicBool>) -> Self {
         Self { chosen, is_enabled }
     }

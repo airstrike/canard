@@ -51,7 +51,7 @@ pub enum Message {
     /// Show all colors of the custom theme of this mode, or only the main ones.
     More(Mode, bool),
     /// Cancel signing out.
-    Stay,
+    Cancel,
     /// Sign out, after the user confirmed it.
     SignOut,
 }
@@ -255,7 +255,7 @@ impl State {
                 return Action::instruction(Instruction::Appearance(released));
             }
             Message::More(mode, is_open) => self.appearance.show_more(mode, is_open),
-            Message::Stay => self.is_asking = false,
+            Message::Cancel => self.is_asking = false,
             Message::SignOut => {
                 self.is_asking = false;
                 return Action::instruction(Instruction::SignOut);
@@ -305,14 +305,14 @@ pub fn view<'a>(
         move || window(state, org, user, theme, notification, update),
     );
     let mark = updates::mark(update).map(|it| it.map(Message::Update).boxed());
-    let question = modal::floating(modal::Size::Small, state.is_asking, Message::Stay, || {
+    let question = modal::floating(modal::Size::Small, state.is_asking, Message::Cancel, || {
         let who = text::small(format!("Signed in as {}", org.account.email));
         modal::form(
             format!("Sign out of {}?", org.name()),
             text::broken(who),
             None,
             vec![
-                button::secondary("Cancel").on_press(Message::Stay).into(),
+                button::secondary("Cancel").on_press(Message::Cancel).into(),
                 button::danger("Sign Out").on_press(Message::SignOut).into(),
             ],
         )

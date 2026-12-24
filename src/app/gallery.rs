@@ -813,7 +813,7 @@ mod tests {
     #[tokio::test]
     async fn a_picture_of_a_page_that_failed_gets_another_chance_in_time() {
         let (server, client) = fixture::server().await;
-        let page = fixture::elsewhere(&server).join("almanac").unwrap();
+        let page = fixture::external(&server).join("almanac").unwrap();
         let mut gallery = Gallery::default();
         finish(&mut gallery, &client, Message::Near(vec![page.clone()])).await;
         let picture = gallery.pages.get(&page).unwrap().picture.clone().unwrap();

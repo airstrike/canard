@@ -71,7 +71,7 @@ impl State {
         self.is_dragged
     }
 
-    pub(super) fn settle(&mut self) {
+    pub(super) fn release(&mut self) {
         self.is_dragged = false;
     }
 
@@ -128,27 +128,27 @@ mod tests {
     #[test]
     fn code_has_the_colors_of_the_theme_until_others_are_chosen() {
         let mut state = appearance::State::load();
-        let look =
+        let design =
             |state: &appearance::State| (state.theme().design().clone(), state.palette().clone());
-        let before = look(&state);
+        let before = design(&state);
         let dracula = Choice::Published("dracula".into());
         state.update(appearance::Message::Code(Message::Choose(dracula.clone())));
-        assert!(look(&state) != before);
+        assert!(design(&state) != before);
         let restarted = appearance::State::load();
         assert_eq!(restarted.code.saved.choice, dracula);
-        assert!(look(&restarted) == look(&state));
+        assert!(design(&restarted) == design(&state));
 
         // The custom colors start as a copy of the code theme.
         state.update(appearance::Message::Code(Message::Choose(Choice::Custom)));
         let theme = code::find("dracula").unwrap();
         assert_eq!(state.code.saved.custom, Custom::from(theme));
         state.update(appearance::Message::Code(Message::Choose(Choice::Match)));
-        assert!(look(&state) == before);
+        assert!(design(&state) == before);
         assert_eq!(appearance::State::load().code.saved, state.code.saved);
 
         let unknown = Choice::Published("from the future".into());
         state.update(appearance::Message::Code(Message::Choose(unknown)));
-        assert!(look(&state) == before);
+        assert!(design(&state) == before);
     }
 
     #[test]

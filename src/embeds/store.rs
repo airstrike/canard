@@ -24,14 +24,14 @@ pub const FILES: Limit = Limit {
 };
 
 /// The limits for entries that are only kept in memory.
-const FLEETING: Limit = Limit {
+const TEMPORARY: Limit = Limit {
     bytes: 16 * 1024 * 1024,
     count: 200,
 };
 
 /// The age in seconds at which a temporary file counts as abandoned and is
 /// deleted.
-const DRAFT: i64 = 60 * 60;
+const MAX_UNFINISHED_AGE: i64 = 60 * 60;
 
 /// The size and last use of an entry.
 #[derive(Debug, Clone, Copy)]
@@ -42,12 +42,12 @@ struct Item {
 
 /// The entries by name, with their total size.
 #[derive(Debug, Default)]
-struct Stock {
+struct Index {
     items: HashMap<String, Item>,
     total: u64,
 }
 
-impl Stock {
+impl Index {
     fn put(&mut self, name: String, size: u64, used: i64) {
         self.remove(&name);
         self.total += size;
@@ -70,13 +70,13 @@ impl Stock {
     /// longest time, down to 90 % of the limits, so that this is rarely needed.
     /// Returns the names of the removed entries.
     fn shrink(&mut self, limit: Limit) -> Vec<String> {
-        let is_over = |stock: &Self, limit: Limit| {
-            stock.total > limit.bytes || stock.items.len() > limit.count
+        let is_over = |index: &Self, limit: Limit| {
+            index.total > limit.bytes || index.items.len() > limit.count
         };
         if !is_over(self, limit) {
             return Vec::new();
         }
-        let goal = Limit {
+        let target = Limit {
             bytes: limit.bytes / 10 * 9,
             count: limit.count / 10 * 9,
         };
@@ -85,41 +85,41 @@ impl Stock {
             .map(|(name, item)| (item.used, name.clone()))
             .collect();
         oldest.sort_unstable();
-        let mut gone = Vec::new();
+        let mut removed = Vec::new();
         for (_, name) in oldest {
-            if !is_over(self, goal) {
+            if !is_over(self, target) {
                 break;
             }
             self.remove(&name);
-            gone.push(name);
+            removed.push(name);
         }
-        gone
+        removed
     }
 }
 
 /// The cache on disk and in memory. Its methods block on file access.
 #[derive(Debug)]
-pub struct Shelf {
+pub struct Store {
     folder: PathBuf,
     limit: Limit,
     /// The files on disk. `None` until the folder has been read.
-    files: Option<Stock>,
+    files: Option<Index>,
     /// The entries that are only kept in memory.
-    fleeting: HashMap<String, Entry>,
-    held: Stock,
+    temporary: HashMap<String, Entry>,
+    memory: Index,
     /// How often the cache was cleared.
     pub generation: u64,
 }
 
-impl Shelf {
+impl Store {
     /// A cache in this folder, which doesn't have to exist yet.
     pub fn new(folder: PathBuf, limit: Limit) -> Self {
         Self {
             folder,
             limit,
             files: None,
-            fleeting: HashMap::new(),
-            held: Stock::default(),
+            temporary: HashMap::new(),
+            memory: Index::default(),
             generation: 0,
         }
     }
@@ -127,8 +127,8 @@ impl Shelf {
     /// The entry for an address, if there is one.
     pub fn get(&mut self, address: &str, now: i64) -> Option<Entry> {
         let name = entry::sum(address.as_bytes());
-        if let Some(entry) = self.fleeting.get(&name) {
-            self.held.touch(&name, now);
+        if let Some(entry) = self.temporary.get(&name) {
+            self.memory.touch(&name, now);
             return Some(entry.clone());
         }
         if !self.files(now).items.contains_key(&name) {
@@ -153,15 +153,15 @@ impl Shelf {
             return;
         }
         let name = entry::sum(entry.address.as_bytes());
-        self.fleeting.remove(&name);
-        self.held.remove(&name);
+        self.temporary.remove(&name);
+        self.memory.remove(&name);
         if entry.is_unreachable {
-            self.hold(name, entry, now);
+            self.keep(name, entry, now);
             return;
         }
         if entry.is_temporary {
             self.discard(&name, now);
-            self.hold(name, entry, now);
+            self.keep(name, entry, now);
             return;
         }
         let path = self.folder.join(&name);
@@ -178,7 +178,7 @@ impl Shelf {
             Err(error) => {
                 tracing::warn!("A preview was not kept: {error}");
                 self.discard(&name, now);
-                self.hold(name, entry, now);
+                self.keep(name, entry, now);
             }
         }
     }
@@ -191,8 +191,8 @@ impl Shelf {
     /// Delete everything.
     pub fn clear(&mut self) -> io::Result<()> {
         self.generation += 1;
-        self.fleeting.clear();
-        self.held = Stock::default();
+        self.temporary.clear();
+        self.memory = Index::default();
         // Files that can't be deleted are found again when the folder is read.
         self.files = None;
         match fs::remove_dir_all(&self.folder) {
@@ -202,12 +202,12 @@ impl Shelf {
     }
 
     /// Keep an entry in memory only.
-    fn hold(&mut self, name: String, entry: Entry, now: i64) {
+    fn keep(&mut self, name: String, entry: Entry, now: i64) {
         let size = entry.write().map_or(0, |file| file.len() as u64);
-        self.held.put(name.clone(), size, now);
-        self.fleeting.insert(name, entry);
-        for name in self.held.shrink(FLEETING) {
-            self.fleeting.remove(&name);
+        self.memory.put(name.clone(), size, now);
+        self.temporary.insert(name, entry);
+        for name in self.memory.shrink(TEMPORARY) {
+            self.temporary.remove(&name);
         }
     }
 
@@ -225,21 +225,21 @@ impl Shelf {
     }
 
     /// The files on disk. The folder is only read the first time.
-    fn files(&mut self, now: i64) -> &mut Stock {
+    fn files(&mut self, now: i64) -> &mut Index {
         let (folder, limit) = (&self.folder, self.limit);
         self.files.get_or_insert_with(|| {
-            let mut stock = list(folder, now);
-            for name in stock.shrink(limit) {
+            let mut index = list(folder, now);
+            for name in index.shrink(limit) {
                 delete(&folder.join(name));
             }
-            stock
+            index
         })
     }
 }
 
 /// Read the files in a folder, and delete those that are too old.
-fn list(folder: &Path, now: i64) -> Stock {
-    let mut stock = Stock::default();
+fn list(folder: &Path, now: i64) -> Index {
+    let mut index = Index::default();
     let files = fs::read_dir(folder).into_iter().flatten().flatten();
     for file in files {
         let Ok(about) = file.metadata() else {
@@ -251,14 +251,18 @@ fn list(folder: &Path, now: i64) -> Stock {
         // A time in the future would keep the file forever.
         let used = about.modified().ok().map_or(0, seconds).min(now);
         let is_entry = name.len() == 64 && name.bytes().all(|it| it.is_ascii_hexdigit());
-        let most = if is_entry { entry::MAX_AGE } else { DRAFT };
-        if now - used > most {
+        let max = if is_entry {
+            entry::MAX_AGE
+        } else {
+            MAX_UNFINISHED_AGE
+        };
+        if now - used > max {
             delete(&file.path());
         } else if is_entry {
-            stock.put(name, about.len(), used);
+            index.put(name, about.len(), used);
         }
     }
-    stock
+    index
 }
 
 fn delete(path: &Path) {
@@ -316,8 +320,8 @@ mod tests {
         Entry::after(address.into(), None, Ok(answer), NOW)
     }
 
-    fn put(shelf: &mut Shelf, address: &str, now: i64) {
-        shelf.put(entry(address, false), shelf.generation, now);
+    fn put(store: &mut Store, address: &str, now: i64) {
+        store.put(entry(address, false), store.generation, now);
     }
 
     fn count(folder: &Path) -> usize {
@@ -337,21 +341,21 @@ mod tests {
                 count: 10,
             },
         ] {
-            let mut shelf = Shelf::new(folder(), limit);
-            shelf.clear().unwrap();
+            let mut store = Store::new(folder(), limit);
+            store.clear().unwrap();
             for number in 0..10 {
-                put(&mut shelf, &number.to_string(), NOW + number);
+                put(&mut store, &number.to_string(), NOW + number);
             }
-            assert_eq!(shelf.size(NOW), size * 10);
-            assert!(shelf.get("0", NOW + 10).is_some());
+            assert_eq!(store.size(NOW), size * 10);
+            assert!(store.get("0", NOW + 10).is_some());
             // The times of use are still known after a restart.
-            let mut shelf = Shelf::new(folder(), limit);
-            put(&mut shelf, "a", NOW + 11);
-            assert_eq!(shelf.size(NOW + 11), size * 9);
+            let mut store = Store::new(folder(), limit);
+            put(&mut store, "a", NOW + 11);
+            assert_eq!(store.size(NOW + 11), size * 9);
             assert_eq!(count(&folder()), 9);
             for (address, is_there) in [("0", true), ("1", false), ("2", false), ("3", true)] {
                 assert_eq!(
-                    shelf.get(address, NOW + 12).is_some(),
+                    store.get(address, NOW + 12).is_some(),
                     is_there,
                     "{address}"
                 );
@@ -361,18 +365,18 @@ mod tests {
 
     #[test]
     fn the_same_address_takes_room_once() {
-        let mut shelf = Shelf::new(folder(), FILES);
-        put(&mut shelf, "a", NOW);
-        let size = shelf.size(NOW);
-        put(&mut shelf, "a", NOW + 1);
-        assert_eq!(shelf.size(NOW), size);
+        let mut store = Store::new(folder(), FILES);
+        put(&mut store, "a", NOW);
+        let size = store.size(NOW);
+        put(&mut store, "a", NOW + 1);
+        assert_eq!(store.size(NOW), size);
     }
 
     #[test]
     fn files_that_are_of_no_use_are_deleted() {
-        let mut shelf = Shelf::new(folder(), FILES);
+        let mut store = Store::new(folder(), FILES);
         for address in ["damaged", "other", "swapped", "fine"] {
-            put(&mut shelf, address, NOW);
+            put(&mut store, address, NOW);
         }
         let path = |address: &str| folder().join(entry::sum(address.as_bytes()));
         fs::write(path("damaged"), "1 half a fi").unwrap();
@@ -380,21 +384,24 @@ mod tests {
         fs::write(path("other"), [b"0", &file[1..]].concat()).unwrap();
         fs::copy(path("fine"), path("swapped")).unwrap();
         for address in ["damaged", "other", "swapped"] {
-            assert_eq!(shelf.get(address, NOW), None, "{address}");
+            assert_eq!(store.get(address, NOW), None, "{address}");
             assert!(!path(address).exists(), "{address}");
         }
-        assert!(shelf.get("fine", NOW).is_some());
+        assert!(store.get("fine", NOW).is_some());
 
         // A crash left a temporary file, and the entry wasn't used for a month.
-        let draft = folder().join("a.1-2.new");
-        fs::write(&draft, "").unwrap();
-        stamp(&draft, NOW);
-        let size = Shelf::new(folder(), FILES).size(NOW);
-        assert!(size > 0 && draft.exists());
-        assert_eq!(Shelf::new(folder(), FILES).size(NOW + DRAFT + 1), size);
-        assert!(!draft.exists());
+        let temporary = folder().join("a.1-2.new");
+        fs::write(&temporary, "").unwrap();
+        stamp(&temporary, NOW);
+        let size = Store::new(folder(), FILES).size(NOW);
+        assert!(size > 0 && temporary.exists());
         assert_eq!(
-            Shelf::new(folder(), FILES).size(NOW + entry::MAX_AGE + 1),
+            Store::new(folder(), FILES).size(NOW + MAX_UNFINISHED_AGE + 1),
+            size
+        );
+        assert!(!temporary.exists());
+        assert_eq!(
+            Store::new(folder(), FILES).size(NOW + entry::MAX_AGE + 1),
             0
         );
         assert_eq!(count(&folder()), 0);
@@ -402,29 +409,29 @@ mod tests {
 
     #[test]
     fn what_a_site_wants_on_no_disk_is_only_in_memory() {
-        let mut shelf = Shelf::new(folder(), FILES);
-        put(&mut shelf, "a", NOW);
-        shelf.put(entry("a", true), 0, NOW);
-        assert_eq!((shelf.size(NOW), count(&folder())), (0, 0));
-        assert!(shelf.get("a", NOW).is_some());
-        assert!(Shelf::new(folder(), FILES).get("a", NOW).is_none());
-        for number in 0..FLEETING.count {
-            shelf.put(entry(&number.to_string(), true), 0, NOW + 1);
+        let mut store = Store::new(folder(), FILES);
+        put(&mut store, "a", NOW);
+        store.put(entry("a", true), 0, NOW);
+        assert_eq!((store.size(NOW), count(&folder())), (0, 0));
+        assert!(store.get("a", NOW).is_some());
+        assert!(Store::new(folder(), FILES).get("a", NOW).is_none());
+        for number in 0..TEMPORARY.count {
+            store.put(entry(&number.to_string(), true), 0, NOW + 1);
         }
-        assert!(shelf.fleeting.len() <= FLEETING.count);
-        assert!(shelf.get("a", NOW + 1).is_none());
+        assert!(store.temporary.len() <= TEMPORARY.count);
+        assert!(store.get("a", NOW + 1).is_none());
     }
 
     #[test]
     fn a_visit_from_before_the_cache_was_cleared_leaves_nothing() {
-        let mut shelf = Shelf::new(folder(), FILES);
+        let mut store = Store::new(folder(), FILES);
         for is_temporary in [true, false] {
-            put(&mut shelf, "a", NOW);
-            let before = shelf.generation;
-            shelf.clear().unwrap();
-            shelf.put(entry("b", is_temporary), before, NOW);
-            assert!(shelf.get("a", NOW).is_none() && shelf.get("b", NOW).is_none());
-            assert_eq!((shelf.size(NOW), count(&folder())), (0, 0));
+            put(&mut store, "a", NOW);
+            let before = store.generation;
+            store.clear().unwrap();
+            store.put(entry("b", is_temporary), before, NOW);
+            assert!(store.get("a", NOW).is_none() && store.get("b", NOW).is_none());
+            assert_eq!((store.size(NOW), count(&folder())), (0, 0));
         }
     }
 
@@ -433,9 +440,9 @@ mod tests {
         let folder = folder();
         fs::create_dir_all(folder.parent().unwrap()).unwrap();
         fs::write(&folder, "").unwrap();
-        let mut shelf = Shelf::new(folder, FILES);
-        put(&mut shelf, "a", NOW);
-        assert!(shelf.get("a", NOW).is_some());
-        assert!(shelf.clear().is_err());
+        let mut store = Store::new(folder, FILES);
+        put(&mut store, "a", NOW);
+        assert!(store.get("a", NOW).is_some());
+        assert!(store.clear().is_err());
     }
 }

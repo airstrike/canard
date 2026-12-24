@@ -12,7 +12,7 @@ use windows::UI::Notifications::{
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
 use windows::core::{HSTRING, IInspectable, Interface, Result, h, w};
 
-use super::{Event, Notice, Teller, Trouble};
+use super::{Error, Event, Notice, Sender};
 
 /// The id of the app for Windows.
 const APP: &HSTRING = h!("Canard");
@@ -24,7 +24,7 @@ const TOAST: &HSTRING = h!(
 );
 
 pub struct System {
-    teller: Teller,
+    sender: Sender,
     is_named: bool,
     /// The toasts that were shown. They are kept because a dropped one reports
     /// no clicks.
@@ -32,16 +32,16 @@ pub struct System {
 }
 
 impl System {
-    pub fn start(teller: Teller) -> Self {
+    pub fn start(sender: Sender) -> Self {
         Self {
-            teller,
+            sender,
             is_named: false,
             shown: HashMap::new(),
         }
     }
 
     /// Whether toasts work is only known after the first one.
-    pub fn trouble(&self) -> Option<Trouble> {
+    pub fn error(&self) -> Option<Error> {
         None
     }
 
@@ -51,13 +51,13 @@ impl System {
     pub fn show(&mut self, notice: Notice) {
         let result = match self.try_show(&notice) {
             Ok(NotificationSetting::Enabled) => Ok(()),
-            Ok(_) => Err(Trouble::Refused),
+            Ok(_) => Err(Error::Refused),
             Err(error) => {
                 tracing::warn!("Windows did not take a toast: {}", error.code());
-                Err(Trouble::Broken)
+                Err(Error::Broken)
             }
         };
-        self.teller.tell(Event::Checked(result));
+        self.sender.send(Event::Checked(result));
     }
 
     pub fn withdraw(&mut self, keys: &[String]) {
@@ -86,10 +86,10 @@ impl System {
         let toast = ToastNotification::CreateToastNotification(&draw(notice)?)?;
         toast.SetTag(&short(&notice.key))?;
         toast.SetGroup(&short(&notice.group))?;
-        let (teller, key) = (self.teller.clone(), notice.key.clone());
+        let (sender, key) = (self.sender.clone(), notice.key.clone());
         toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
             move |_, _| {
-                teller.tell(Event::Opened(key.clone()));
+                sender.send(Event::Opened(key.clone()));
                 Ok(())
             },
         ))?;

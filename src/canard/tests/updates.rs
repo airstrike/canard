@@ -64,7 +64,7 @@ fn a_new_version_shows_a_button_beside_the_gear() {
     // updates.
     let _ = canard.update.update(update::Message::Notify(false));
     assert!(!has_button(&canard));
-    let look = update::Message::Look(Asker::Person);
+    let look = update::Message::Check(Asker::Person);
     let _ = canard.update.update(look);
     assert!(has_button(&canard));
 }
@@ -120,7 +120,7 @@ fn the_page_about_the_app_has_only_buttons_that_work() {
     let mut canard = updatable();
     about(&mut canard);
     press(&mut canard, "Check for Updates");
-    let looks = update::Progress::Looking(Asker::Person);
+    let looks = update::Progress::Checking(Asker::Person);
     assert_eq!(
         format!("{:?}", canard.update.progress()),
         format!("{looks:?}")
@@ -154,7 +154,7 @@ fn drafts_that_can_not_be_saved_keep_the_app_open() {
     about(&mut canard);
     prepare(&mut canard.update);
     let _ = canard.update.update(update::Message::Restart);
-    canard.update.stay(Refusal::Drafts);
+    canard.update.cancel(Refusal::Drafts);
     assert!(shows(
         &canard,
         "Couldn\u{2019}t save your drafts. Restart canceled."

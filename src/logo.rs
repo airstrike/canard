@@ -89,7 +89,7 @@ pub fn forget(server_url: &str) {
 
 /// Download the logo of a server without an account, and scale it down to at
 /// most `largest` pixels per side. It is not saved.
-pub async fn glimpse(client: Client, url: String, largest: u32) -> Option<image::Handle> {
+pub async fn preview(client: Client, url: String, largest: u32) -> Option<image::Handle> {
     /// The largest download, in bytes.
     const MAX: usize = 8 * 1024 * 1024;
 
@@ -106,7 +106,7 @@ pub async fn glimpse(client: Client, url: String, largest: u32) -> Option<image:
     // Decoding takes long, so it runs on a thread for blocking work.
     tokio::task::spawn_blocking(move || {
         let mut picture = shrink(&bytes, largest).ok()?;
-        ground(&mut picture);
+        fill(&mut picture);
         Some(handle(picture))
     })
     .await
@@ -116,7 +116,7 @@ pub async fn glimpse(client: Client, url: String, largest: u32) -> Option<image:
 /// Fill the transparent parts of a logo, so that it is visible on any
 /// background. They become white, as on Zulip's page of communities, or black
 /// if the logo is almost white itself.
-fn ground(logo: &mut RgbaImage) {
+fn fill(logo: &mut RgbaImage) {
     /// The average brightness, up to 255, above which a logo wouldn't be
     /// visible on white.
     const BRIGHT: u64 = 190;
@@ -339,7 +339,7 @@ mod tests {
             assert_eq!(std::fs::read(path(SERVER)).unwrap(), first);
         }
         let files = std::fs::read_dir(path(SERVER).parent().unwrap()).unwrap();
-        assert_eq!(files.count(), 2, "no draft is left behind");
+        assert_eq!(files.count(), 2, "no temporary file is left behind");
     }
 
     #[test]
@@ -347,7 +347,7 @@ mod tests {
         let filled = |shade, opacity| {
             let mut logo = RgbaImage::from_pixel(2, 1, Rgba([shade, shade, shade, opacity]));
             logo.put_pixel(1, 0, Rgba([0, 0, 0, 0]));
-            ground(&mut logo);
+            fill(&mut logo);
             [logo.get_pixel(0, 0).0, logo.get_pixel(1, 0).0]
         };
         assert_eq!(filled(20, 255), [[20, 20, 20, 255], [255; 4]]);

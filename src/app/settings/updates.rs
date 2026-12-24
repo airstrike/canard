@@ -40,7 +40,7 @@ pub fn mark(state: &update::State) -> Option<Element<'_, update::Message>> {
         }
         Progress::Leaving(_) => component::update::progress(LEAVING, 100),
         Progress::Unknown
-        | Progress::Looking(_)
+        | Progress::Checking(_)
         | Progress::Failed
         | Progress::Latest
         | Progress::Left => return None,
@@ -58,7 +58,7 @@ pub(super) fn rows(state: &update::State) -> Vec<Row<'_, update::Message>> {
     let updates = match state.progress() {
         Progress::Unknown | Progress::Latest | Progress::Failed => {
             let check = button::small("Check for Updates");
-            updates.control(check.on_press(update::Message::Look(Asker::Person)))
+            updates.control(check.on_press(update::Message::Check(Asker::Person)))
         }
         Progress::Available { offer, .. } => {
             let get = button::small(match offer {
@@ -71,7 +71,7 @@ pub(super) fn rows(state: &update::State) -> Vec<Row<'_, update::Message>> {
             let restart = button::small("Restart to Update");
             updates.control(restart.on_press(update::Message::Restart))
         }
-        Progress::Looking(_)
+        Progress::Checking(_)
         | Progress::Downloading { .. }
         | Progress::Leaving(_)
         | Progress::Left => updates,
@@ -104,7 +104,7 @@ fn refused(refusal: Refusal) -> &'static str {
 fn words(progress: &Progress) -> Cow<'static, str> {
     match progress {
         Progress::Unknown | Progress::Left => "".into(),
-        Progress::Looking(_) => "Checking for updates\u{2026}".into(),
+        Progress::Checking(_) => "Checking for updates\u{2026}".into(),
         Progress::Latest => "You\u{2019}re up to date.".into(),
         Progress::Failed => "Couldn\u{2019}t check for updates.".into(),
         Progress::Available {

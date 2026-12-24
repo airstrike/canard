@@ -35,14 +35,13 @@ use ui::content::image;
 use ui::runtime::{Task, task};
 
 use crate::app;
-use crate::app::avatar;
 use crate::app::chat::{Base, Place};
 use crate::app::relocation::{Relocation, Topic};
 use crate::app::stream::joined::Author;
 use crate::app::stream::layouts::Layouts;
+use crate::avatar;
 use crate::cache;
-use crate::picture;
-use crate::portrait;
+use crate::logo;
 use crate::session;
 
 /// Messages emitted by an [`Org`]'s own async work.
@@ -143,7 +142,7 @@ pub struct Org {
     /// shown as online, although the app doesn't report that to the server.
     pub is_connected: bool,
     /// Cached avatar image states keyed by user id.
-    pub avatar_cache: HashMap<i64, avatar::State>,
+    pub avatar_cache: HashMap<i64, app::avatar::State>,
     /// Cached topic counts per stream id. Loaded from disk at startup so
     /// the sidebar can pre-categorize streams into Channels (<=1 topic)
     /// vs Forums (2+ topics) before the prefetch completes. Updated as
@@ -152,12 +151,12 @@ pub struct Org {
     /// What was open before the restart.
     pub visited: Option<app::chat::Spot>,
     /// Whether the server has sent the list of channels.
-    is_settled: bool,
+    knows_channels: bool,
     /// The layouts of channels, as they are saved on disk.
     layouts: Layouts,
     /// The id of the newest message that the app knows of. `None` before the
     /// first connection.
-    pub last_heard: Option<i64>,
+    pub newest: Option<i64>,
 }
 
 impl Org {
@@ -173,7 +172,7 @@ impl Org {
                 name: String::new(),
                 icon_url: None,
             },
-            icon: picture::load(&account.server_url),
+            icon: logo::load(&account.server_url),
             icon_load: None,
             account,
             client,
@@ -200,18 +199,18 @@ impl Org {
             avatar_cache: HashMap::new(),
             topic_counts: HashMap::new(),
             visited: None,
-            is_settled: false,
+            knows_channels: false,
             layouts: Layouts::default(),
-            last_heard: None,
+            newest: None,
         };
         let start = disk::load(disk::UNREAD, &org.account);
-        let start = start.unwrap_or_else(|| unread::fresh::Start::due(app::chat::time::now()));
-        org.unread.fresh.restore(start);
+        let start = start.unwrap_or_else(|| unread::hidden::Start::due(app::chat::time::now()));
+        org.unread.hidden.restore(start);
         // Save this before the connection is made, because the app can be
         // closed before that.
         org.keep_unread();
         if let Some(cached) = cache::load(&org.account) {
-            org.recall(cached);
+            org.restore(cached);
         }
         if let Some(kept) = disk::load::<Layouts>(disk::CHANNELS, &org.account) {
             if let Some(app) = &mut org.app {
@@ -233,9 +232,9 @@ impl Org {
 
     /// Show the cached state until the server has responded. The names of
     /// topics are not cached, only their number.
-    fn recall(&mut self, cached: cache::Org) {
+    fn restore(&mut self, cached: cache::Org) {
         let mut app = app::App::restored(&self.account.server_url, cached.app);
-        take_up_unsent(&mut app, &self.account);
+        restore_unsent(&mut app, &self.account);
         self.app = Some(app);
         self.info = cached.info;
         if let Some(app) = &mut self.app {
@@ -288,12 +287,12 @@ impl Org {
     /// Store names or images of emoji that were loaded.
     pub fn update_emoji(&mut self, message: emoji::Message) {
         self.emoji.update(message);
-        self.spell();
+        self.emojify();
     }
 
     /// Pass the emoji names of the server to the chat, which shows messages
     /// with them.
-    fn spell(&mut self) {
+    fn emojify(&mut self) {
         if let Some(app) = &mut self.app {
             app.chat.emojify(&self.emoji.catalog.standard);
         }
@@ -320,7 +319,7 @@ impl Org {
                 first.map(|id| app::chat::Place::channel(id).into())
             });
         if let Some(open) = app.channel_spot().map(|spot| spot.place) {
-            let is_moot = if app.is_restored() && !self.is_settled {
+            let is_moot = if app.is_restored() && !self.knows_channels {
                 wanted.as_ref().is_some_and(|spot| spot.place == open)
             } else {
                 open.stream_id().is_none_or(|id| find(id).is_some())
@@ -344,7 +343,7 @@ impl Org {
     pub fn spot(&self) -> Option<app::chat::Spot> {
         let app = self.app.as_ref()?;
         app.channel_spot()
-            .filter(|_| self.is_settled || !app.is_restored())
+            .filter(|_| self.knows_channels || !app.is_restored())
     }
 
     /// Transition from "registered but not connected" to "app built, icons fetching".
@@ -395,12 +394,12 @@ impl Org {
         self.muting.reset(initial.topics);
         self.reset_alerts(initial.settings);
         let newest = initial.unread.iter().map(|message| message.id).max();
-        self.last_heard = self.last_heard.max(Some(newest.unwrap_or_default()));
+        self.newest = self.newest.max(Some(newest.unwrap_or_default()));
         let sorted = self
             .sort_unread(initial.unread, initial.is_unread_cut)
             .map(Message::Unread);
-        let seen = self.see_again().map(Message::Seen);
-        let told = Task::batch([self.tell_now().map(Message::Unread), seen]);
+        let seen = self.mark_seen_again().map(Message::Seen);
+        let sent = Task::batch([self.send_read_now().map(Message::Unread), seen]);
         self.rights = initial.rights;
         let emoji = self
             .emoji
@@ -418,7 +417,7 @@ impl Org {
         let icon_task = if let Some((address, url)) = icon_url {
             self.info.icon_url = Some(url);
             let server = self.account.server_url.clone();
-            let refresh = Task::perform(picture::refresh(server, address.into()), |result| {
+            let refresh = Task::perform(logo::refresh(server, address.into()), |result| {
                 let picture = result.inspect_err(|error| {
                     tracing::warn!("The picture of an organization stays as it is: {error}");
                 });
@@ -433,8 +432,8 @@ impl Org {
 
         // Avatars that failed to load may work with the new connection.
         for state in self.avatar_cache.values_mut() {
-            if matches!(state, avatar::State::Failed) {
-                *state = avatar::State::Wanted;
+            if matches!(state, app::avatar::State::Failed) {
+                *state = app::avatar::State::Wanted;
             }
         }
         let wanted = self.request_wanted_avatars();
@@ -447,7 +446,7 @@ impl Org {
             .take(100)
             .map(|user| user.id)
             .collect();
-        let portraits: Vec<_> = active
+        let avatars: Vec<_> = active
             .into_iter()
             .map(|id| self.handle_avatar_request(id))
             .collect();
@@ -459,7 +458,7 @@ impl Org {
         let app = self.app.get_or_insert_with(|| {
             let mut app = app::App::new(&self.account.server_url);
             app.streams.layouts.clone_from(&self.layouts);
-            take_up_unsent(&mut app, &self.account);
+            restore_unsent(&mut app, &self.account);
             app
         });
         app.chat.me = Some(self_user_id);
@@ -467,8 +466,8 @@ impl Org {
         app.typing.reset(initial.typing);
         let resumed = app.resume(&self.client, channels).map(Message::App);
         let revisited = self.revisit();
-        self.is_settled = true;
-        self.spell();
+        self.knows_channels = true;
+        self.emojify();
 
         // Prefetch topic lists for every subscribed stream so the sidebar
         // can categorize Channels (<=1 topic) vs Forums (2+ topics)
@@ -501,10 +500,10 @@ impl Org {
 
         Task::batch(
             [
-                left, resumed, revisited, icon_task, wanted, prefetched, emoji, told, dated, sorted,
+                left, resumed, revisited, icon_task, wanted, prefetched, emoji, sent, dated, sorted,
             ]
             .into_iter()
-            .chain(portraits),
+            .chain(avatars),
         )
     }
 
@@ -517,7 +516,7 @@ impl Org {
     pub fn keep_unsent(&self) -> std::io::Result<()> {
         match self.app.as_ref().map(app::App::unsent) {
             Some(unsent) if !unsent.is_empty() => {
-                disk::secure(disk::UNSENT, &self.account, &unsent)
+                disk::persist(disk::UNSENT, &self.account, &unsent)
             }
             _ => Ok(()),
         }
@@ -688,14 +687,14 @@ impl Org {
             }
             event_queue::Event::Topic(preference) => {
                 let place = app::chat::Place::topic(preference.stream_id, &preference.topic);
-                self.hear_mute(&place, preference.visibility);
+                self.receive_mute(&place, preference.visibility);
             }
             event_queue::Event::Channel {
                 stream_id,
                 change: event_queue::channel::Change::Muted(is_muted),
             } => {
                 let value = Visibility::muting(is_muted, false);
-                self.hear_mute(&app::chat::Place::channel(stream_id), value);
+                self.receive_mute(&app::chat::Place::channel(stream_id), value);
             }
             event_queue::Event::Channel {
                 stream_id,
@@ -730,7 +729,7 @@ impl Org {
                 }
             }
             event_queue::Event::Unread(change) => {
-                self.seen.hear(&change);
+                self.seen.receive(&change);
                 self.unread.apply(change.clone());
                 self.keep_unread();
                 if let Some(app) = &mut self.app {
@@ -742,8 +741,8 @@ impl Org {
             event_queue::Event::Typing(notice) => {
                 let me = self.me();
                 if let Some(app) = &mut self.app {
-                    let heard = app.typing.handle(notice, me);
-                    return heard.map(app::Message::Typing).map(Message::App);
+                    let changed = app.typing.handle(notice, me);
+                    return changed.map(app::Message::Typing).map(Message::App);
                 }
             }
             event_queue::Event::TypingPolicy(policy) => {
@@ -816,7 +815,7 @@ impl Org {
     fn follow_messages(&mut self, event: &event_queue::Event) {
         match event {
             event_queue::Event::Message(message) => {
-                self.last_heard = self.last_heard.max(Some(message.id));
+                self.newest = self.newest.max(Some(message.id));
                 let place = message
                     .stream_id
                     .map(|id| app::chat::Place::topic(id, &message.topic));
@@ -854,7 +853,7 @@ impl Org {
 
     /// Choose what the open channel shows: its own chat, all messages or its
     /// posts. That can change when its topics change.
-    pub fn settle_channel(&mut self) -> Task<Message> {
+    pub fn arrange_channel(&mut self) -> Task<Message> {
         let Some(app) = &self.app else {
             return Task::none();
         };
@@ -865,13 +864,13 @@ impl Org {
         let Some(app) = &mut self.app else {
             return Task::none();
         };
-        let settled = app.set_front(&front, &self.client);
-        settled.map(Message::App)
+        let changed = app.set_front(&front, &self.client);
+        changed.map(Message::App)
     }
 
     /// Mark the messages that the user sees as read. `watching` says whether
     /// this organization is shown in the focused window.
-    pub fn look(&mut self, watching: bool) -> Task<Message> {
+    pub fn read_visible(&mut self, watching: bool) -> Task<Message> {
         let Some(app) = &self.app else {
             return Task::none();
         };
@@ -900,11 +899,11 @@ impl Org {
                 read.extend(place.zip(last));
             }
         }
-        let mut told = vec![self.see(&seen).map(Message::Seen)];
+        let mut sent = vec![self.mark_seen(&seen).map(Message::Seen)];
         for (place, last) in read {
-            told.push(self.read(&place, last).map(Message::Unread));
+            sent.push(self.read(&place, last).map(Message::Unread));
         }
-        Task::batch(told)
+        Task::batch(sent)
     }
 
     /// The message that opens what a `link` leads to. `None` if that is not in
@@ -983,8 +982,8 @@ impl Org {
         let Some(app) = &mut self.app else {
             return Task::none();
         };
-        let told = app.typing.follow(to, &self.client);
-        told.map(app::Message::Typing).map(Message::App)
+        let sent = app.typing.follow(to, &self.client);
+        sent.map(app::Message::Typing).map(Message::App)
     }
 
     /// Handle a `chat::Instruction::RequestAvatar` bubbled up from the chat
@@ -993,22 +992,25 @@ impl Org {
         // Do nothing if already cached.
         if !matches!(
             self.avatar_cache.get(&user_id),
-            None | Some(avatar::State::Wanted)
+            None | Some(app::avatar::State::Wanted)
         ) {
             return Task::none();
         }
         let Some(user) = self.person(user_id) else {
-            self.avatar_cache.insert(user_id, avatar::State::Wanted);
+            self.avatar_cache
+                .insert(user_id, app::avatar::State::Wanted);
             return Task::none();
         };
         let url = user.avatar_url.as_deref();
         let Some(url) = url.and_then(|url| self.client.resolve(url)) else {
-            self.avatar_cache.insert(user_id, avatar::State::Failed);
+            self.avatar_cache
+                .insert(user_id, app::avatar::State::Failed);
             return Task::none();
         };
-        self.avatar_cache.insert(user_id, avatar::State::Loading);
+        self.avatar_cache
+            .insert(user_id, app::avatar::State::Loading);
         Task::perform(
-            portrait::load(self.client.clone(), url.into()),
+            avatar::load(self.client.clone(), url.into()),
             move |handle| Message::AvatarLoaded { user_id, handle },
         )
     }
@@ -1018,7 +1020,7 @@ impl Org {
         let wanted: Vec<i64> = self
             .avatar_cache
             .iter()
-            .filter(|(_, state)| matches!(state, avatar::State::Wanted))
+            .filter(|(_, state)| matches!(state, app::avatar::State::Wanted))
             .map(|(user_id, _)| *user_id)
             .collect();
         let requests = wanted.into_iter().map(|id| self.handle_avatar_request(id));
@@ -1028,8 +1030,8 @@ impl Org {
     /// Record the result of an avatar fetch in the cache.
     pub fn record_avatar(&mut self, user_id: i64, handle: Option<image::Handle>) {
         let state = match handle {
-            Some(h) => avatar::State::Loaded(h),
-            None => avatar::State::Failed,
+            Some(h) => app::avatar::State::Loaded(h),
+            None => app::avatar::State::Failed,
         };
         self.avatar_cache.insert(user_id, state);
     }
@@ -1064,7 +1066,7 @@ pub fn tiles<'a, Message: Clone + 'static>(
 
 /// Restore drafts and unsent messages from before the restart, and delete their
 /// file. From then on, they are only kept in memory, like other drafts.
-fn take_up_unsent(app: &mut app::App, account: &session::Account) {
+fn restore_unsent(app: &mut app::App, account: &session::Account) {
     if let Some(unsent) = disk::load(disk::UNSENT, account) {
         app.take_up(unsent);
         disk::remove(disk::UNSENT, account);
@@ -1099,7 +1101,7 @@ mod tests {
             ..ada.clone()
         };
         let is_loading =
-            |org: &Org, id| matches!(org.avatar_cache.get(&id), Some(avatar::State::Loading));
+            |org: &Org, id| matches!(org.avatar_cache.get(&id), Some(app::avatar::State::Loading));
         for id in [90, 91] {
             let _ = org.handle_avatar_request(id);
             assert!(!is_loading(&org, id));

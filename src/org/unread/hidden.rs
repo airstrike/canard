@@ -51,7 +51,7 @@ impl Start {
 pub struct State {
     start: Start,
     /// The hidden messages that are still unread on the server.
-    held: BTreeMap<i64, unread::Message>,
+    messages: BTreeMap<i64, unread::Message>,
 }
 
 impl State {
@@ -67,7 +67,7 @@ impl State {
 
     /// Whether a message is hidden.
     pub fn is_hidden(&self, id: i64) -> bool {
-        self.held.contains_key(&id)
+        self.messages.contains_key(&id)
     }
 
     /// Whether the server needs to be asked which mentions are mentions of
@@ -105,13 +105,13 @@ impl State {
         // They are removed, so that they show if they are marked as unread
         // again.
         start.hidden = hidden.iter().map(|message| message.id).collect();
-        self.held = hidden.into_iter().map(|it| (it.id, it)).collect();
+        self.messages = hidden.into_iter().map(|it| (it.id, it)).collect();
         shown
     }
 
     /// Check the messages in question against the flags from the server.
     /// Returns the ids of those that mention everyone, which are to be hidden.
-    pub(super) fn settle(&mut self, mentions: &[message::Message]) -> Vec<i64> {
+    pub(super) fn resolve(&mut self, mentions: &[message::Message]) -> Vec<i64> {
         let unsure = std::mem::take(&mut self.start.unsure);
         let wild = mentions.iter().filter(|message| {
             unsure.contains(&message.id) && !message.flags.iter().any(|flag| flag == "mentioned")
@@ -122,7 +122,7 @@ impl State {
     /// Hide a message.
     pub(super) fn hide(&mut self, message: unread::Message) {
         self.start.hidden.insert(message.id);
-        self.held.insert(message.id, message);
+        self.messages.insert(message.id, message);
     }
 
     /// The hidden messages of a channel or topic, in order.
@@ -138,19 +138,22 @@ impl State {
             }
             unread::Place::Direct(_) => false,
         };
-        self.held.values().filter(is_here).map(|message| message.id)
+        self.messages
+            .values()
+            .filter(is_here)
+            .map(|message| message.id)
     }
 
     /// Remove a message that was deleted, read or marked as unread.
     pub(super) fn forget(&mut self, id: i64) {
-        self.held.remove(&id);
+        self.messages.remove(&id);
         self.start.hidden.remove(&id);
         self.start.unsure.remove(&id);
     }
 
     /// Remove all hidden messages.
     pub(super) fn clear(&mut self) {
-        self.held.clear();
+        self.messages.clear();
         self.start.hidden.clear();
         self.start.unsure.clear();
         self.start.oldest = None;
@@ -158,8 +161,8 @@ impl State {
 
     /// Remove the messages of a channel that the user unsubscribed from.
     pub(super) fn leave(&mut self, stream_id: i64) {
-        let gone: Vec<i64> = self.within(&Place::channel(stream_id)).collect();
-        for id in gone {
+        let removed: Vec<i64> = self.within(&Place::channel(stream_id)).collect();
+        for id in removed {
             self.forget(id);
         }
     }
@@ -167,7 +170,7 @@ impl State {
     /// Handle messages that were moved to another topic.
     pub(super) fn relocate(&mut self, relocation: &Relocation) {
         for id in &relocation.ids {
-            if let Some(message) = self.held.get_mut(id) {
+            if let Some(message) = self.messages.get_mut(id) {
                 message.place = unread::Place::Topic {
                     stream_id: relocation.to.stream_id,
                     topic: relocation.to.name.clone(),

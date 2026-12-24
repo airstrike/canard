@@ -16,7 +16,7 @@ pub async fn harbor() -> (fake::Server, Canard) {
 
 /// An app that is signed in to a server that is already running.
 pub async fn signed_in(client: &Client) -> Canard {
-    fixture::settle(&account(client));
+    fixture::prepare(&account(client));
     added(client).await
 }
 
@@ -49,7 +49,7 @@ pub async fn neighbours() -> ([fake::Server; 2], Canard) {
         email: "wren@allotment.test".into(),
         api_key: fixture::KEY.into(),
     };
-    fixture::settle(&account);
+    fixture::prepare(&account);
     canard.orgs.push(org::Org::new(org::Id(1), account));
     connect(&mut canard, 1).await;
     ([tidepool, allotment], canard)

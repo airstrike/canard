@@ -10,8 +10,8 @@ use crate::notification::setting::Change;
 /// The rows of the page.
 pub(super) fn rows(state: &notification::State) -> Vec<Row<'_, Change>> {
     let chosen = state.settings;
-    let trouble = state.delivery.trouble();
-    let words = trouble.filter(|_| chosen.is_on).map_or("", |it| it.words());
+    let error = state.delivery.error();
+    let words = error.filter(|_| chosen.is_on).map_or("", |it| it.words());
     let mut rows = vec![
         row(
             "desktop notifications on off enable",

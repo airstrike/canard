@@ -34,7 +34,7 @@ pub(crate) fn path() -> PathBuf {
 
 /// What is wrong with the file of the saved accounts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Trouble {
+pub enum Error {
     /// The file couldn't be parsed. It was renamed, so that its content isn't
     /// lost.
     Damaged,
@@ -45,7 +45,7 @@ pub enum Trouble {
 #[derive(Debug, Default)]
 pub struct Saved {
     pub accounts: Vec<Account>,
-    pub trouble: Option<Trouble>,
+    pub error: Option<Error>,
 }
 
 /// The saved accounts, or none if they can't be read.
@@ -53,13 +53,13 @@ pub fn load() -> Vec<Account> {
     open().accounts
 }
 
-/// The saved accounts. If they can't be read, there are none, and `trouble` has
+/// The saved accounts. If they can't be read, there are none, and `error` has
 /// the reason.
 pub fn open() -> Saved {
     read().unwrap_or_else(|err| {
         tracing::error!("Failed to read the saved accounts: {err}");
         Saved {
-            trouble: Some(Trouble::Unreadable),
+            error: Some(Error::Unreadable),
             ..Saved::default()
         }
     })
@@ -82,7 +82,7 @@ fn read() -> io::Result<Saved> {
     match serde_json::from_slice(&bytes) {
         Ok(accounts) => Ok(Saved {
             accounts,
-            trouble: None,
+            error: None,
         }),
         Err(err) => {
             let kept = set_aside(&path)?;
@@ -92,7 +92,7 @@ fn read() -> io::Result<Saved> {
             tracing::error!("The saved accounts are damaged in line {line}, kept as {kept}");
             Ok(Saved {
                 accounts: Vec::new(),
-                trouble: Some(Trouble::Damaged),
+                error: Some(Error::Damaged),
             })
         }
     }
@@ -109,21 +109,19 @@ fn set_aside(path: &Path) -> io::Result<PathBuf> {
 
 /// Replace the saved accounts with these.
 pub fn save(accounts: &[Account]) -> io::Result<()> {
-    storage::write_precious(&path(), &serde_json::to_vec_pretty(accounts)?)
+    storage::persist(&path(), &serde_json::to_vec_pretty(accounts)?)
 }
 
-/// Save the accounts in `held`, and remove those in `gone`. An older entry of
-/// the same account is replaced. Other accounts in the file stay. Returns what
-/// was wrong with the file before.
-pub fn keep(held: &[Account], gone: &[Account]) -> io::Result<Option<Trouble>> {
-    let Saved {
-        mut accounts,
-        trouble,
-    } = read()?;
-    accounts.retain(|saved| !held.iter().chain(gone).any(|it| it.is_same(saved)));
-    accounts.extend_from_slice(held);
-    save(&accounts)?;
-    Ok(trouble)
+/// Save `accounts`, and remove those in `removed`. An older entry of the same
+/// account is replaced. Other accounts in the file stay. Returns what was wrong
+/// with the file before.
+pub fn keep(accounts: &[Account], removed: &[Account]) -> io::Result<Option<Error>> {
+    let mut saved = read()?;
+    let is_replaced = |old: &Account| accounts.iter().chain(removed).any(|it| it.is_same(old));
+    saved.accounts.retain(|old| !is_replaced(old));
+    saved.accounts.extend_from_slice(accounts);
+    save(&saved.accounts)?;
+    Ok(saved.error)
 }
 
 /// Save an account without other open accounts.
@@ -154,9 +152,9 @@ mod tests {
     #[test]
     fn load_accounts_returns_empty_vec_for_missing_file() {
         assert!(!path().exists());
-        let Saved { accounts, trouble } = read().unwrap();
+        let Saved { accounts, error } = read().unwrap();
         assert!(accounts.is_empty());
-        assert_eq!(trouble, None);
+        assert_eq!(error, None);
         assert!(load().is_empty());
     }
 

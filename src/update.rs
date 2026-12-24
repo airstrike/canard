@@ -67,9 +67,9 @@ pub enum Message {
     /// not installed, is finished.
     Waited(Result<Option<Release>, Arc<Error>>),
     /// Check for a new version.
-    Look(Asker),
+    Check(Asker),
     /// The check for a new version is finished.
-    Looked(Result<Option<Offer>, Arc<Error>>),
+    Checked(Result<Option<Offer>, Arc<Error>>),
     /// Download the new version. The app restarts when that is finished.
     Get,
     /// The progress of the download, in percent.
@@ -96,7 +96,7 @@ pub enum Refusal {
 pub enum Progress {
     /// There was no check yet.
     Unknown,
-    Looking(Asker),
+    Checking(Asker),
     /// The check for a new version failed.
     Failed,
     /// There is no newer version.
@@ -155,7 +155,7 @@ impl State {
                 let waiting = installation.clone().waiting();
                 Task::perform(waiting, |it| Message::Waited(it.map_err(Arc::new)))
             }
-            Ok(Source::Website(_)) => state.look_alone(),
+            Ok(Source::Website(_)) => state.check_automatically(),
             Err(_) => Task::none(),
         };
         (state, task)
@@ -234,11 +234,11 @@ impl State {
                     Err(error) => tracing::warn!("What was downloaded is not used: {error}"),
                 }
                 // There can be a version that is newer than the downloaded one.
-                self.look_alone()
+                self.check_automatically()
             }
-            Message::Look(asker) => self.look(asker),
-            Message::Looked(result) => {
-                self.hear(result);
+            Message::Check(asker) => self.check(asker),
+            Message::Checked(result) => {
+                self.finish_check(result);
                 Task::none()
             }
             Message::Get => self.get(),
@@ -270,7 +270,7 @@ impl State {
                 self.settings.notifies = notifies;
                 self.settings.save();
                 self.has_asked = false;
-                self.look_alone()
+                self.check_automatically()
             }
             Message::Restart => {
                 if let Some(release) = self.ready() {
@@ -301,14 +301,14 @@ impl State {
             }
             Err(error) => {
                 tracing::error!("Couldn't start the update: {error}");
-                self.stay(Refusal::Launch);
+                self.cancel(Refusal::Launch);
                 false
             }
         }
     }
 
     /// Cancel the restart, and keep the reason to show it.
-    pub fn stay(&mut self, refusal: Refusal) {
+    pub fn cancel(&mut self, refusal: Refusal) {
         if let Progress::Leaving(release) = &self.progress {
             self.progress = Progress::Ready {
                 release: release.clone(),
@@ -319,15 +319,15 @@ impl State {
 
     /// Check for new versions at regular intervals.
     pub fn subscription(&self) -> Subscription<Message> {
-        if self.looks_alone() {
-            time::every(PAUSE).map(|_| Message::Look(Asker::App))
+        if self.checks_automatically() {
+            time::every(PAUSE).map(|_| Message::Check(Asker::App))
         } else {
             Subscription::none()
         }
     }
 
     /// Whether the app checks for new versions by itself. Debug builds don't.
-    fn looks_alone(&self) -> bool {
+    fn checks_automatically(&self) -> bool {
         self.notifies()
             && match &self.source {
                 Ok(Source::Installation(_)) => true,
@@ -336,9 +336,9 @@ impl State {
             }
     }
 
-    fn look_alone(&mut self) -> Task<Message> {
-        if self.looks_alone() {
-            self.look(Asker::App)
+    fn check_automatically(&mut self) -> Task<Message> {
+        if self.checks_automatically() {
+            self.check(Asker::App)
         } else {
             Task::none()
         }
@@ -346,7 +346,7 @@ impl State {
 
     /// Check for a new version, unless a download or a restart is in progress.
     /// A version that was already found is still shown during the check.
-    fn look(&mut self, asker: Asker) -> Task<Message> {
+    fn check(&mut self, asker: Asker) -> Task<Message> {
         let Ok(source) = &self.source else {
             return Task::none();
         };
@@ -355,7 +355,7 @@ impl State {
             Progress::Downloading { .. } | Progress::Leaving(_) | Progress::Left => {
                 return Task::none();
             }
-            Progress::Looking(earlier) => {
+            Progress::Checking(earlier) => {
                 // The user is now waiting for the result, so a failure has to
                 // be shown.
                 if asker == Asker::Person {
@@ -365,28 +365,28 @@ impl State {
             }
             Progress::Available { .. } | Progress::Ready { .. } => {}
             Progress::Unknown | Progress::Latest | Progress::Failed => {
-                self.progress = Progress::Looking(asker);
+                self.progress = Progress::Checking(asker);
             }
         }
         let source = source.clone();
-        let look = async move {
+        let check = async move {
             match source {
-                Source::Installation(it) => Ok(it.look().await?.map(Offer::Package)),
-                Source::Website(it) => Ok(it.look().await?.map(Offer::Page)),
+                Source::Installation(it) => Ok(it.fetch().await?.map(Offer::Package)),
+                Source::Website(it) => Ok(it.fetch().await?.map(Offer::Page)),
             }
         };
-        Task::perform(look, |found: Result<_, Error>| {
-            Message::Looked(found.map_err(Arc::new))
+        Task::perform(check, |found: Result<_, Error>| {
+            Message::Checked(found.map_err(Arc::new))
         })
     }
 
     /// Handle the result of a check for a new version.
-    fn hear(&mut self, result: Result<Option<Offer>, Arc<Error>>) {
+    fn finish_check(&mut self, result: Result<Option<Offer>, Arc<Error>>) {
         if let Err(error) = &result {
             tracing::warn!("Couldn't look for a new version: {error}");
         }
         let next = match (&self.progress, result) {
-            (Progress::Looking(_) | Progress::Available { .. }, Ok(Some(offer))) => {
+            (Progress::Checking(_) | Progress::Available { .. }, Ok(Some(offer))) => {
                 tracing::info!("Version {} is there", offer.version());
                 Progress::Available {
                     offer,
@@ -402,9 +402,9 @@ impl State {
                     has_failed: false,
                 }
             }
-            (Progress::Looking(_) | Progress::Available { .. }, Ok(None)) => Progress::Latest,
-            (Progress::Looking(Asker::App), Err(_)) => Progress::Unknown,
-            (Progress::Looking(Asker::Person), Err(_)) => Progress::Failed,
+            (Progress::Checking(_) | Progress::Available { .. }, Ok(None)) => Progress::Latest,
+            (Progress::Checking(Asker::App), Err(_)) => Progress::Unknown,
+            (Progress::Checking(Asker::Person), Err(_)) => Progress::Failed,
             _ => return,
         };
         self.progress = next;
@@ -536,8 +536,8 @@ pub mod tests {
             Ok(Source::Website(_)) => Offer::Page(Version::new(1, 1, 0)),
             _ => Offer::Package(Package::of("1.1.0")),
         };
-        let _ = state.look(Asker::App);
-        let _ = state.update(Message::Looked(Ok(Some(offer))));
+        let _ = state.check(Asker::App);
+        let _ = state.update(Message::Checked(Ok(Some(offer))));
     }
 
     /// Let the app download a new version up to this percentage.
@@ -579,16 +579,16 @@ pub mod tests {
     #[tokio::test]
     async fn only_who_asks_hears_of_a_failure() {
         let mut state = installed(Fake::Offline);
-        settle(&mut state, Message::Look(Asker::App)).await;
+        settle(&mut state, Message::Check(Asker::App)).await;
         assert!(matches!(state.progress(), Progress::Unknown));
-        settle(&mut state, Message::Look(Asker::Person)).await;
+        settle(&mut state, Message::Check(Asker::Person)).await;
         assert!(matches!(state.progress(), Progress::Failed));
 
         // The user asks while a check by the app is running.
-        let _ = state.update(Message::Look(Asker::App));
-        let _ = state.update(Message::Look(Asker::Person));
+        let _ = state.update(Message::Check(Asker::App));
+        let _ = state.update(Message::Check(Asker::Person));
         let error = Arc::new(velopack::Error::NotSupported("offline".into()).into());
-        let _ = state.update(Message::Looked(Err(error)));
+        let _ = state.update(Message::Checked(Err(error)));
         assert!(matches!(state.progress(), Progress::Failed));
     }
 
@@ -598,8 +598,8 @@ pub mod tests {
         let fake = Fake::Counts("1.1.0", downloads.clone());
         let mut state = from(Installation::of(fake, UPDATER).trusting());
         settle(&mut state, Message::Waited(Ok(None))).await;
-        settle(&mut state, Message::Look(Asker::App)).await;
-        settle(&mut state, Message::Look(Asker::Person)).await;
+        settle(&mut state, Message::Check(Asker::App)).await;
+        settle(&mut state, Message::Check(Asker::Person)).await;
         assert_eq!(offered(&state).as_deref(), Some("1.1.0"));
         assert_eq!(downloads.load(Ordering::Relaxed), 0);
 
@@ -624,7 +624,7 @@ pub mod tests {
     async fn a_download_that_is_no_app_is_deleted_and_can_be_tried_again() {
         let downloads = Arc::new(AtomicUsize::new(0));
         let mut state = installed(Fake::Counts("1.1.0", downloads.clone()));
-        settle(&mut state, Message::Look(Asker::App)).await;
+        settle(&mut state, Message::Check(Asker::App)).await;
         for attempt in 1..=2 {
             settle(&mut state, Message::Get).await;
             assert_eq!(downloads.load(Ordering::Relaxed), attempt);
@@ -658,7 +658,7 @@ pub mod tests {
         settle(&mut state, Message::Waited(Ok(None))).await;
         assert!(matches!(state.progress(), Progress::Unknown));
         assert!(!state.is_announced());
-        settle(&mut state, Message::Look(Asker::Person)).await;
+        settle(&mut state, Message::Check(Asker::Person)).await;
         assert!(offered(&state).is_some() && state.is_announced());
         settle(&mut state, Message::Notify(true)).await;
         assert!(Settings::load().notifies);
@@ -679,13 +679,13 @@ pub mod tests {
         // A debug build doesn't check by itself, but does when the user asks.
         website.is_released = false;
         let mut state = source(website.clone());
-        assert_eq!(testing::finish(state.look_alone()).await.len(), 0);
-        settle(&mut state, Message::Look(Asker::Person)).await;
+        assert_eq!(testing::finish(state.check_automatically()).await.len(), 0);
+        settle(&mut state, Message::Check(Asker::Person)).await;
         assert_eq!(offered(&state).as_deref(), Some("1.10.0"));
 
         website.is_released = true;
         let mut state = source(website);
-        let found = testing::finish(state.look_alone()).await;
+        let found = testing::finish(state.check_automatically()).await;
         assert_eq!(found.len(), 1);
         for message in found {
             settle(&mut state, message).await;
@@ -721,7 +721,7 @@ pub mod tests {
     #[test]
     fn an_app_that_can_not_be_updated_asks_for_nothing() {
         let mut state = State::stuck(Obstacle::Misplaced);
-        let _ = state.update(Message::Look(Asker::Person));
+        let _ = state.update(Message::Check(Asker::Person));
         assert!(matches!(state.progress(), Progress::Unknown));
     }
 }

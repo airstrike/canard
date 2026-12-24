@@ -14,20 +14,20 @@ use objc2_user_notifications::{
     UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 
-use super::{Event, Notice, Teller, Trouble};
+use super::{Error, Event, Notice, Sender};
 
 pub struct System {
-    teller: Teller,
+    sender: Sender,
     /// Receives the clicks. It is stored here because the center doesn't keep
     /// it alive. `None` if the app doesn't run from a bundle.
     delegate: Option<Retained<Delegate>>,
 }
 
 impl System {
-    pub fn start(teller: Teller) -> Self {
+    pub fn start(sender: Sender) -> Self {
         let is_packaged = NSBundle::mainBundle().bundleIdentifier().is_some();
         let delegate = is_packaged.then(|| {
-            let delegate = Delegate::new(teller.clone());
+            let delegate = Delegate::new(sender.clone());
             let center = UNUserNotificationCenter::currentNotificationCenter();
             center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
             // Notifications from before the restart are removed, because the
@@ -35,11 +35,11 @@ impl System {
             center.removeAllDeliveredNotifications();
             delegate
         });
-        Self { teller, delegate }
+        Self { sender, delegate }
     }
 
-    pub fn trouble(&self) -> Option<Trouble> {
-        self.delegate.is_none().then_some(Trouble::Unpackaged)
+    pub fn error(&self) -> Option<Error> {
+        self.delegate.is_none().then_some(Error::Unpackaged)
     }
 
     pub fn ask(&mut self) {
@@ -47,7 +47,7 @@ impl System {
     }
 
     pub fn show(&mut self, notice: Notice) {
-        let teller = self.teller.clone();
+        let sender = self.sender.clone();
         self.once_allowed(move || {
             let content = UNMutableNotificationContent::new();
             content.setTitle(&NSString::from_str(&notice.title));
@@ -64,11 +64,11 @@ impl System {
                 &content,
                 None,
             );
-            let teller = teller.clone();
+            let sender = sender.clone();
             let added = RcBlock::new(move |error: *mut NSError| {
                 if !error.is_null() {
                     tracing::warn!("macOS did not take a notification");
-                    teller.tell(Event::Checked(Err(Trouble::Broken)));
+                    sender.send(Event::Checked(Err(Error::Broken)));
                 }
             });
             let center = UNUserNotificationCenter::currentNotificationCenter();
@@ -103,13 +103,13 @@ impl System {
         if self.delegate.is_none() {
             return;
         }
-        let teller = self.teller.clone();
+        let sender = self.sender.clone();
         let answered = RcBlock::new(move |is_allowed: Bool, _error: *mut NSError| {
             if is_allowed.as_bool() {
-                teller.tell(Event::Checked(Ok(())));
+                sender.send(Event::Checked(Ok(())));
                 then();
             } else {
-                teller.tell(Event::Checked(Err(Trouble::Refused)));
+                sender.send(Event::Checked(Err(Error::Refused)));
             }
         });
         let options = UNAuthorizationOptions::Alert
@@ -124,7 +124,7 @@ define_class!(
     // SAFETY: `NSObject` can be subclassed freely, and there is no `Drop`.
     #[unsafe(super(NSObject))]
     #[name = "CanardNotificationDelegate"]
-    #[ivars = Teller]
+    #[ivars = Sender]
     struct Delegate;
 
     // SAFETY: the protocol has no further requirements.
@@ -155,15 +155,15 @@ define_class!(
             done: &block2::DynBlock<dyn Fn()>,
         ) {
             let key = response.notification().request().identifier();
-            self.ivars().tell(Event::Opened(key.to_string()));
+            self.ivars().send(Event::Opened(key.to_string()));
             done.call(());
         }
     }
 );
 
 impl Delegate {
-    fn new(teller: Teller) -> Retained<Self> {
-        let this = Self::alloc().set_ivars(teller);
+    fn new(sender: Sender) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(sender);
         // SAFETY: `init` is the initializer of `NSObject`.
         unsafe { msg_send![super(this), init] }
     }

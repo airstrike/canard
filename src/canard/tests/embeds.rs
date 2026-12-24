@@ -135,7 +135,7 @@ fn visits(server: &fake::Server) -> usize {
 #[tokio::test]
 async fn a_link_shows_what_its_page_says_unless_it_is_in_angle_brackets() {
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     server.requests();
     for words in [
         format!("<{page}>"),
@@ -158,7 +158,7 @@ async fn a_link_shows_what_its_page_says_unless_it_is_in_angle_brackets() {
 #[tokio::test]
 async fn nobody_visits_a_site_once_previews_are_off() {
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     let previews = |are_shown| {
         app(app::Message::Settings(settings::Message::Appearance(
             appearance::Message::Previews(are_shown),
@@ -195,7 +195,7 @@ fn says(canard: &Canard, words: &str) -> bool {
 #[tokio::test]
 async fn the_cache_is_cleared_in_the_settings_and_what_is_in_sight_stays() {
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     say(&mut canard, page.as_str()).await;
     open_settings(&mut canard).await;
     assert!(says(&canard, " KB."));
@@ -227,7 +227,7 @@ async fn the_cache_is_cleared_in_the_settings_and_what_is_in_sight_stays() {
 #[tokio::test]
 async fn previews_go_with_the_last_account() {
     let (servers, mut canard) = neighbours().await;
-    let page = fixture::elsewhere(&servers[0]).join("almanac").unwrap();
+    let page = fixture::external(&servers[0]).join("almanac").unwrap();
     let cache = crate::embeds::Cache::shared();
     cache.page(&page, canard.now).await;
     for (id, is_kept) in [(0, true), (1, false)] {
@@ -244,7 +244,7 @@ async fn previews_go_with_the_last_account() {
 #[tokio::test]
 async fn what_is_kept_is_not_shown_while_previews_are_off() {
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     crate::embeds::Cache::shared().page(&page, canard.now).await;
     canard.appearance.hides_previews = true;
     say(&mut canard, page.as_str()).await;
@@ -257,7 +257,7 @@ async fn what_is_kept_is_not_shown_while_previews_are_off() {
 #[tokio::test]
 async fn previews_are_removed_for_everyone_after_a_question() {
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     let words = format!("Look: {page}, and `{page}`.");
     let id = say(&mut canard, &words).await;
     remove(&mut canard, keyboard::Modifiers::empty()).await;
@@ -277,7 +277,7 @@ async fn previews_are_removed_for_everyone_after_a_question() {
 #[tokio::test]
 async fn escape_closes_the_question_and_then_cancels_the_answer() {
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     let id = say(&mut canard, page.as_str()).await;
     let answer = chat::Message::StartReply(chat::composer::Reply {
         message_id: id,
@@ -301,7 +301,7 @@ async fn escape_closes_the_question_and_then_cancels_the_answer() {
 #[tokio::test]
 async fn shift_removes_previews_at_once() {
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     let id = say(&mut canard, page.as_str()).await;
     remove(&mut canard, keyboard::Modifiers::SHIFT).await;
     assert!(!shows(&canard, ASKS));
@@ -312,7 +312,7 @@ async fn shift_removes_previews_at_once() {
 #[tokio::test]
 async fn previews_stay_when_the_server_does_not_let_go_of_them() {
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     let id = say(&mut canard, page.as_str()).await;
     server.set("changes", "fail").unwrap();
     remove(&mut canard, keyboard::Modifiers::SHIFT).await;
@@ -325,7 +325,7 @@ async fn previews_stay_when_the_server_does_not_let_go_of_them() {
 #[tokio::test]
 async fn only_those_who_may_edit_a_message_can_remove_its_previews() {
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     say(&mut canard, page.as_str()).await;
     canard.orgs[0].self_user.as_mut().unwrap().id += 1;
     remove(&mut canard, keyboard::Modifiers::empty()).await;
@@ -337,7 +337,7 @@ async fn what_is_read_stays_in_place_while_a_preview_above_it_grows() {
     const WORDS: &str = "line 12";
 
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     let own = canard.orgs[0].self_user.as_ref().unwrap().id;
     let chat = &mut canard.orgs[0].app.as_mut().unwrap().chat;
     for id in 0..40 {
@@ -365,7 +365,7 @@ async fn what_is_read_stays_in_place_while_a_preview_above_it_grows() {
 #[tokio::test]
 async fn a_page_without_a_preview_leaves_no_gap() {
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("bare").unwrap();
+    let page = fixture::external(&server).join("bare").unwrap();
     let mut heights = Vec::new();
     for words in [format!("<{page}>"), page.to_string()] {
         say(&mut canard, "above").await;
@@ -385,7 +385,7 @@ async fn a_page_without_a_preview_leaves_no_gap() {
 async fn settings_pictures() {
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     say(&mut canard, page.as_str()).await;
     open_settings(&mut canard).await;
     let search = settings::Message::Search("preview".into());
@@ -411,7 +411,7 @@ async fn dialog_pictures() {
 
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     say(&mut canard, page.as_str()).await;
     let theme = canard.theme();
     let draw = |canard: &Canard| testing::picture(canard.view(), SIZE, None, &theme, 2.0);
@@ -449,7 +449,7 @@ async fn pictures() {
         image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
     };
     let (server, mut canard) = start().await;
-    let page = fixture::elsewhere(&server).join("almanac").unwrap();
+    let page = fixture::external(&server).join("almanac").unwrap();
     say(
         &mut canard,
         &format!("No preview for [this one](<{page}>) or <{page}>"),

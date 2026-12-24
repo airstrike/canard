@@ -235,7 +235,7 @@ impl Visits {
     }
 
     /// A conversation is shown since `time`.
-    pub fn see(&mut self, account: &Account, place: &Place, time: i64) {
+    pub fn record(&mut self, account: &Account, place: &Place, time: i64) {
         let is_same = |it: &Recent| it.account.is(account) && it.place == *place;
         if self.recent.first().is_some_and(is_same) {
             return;
@@ -267,7 +267,7 @@ impl Visits {
     }
 
     /// Set the open direct conversation and its account, or none.
-    pub fn converse(&mut self, open: Option<(&Account, &People)>) {
+    pub fn set_direct(&mut self, open: Option<(&Account, &People)>) {
         self.conversation = open.map(|(account, people)| (account.into(), people.clone()));
     }
 
@@ -354,7 +354,7 @@ mod tests {
         let account = fixture::account();
         let people = People::new([1, 3]);
         let mut visits = Visits::default();
-        visits.converse(Some((&account, &people)));
+        visits.set_direct(Some((&account, &people)));
         visits.is_home = true;
         visits.hides_profile = true;
         visits.save();
@@ -379,13 +379,13 @@ mod tests {
         ];
         let mut visits = Visits::default();
         for (place, time) in places.iter().zip(10..) {
-            visits.see(&account, place, time);
+            visits.record(&account, place, time);
         }
-        visits.see(&other, &places[0], 20);
+        visits.record(&other, &places[0], 20);
         // Returning to a conversation moves it to the front. Staying in it
         // changes nothing.
-        visits.see(&account, &places[0], 30);
-        visits.see(&account, &places[0], 40);
+        visits.record(&account, &places[0], 30);
+        visits.record(&account, &places[0], 40);
         visits.save();
         let mut visits = Visits::load();
         let recent: Vec<_> = visits.recent(&account).collect();
@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(visits.recent(&other).count(), 1);
 
         for id in 0..200 {
-            visits.see(&other, &Place::channel(id), id);
+            visits.record(&other, &Place::channel(id), id);
         }
         assert_eq!(visits.recent(&other).count(), RECENT);
     }

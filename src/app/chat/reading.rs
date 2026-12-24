@@ -202,7 +202,7 @@ impl State {
         for reading in self.readings.values_mut() {
             if reading
                 .line
-                .is_some_and(|line| unread.fresh.is_hidden(line.id))
+                .is_some_and(|line| unread.hidden.is_hidden(line.id))
             {
                 reading.line = None;
                 reading.is_done = false;

@@ -72,14 +72,14 @@ impl State {
     }
 
     /// The search text in lowercase, or `None` if it is empty.
-    fn sought(&self) -> Option<String> {
-        let sought = self.query.trim().to_lowercase();
-        (!sought.is_empty()).then_some(sought)
+    fn query(&self) -> Option<String> {
+        let query = self.query.trim().to_lowercase();
+        (!query.is_empty()).then_some(query)
     }
 
     /// The users in the list, sorted by name.
     fn listed<'a>(&self, orgs: &'a [Org]) -> Vec<(&'a Org, &'a User)> {
-        let sought = self.sought();
+        let query = self.query();
         let mut listed = Vec::new();
         for org in orgs {
             let me = org.me();
@@ -88,8 +88,8 @@ impl State {
             let users = users.filter(|user| user.is_active && user.id != me);
             for user in users {
                 let name = user.full_name.to_lowercase();
-                let is_wanted = match (&sought, self.tab) {
-                    (Some(sought), _) => name.contains(sought),
+                let is_wanted = match (&query, self.tab) {
+                    (Some(query), _) => name.contains(query),
                     (None, Tab::All) => known.contains(&user.id),
                     (None, Tab::Online) => {
                         let presence = presence(org, user.id);
@@ -115,14 +115,14 @@ pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
     let tab = |label, tab| (label, state.tab == tab, Message::Show(tab));
     let heading = people::heading("People", [tab("Online", Tab::Online), tab("All", Tab::All)]);
     let listed = state.listed(orgs);
-    let name = match (state.sought(), state.tab) {
+    let name = match (state.query(), state.tab) {
         (Some(_), _) => "Results",
         (None, Tab::Online) => "Online",
         (None, Tab::All) => "All",
     };
     let label = format!("{name} \u{2014} {}", listed.len());
     let list: Element<'a, Message> = if listed.is_empty() {
-        let (title, words) = match (state.sought(), state.tab) {
+        let (title, words) = match (state.query(), state.tab) {
             (Some(_), _) => ("No one found", None),
             (None, Tab::Online) => (
                 "No one is online",

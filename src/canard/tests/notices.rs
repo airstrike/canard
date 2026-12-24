@@ -10,7 +10,7 @@ use canard_model::topic::Visibility;
 use super::harbor::{harbor, hear, look, neighbours, settle, visit};
 use super::*;
 use crate::app::chat::time;
-use crate::notification::delivery::{self, Delivery, Notice, Trouble};
+use crate::notification::delivery::{self, Delivery, Error, Notice};
 use crate::notification::setting::{Change, Settings};
 use crate::notification::{self, News};
 use crate::org::alerts::{self, Level};
@@ -113,7 +113,7 @@ async fn nothing_muted_is_told_of_and_the_badge_still_counts_it() {
     assert_eq!(count(&canard), before + 1);
 
     let topic = chat::Place::topic(DESIGN, "colors");
-    canard.orgs[0].hear_mute(&topic, Visibility::Followed);
+    canard.orgs[0].receive_mute(&topic, Visibility::Followed);
     arrive(&mut canard, post(LATER + 1, DESIGN, "colors", "a", &[])).await;
     assert_eq!(bodies(&canard), ["a"], "a followed topic is not muted");
 
@@ -263,10 +263,10 @@ async fn a_click_waits_for_an_organization_that_is_still_connecting() {
 
     let opened = canard.orgs[0].app.take();
     settle(&mut canard, click(&notice)).await;
-    assert!(canard.sought.is_some());
+    assert!(canard.pending.is_some());
     canard.orgs[0].app = opened;
     reconnect(&mut canard).await;
-    assert!(canard.sought.is_none());
+    assert!(canard.pending.is_none());
     let open = place(&canard);
     assert_eq!(open, Some((GENERAL, Some("boats".to_owned()))));
 }
@@ -283,7 +283,7 @@ async fn what_was_missed_comes_in_one_notification() {
     let (_server, mut canard) = harbor().await;
     let me = canard.orgs[0].me();
     let org = &canard.orgs[0];
-    let last = org.last_heard.unwrap();
+    let last = org.newest.unwrap();
     let mut initial = event_queue::Initial::default();
     initial.self_user_id = me;
     initial.subscriptions.clone_from(&org.streams);
@@ -325,7 +325,7 @@ async fn what_was_missed_comes_in_one_notification() {
     let id = canard.orgs[0].id;
     settle(
         &mut canard,
-        Message::Notification(notification::Message::SumUp(id)),
+        Message::Notification(notification::Message::Summarize(id)),
     )
     .await;
     assert_eq!(bodies(&canard), ["42 new messages"]);
@@ -406,15 +406,15 @@ fn the_settings_say_so_if_nothing_can_be_shown() {
     let page = settings::Section::Notifications;
     let _ = canard.update(settings(settings::Message::Select(page)));
     assert!(shows(&canard, "Desktop Notifications"));
-    for trouble in [Trouble::Unpackaged, Trouble::Refused, Trouble::Broken] {
+    for error in [Error::Unpackaged, Error::Refused, Error::Broken] {
         let checked = |result| {
             let checked = delivery::Event::Checked(result);
             Message::Notification(notification::Message::Delivery(checked))
         };
-        let _ = canard.update(checked(Err(trouble)));
-        assert!(shows(&canard, trouble.words()));
+        let _ = canard.update(checked(Err(error)));
+        assert!(shows(&canard, error.words()));
         let _ = canard.update(checked(Ok(())));
-        assert!(!shows(&canard, trouble.words()));
+        assert!(!shows(&canard, error.words()));
     }
     let change = settings::Message::Notification(Change::On(false));
     let _ = canard.update(settings(change));
@@ -465,7 +465,7 @@ fn previews() {
     let _ = canard.update(settings(settings::Message::Select(page)));
     for (file, result) in [
         ("settings", Ok(())),
-        ("settings-trouble", Err(Trouble::Unpackaged)),
+        ("settings-trouble", Err(Error::Unpackaged)),
     ] {
         let checked = delivery::Event::Checked(result);
         let _ = canard.update(Message::Notification(notification::Message::Delivery(

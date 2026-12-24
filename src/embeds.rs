@@ -3,7 +3,7 @@
 //! when its entry is old.
 
 mod entry;
-mod shelf;
+mod store;
 
 use std::collections::HashMap;
 use std::io;
@@ -16,7 +16,7 @@ use tokio::sync::Semaphore;
 use tokio::task::{JoinSet, spawn_blocking};
 
 use self::entry::{Age, Content, Entry};
-use self::shelf::{Limit, Shelf};
+use self::store::{Limit, Store};
 use crate::app::gallery::Bitmap;
 use crate::app::gallery::bitmap::{self, SMALL};
 
@@ -72,7 +72,7 @@ pub struct Cache(Arc<Inner>);
 #[derive(Debug)]
 struct Inner {
     visitor: Visitor,
-    shelf: Mutex<Shelf>,
+    store: Mutex<Store>,
     /// A lock per address, by its text. It is held during a visit, so that the
     /// same address isn't visited twice at the same time.
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -88,7 +88,7 @@ impl Cache {
         use std::sync::LazyLock;
 
         static SHARED: LazyLock<Cache> =
-            LazyLock::new(|| Cache::new(folder(), shelf::FILES, Visitor::default()));
+            LazyLock::new(|| Cache::new(folder(), store::FILES, Visitor::default()));
 
         SHARED.clone()
     }
@@ -107,13 +107,13 @@ impl Cache {
     /// A new cache with the files on disk, as after a restart of the app.
     #[cfg(test)]
     pub fn restarted() -> Self {
-        Self::new(folder(), shelf::FILES, crate::fixture::visitor())
+        Self::new(folder(), store::FILES, crate::fixture::visitor())
     }
 
     fn new(folder: PathBuf, limit: Limit, visitor: Visitor) -> Self {
         Self(Arc::new(Inner {
             visitor,
-            shelf: Mutex::new(Shelf::new(folder, limit)),
+            store: Mutex::new(Store::new(folder, limit)),
             turns: Mutex::default(),
             refreshes: Mutex::default(),
             refreshing: Semaphore::new(MAX_REFRESHES),
@@ -151,7 +151,7 @@ impl Cache {
 
     /// The size of the cache on disk, in bytes.
     pub async fn size(&self, now: i64) -> u64 {
-        let size = self.with_shelf(move |shelf| shelf.size(now)).await;
+        let size = self.with_store(move |store| store.size(now)).await;
         size.unwrap_or_default()
     }
 
@@ -159,7 +159,7 @@ impl Cache {
     /// saved.
     pub async fn clear(&self) -> io::Result<()> {
         self.stop();
-        let cleared = self.with_shelf(Shelf::clear).await;
+        let cleared = self.with_store(Store::clear).await;
         cleared.unwrap_or_else(|| Err(io::ErrorKind::Interrupted.into()))
     }
 
@@ -180,18 +180,18 @@ impl Cache {
     /// site.
     async fn get(&self, address: Address, now: i64) -> Option<Entry> {
         let text = address.text();
-        let known = self.with_shelf(move |shelf| shelf.get(&text, now)).await?;
+        let known = self.with_store(move |store| store.get(&text, now)).await?;
         match known.as_ref().map(|entry| entry.age(now)) {
             Some(Age::Fresh) => return known,
             Some(Age::Stale) => {
                 self.refresh(address, now);
                 return known;
             }
-            Some(Age::Spent) | None => {}
+            Some(Age::Expired) | None => {}
         }
         let turn = self.turn(&address);
         let _turn = turn.lock().await;
-        self.ask(&address, now).await
+        self.fetch(&address, now).await
     }
 
     /// Refresh an address in the background, unless it is being visited
@@ -206,17 +206,17 @@ impl Cache {
         refreshes.spawn(async move {
             let _turn = turn;
             let _permit = cache.0.refreshing.acquire().await;
-            cache.ask(&address, now).await;
+            cache.fetch(&address, now).await;
         });
     }
 
     /// Visit the site of an address and save the result. The caller must hold
     /// the lock of the address. If another task already refreshed the entry
     /// while the caller waited for the lock, that entry is returned.
-    async fn ask(&self, address: &Address, now: i64) -> Option<Entry> {
+    async fn fetch(&self, address: &Address, now: i64) -> Option<Entry> {
         let text = address.text();
         let (old, generation) = self
-            .with_shelf(move |shelf| (shelf.get(&text, now), shelf.generation))
+            .with_store(move |store| (store.get(&text, now), store.generation))
             .await?;
         if old.as_ref().is_some_and(|old| old.age(now) == Age::Fresh) {
             return old;
@@ -244,7 +244,7 @@ impl Cache {
         }
         let entry = Entry::after(address.text(), old, result, now);
         let kept = entry.clone();
-        self.with_shelf(move |shelf| shelf.put(kept, generation, now))
+        self.with_store(move |store| store.put(kept, generation, now))
             .await;
         Some(entry)
     }
@@ -259,12 +259,12 @@ impl Cache {
 
     /// Access the files on a thread for blocking work. `None` if the app is
     /// quitting.
-    async fn with_shelf<T: Send + 'static>(
+    async fn with_store<T: Send + 'static>(
         &self,
-        act: impl FnOnce(&mut Shelf) -> T + Send + 'static,
+        act: impl FnOnce(&mut Store) -> T + Send + 'static,
     ) -> Option<T> {
         let cache = self.clone();
-        let done = spawn_blocking(move || act(&mut lock(&cache.0.shelf)));
+        let done = spawn_blocking(move || act(&mut lock(&cache.0.store)));
         done.await.ok()
     }
 }
@@ -306,7 +306,7 @@ mod tests {
     const DAY: i64 = 24 * HOUR;
 
     fn url(server: &fake::Server, path: &str) -> Url {
-        fixture::elsewhere(server).join(path).unwrap()
+        fixture::external(server).join(path).unwrap()
     }
 
     /// The title in the preview of a page.
@@ -464,7 +464,7 @@ mod tests {
         title(&Cache::shared(), &page, NOW).await;
         let later = NOW + 2 * DAY;
         // A visitor that can't look up any host name, as without a network.
-        let offline = Cache::new(folder(), shelf::FILES, Visitor::within(&[]));
+        let offline = Cache::new(folder(), store::FILES, Visitor::within(&[]));
         for until in [later, later + 300] {
             let hit = offline.page(&page, later).await;
             assert!(hit.content.is_some());
@@ -534,7 +534,7 @@ mod tests {
     #[ignore = "goes to a site on the internet"]
     async fn asks_a_real_site() {
         let page = Url::parse(&std::env::var("PAGE").unwrap()).unwrap();
-        let cache = Cache::new(folder(), shelf::FILES, Visitor::default());
+        let cache = Cache::new(folder(), store::FILES, Visitor::default());
         let start = std::time::Instant::now();
         let hit = cache.page(&page, NOW).await;
         println!("{:?} after {:?}", hit, start.elapsed());

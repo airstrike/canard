@@ -15,7 +15,7 @@ use super::Org;
 #[derive(Debug, Clone)]
 pub enum Message {
     /// The server responded.
-    Told(Result<(), Error>),
+    Sent(Result<(), Error>),
     /// The pause after a failure is over.
     Retry,
 }
@@ -25,14 +25,14 @@ pub enum Message {
 pub struct State {
     unconfirmed: BTreeSet<i64>,
     /// The ids in the last request, which is running or failed.
-    told: Vec<i64>,
+    sent: Vec<i64>,
     /// Whether a request is running or will be repeated after a pause.
-    is_telling: bool,
+    is_sending: bool,
 }
 
 impl State {
     /// Remove messages that the server reported as read or unread.
-    pub fn hear(&mut self, change: &Change) {
+    pub fn receive(&mut self, change: &Change) {
         match change {
             Change::Read(ids) => self.unconfirmed.retain(|id| !ids.contains(id)),
             Change::AllRead => self.unconfirmed.clear(),
@@ -48,7 +48,7 @@ impl State {
 impl Org {
     /// Mark the unread ones of these messages as read. It is shown at once,
     /// before the server responds.
-    pub fn see(&mut self, ids: &[i64]) -> Task<Message> {
+    pub fn mark_seen(&mut self, ids: &[i64]) -> Task<Message> {
         // Messages that are hidden because they were unread when the account
         // was added don't change.
         let ids = ids.iter().copied();
@@ -59,17 +59,17 @@ impl Org {
         self.seen.unconfirmed.extend(&seen);
         self.unread.apply(Change::Read(seen));
         self.keep_unread();
-        self.tell_seen()
+        self.send_seen()
     }
 
     /// Mark the unconfirmed messages as read again after a reconnect. The
     /// server may have created its list of unread messages before it got the
     /// report.
-    pub(super) fn see_again(&mut self) -> Task<Message> {
+    pub(super) fn mark_seen_again(&mut self) -> Task<Message> {
         let seen = self.seen.unconfirmed.iter().copied().collect();
         self.unread.apply(Change::Read(seen));
         self.keep_unread();
-        self.tell_seen()
+        self.send_seen()
     }
 
     /// Handle the response of the server, or repeat the request after a pause.
@@ -77,35 +77,35 @@ impl Org {
         const PAUSE: Duration = Duration::from_secs(5);
 
         match message {
-            Message::Told(Ok(())) => {
-                for id in std::mem::take(&mut self.seen.told) {
+            Message::Sent(Ok(())) => {
+                for id in std::mem::take(&mut self.seen.sent) {
                     self.seen.unconfirmed.remove(&id);
                 }
-                self.seen.is_telling = false;
-                self.tell_seen()
+                self.seen.is_sending = false;
+                self.send_seen()
             }
-            Message::Told(Err(error)) => {
+            Message::Sent(Err(error)) => {
                 tracing::debug!("The server is told again what was seen: {error}");
                 let slept = async { tokio::time::sleep(PAUSE).await };
                 Task::perform(slept, |()| Message::Retry)
             }
             Message::Retry => {
-                self.seen.is_telling = false;
-                self.tell_seen()
+                self.seen.is_sending = false;
+                self.send_seen()
             }
         }
     }
 
     /// Report the messages to the server, one request at a time.
-    fn tell_seen(&mut self) -> Task<Message> {
-        if self.seen.is_telling || self.seen.unconfirmed.is_empty() {
+    fn send_seen(&mut self) -> Task<Message> {
+        if self.seen.is_sending || self.seen.unconfirmed.is_empty() {
             return Task::none();
         }
         let ids: Vec<i64> = self.seen.unconfirmed.iter().copied().collect();
-        self.seen.told.clone_from(&ids);
-        self.seen.is_telling = true;
+        self.seen.sent.clone_from(&ids);
+        self.seen.is_sending = true;
         let client = self.client.clone();
-        let told = async move { api::flag::read_messages(&client, &ids).await };
-        Task::perform(told, Message::Told)
+        let sent = async move { api::flag::read_messages(&client, &ids).await };
+        Task::perform(sent, Message::Sent)
     }
 }

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ui::content::image;
 
 use super::catalog::Standard;
-use crate::{cache, directory, picture, storage};
+use crate::{cache, directory, logo, storage};
 
 /// The largest side of an image in memory, in pixels: twice the size that is
 /// shown.
@@ -67,7 +67,7 @@ fn prepare(file: File) -> (String, Standard) {
 /// address, so a saved one is always right.
 pub async fn picture(client: &Client, url: &str) -> Option<image::Handle> {
     let path = folder(client.base_url()).join(cache::filename_for(url));
-    let decode = |bytes: &[u8]| picture::decode_unpadded(bytes, LARGEST);
+    let decode = |bytes: &[u8]| logo::decode_unpadded(bytes, LARGEST);
     if let Some(kept) = std::fs::read(&path).ok().and_then(|it| decode(&it).ok()) {
         return Some(kept);
     }

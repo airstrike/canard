@@ -161,7 +161,7 @@ impl Installation {
     }
 
     /// Check for a newer version.
-    pub async fn look(self) -> Result<Option<Package>, Error> {
+    pub async fn fetch(self) -> Result<Option<Package>, Error> {
         tokio::task::spawn_blocking(move || match self.manager.check_for_updates()? {
             UpdateCheck::UpdateAvailable(offer) => Ok(Some(Package(offer))),
             UpdateCheck::NoUpdateAvailable | UpdateCheck::RemoteIsEmpty => Ok(None),

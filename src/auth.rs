@@ -1,6 +1,6 @@
 //! The login screen: first choose the server, then sign in to it.
 
-pub mod entrance;
+pub mod login;
 pub mod server;
 
 use ui::interaction::operation;
@@ -16,7 +16,7 @@ pub struct Auth {
     server: Box<server::State>,
     /// The page to sign in to the chosen server. `None` while the server is
     /// being chosen.
-    entrance: Option<Box<entrance::State>>,
+    login: Option<Box<login::State>>,
     /// Whether the screen can be cancelled, because there is an organization to
     /// return to.
     can_leave: bool,
@@ -34,7 +34,7 @@ pub enum Instruction {
 #[derive(Debug, Clone)]
 pub enum Message {
     Server(server::Message),
-    Entrance(entrance::Message),
+    Login(login::Message),
     TabPressed {
         shift: bool,
     },
@@ -48,7 +48,7 @@ impl Auth {
     pub fn new() -> Self {
         Self {
             server: Box::new(server::State::new()),
-            entrance: None,
+            login: None,
             can_leave: false,
         }
     }
@@ -63,8 +63,8 @@ impl Auth {
 
     /// Move the focus to the first field.
     pub fn focus(&self) -> Task<Message> {
-        match &self.entrance {
-            Some(entrance) => entrance.focus().map(Message::Entrance),
+        match &self.login {
+            Some(login) => login.focus().map(Message::Login),
             None => server::focus().map(Message::Server),
         }
     }
@@ -96,10 +96,10 @@ impl Auth {
                 match action.instruction {
                     Some(server::Instruction::Enter(server)) => {
                         let known = self.server.logo(&server.address).cloned();
-                        let (entrance, picture) = entrance::State::new(server, known);
-                        self.entrance = Some(Box::new(entrance));
-                        let picture = picture.map(Message::Entrance);
-                        Action::task(Task::batch([task, picture, self.focus()]))
+                        let (login, logo) = login::State::new(server, known);
+                        self.login = Some(Box::new(login));
+                        let logo = logo.map(Message::Login);
+                        Action::task(Task::batch([task, logo, self.focus()]))
                     }
                     Some(server::Instruction::Leave) if self.can_leave => {
                         Action::instruction(Instruction::Cancelled)
@@ -107,18 +107,18 @@ impl Auth {
                     Some(server::Instruction::Leave) | None => Action::task(task),
                 }
             }
-            Message::Entrance(message) => {
-                let Some(entrance) = &mut self.entrance else {
+            Message::Login(message) => {
+                let Some(login) = &mut self.login else {
                     return Action::none();
                 };
-                let action = entrance.update(message);
-                let task = action.task.map(Message::Entrance);
+                let action = login.update(message);
+                let task = action.task.map(Message::Login);
                 match action.instruction {
-                    Some(entrance::Instruction::Authenticated(account)) => {
+                    Some(login::Instruction::Authenticated(account)) => {
                         Action::instruction(Instruction::Authenticated(account))
                     }
-                    Some(entrance::Instruction::Leave) => {
-                        self.entrance = None;
+                    Some(login::Instruction::Leave) => {
+                        self.login = None;
                         Action::task(self.focus())
                     }
                     None => Action::task(task),
@@ -130,15 +130,15 @@ impl Auth {
                 operation::focus_next()
             }),
             Message::Returned(address) => {
-                self.update(Message::Entrance(entrance::Message::Returned(address)))
+                self.update(Message::Login(login::Message::Returned(address)))
             }
         }
     }
 
     /// Draw the login screen.
     pub fn view(&self) -> Element<'_, Message> {
-        match &self.entrance {
-            Some(entrance) => entrance.view().map(Message::Entrance).boxed(),
+        match &self.login {
+            Some(login) => login.view().map(Message::Login).boxed(),
             None => self
                 .server
                 .view(self.can_leave)
@@ -151,7 +151,7 @@ impl Auth {
     #[cfg(test)]
     pub fn waiting() -> Self {
         let mut auth = Self::new();
-        auth.entrance = Some(Box::new(entrance::State::waiting()));
+        auth.login = Some(Box::new(login::State::waiting()));
         auth
     }
 

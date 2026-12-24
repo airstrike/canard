@@ -4,6 +4,7 @@
 mod app;
 mod appearance;
 mod auth;
+mod avatar;
 mod cache;
 mod canard;
 mod directory;
@@ -12,12 +13,11 @@ mod embeds;
 #[cfg(test)]
 mod fixture;
 mod home;
+mod logo;
 mod menubar;
 mod notification;
 mod org;
-mod picture;
 mod placement;
-mod portrait;
 mod session;
 mod shortcut;
 mod storage;

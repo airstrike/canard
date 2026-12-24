@@ -10,7 +10,7 @@ use canard_client::api::server::{Password, Server};
 use canard_client::{Client, Error, Secret, api, otp};
 
 use super::browse;
-use crate::{edition, picture, session};
+use crate::{edition, logo, session};
 
 /// The id of the field for the email address or username.
 const LOGIN: &str = "login";
@@ -18,7 +18,7 @@ const LOGIN: &str = "login";
 /// The state of the page: what was typed, and which step is shown.
 pub struct State {
     server: Server,
-    picture: Option<image::Handle>,
+    logo: Option<image::Handle>,
     login: String,
     password: Secret,
     key: Secret,
@@ -34,7 +34,7 @@ pub struct State {
 /// The step that is shown.
 enum Page {
     /// The login methods of the server.
-    Ways,
+    Methods,
     /// Waiting for the user to sign in with this method in the browser. The
     /// server encrypts the API key with the pad.
     Browser { method: String, pad: otp::Pad },
@@ -52,7 +52,7 @@ pub enum Instruction {
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    Pictured(Option<image::Handle>),
+    Logo(Option<image::Handle>),
     Login(String),
     Password(Secret),
     Key(Secret),
@@ -88,26 +88,26 @@ impl State {
     /// logo from the list of communities, which can be smaller. It is shown
     /// while the other one loads.
     pub fn new(server: Server, known: Option<image::Handle>) -> (Self, Task<Message>) {
-        let picture = match server.icon.clone() {
+        let logo = match server.icon.clone() {
             Some(icon) => {
                 let client = reqwest::Client::new();
-                let picture = picture::glimpse(client, icon.into(), picture::LARGEST);
-                Task::perform(picture, Message::Pictured)
+                let logo = logo::preview(client, icon.into(), logo::LARGEST);
+                Task::perform(logo, Message::Logo)
             }
             None => Task::none(),
         };
         let state = Self {
             server,
-            picture: known,
+            logo: known,
             login: String::new(),
             password: Secret::default(),
             key: Secret::default(),
             error: None,
-            page: Page::Ways,
+            page: Page::Methods,
             request: None,
             takes_links: takes_links(),
         };
-        (state, picture)
+        (state, logo)
     }
 
     /// Move the focus to the first field.
@@ -127,8 +127,8 @@ impl State {
     /// Handle a message.
     pub fn update(&mut self, message: Message) -> Action<Instruction, Message> {
         match message {
-            Message::Pictured(picture) => {
-                self.picture = picture.or(self.picture.take());
+            Message::Logo(logo) => {
+                self.logo = logo.or(self.logo.take());
                 Action::none()
             }
             Message::Login(login) => {
@@ -149,7 +149,7 @@ impl State {
                 let server_url = self.server.address.as_str().to_owned();
                 let login = self.login.trim().to_owned();
                 let request = match self.page {
-                    Page::Ways => {
+                    Page::Methods => {
                         let password = self.password.clone();
                         Task::perform(
                             with_password(server_url, login, password),
@@ -235,9 +235,9 @@ impl State {
                 }
             }
             Message::Back => match self.page {
-                Page::Ways if self.request.take().is_some() => Action::none(),
-                Page::Ways => Action::instruction(Instruction::Leave),
-                Page::Browser { .. } | Page::Key { .. } => self.show(Page::Ways),
+                Page::Methods if self.request.take().is_some() => Action::none(),
+                Page::Methods => Action::instruction(Instruction::Leave),
+                Page::Browser { .. } | Page::Key { .. } => self.show(Page::Methods),
             },
         }
     }
@@ -245,7 +245,7 @@ impl State {
     /// Draw the page.
     pub fn view(&self) -> Element<'_, Message> {
         let mut parts = match &self.page {
-            Page::Ways => self.ways(),
+            Page::Methods => self.methods(),
             Page::Browser { method, .. } => {
                 let words = format!("Sign in with {method} in your browser. It brings you back.");
                 let key = button::cancel("Use an API key").on_press(Message::UseKey);
@@ -256,14 +256,14 @@ impl State {
             Page::Key { method } => self.with_key(method.as_deref()),
         };
         parts.push(button::cancel("Back").on_press(Message::Back).into());
-        let (name, picture) = (&self.server.name, self.picture.as_ref());
-        let card = form::place_card(name, self.server.address.to_string(), picture, parts);
+        let (name, logo) = (&self.server.name, self.logo.as_ref());
+        let card = form::place_card(name, self.server.address.to_string(), logo, parts);
         form::guided(card, |key| {
             (key == form::Key::Escape).then_some(Message::Back)
         })
     }
 
-    fn ways(&self) -> Vec<Element<'_, Message>> {
+    fn methods(&self) -> Vec<Element<'_, Message>> {
         let mut parts = Vec::new();
         if let Some(password) = self.server.password {
             let (label, example) = match password {

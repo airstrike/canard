@@ -7,14 +7,14 @@ use std::{fs, io, process};
 
 /// How a file is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Care {
+enum Durability {
     /// The permissions of an existing file are kept.
     Plain,
     /// Only the owner can read it.
     Private,
     /// Like `Private`, and the write waits until the data is on disk, because
     /// it can't be loaded again.
-    Precious,
+    Persistent,
 }
 
 /// Convert `text` to a file name. Path separators and characters that Windows
@@ -25,17 +25,17 @@ pub fn file_name(text: &str) -> String {
 
 /// Write to a temporary file in the same folder, then rename it to `path`.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    replace(path, bytes, Care::Plain)
+    replace(path, bytes, Durability::Plain)
 }
 
 /// Write a file that only its owner can read.
 pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    replace(path, bytes, Care::Private)
+    replace(path, bytes, Durability::Private)
 }
 
 /// Write a file that only its owner can read, and wait until it is on disk.
-pub fn write_precious(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    replace(path, bytes, Care::Precious)
+pub fn persist(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    replace(path, bytes, Durability::Persistent)
 }
 
 /// Set the permissions of a file so that only its owner can read it. Does
@@ -56,31 +56,33 @@ pub fn make_private(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn replace(path: &Path, bytes: &[u8], care: Care) -> io::Result<()> {
+fn replace(path: &Path, bytes: &[u8], durability: Durability) -> io::Result<()> {
     // The same file can be written twice at the same time, so each temporary
     // file has its own name.
-    static DRAFTS: AtomicU64 = AtomicU64::new(0);
+    static NEXT: AtomicU64 = AtomicU64::new(0);
 
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let number = DRAFTS.fetch_add(1, Ordering::Relaxed);
-    let draft = path.with_added_extension(format!("{}-{number}.new", process::id()));
-    let old = fs::metadata(path).ok().filter(|_| care == Care::Plain);
-    write_new(&draft, bytes, care)
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let temporary = path.with_added_extension(format!("{}-{number}.new", process::id()));
+    let old = fs::metadata(path)
+        .ok()
+        .filter(|_| durability == Durability::Plain);
+    write_new(&temporary, bytes, durability)
         .and_then(|()| match old {
-            Some(old) => fs::set_permissions(&draft, old.permissions()),
+            Some(old) => fs::set_permissions(&temporary, old.permissions()),
             None => Ok(()),
         })
-        .and_then(|()| fs::rename(&draft, path))
+        .and_then(|()| fs::rename(&temporary, path))
         .inspect_err(|_| {
-            let _ = fs::remove_file(&draft);
+            let _ = fs::remove_file(&temporary);
         })
 }
 
 /// Create a file and write its content.
-fn write_new(path: &Path, bytes: &[u8], care: Care) -> io::Result<()> {
-    let is_private = care != Care::Plain;
+fn write_new(path: &Path, bytes: &[u8], durability: Durability) -> io::Result<()> {
+    let is_private = durability != Durability::Plain;
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -94,7 +96,7 @@ fn write_new(path: &Path, bytes: &[u8], care: Care) -> io::Result<()> {
         make_private(path)?;
     }
     file.write_all(bytes)?;
-    if care == Care::Precious {
+    if durability == Durability::Persistent {
         file.sync_all()?;
     }
     Ok(())

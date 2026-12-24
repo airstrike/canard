@@ -35,7 +35,7 @@ struct Pending {
     /// The last value that the server is known to have.
     known: Visibility,
     /// Whether the server reported that value after the request was sent.
-    is_heard: bool,
+    is_reported: bool,
 }
 
 impl State {
@@ -63,11 +63,11 @@ impl State {
 
     /// Record the value that the server reported. Returns it if it should be
     /// shown, which is not the case while a change is being sent.
-    fn hear(&mut self, place: &Place, value: Visibility) -> Option<Visibility> {
+    fn receive(&mut self, place: &Place, value: Visibility) -> Option<Visibility> {
         match self.pending.get_mut(place) {
             Some(pending) => {
                 pending.known = value;
-                pending.is_heard = true;
+                pending.is_reported = true;
                 None
             }
             None => Some(value),
@@ -121,11 +121,11 @@ impl Org {
             sent,
             wanted,
             known,
-            is_heard,
+            is_reported,
         } = pending;
         match result {
             Ok(()) if wanted != sent => return self.send(place, wanted, sent),
-            Ok(()) => self.show(&place, if is_heard { known } else { sent }),
+            Ok(()) => self.show(&place, if is_reported { known } else { sent }),
             Err(error) => {
                 tracing::warn!("Failed to change what is heard of a place: {error}");
                 self.show(&place, known);
@@ -136,8 +136,8 @@ impl Org {
     }
 
     /// The server reported a change to a channel or a topic.
-    pub fn hear_mute(&mut self, place: &Place, value: Visibility) {
-        if let Some(value) = self.muting.hear(&key(place), value) {
+    pub fn receive_mute(&mut self, place: &Place, value: Visibility) {
+        if let Some(value) = self.muting.receive(&key(place), value) {
             self.show(place, value);
         }
     }
@@ -147,7 +147,7 @@ impl Org {
             sent: value,
             wanted: value,
             known,
-            is_heard: false,
+            is_reported: false,
         };
         self.muting.pending.insert(key(&place), pending);
         let request = request(self.client.clone(), place.clone(), value);

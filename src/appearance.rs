@@ -127,7 +127,7 @@ impl State {
     /// The colors of a chosen theme. A custom theme is not affected by the
     /// gradient setting: it has a gradient if it has a second color. `None` if
     /// this version doesn't know the theme.
-    fn worn(&self, pick: &Pick) -> Option<Scheme> {
+    fn resolve(&self, pick: &Pick) -> Option<Scheme> {
         let scheme = pick.scheme(&self.custom)?;
         Some(match pick {
             Pick::BuiltIn(_) => self.shown(scheme),
@@ -202,7 +202,7 @@ impl State {
                 if !self.is_dragged && !self.code.is_dragged() {
                     return;
                 }
-                self.code.settle();
+                self.code.release();
             }
             Message::Hex(mode, part, text) => {
                 let tint = self.custom.get(mode).tint(part).with_hex(&text);
@@ -217,7 +217,7 @@ impl State {
             }),
             Message::Reset(mode, part) => self.change(mode, |custom| custom.reset(part)),
             Message::Customize(pick) => {
-                if let Some(scheme) = self.worn(&pick) {
+                if let Some(scheme) = self.resolve(&pick) {
                     let copy = Custom::of(&scheme);
                     self.change(copy.mode, |custom| *custom = copy);
                 }
@@ -262,7 +262,7 @@ impl State {
     fn apply(&mut self) {
         // The saved theme can be one from a later version that this one doesn't
         // know.
-        let scheme = self.worn(self.current()).unwrap_or_else(|| {
+        let scheme = self.resolve(self.current()).unwrap_or_else(|| {
             self.shown(match self.choice {
                 Choice::Device => scheme::device(self.device),
                 Choice::Fixed(_) => scheme::DARK,
@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn built_in_themes_have_a_gradient_until_someone_wants_none() {
         let mut state = State::load();
-        let look = |state: &State| state.theme().design().clone();
+        let design = |state: &State| state.theme().design().clone();
         for id in [
             "ash",
             "paper-light",
@@ -313,10 +313,10 @@ mod tests {
             let scheme = scheme::find(id).unwrap();
             state.update(Message::Choose(fixed(id)));
             assert!(state.shown(scheme.clone()).is_gradient());
-            let blended = look(&state);
+            let blended = design(&state);
             state.update(Message::Gradient(false));
-            assert!(!state.shown(scheme.clone()).is_gradient() && look(&state) != blended);
-            assert!(look(&State::load()) == look(&state));
+            assert!(!state.shown(scheme.clone()).is_gradient() && design(&state) != blended);
+            assert!(design(&State::load()) == design(&state));
             // The copy keeps the current look, without the gradient. It counts
             // as untouched, so it can be replaced.
             let mode = scheme.mode;
@@ -328,9 +328,9 @@ mod tests {
             let copy = state.custom.get(mode);
             assert!(copy.second.is_some() && copy.is_untouched());
             // The gradient setting doesn't affect a custom theme.
-            let own = look(&state);
+            let own = design(&state);
             state.update(Message::Gradient(false));
-            assert!(look(&state) == own);
+            assert!(design(&state) == own);
             state.update(Message::Gradient(true));
         }
     }

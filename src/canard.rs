@@ -24,10 +24,10 @@ use crate::cache;
 use crate::edition;
 use crate::embeds;
 use crate::home;
+use crate::logo;
 use crate::menubar;
 use crate::notification;
 use crate::org;
-use crate::picture;
 use crate::placement;
 use crate::session;
 use crate::shortcut;
@@ -71,13 +71,13 @@ pub struct Canard {
     update_item: menubar::UpdateItem,
     /// The target of a clicked notification whose organization is still
     /// connecting. It is opened after that.
-    sought: Option<notification::target::Target>,
+    pending: Option<notification::target::Target>,
     /// The error about the saved accounts that is shown above the page, until
     /// the user closes it.
-    trouble: Option<&'static str>,
+    error: Option<&'static str>,
     /// Accounts that signed out but couldn't be removed from the accounts file
     /// yet.
-    gone: Vec<session::Account>,
+    removed: Vec<session::Account>,
 }
 
 /// A message of the root app.
@@ -121,19 +121,19 @@ pub enum Message {
     /// The window was opened, moved, resized or closed.
     Placement(placement::Message),
     /// Close the error about the saved accounts.
-    CloseTrouble,
+    CloseError,
 }
 
 impl Canard {
     /// Start the app with the saved accounts, or with the login screen if there
     /// are none.
     pub fn new() -> (Self, Task<Message>) {
-        let session::Saved { accounts, trouble } = session::open();
-        let trouble = trouble.map(|trouble| match trouble {
-            session::Trouble::Damaged => "Your saved accounts were damaged. Sign in again.",
-            session::Trouble::Unreadable => "Couldn't read your saved accounts.",
+        let session::Saved { accounts, error } = session::open();
+        let error = error.map(|error| match error {
+            session::Error::Damaged => "Your saved accounts were damaged. Sign in again.",
+            session::Error::Unreadable => "Couldn't read your saved accounts.",
         });
-        let (notification, heard) = notification::State::start();
+        let (notification, notices) = notification::State::start();
         let (update, waited) = update::State::start();
         let (update_item, listed) = menubar::UpdateItem::new();
         // If something else installs updates, such as a package manager, the
@@ -144,7 +144,7 @@ impl Canard {
         };
         let start = Task::batch([
             device::mode().map(device_mode),
-            heard.map(Message::Notification),
+            notices.map(Message::Notification),
             waited.map(Message::Update),
             listed.map(Message::Menu),
         ]);
@@ -169,9 +169,9 @@ impl Canard {
                     notification,
                     update,
                     update_item,
-                    sought: None,
-                    trouble,
-                    gone: Vec::new(),
+                    pending: None,
+                    error,
+                    removed: Vec::new(),
                 },
                 start,
             );
@@ -193,9 +193,9 @@ impl Canard {
             notification,
             update,
             update_item,
-            sought: None,
-            trouble,
-            gone: Vec::new(),
+            pending: None,
+            error,
+            removed: Vec::new(),
         };
         let mut tasks: Vec<Task<Message>> = accounts
             .into_iter()
@@ -258,14 +258,14 @@ impl Canard {
     /// Save an account and open its org.
     fn sign_in(&mut self, account: session::Account) -> Task<Message> {
         self.active_org = self.position(&account).unwrap_or(self.orgs.len());
-        let mut held = self.accounts();
-        match held.get_mut(self.active_org) {
+        let mut accounts = self.accounts();
+        match accounts.get_mut(self.active_org) {
             Some(old) => old.clone_from(&account),
-            None => held.push(account.clone()),
+            None => accounts.push(account.clone()),
         }
-        self.gone.retain(|gone| !gone.is_same(&account));
+        self.removed.retain(|removed| !removed.is_same(&account));
         self.keep_accounts(
-            &held,
+            &accounts,
             "Couldn't save your account. You'll have to sign in again next time.",
         );
         self.screen = Screen::Main;
@@ -277,13 +277,13 @@ impl Canard {
         self.orgs.iter().map(|org| org.account.clone()).collect()
     }
 
-    /// Save the accounts in `held`, and remove those in `self.gone` from the
-    /// file. Shows `failure` as the error if that fails.
-    fn keep_accounts(&mut self, held: &[session::Account], failure: &'static str) {
-        self.trouble = match session::keep(held, &self.gone) {
-            Ok(trouble) => {
-                self.gone.clear();
-                trouble.map(|_| "Your accounts file was damaged and has been replaced.")
+    /// Save `accounts`, and remove those in `self.removed` from the file.
+    /// Shows `failure` as the error if that fails.
+    fn keep_accounts(&mut self, accounts: &[session::Account], failure: &'static str) {
+        self.error = match session::keep(accounts, &self.removed) {
+            Ok(error) => {
+                self.removed.clear();
+                error.map(|_| "Your accounts file was damaged and has been replaced.")
             }
             Err(err) => {
                 tracing::error!("Failed to save the accounts: {err}");
@@ -302,7 +302,7 @@ impl Canard {
             account, client, ..
         } = self.orgs.remove(position);
         self.home.forget(id);
-        self.gone.push(account.clone());
+        self.removed.push(account.clone());
         self.keep_accounts(
             &self.accounts(),
             "Couldn't remove your account from this computer.",
@@ -316,7 +316,7 @@ impl Canard {
         };
         let mut others = self.orgs.iter();
         if !others.any(|org| is_same(&org.account.server_url, &account.server_url)) {
-            picture::forget(&account.server_url);
+            logo::forget(&account.server_url);
         }
         let mut others = self.orgs.iter();
         if !others.any(|org| is_same(org.client.base_url(), client.base_url())) {
@@ -337,7 +337,7 @@ impl Canard {
     /// conversation is open, it is the organization of that conversation. The
     /// People page belongs to no organization, so there it is any one that is
     /// connected and knows its signed-in user.
-    fn here(&self) -> usize {
+    fn active(&self) -> usize {
         if let Some(open) = self.home.shown() {
             let position = self.orgs.iter().position(|org| org.id == open.org);
             return position.unwrap_or(self.active_org);
@@ -355,7 +355,7 @@ impl Canard {
         if self.home.is_shown() && self.home.shown().is_none() {
             return None;
         }
-        let org = self.orgs.get(self.here())?;
+        let org = self.orgs.get(self.active())?;
         let place = org.app.as_ref()?.place()?;
         Some((org, place))
     }
@@ -466,7 +466,7 @@ impl Canard {
         {
             return Task::none();
         }
-        let next = self.orgs.get(self.here()).and_then(|org| {
+        let next = self.orgs.get(self.active()).and_then(|org| {
             let state = &org.app.as_ref()?.settings;
             let (theme, notification) = (&self.appearance, &self.notification);
             let next = settings::next(state, org, theme, notification, &self.update, step)?;
@@ -507,15 +507,15 @@ impl Canard {
         if let Some(org) = self.orgs.get(self.active_org) {
             visits.enter(&org.account);
         }
-        if let Some(app) = self.orgs.get(self.here()).and_then(|it| it.app.as_ref()) {
+        if let Some(app) = self.orgs.get(self.active()).and_then(|it| it.app.as_ref()) {
             visits.section = app.settings.section.or(visits.section);
             visits.hides_profile = app.profile.is_hidden;
         }
         visits.is_home = self.home.is_shown();
         if let Some((org, place)) = self.place() {
-            visits.see(&org.account, &place, self.now);
+            visits.record(&org.account, &place, self.now);
         }
-        visits.converse(self.home.open().and_then(|open| {
+        visits.set_direct(self.home.open().and_then(|open| {
             let org = self.orgs.iter().find(|org| org.id == open.org)?;
             Some((&org.account, &open.people))
         }));
@@ -553,13 +553,13 @@ impl Canard {
         }
         let went = self.follow(&before);
         let aligned = self.align();
-        let settled = self.settle();
-        let read = self.look();
-        self.notification.settle(&self.orgs);
+        let arranged = self.arrange();
+        let read = self.read();
+        self.notification.refresh(&self.orgs);
         self.remember();
         self.update_item.enable(self.organization().is_some());
         let left = self.leave();
-        Task::batch([task, went, aligned, settled, read, left])
+        Task::batch([task, went, aligned, arranged, read, left])
     }
 
     /// Quit to install an update if the user asked for that, as soon as no
@@ -574,7 +574,7 @@ impl Canard {
             Ok(()) => {}
             Err(error) => {
                 tracing::error!("Drafts were not saved: {}", error.kind());
-                self.update.stay(update::Refusal::Drafts);
+                self.update.cancel(update::Refusal::Drafts);
             }
         }
         self.orgs.iter().for_each(org::Org::drop_unsent);
@@ -625,67 +625,67 @@ impl Canard {
         };
         let id = org.id;
         let aligned = match open {
-            Some(open) => org.converse(&open.people),
+            Some(open) => org.open_direct(&open.people),
             None => org.leave_direct(),
         };
         aligned.map(move |msg| Message::Org { id, msg })
     }
 
     /// Switch each open channel to its own layout, chat or forum.
-    fn settle(&mut self) -> Task<Message> {
-        let settled = self.orgs.iter_mut().map(|org| {
+    fn arrange(&mut self) -> Task<Message> {
+        let arranged = self.orgs.iter_mut().map(|org| {
             let id = org.id;
-            org.settle_channel()
+            org.arrange_channel()
                 .map(move |msg| Message::Org { id, msg })
         });
-        Task::batch(settled)
+        Task::batch(arranged)
     }
 
     /// Mark the messages in the open conversation as read if the window has the
     /// focus, and send typing notifications.
-    fn look(&mut self) -> Task<Message> {
+    fn read(&mut self) -> Task<Message> {
         let is_looking = self.is_focused && matches!(self.screen, Screen::Main);
         // The People page shows no messages.
         let is_page = self.home.is_shown() && self.home.shown().is_none();
-        let here = self.here();
+        let active = self.active();
         let mut tasks = Vec::new();
         for (position, org) in self.orgs.iter_mut().enumerate() {
             let id = org.id;
-            let read = org.look(is_looking && !is_page && position == here);
-            let told = org.follow_typing();
-            tasks.push(Task::batch([read, told]).map(move |msg| Message::Org { id, msg }));
+            let read = org.read_visible(is_looking && !is_page && position == active);
+            let typing = org.follow_typing();
+            tasks.push(Task::batch([read, typing]).map(move |msg| Message::Org { id, msg }));
         }
         Task::batch(tasks)
     }
 
     /// Show notifications for new messages in an organization. Each is marked
     /// with whether its conversation is open in the focused window.
-    fn tell(&mut self, id: org::Id, news: Vec<notification::News>) -> Task<Message> {
+    fn notify(&mut self, id: org::Id, news: Vec<notification::News>) -> Task<Message> {
         let is_looking = self.is_focused && matches!(self.screen, Screen::Main);
         let is_page = self.home.is_shown() && self.home.shown().is_none();
         let is_here =
-            is_looking && !is_page && self.orgs.get(self.here()).is_some_and(|it| it.id == id);
+            is_looking && !is_page && self.orgs.get(self.active()).is_some_and(|it| it.id == id);
         let several = self.orgs.len() > 1;
         let Some(org) = self.orgs.iter().find(|org| org.id == id) else {
             return Task::none();
         };
-        let told = news.into_iter().map(|mut news| {
+        let shown = news.into_iter().map(|mut news| {
             news.post.is_in_view = is_here && org.is_open(&news.place);
-            self.notification.hear(news, org, several)
+            self.notification.receive(news, org, several)
         });
-        Task::batch(told).map(Message::Notification)
+        Task::batch(shown).map(Message::Notification)
     }
 
     /// Open the conversation and message of a clicked notification. If the
     /// organization is still connecting, that happens after it has connected.
     /// Does nothing if the organization was removed.
-    fn seek(&mut self, target: notification::target::Target) -> Task<Message> {
+    fn open_target(&mut self, target: notification::target::Target) -> Task<Message> {
         let position = self.orgs.iter().position(|org| target.is_of(&org.account));
         let Some(org) = position.and_then(|position| self.orgs.get(position)) else {
             return Task::none();
         };
         if org.app.is_none() {
-            self.sought = Some(target);
+            self.pending = Some(target);
             return Task::none();
         }
         let id = org.id;
@@ -721,8 +721,8 @@ impl Canard {
     fn request_avatar(&mut self, id: org::Id, user_id: i64) -> Task<Message> {
         let org = self.orgs.iter_mut().find(|org| org.id == id);
         org.map_or_else(Task::none, |org| {
-            let asked = org.handle_avatar_request(user_id);
-            asked.map(move |msg| Message::Org { id, msg })
+            let loading = org.handle_avatar_request(user_id);
+            loading.map(move |msg| Message::Org { id, msg })
         })
     }
 
@@ -773,7 +773,7 @@ impl Canard {
                         news.into_iter().collect()
                     }
                     event_queue::Signal::Connected(initial) => {
-                        let last = org.last_heard;
+                        let last = org.newest;
                         let listed = initial.unread.iter().map(|it| {
                             let place = it.place.clone();
                             notification::News::listed(it.id, place, it.is_mention, last)
@@ -784,16 +784,16 @@ impl Canard {
                 };
                 let handled = org.handle_signal(signal);
                 let handled = handled.map(move |msg| Message::Org { id, msg });
-                let told = self.tell(id, news);
-                let sought = self.sought.take();
-                let opened = sought.map_or_else(Task::none, |target| self.seek(target));
-                Task::batch([handled, told, opened])
+                let notified = self.notify(id, news);
+                let pending = self.pending.take();
+                let opened = pending.map_or_else(Task::none, |target| self.open_target(target));
+                Task::batch([handled, notified, opened])
             }
             Message::Notification(message) => {
                 let Some(target) = self.notification.update(message, &self.orgs) else {
                     return Task::none();
                 };
-                Task::batch([runtime::window::present(), self.seek(target)])
+                Task::batch([runtime::window::present(), self.open_target(target)])
             }
             Message::Update(msg) => self.update.update(msg).map(Message::Update),
             Message::Org { id, msg } => {
@@ -827,8 +827,8 @@ impl Canard {
                     }
                     org::Message::Unread(message) => org.update_unread(message).map(unread),
                     org::Message::Seen(message) => {
-                        let told = org.update_seen(message);
-                        told.map(move |it| Message::Org {
+                        let sent = org.update_seen(message);
+                        sent.map(move |it| Message::Org {
                             id,
                             msg: org::Message::Seen(it),
                         })
@@ -981,7 +981,7 @@ impl Canard {
                     people::focus()
                 }
                 shortcut::Action::Search => {
-                    let Some(id) = self.orgs.get(self.here()).map(|org| org.id) else {
+                    let Some(id) = self.orgs.get(self.active()).map(|org| org.id) else {
                         return Task::none();
                     };
                     let open = app::search::Message::Open(window::Room::Over);
@@ -1055,9 +1055,9 @@ impl Canard {
                 let action = menubar::update(msg);
                 // The organization can be removed between the click on a menu
                 // item and its message.
-                let here = self.here();
+                let active = self.active();
                 let org = match self.screen {
-                    Screen::Main => self.orgs.get_mut(here),
+                    Screen::Main => self.orgs.get_mut(active),
                     Screen::Auth(_) => None,
                 };
                 match (action.instruction, org) {
@@ -1068,8 +1068,8 @@ impl Canard {
                     (Some(menubar::Instruction::Complete), _) => self.update_item.install(),
                     (Some(menubar::Instruction::CheckForUpdates), Some(org)) => {
                         org.open_about();
-                        let look = update::Message::Look(update::Asker::Person);
-                        return self.update.update(look).map(Message::Update);
+                        let check = update::Message::Check(update::Asker::Person);
+                        return self.update.update(check).map(Message::Update);
                     }
                     (Some(menubar::Instruction::AddOrganization), _) => {
                         return self.update(Message::AddAccount);
@@ -1085,8 +1085,8 @@ impl Canard {
                 }
                 action.task.map(Message::Menu)
             }
-            Message::CloseTrouble => {
-                self.trouble = None;
+            Message::CloseError => {
+                self.error = None;
                 Task::none()
             }
             Message::Placement(message) => self.placement.update(message).map(Message::Placement),
@@ -1106,11 +1106,7 @@ impl Canard {
         match &self.screen {
             Screen::Auth(auth) => {
                 let auth = auth.view().map(Message::Auth).boxed();
-                window::frame(
-                    edition::NAME,
-                    None,
-                    self.with_update(self.with_trouble(auth)),
-                )
+                window::frame(edition::NAME, None, self.with_update(self.with_error(auth)))
             }
             Screen::Main => self.main(),
         }
@@ -1132,14 +1128,12 @@ impl Canard {
                 organization::add(Message::AddAccount),
             )
         };
-        let Some(org) = self.orgs.get(self.here()) else {
+        let Some(org) = self.orgs.get(self.active()) else {
             let empty = notice::empty("No organizations", Some("Click + to add one."));
             return window::frame(
                 edition::NAME,
                 None,
-                self.with_dialogs(
-                    self.with_update(self.with_trouble(window::plain(rail(), empty))),
-                ),
+                self.with_dialogs(self.with_update(self.with_error(window::plain(rail(), empty)))),
             );
         };
         let content = org.app.as_ref().and_then(|app| {
@@ -1147,7 +1141,7 @@ impl Canard {
                 id: org.id,
                 msg: org::Message::App(message),
             };
-            let look = self.manner();
+            let settings = self.settings();
             let sidebar = if is_home {
                 let sidebar = home::sidebar(&self.home, &self.orgs);
                 sidebar.map(Message::Home).boxed()
@@ -1158,7 +1152,7 @@ impl Canard {
                 let page = home::page(&self.home, &self.orgs);
                 page.map(Message::Home).boxed()
             } else {
-                app::conversation(app, org, look).map(route).boxed()
+                app::conversation(app, org, settings).map(route).boxed()
             };
             let user_bar =
                 app::user_bar(app, org, &self.appearance, &self.notification, &self.update)?;
@@ -1179,7 +1173,7 @@ impl Canard {
         } else {
             (org.info.name.as_str(), org.icon.as_ref())
         };
-        let content = self.with_trouble(content.unwrap_or_else(connecting));
+        let content = self.with_error(content.unwrap_or_else(connecting));
         // The dialogs are added last, so that they cover everything else.
         let content = self.with_dialogs(content);
         let frame = window::frame(title, icon, content);
@@ -1191,7 +1185,7 @@ impl Canard {
     }
 
     /// The settings that decide how messages are drawn.
-    fn manner(&self) -> app::chat::Settings<'_> {
+    fn settings(&self) -> app::chat::Settings<'_> {
         app::chat::Settings {
             theme: self.appearance.theme(),
             palette: self.appearance.palette(),
@@ -1215,11 +1209,11 @@ impl Canard {
             return modal::ask(base, Some(view), route(home::picker::Message::Cancel));
         }
         let others = self.orgs.iter().filter(|_| self.home.is_shown());
-        let asked = [open].into_iter().chain(others).find_map(|org| {
-            let asked = org.app.as_ref()?.context.dialog()?;
-            Some((org.id, asked))
+        let dialog = [open].into_iter().chain(others).find_map(|org| {
+            let dialog = org.app.as_ref()?.context.dialog()?;
+            Some((org.id, dialog))
         });
-        let Some((id, asked)) = asked else {
+        let Some((id, dialog)) = dialog else {
             return self.with_reactions(base, open);
         };
         let route = move |message| Message::Org {
@@ -1228,7 +1222,7 @@ impl Canard {
                 message,
             ))),
         };
-        let view = move || dialog::view(asked).map(route).boxed();
+        let view = move || dialog::view(dialog).map(route).boxed();
         modal::ask(base, Some(view), route(dialog::Message::Dismiss))
     }
 
@@ -1269,9 +1263,9 @@ impl Canard {
     }
 
     /// Show the error about the saved accounts above `content`.
-    fn with_trouble<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
-        let trouble = self.trouble.map(|words| (words, Message::CloseTrouble));
-        notice::above(trouble, content)
+    fn with_error<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
+        let error = self.error.map(|words| (words, Message::CloseError));
+        notice::above(error, content)
     }
 
     /// Show the open profile card next to where the user was clicked. It is
@@ -1350,7 +1344,7 @@ impl Canard {
     /// it isn't connected.
     fn organization(&self) -> Option<menubar::Organization> {
         let is_signed_in = matches!(self.screen, Screen::Main);
-        let org = self.orgs.get(self.here());
+        let org = self.orgs.get(self.active());
         let org = org.filter(|org| is_signed_in && org.self_user.is_some())?;
         let app = org.app.as_ref()?;
         Some(menubar::Organization {
@@ -1374,7 +1368,7 @@ impl Canard {
             runtime::window::focus().map(Message::Focused),
             Subscription::batch([
                 runtime::window::opened().map(placement::Message::Opened),
-                runtime::window::moved().map(|()| placement::Message::Settled),
+                runtime::window::moved().map(|()| placement::Message::Moved),
                 runtime::window::closing().map(placement::Message::Closing),
             ])
             .map(Message::Placement),
@@ -1493,9 +1487,9 @@ mod tests {
             notification: notification::State::start().0,
             update: update::State::start().0,
             update_item: menubar::UpdateItem::new().0,
-            sought: None,
-            trouble: None,
-            gone: Vec::new(),
+            pending: None,
+            error: None,
+            removed: Vec::new(),
         }
     }
 
@@ -2463,7 +2457,7 @@ mod tests {
             stream_id: Some(3),
             ..fixture::message(70, 1, "", fixture::NOW, "Good morning")
         };
-        let _ = org.settle_channel();
+        let _ = org.arrange_channel();
         let _ = org.handle_event(event_queue::Event::Message(own));
         assert!(shows(&canard, "Good morning"));
         for words in ["general chat", "Posting in"] {
@@ -2755,7 +2749,7 @@ mod tests {
             settings::account::Message::SignOut,
         )));
         save("sign-out", &main, WINDOW, None);
-        let _ = main.update(settings(settings::Message::Stay));
+        let _ = main.update(settings(settings::Message::Cancel));
         let _ = main.update(app(app::Message::Stream(stream::Message::Select(2))));
         for (topic, mut first) in fixture::posts().into_iter().skip(2) {
             first.content = "\u{1F980} Support copying the words and the plain text \u{1F389} \

@@ -17,7 +17,7 @@ pub enum Message {
     /// The window was opened.
     Opened(Opened),
     /// The window was moved or resized, and the user has stopped.
-    Settled,
+    Moved,
     /// The current position and size. `None` if the window is not visible.
     Found(Option<Placement>),
     /// The user wants to close the window.
@@ -82,9 +82,9 @@ impl State {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Opened(opened) => window::arrange(opened, self.last),
-            Message::Settled => window::placement().map(Message::Found),
+            Message::Moved => window::placement().map(Message::Found),
             Message::Found(found) => {
-                if !self.take(found) {
+                if !self.record(found) {
                     return Task::none();
                 }
                 let last = self.last;
@@ -95,7 +95,7 @@ impl State {
             Message::Left(id, found) => {
                 // Save on this thread: the app ends with its window, and
                 // doesn't wait for other threads.
-                if self.take(found) {
+                if self.record(found) {
                     save(self.last);
                 }
                 window::close(id)
@@ -104,7 +104,7 @@ impl State {
     }
 
     /// Record the position and size. Returns whether they changed.
-    fn take(&mut self, found: Option<Placement>) -> bool {
+    fn record(&mut self, found: Option<Placement>) -> bool {
         let Some(found) = found else {
             return false;
         };
@@ -222,8 +222,8 @@ mod tests {
     #[tokio::test]
     async fn a_move_is_saved_only_where_it_is_news() {
         let mut state = State::default();
-        assert!(state.take(Some(WINDOW)));
-        assert!(!state.take(Some(WINDOW)));
-        assert!(!state.take(None));
+        assert!(state.record(Some(WINDOW)));
+        assert!(!state.record(Some(WINDOW)));
+        assert!(!state.record(None));
     }
 }

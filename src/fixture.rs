@@ -20,7 +20,7 @@ use ui::content::image::Handle;
 use crate::app::stream::joined::Author;
 use crate::app::{App, chat, forum, stream};
 use crate::org::emoji::catalog::Standard;
-use crate::org::unread::fresh;
+use crate::org::unread::hidden;
 use crate::{org, session};
 
 /// The emoji of a server, with two custom ones.
@@ -74,9 +74,9 @@ pub fn account() -> session::Account {
 /// Save an unread state for an account, as if it had been in Canard for a
 /// while. Otherwise, messages that are unread on the server wouldn't show as
 /// unread.
-pub fn settle(account: &session::Account) {
-    if org::disk::load::<fresh::Start>(org::disk::UNREAD, account).is_none() {
-        let start = fresh::Start::default();
+pub fn prepare(account: &session::Account) {
+    if org::disk::load::<hidden::Start>(org::disk::UNREAD, account).is_none() {
+        let start = hidden::Start::default();
         org::disk::save(org::disk::UNREAD, account, &start);
     }
 }
@@ -84,7 +84,7 @@ pub fn settle(account: &session::Account) {
 /// A connected organization with an open channel.
 pub fn org() -> org::Org {
     let mut org = org::Org::new(org::Id(0), account());
-    org.unread.fresh.restore(Default::default());
+    org.unread.hidden.restore(Default::default());
     org.info.name = "Harbor Works".into();
     org.users = [
         (1, "Ada Novak", Some(Status::Active)),
@@ -194,7 +194,7 @@ pub fn org() -> org::Org {
     app.forum
         .record(posts().iter().skip(3).map(|(_, first)| first));
     org.app = Some(app);
-    let _ = org.settle_channel();
+    let _ = org.arrange_channel();
     org
 }
 
@@ -428,7 +428,7 @@ pub fn visitor() -> Visitor {
 
 /// The address of web pages on a host that is not a Zulip server, although the
 /// fake server serves them.
-pub fn elsewhere(server: &fake::Server) -> Url {
+pub fn external(server: &fake::Server) -> Url {
     let mut url = Url::parse(server.url()).expect("a server has an address");
     url.set_host(Some("pages.example")).expect("a name");
     url.join("/pages/").expect("a path")

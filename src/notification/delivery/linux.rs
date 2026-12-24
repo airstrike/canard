@@ -10,10 +10,10 @@ use std::thread;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::Value;
 
-use super::{Event, Notice, Teller, Trouble};
+use super::{Error, Event, Notice, Sender};
 
 pub struct System {
-    teller: Teller,
+    sender: Sender,
     /// Sends to the thread that talks to the service. `None` before the first
     /// notification.
     worker: Option<mpsc::Sender<Order>>,
@@ -25,15 +25,15 @@ enum Order {
 }
 
 impl System {
-    pub fn start(teller: Teller) -> Self {
+    pub fn start(sender: Sender) -> Self {
         Self {
-            teller,
+            sender,
             worker: None,
         }
     }
 
     /// Whether there is a service is only known after the first notification.
-    pub fn trouble(&self) -> Option<Trouble> {
+    pub fn error(&self) -> Option<Error> {
         None
     }
 
@@ -55,15 +55,15 @@ impl System {
 
     fn order(&mut self, order: Order) {
         let worker = self.worker.get_or_insert_with(|| {
-            let (sender, receiver) = mpsc::channel();
-            let teller = self.teller.clone();
+            let (worker, orders) = mpsc::channel();
+            let sender = self.sender.clone();
             thread::spawn(move || {
-                if work(&receiver, &teller).is_err() {
+                if work(&orders, &sender).is_err() {
                     tracing::warn!("There is no notification service on the session bus");
-                    teller.tell(Event::Checked(Err(Trouble::Broken)));
+                    sender.send(Event::Checked(Err(Error::Broken)));
                 }
             });
-            sender
+            worker
         });
         if worker.send(order).is_err() {
             // The thread has ended because the service failed. The next
@@ -77,7 +77,7 @@ impl System {
 /// the group.
 type Shown = Arc<Mutex<HashMap<u32, (String, String)>>>;
 
-fn work(orders: &mpsc::Receiver<Order>, teller: &Teller) -> zbus::Result<()> {
+fn work(orders: &mpsc::Receiver<Order>, sender: &Sender) -> zbus::Result<()> {
     let connection = Connection::session()?;
     let service = Proxy::new(
         &connection,
@@ -88,7 +88,7 @@ fn work(orders: &mpsc::Receiver<Order>, teller: &Teller) -> zbus::Result<()> {
     let abilities: Vec<String> = service.call("GetCapabilities", &())?;
     let has_markup = abilities.iter().any(|it| it == "body-markup");
     let shown = Shown::default();
-    listen(service.clone(), shown.clone(), teller.clone());
+    listen(service.clone(), shown.clone(), sender.clone());
 
     for order in orders {
         match order {
@@ -135,15 +135,15 @@ fn work(orders: &mpsc::Receiver<Order>, teller: &Teller) -> zbus::Result<()> {
                 )?;
                 let mut shown = shown.lock().unwrap_or_else(PoisonError::into_inner);
                 shown.insert(id, (notice.key, notice.group));
-                teller.tell(Event::Checked(Ok(())));
+                sender.send(Event::Checked(Ok(())));
             }
             Order::Withdraw(keys) => {
-                let gone: Vec<u32> = {
+                let removed: Vec<u32> = {
                     let mut shown = shown.lock().unwrap_or_else(PoisonError::into_inner);
-                    let gone = shown.extract_if(|_, (key, _)| keys.contains(key));
-                    gone.map(|(id, _)| id).collect()
+                    let removed = shown.extract_if(|_, (key, _)| keys.contains(key));
+                    removed.map(|(id, _)| id).collect()
                 };
-                for id in gone {
+                for id in removed {
                     // This fails if the user already closed it.
                     let _: zbus::Result<()> = service.call("CloseNotification", &(id,));
                 }
@@ -154,7 +154,7 @@ fn work(orders: &mpsc::Receiver<Order>, teller: &Teller) -> zbus::Result<()> {
 }
 
 /// Listen for clicks, on a separate thread because waiting blocks it.
-fn listen(service: Proxy<'static>, shown: Shown, teller: Teller) {
+fn listen(service: Proxy<'static>, shown: Shown, sender: Sender) {
     thread::spawn(move || {
         let Ok(signals) = service.receive_all_signals() else {
             return;
@@ -170,7 +170,7 @@ fn listen(service: Proxy<'static>, shown: Shown, teller: Teller) {
                     let shown = shown.lock().unwrap_or_else(PoisonError::into_inner);
                     // The signals of other apps arrive here too.
                     if let Some((key, _)) = shown.get(&id) {
-                        teller.tell(Event::Opened(key.clone()));
+                        sender.send(Event::Opened(key.clone()));
                     }
                 }
                 Some("NotificationClosed") => {

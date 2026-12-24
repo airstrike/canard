@@ -83,7 +83,7 @@ impl UpdateItem {
             is_enabled: Arc::default(),
             chosen: Some(sender),
         };
-        let heard = Task::sip(
+        let clicks = Task::sip(
             sipper::sipper(async move |mut output| {
                 let mut receiver = receiver;
                 while let Some(()) = receiver.recv().await {
@@ -95,7 +95,7 @@ impl UpdateItem {
             |never| match never {},
         );
         // This message arrives after the app has started, when the menu exists.
-        (item, Task::batch([Task::done(Message::Started), heard]))
+        (item, Task::batch([Task::done(Message::Started), clicks]))
     }
 
     /// Add the item to the menu.
@@ -104,7 +104,7 @@ impl UpdateItem {
             return;
         };
         #[cfg(all(not(test), target_os = "macos"))]
-        app::Wires::new(chosen, self.is_enabled.clone()).install();
+        app::Connections::new(chosen, self.is_enabled.clone()).install();
         #[cfg(not(all(not(test), target_os = "macos")))]
         drop(chosen);
     }

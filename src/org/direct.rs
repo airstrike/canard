@@ -136,8 +136,8 @@ impl Org {
             return Task::none();
         }
         let client = self.client.clone();
-        let asked = async move { api::message::times(&client, &ids).await };
-        Task::perform(asked, super::Message::Dated)
+        let times = async move { api::message::times(&client, &ids).await };
+        Task::perform(times, super::Message::Dated)
     }
 
     /// Store the times of the newest messages.
@@ -153,7 +153,7 @@ impl Org {
 
     /// Open a direct conversation. The channel that is open stays open below
     /// it.
-    pub fn converse(&mut self, people: &People) -> Task<super::Message> {
+    pub fn open_direct(&mut self, people: &People) -> Task<super::Message> {
         let is_own = self.is_in(people);
         match &mut self.app {
             Some(app) if is_own && app.streams.people() != Some(people) => {
