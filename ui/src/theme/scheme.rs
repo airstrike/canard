@@ -227,7 +227,8 @@ fn beneath(veil: Color, page: Color) -> Color {
 /// The colors that the user picks for a custom theme.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Custom {
-    /// Computed from the lightness of the window.
+    /// Never changes. The lightness of the window colors is limited to what
+    /// fits it.
     pub mode: Mode,
     pub first: Tint,
     /// If set, the window is a gradient from `first` to `second`.
@@ -256,9 +257,9 @@ pub enum Part {
     Red,
 }
 
-impl Default for Custom {
-    fn default() -> Self {
-        let mode = Mode::Dark;
+impl Custom {
+    /// The default custom theme of a mode. Both have the same hues.
+    pub fn new(mode: Mode) -> Self {
         Self {
             mode,
             first: Tint::fitting(Part::First, mode, 265.0, 0.5),
@@ -270,9 +271,14 @@ impl Default for Custom {
             red: None,
         }
     }
-}
 
-impl Custom {
+    pub const fn name(&self) -> &'static str {
+        match self.mode {
+            Mode::Dark => "Custom Dark",
+            Mode::Light => "Custom Light",
+        }
+    }
+
     /// A copy of a built-in theme, for the user to change. A custom theme has
     /// fewer colors, so it only comes close to the original. The page matches
     /// best.
@@ -307,7 +313,7 @@ impl Custom {
                 .collect()
         });
 
-        *self == Self::default() || COPIES.contains(self)
+        *self == Self::new(self.mode) || COPIES.contains(self)
     }
 
     /// The color of a part. If the user hasn't set it, it is the default, or a
@@ -326,10 +332,14 @@ impl Custom {
         }
     }
 
-    /// Whether the user has set the color of a part.
+    /// Whether resetting a part would change its color.
     pub fn is_set(&self, part: Part) -> bool {
         match part {
-            Part::First => self.first != Self::default().first,
+            Part::First => {
+                let mut custom = *self;
+                custom.reset(part);
+                custom.first != self.first
+            }
             Part::Second => self.second.is_some(),
             Part::Accent => self.accent.is_some(),
             Part::Text => self.text.is_some(),
@@ -339,7 +349,9 @@ impl Custom {
         }
     }
 
-    /// Set the color of a part, and update the mode.
+    /// Set the color of a part. If it makes the window too light or too dark for
+    /// the mode, it gets the closest lightness that fits. Its hue and strength
+    /// stay as they are.
     pub fn set(&mut self, part: Part, tint: Tint) {
         self.put(part, Some(tint));
     }
@@ -351,7 +363,7 @@ impl Custom {
 
     fn put(&mut self, part: Part, tint: Option<Tint>) {
         match part {
-            Part::First => self.first = tint.unwrap_or(Self::default().first),
+            Part::First => self.first = tint.unwrap_or(Self::new(self.mode).first),
             Part::Second => self.second = tint,
             Part::Accent => self.accent = tint,
             Part::Text => self.text = tint,
@@ -359,22 +371,46 @@ impl Custom {
             Part::Yellow => self.yellow = tint,
             Part::Red => self.red = tint,
         }
-        self.settle();
+        match (part, self.second) {
+            (Part::First, second) => self.first = self.fit(self.first, second),
+            // Without a second color, the first one is the whole window.
+            (Part::Second, None) => self.first = self.fit(self.first, None),
+            (Part::Second, Some(second)) => {
+                self.second = Some(self.fit(second, Some(self.first)));
+            }
+            _ => {}
+        }
     }
 
-    /// Update the mode from the lightness of the window. Between the two limits
-    /// the mode doesn't change, or the app would flicker while the user drags a
-    /// color there.
-    fn settle(&mut self) {
-        const DARK: f32 = 0.6;
-        const LIGHT: f32 = 0.68;
+    /// The same theme with window colors that fit its mode, for colors that were
+    /// not set with [`Custom::set`], such as those from a file.
+    pub fn limited(mut self) -> Self {
+        self.second = self.second.map(|it| self.fit(it, Some(self.first)));
+        self.first = self.fit(self.first, self.second);
+        self
+    }
 
-        let last = self.second.unwrap_or(self.first);
-        let lightness = self.first.lightness().midpoint(last.lightness());
-        if lightness < DARK {
-            self.mode = Mode::Dark;
-        } else if lightness > LIGHT {
-            self.mode = Mode::Light;
+    /// Make `tint` darker if the window is too light for a dark theme, or
+    /// lighter if it is too dark for a light one. What counts is the average
+    /// lightness of `tint` and the `other` window color, if there is one.
+    fn fit(&self, tint: Tint, other: Option<Tint>) -> Tint {
+        /// The highest average lightness of a dark window.
+        const DARK: f32 = 0.68;
+        /// The lowest average lightness of a light window.
+        const LIGHT: f32 = 0.6;
+        /// Rounding may not change a color that is already at the limit.
+        const ROUNDING: f32 = 0.0001;
+
+        let limit = |average: f32| other.map_or(average, |it| 2.0 * average - it.lightness());
+        let lightness = tint.lightness();
+        let nearest = match self.mode {
+            Mode::Dark => lightness.min(limit(DARK)),
+            Mode::Light => lightness.max(limit(LIGHT)),
+        };
+        if (nearest - lightness).abs() < ROUNDING {
+            tint
+        } else {
+            tint.with_lightness(nearest)
         }
     }
 }
@@ -605,7 +641,7 @@ impl From<Custom> for Scheme {
             // A different id for each set of colors, because caches use it as
             // their key.
             id: format!("custom {custom:?}").into(),
-            name: "Custom",
+            name: custom.name(),
             mode: custom.mode,
             window: legible(window, custom.mode).into(),
             direction: Direction::Aslant,

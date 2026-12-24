@@ -15,7 +15,7 @@ use ui::Action;
 use ui::component::modal::{self, modal};
 use ui::component::switcher::Step;
 use ui::component::{button, person, settings, text};
-use ui::theme::scheme::{Family, Part};
+use ui::theme::scheme::{Family, Mode, Part};
 use ui::{Element, Widget, icon};
 
 use crate::app::{avatar, members};
@@ -43,13 +43,13 @@ pub enum Message {
     Update(update::Message),
     /// Open the tab with the themes of a family.
     Themes(Family),
-    /// Open or close the color picker for a color of the custom theme.
+    /// Open or close the color picker for a color.
     Pick {
         part: appearance::Picked,
         is_open: bool,
     },
-    /// Show all colors of the custom theme, or only the main ones.
-    More(bool),
+    /// Show all colors of the custom theme of this mode, or only the main ones.
+    More(Mode, bool),
     /// Cancel signing out.
     Stay,
     /// Sign out, after the user confirmed it.
@@ -205,17 +205,20 @@ impl State {
             Message::Appearance(message) => {
                 match message {
                     // Open the color picker for the new second color.
-                    crate::appearance::Message::Blend => {
-                        self.appearance.picking = Some(appearance::Picked::Theme(Part::Second))
+                    crate::appearance::Message::Blend(mode) => {
+                        let second = appearance::Picked::Theme(mode, Part::Second);
+                        self.appearance.picking = Some(second);
                     }
-                    crate::appearance::Message::Reset(Part::Second) => {
+                    crate::appearance::Message::Reset(_, Part::Second) => {
                         self.appearance.picking = None;
                     }
-                    // Show the tab with the custom theme, with all of its
-                    // colors.
-                    crate::appearance::Message::Customize(_) => {
+                    // Show the tab with the custom themes, with all colors of
+                    // the one that is replaced.
+                    crate::appearance::Message::Customize(ref pick) => {
                         self.appearance.family = Some(Family::Canard);
-                        self.appearance.has_more = true;
+                        if let Some(mode) = pick.mode() {
+                            self.appearance.show_more(mode, true);
+                        }
                     }
                     _ => {}
                 }
@@ -251,7 +254,7 @@ impl State {
                 let settled = crate::appearance::Message::Settled;
                 return Action::instruction(Instruction::Appearance(settled));
             }
-            Message::More(is_open) => self.appearance.has_more = is_open,
+            Message::More(mode, is_open) => self.appearance.show_more(mode, is_open),
             Message::Stay => self.is_asking = false,
             Message::SignOut => {
                 self.is_asking = false;
@@ -353,7 +356,7 @@ fn found<'a>(
                     .map(|row| row.map(Message::Update)),
             )
             .collect(),
-        Section::Appearance => appearance::rows(theme, state.appearance, &state.sample, &query),
+        Section::Appearance => appearance::rows(theme, &state.appearance, &state.sample, &query),
     };
     // If the search matches the name of a section, all of its rows are shown.
     let is_named = section.name().to_lowercase().contains(&query);
@@ -442,7 +445,7 @@ mod tests {
     #[test]
     fn another_section_closes_the_color_picker() {
         let mut state = State::default();
-        let part = appearance::Picked::Theme(Part::First);
+        let part = appearance::Picked::Theme(Mode::Dark, Part::First);
         let pick = Message::Pick {
             part,
             is_open: true,

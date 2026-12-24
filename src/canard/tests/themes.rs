@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use ui::interaction::Id;
-use ui::theme::scheme::{Family, Part};
+use ui::theme::scheme::{Family, Mode, Part};
 
 use super::*;
 
@@ -103,11 +103,11 @@ fn escape(canard: &mut Canard) {
     take(canard, messages);
 }
 
-/// The parts of the custom theme whose color panel is open. Only an open panel
+/// The parts of the dark custom theme whose color panel is open. Only an open panel
 /// has a field with the hex code.
 fn picking(canard: &Canard) -> Vec<Part> {
     let mut ui = testing::view(canard.view(), WINDOW);
-    let custom = canard.appearance.custom;
+    let custom = canard.appearance.custom.get(Mode::Dark);
     let mut parts = vec![Part::First, Part::Second, Part::Accent];
     parts.retain(|part| ui.find(custom.tint(*part).hex().as_str()).is_ok());
     parts
@@ -136,10 +136,12 @@ fn a_color_of_ones_own_theme_is_dragged_in_a_panel_below_its_chip() {
     testing::drag(&mut ui, [(x, y), (x + 100.0, y - 30.0)]);
     let messages = ui.into_messages().collect();
     take(&mut canard, messages);
-    assert_ne!(canard.appearance.custom.first, before.first);
+    let after = canard.appearance.custom;
+    assert_ne!(after.get(Mode::Dark), before.get(Mode::Dark));
+    assert_eq!(after.get(Mode::Light), before.get(Mode::Light));
     let restarted = appearance::State::load();
     assert_eq!(restarted.custom, canard.appearance.custom);
-    let own = appearance::Choice::Fixed(appearance::Pick::Custom);
+    let own = appearance::Choice::Fixed(appearance::Pick::Custom(Mode::Dark));
     assert_eq!(restarted.choice, own);
 }
 
@@ -175,22 +177,75 @@ fn a_theme_is_customized_and_asks_first_only_where_work_would_be_lost() {
     let mut canard = wearing("classic-nord");
     open_appearance(&mut canard);
     press(&mut canard, "Customize");
-    let own = appearance::Choice::Fixed(appearance::Pick::Custom);
+    let own = appearance::Choice::Fixed(appearance::Pick::Custom(Mode::Dark));
     assert_eq!(canard.appearance.choice, own);
     assert!(offers(&canard, "Text") && !shows(&canard, "Customize"));
 
-    let red = appearance::Message::Hex(Part::Red, "#ff0044".into());
+    let red = appearance::Message::Hex(Mode::Dark, Part::Red, "#ff0044".into());
     canard.appearance.update(red);
     let mine = canard.appearance.custom;
     click(&mut canard, "Embers");
     let mut ui = testing::view(canard.view(), WINDOW);
     ui.click("Customize").unwrap();
-    ui.click("Replace Custom").unwrap();
+    ui.click("Replace Custom Dark").unwrap();
     let messages: Vec<Message> = ui.into_messages().collect();
     assert_eq!(canard.appearance.custom, mine);
     take(&mut canard, messages);
     assert_ne!(canard.appearance.custom, mine);
     assert_eq!(canard.appearance.choice, own);
+}
+
+#[test]
+fn each_custom_theme_has_its_own_colors_and_warning() {
+    const TALL: (f32, f32) = (1200.0, 2000.0);
+
+    let mut canard = canard(vec![fixture::org()]);
+    let device = appearance::Message::FollowDevice(true);
+    canard.appearance.update(device);
+    open_appearance(&mut canard);
+    // Both themes have a chip with this name. This clicks that of the light one.
+    let click_light = |canard: &mut Canard, name: &'static str| {
+        let mut ui = testing::view(canard.view(), TALL);
+        let chip = ui.find(Id::new(name)).unwrap().bounds();
+        let tile = ui.find(Id::new("Custom Light")).unwrap().bounds();
+        testing::click(&mut ui, chip.center_x(), tile.center_y());
+        let messages = ui.into_messages().collect();
+        take(canard, messages);
+    };
+    click_light(&mut canard, "Color");
+    let light = canard.appearance.custom.get(Mode::Light);
+    let mut ui = testing::view(canard.view(), TALL);
+    assert!(ui.find(light.first.hex().as_str()).is_ok());
+    drop(ui);
+    escape(&mut canard);
+    click_light(&mut canard, "More");
+    let is_light_open = |canard: &Canard| {
+        let mut ui = testing::view(canard.view(), TALL);
+        let less = ui.find(Id::new("Less")).unwrap().bounds();
+        let tile = ui.find(Id::new("Custom Light")).unwrap().bounds();
+        (less.center_y() - tile.center_y()).abs() < 1.0
+    };
+    assert!(is_light_open(&canard) && offers(&canard, "More"));
+
+    // Only the custom theme with changes of the user asks before it is replaced.
+    let red = appearance::Message::Hex(Mode::Light, Part::Red, "#ff0044".into());
+    canard.appearance.update(red);
+    let own = appearance::Pick::Custom(Mode::Light);
+    assert_eq!(canard.appearance.pair.get(Mode::Light), &own);
+    let mine = canard.appearance.custom.get(Mode::Light);
+    press(&mut canard, "Customize");
+    let own = appearance::Pick::Custom(Mode::Dark);
+    assert_eq!(canard.appearance.pair.get(Mode::Dark), &own);
+    click(&mut canard, "Lilac");
+    let mut ui = testing::view(canard.view(), TALL);
+    ui.click("Customize").unwrap();
+    assert!(
+        ui.find("The colors of your Custom Light theme will be lost.")
+            .is_ok()
+    );
+    assert!(ui.find("Replace Custom Light").is_ok());
+    drop(ui);
+    assert_eq!(canard.appearance.custom.get(Mode::Light), mine);
 }
 
 #[test]
@@ -221,10 +276,10 @@ fn a_second_color_is_removed_and_added_again() {
     open_appearance(&mut canard);
     click(&mut canard, "Second Color");
     press(&mut canard, "Remove");
-    assert_eq!(canard.appearance.custom.second, None);
+    assert_eq!(canard.appearance.custom.get(Mode::Dark).second, None);
     assert_eq!(picking(&canard), []);
     click(&mut canard, "Add a Second Color");
-    assert!(canard.appearance.custom.second.is_some());
+    assert!(canard.appearance.custom.get(Mode::Dark).second.is_some());
     assert_eq!(picking(&canard), [Part::Second]);
 }
 
@@ -234,7 +289,7 @@ fn a_second_color_is_removed_and_added_again() {
 /// `ONLY=paper` limits them to themes whose id starts with that. `WIDTH=720`
 /// and `HEIGHT=1800` set the size of the window. `HOVER=Ferra` hovers that
 /// theme. `CHATS=1` leaves out the settings, and `BLEND=0` turns the gradients
-/// off. `COLOR=ff8800` sets the first color of the custom theme, with its panel
+/// off. `COLOR=ff8800` sets the first color of Custom Dark, with its panel
 /// open.
 #[test]
 #[ignore = "draws pictures"]
@@ -268,7 +323,7 @@ fn previews() {
             open_appearance(&mut canard);
             canard
                 .appearance
-                .update(appearance::Message::Hex(Part::First, color));
+                .update(appearance::Message::Hex(Mode::Dark, Part::First, color));
             canard.appearance.update(appearance::Message::Settled);
             click(&mut canard, "Color");
             save("picker", &canard, 2);

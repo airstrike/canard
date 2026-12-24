@@ -1,14 +1,16 @@
 //! The two themes for a device in light mode and in dark mode.
 
-use ui::theme::scheme::{self, Custom, Family, Mode, Scheme};
+use ui::theme::scheme::{self, Family, Mode, Scheme};
+
+use super::custom;
 
 /// A theme that can be selected.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
     /// The built-in theme with this id.
     BuiltIn(String),
-    /// The custom theme.
-    Custom,
+    /// The custom theme of this mode.
+    Custom(Mode),
 }
 
 impl From<&Scheme> for Pick {
@@ -23,16 +25,25 @@ impl Pick {
     pub fn family(&self) -> Family {
         match self {
             Self::BuiltIn(id) => Family::of(id),
-            Self::Custom => Family::Canard,
+            Self::Custom(_) => Family::Canard,
         }
     }
 
-    /// The colors of the theme, where `own` is the custom theme. `None` if this
-    /// version has no built-in theme with this id.
-    pub fn scheme(&self, own: Custom) -> Option<Scheme> {
+    /// The colors of the theme. `None` if this version has no built-in theme with
+    /// this id.
+    pub fn scheme(&self, custom: &custom::Themes) -> Option<Scheme> {
         match self {
             Self::BuiltIn(id) => scheme::find(id),
-            Self::Custom => Some(Scheme::from(own)),
+            Self::Custom(mode) => Some(Scheme::from(custom.get(*mode))),
+        }
+    }
+
+    /// The mode of the theme. `None` if this version has no built-in theme with
+    /// this id.
+    pub fn mode(&self) -> Option<Mode> {
+        match self {
+            Self::BuiltIn(id) => scheme::find(id).map(|scheme| scheme.mode),
+            Self::Custom(mode) => Some(*mode),
         }
     }
 }
@@ -57,11 +68,11 @@ impl Default for Pair {
 impl Pair {
     /// Restore a saved pair. A theme that is not known or has the wrong mode is
     /// replaced with the default.
-    pub fn restore(light: Pick, dark: Pick, own: Custom) -> Self {
+    pub fn restore(light: Pick, dark: Pick) -> Self {
         let mut pair = Self::default();
         for (mode, pick) in [(Mode::Light, light), (Mode::Dark, dark)] {
-            if pick.scheme(own).is_some_and(|scheme| scheme.mode == mode) {
-                pair.put(pick, own);
+            if pick.mode() == Some(mode) {
+                pair.put(pick);
             }
         }
         pair
@@ -76,28 +87,11 @@ impl Pair {
     }
 
     /// Set a theme for its own mode. Does nothing if the theme is not known.
-    pub fn put(&mut self, pick: Pick, own: Custom) {
-        if let Some(scheme) = pick.scheme(own) {
-            *self.slot(scheme.mode) = pick;
-        }
-    }
-
-    /// Replace the custom theme with the default in the mode that it no longer
-    /// has.
-    pub fn follow(&mut self, own: Custom) {
-        let other = match own.mode {
-            Mode::Light => Mode::Dark,
-            Mode::Dark => Mode::Light,
-        };
-        if *self.get(other) == Pick::Custom {
-            *self.slot(other) = Pick::from(&scheme::device(other));
-        }
-    }
-
-    fn slot(&mut self, mode: Mode) -> &mut Pick {
-        match mode {
-            Mode::Light => &mut self.light,
-            Mode::Dark => &mut self.dark,
+    pub fn put(&mut self, pick: Pick) {
+        match pick.mode() {
+            Some(Mode::Light) => self.light = pick,
+            Some(Mode::Dark) => self.dark = pick,
+            None => {}
         }
     }
 }

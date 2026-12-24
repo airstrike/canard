@@ -4,7 +4,7 @@ use ui::component::swatch::{swatch, swatches};
 use ui::component::{color, menu, settings, tabs};
 use ui::content::markdown;
 use ui::theme::code;
-use ui::theme::scheme::{Family, Group, Mode, Part, Scheme};
+use ui::theme::scheme::{Custom, Family, Group, Mode, Part, Scheme};
 use ui::{Element, Widget};
 
 use super::{Row, row};
@@ -14,8 +14,8 @@ use crate::appearance::{self, Choice, Pick};
 /// A color that the user can change with a color picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picked {
-    /// A color of the custom theme.
-    Theme(Part),
+    /// A color of the custom theme of this mode.
+    Theme(Mode, Part),
     /// A color of the custom code theme.
     Code(code::Part),
 }
@@ -41,21 +41,31 @@ impl Pond {
 }
 
 /// Which tab and color picker are open on the page.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Opened {
     /// The selected tab of themes. `None` is the tab with the current theme.
     pub(super) family: Option<Family>,
     /// The color whose picker is open.
     pub(super) picking: Option<Picked>,
-    /// Whether all colors of the custom theme are shown.
-    pub(super) has_more: bool,
+    /// The modes whose custom theme shows all of its colors.
+    more: Vec<Mode>,
+}
+
+impl Opened {
+    /// Show all colors of the custom theme of this mode, or only the main ones.
+    pub(super) fn show_more(&mut self, mode: Mode, is_open: bool) {
+        self.more.retain(|it| *it != mode);
+        if is_open {
+            self.more.push(mode);
+        }
+    }
 }
 
 /// The rows of the page. While the user searches with a `query`, the themes of
 /// all tabs are included.
 pub(super) fn rows<'a>(
     state: &'a appearance::State,
-    opened: Opened,
+    opened: &'a Opened,
     sample: &'a Sample,
     query: &str,
 ) -> Vec<Row<'a, super::Message>> {
@@ -65,10 +75,6 @@ pub(super) fn rows<'a>(
             state.choice == Choice::Device,
             appearance::Message::FollowDevice,
         )),
-    );
-    let own = row(
-        "your own theme custom colors accent gradient text status green yellow red reset hex",
-        own(state, opened),
     );
     let people = row(
         "colorful names people color role",
@@ -104,7 +110,14 @@ pub(super) fn rows<'a>(
     );
     rows.push(gradient.map(super::Message::Appearance));
     if family == Family::Canard || !query.is_empty() {
-        rows.push(own);
+        rows.extend(Mode::ALL.map(|mode| {
+            let custom = state.custom.get(mode);
+            let words = "accent gradient text status green yellow red reset hex";
+            row(
+                format!("your own theme custom colors {} {words}", custom.name()),
+                own(state, opened, custom),
+            )
+        }));
     }
     rows.push(row(
         "code theme syntax highlighting colors",
@@ -132,36 +145,46 @@ fn themes<'a>(state: &appearance::State, family: Family) -> [Row<'a, appearance:
         // The selected theme may be in another tab. Its name is then in the
         // heading.
         let elsewhere = current.filter(|pick| pick.family() != family);
-        let heading = match elsewhere.and_then(|pick| pick.scheme(state.custom)) {
+        let heading = match elsewhere.and_then(|pick| pick.scheme(&state.custom)) {
             Some(scheme) => format!("{} \u{b7} {}", group.name(), scheme.name),
             None => group.name().to_owned(),
         };
-        let here = current.filter(|pick| pick.family() == family && **pick != Pick::Custom);
+        let here = current.filter(|pick| {
+            let is_custom = matches!(pick, Pick::Custom(_));
+            pick.family() == family && !is_custom
+        });
         let tiles = swatches(tiles.collect());
         row(
             format!("{} {}", group.name(), words(state, family, &group.schemes)),
             match here {
-                Some(pick) => settings::group_with(heading, customize(state, pick), tiles),
+                Some(pick) => {
+                    let customize = customize(state.custom.get(group.mode), pick);
+                    settings::group_with(heading, customize, tiles)
+                }
                 None => settings::group(heading, tiles),
             },
         )
     })
 }
 
-/// The button that copies a theme to the custom theme. It asks first if the
-/// custom theme has colors that the user chose, because they are replaced.
-fn customize<'a>(state: &appearance::State, pick: &Pick) -> Element<'a, appearance::Message> {
+/// The button that copies a theme to the `custom` theme of its mode. It asks
+/// first if the custom theme has colors that the user chose, because they are
+/// replaced.
+fn customize<'a>(custom: Custom, pick: &Pick) -> Element<'a, appearance::Message> {
     const LABEL: &str = "Customize";
 
     let customize = appearance::Message::Customize(pick.clone());
-    if state.custom.is_untouched() {
+    if custom.is_untouched() {
         return settings::action(LABEL).on_press(customize).into();
     }
+    let name = custom.name();
     menu::menu(
         |_| settings::action(LABEL),
         vec![
-            vec![menu::note("The colors of your Custom theme will be lost.")],
-            vec![menu::plain("Replace Custom", customize).danger()],
+            vec![menu::note(format!(
+                "The colors of your {name} theme will be lost."
+            ))],
+            vec![menu::plain(format!("Replace {name}"), customize).danger()],
         ],
     )
 }
@@ -177,32 +200,36 @@ fn words(state: &appearance::State, family: Family, schemes: &[Scheme]) -> Strin
     words.join(" ")
 }
 
-/// The custom theme, with its colors beside it.
-fn own(state: &appearance::State, opened: Opened) -> Element<'_, super::Message> {
-    let custom = state.custom;
-    let is_active = state.picked(custom.mode) == Some(&Pick::Custom);
-    let theme = Scheme::from(custom);
-    let tile = swatch(&theme, is_active, state.choosing(Pick::Custom));
+/// A custom theme, with its colors beside it.
+fn own<'a>(
+    state: &'a appearance::State,
+    opened: &Opened,
+    custom: Custom,
+) -> Element<'a, super::Message> {
+    let mode = custom.mode;
+    let pick = Pick::Custom(mode);
+    let is_active = state.picked(mode) == Some(&pick);
+    let tile = swatch(&Scheme::from(custom), is_active, state.choosing(pick));
     let tile = tile.map(super::Message::Appearance).boxed();
 
     let color = |name, part: Part, action| {
         color::chip(color::Color {
             name,
             tint: custom.tint(part),
-            typed: state.typed(part),
-            is_open: opened.picking == Some(Picked::Theme(part)),
+            typed: state.typed(mode, part),
+            is_open: opened.picking == Some(Picked::Theme(mode, part)),
             action,
         })
         .map(move |event| {
             super::Message::Appearance(match event {
                 color::Event::Open(is_open) => {
-                    let part = Picked::Theme(part);
+                    let part = Picked::Theme(mode, part);
                     return super::Message::Pick { part, is_open };
                 }
-                color::Event::To(tint) => appearance::Message::Tint(part, tint),
+                color::Event::To(tint) => appearance::Message::Tint(mode, part, tint),
                 color::Event::Done => appearance::Message::Settled,
-                color::Event::Typed(text) => appearance::Message::Hex(part, text),
-                color::Event::Acted => appearance::Message::Reset(part),
+                color::Event::Typed(text) => appearance::Message::Hex(mode, part, text),
+                color::Event::Acted => appearance::Message::Reset(mode, part),
             })
         })
         .boxed()
@@ -212,7 +239,7 @@ fn own(state: &appearance::State, opened: Opened) -> Element<'_, super::Message>
         Some(_) => color("Second Color", Part::Second, Some("Remove")),
         None => color::add(
             "Add a Second Color",
-            super::Message::Appearance(appearance::Message::Blend),
+            super::Message::Appearance(appearance::Message::Blend(mode)),
         ),
     };
     let mut chips = vec![
@@ -220,7 +247,8 @@ fn own(state: &appearance::State, opened: Opened) -> Element<'_, super::Message>
         second,
         color("Accent", Part::Accent, reset(Part::Accent)),
     ];
-    if opened.has_more {
+    let has_more = opened.more.contains(&mode);
+    if has_more {
         let more = [
             ("Text", Part::Text),
             ("Green", Part::Green),
@@ -229,9 +257,8 @@ fn own(state: &appearance::State, opened: Opened) -> Element<'_, super::Message>
         ];
         chips.extend(more.map(|(name, part)| color(name, part, reset(part))));
     }
-    let more = super::Message::More(!opened.has_more);
-    chips.push(color::more(opened.has_more, more));
-    settings::group(theme.name, color::beside(tile, chips))
+    chips.push(color::more(has_more, super::Message::More(mode, !has_more)));
+    settings::group(custom.name(), color::beside(tile, chips))
 }
 
 /// The choice of the code theme, with a code sample and, for the custom one,
@@ -330,7 +357,7 @@ mod tests {
             family: opened,
             ..Opened::default()
         };
-        let rows = rows(state, opened, &sample, "").into_iter();
+        let rows = rows(state, &opened, &sample, "").into_iter();
         rows.filter(|row| row.words.contains(words)).count()
     }
 
@@ -339,7 +366,8 @@ mod tests {
         let mut state = appearance::State::load();
         let words = |state: &appearance::State| {
             let sample = Sample::default();
-            let rows = rows(state, Opened::default(), &sample, "").into_iter();
+            let opened = Opened::default();
+            let rows = rows(state, &opened, &sample, "").into_iter();
             rows.map(|row| row.words).collect::<Vec<_>>()
         };
         let before = words(&state);
@@ -366,11 +394,17 @@ mod tests {
     #[test]
     fn a_search_goes_through_both_tabs() {
         let state = appearance::State::load();
-        for words in ["dracula", "embers", "your own theme"] {
-            let sample = Sample::default();
-            let rows = rows(&state, Opened::default(), &sample, words).into_iter();
+        for (words, expected) in [
+            ("dracula", 1),
+            ("embers", 1),
+            ("your own theme", 2),
+            ("custom dark", 1),
+            ("custom light", 1),
+        ] {
+            let (sample, opened) = (Sample::default(), Opened::default());
+            let rows = rows(&state, &opened, &sample, words).into_iter();
             let found = rows.filter(|row| row.words.contains(words)).count();
-            assert_eq!(found, 1, "{words}");
+            assert_eq!(found, expected, "{words}");
         }
     }
 

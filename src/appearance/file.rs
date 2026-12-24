@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ui::theme;
 use ui::theme::scheme::{self, Mode, Part, Tint};
 
-use super::{Choice, Pair, Pick, code};
+use super::{Choice, Pair, Pick, code, custom};
 use crate::app::name;
 use crate::storage;
 
@@ -19,7 +19,7 @@ const VERSION: u32 = 2;
 pub struct Saved {
     pub choice: Choice,
     pub pair: Pair,
-    pub custom: scheme::Custom,
+    pub custom: custom::Themes,
     pub names: name::Style,
     pub has_gradient: bool,
     pub code: code::Saved,
@@ -31,7 +31,7 @@ impl Default for Saved {
         Self {
             choice: Choice::default(),
             pair: Pair::default(),
-            custom: scheme::Custom::default(),
+            custom: custom::Themes::default(),
             names: name::Style::default(),
             has_gradient: true,
             code: code::Saved::default(),
@@ -46,12 +46,19 @@ impl Default for Saved {
 #[serde(default)]
 struct File {
     version: u32,
-    /// `device`, `custom`, or the id of a built-in theme.
+    /// `device`, `custom-dark`, `custom-light`, or the id of a built-in theme.
+    /// Here and in the two fields below, earlier versions wrote `custom` for the
+    /// theme in the field `custom`.
     theme: String,
-    /// The themes for light mode and dark mode: `custom` or the id of a
+    /// The themes for light mode and dark mode: a custom theme or the id of a
     /// built-in theme.
     light: String,
     dark: String,
+    custom_dark: Option<Custom>,
+    custom_light: Option<Custom>,
+    /// The only custom theme in files of earlier versions. It is read, but no
+    /// longer written.
+    #[serde(skip_serializing)]
     custom: Option<Custom>,
     colorful_names: bool,
     /// Whether built-in themes have a gradient. A missing value means yes.
@@ -64,11 +71,14 @@ struct File {
     hides_previews: bool,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Custom {
+    /// The mode of the only custom theme in files of earlier versions. The two
+    /// custom themes have a field each, so it is no longer written.
+    #[serde(skip_serializing)]
     light: bool,
-    first: Color,
+    first: Option<Color>,
     second: Option<Color>,
     /// Missing if it is derived from the first color.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -125,12 +135,6 @@ struct Color {
     lightness: Option<f32>,
 }
 
-impl Default for Custom {
-    fn default() -> Self {
-        scheme::Custom::default().into()
-    }
-}
-
 impl From<Tint> for Color {
     fn from(tint: Tint) -> Self {
         Self {
@@ -155,7 +159,7 @@ impl From<scheme::Custom> for Custom {
     fn from(custom: scheme::Custom) -> Self {
         Self {
             light: custom.mode == Mode::Light,
-            first: custom.first.into(),
+            first: Some(custom.first.into()),
             second: custom.second.map(Into::into),
             accent: custom.accent.map(Into::into),
             text: custom.text.map(Into::into),
@@ -166,29 +170,30 @@ impl From<scheme::Custom> for Custom {
     }
 }
 
-impl From<Custom> for scheme::Custom {
-    fn from(custom: Custom) -> Self {
-        let mode = if custom.light {
-            Mode::Light
-        } else {
-            Mode::Dark
+impl Custom {
+    /// The custom theme of this mode. Colors that don't fit the mode are made
+    /// lighter or darker.
+    fn theme(self, mode: Mode) -> scheme::Custom {
+        let first = match self.first {
+            Some(color) => color.tint(Part::First, mode),
+            None => scheme::Custom::new(mode).first,
         };
-        let first = custom.first.tint(Part::First, mode);
         // Earlier versions always wrote an accent, even if the user hadn't
         // chosen one. One that equals the derived accent is dropped.
         let tint = |color: Option<Color>, part| color.map(|color| color.tint(part, mode));
-        let accent = tint(custom.accent, Part::Accent);
+        let accent = tint(self.accent, Part::Accent);
         let accent = accent.filter(|tint| *tint != Tint::accent_of(first, mode));
-        Self {
+        scheme::Custom {
             mode,
             first,
-            second: tint(custom.second, Part::Second),
+            second: tint(self.second, Part::Second),
             accent,
-            text: tint(custom.text, Part::Text),
-            green: tint(custom.green, Part::Green),
-            yellow: tint(custom.yellow, Part::Yellow),
-            red: tint(custom.red, Part::Red),
+            text: tint(self.text, Part::Text),
+            green: tint(self.green, Part::Green),
+            yellow: tint(self.yellow, Part::Yellow),
+            red: tint(self.red, Part::Red),
         }
+        .limited()
     }
 }
 
@@ -210,12 +215,26 @@ pub fn load() -> Saved {
         tracing::warn!("{} can not be read: {error}", path.display());
         File::default()
     });
+    // The mode of the only custom theme of an earlier version.
+    let old = match &file.custom {
+        Some(custom) if custom.light => Mode::Light,
+        _ => Mode::Dark,
+    };
     let choice = match file.theme.as_str() {
         "" => Choice::default(),
         "device" => Choice::Device,
-        _ => Choice::Fixed(pick(file.theme)),
+        _ => Choice::Fixed(pick(file.theme, old)),
     };
-    let custom = file.custom.unwrap_or_default().into();
+    let mut custom = custom::Themes::default();
+    for (mode, saved) in [
+        (old, file.custom),
+        (Mode::Dark, file.custom_dark),
+        (Mode::Light, file.custom_light),
+    ] {
+        if let Some(saved) = saved {
+            custom.put(saved.theme(mode));
+        }
+    }
     let mut colors = file.custom_code;
     let mut own_code = theme::code::Custom::default();
     for part in theme::code::Part::ALL {
@@ -228,7 +247,7 @@ pub fn load() -> Saved {
     let own_code = own_code.copied_from(theme::code::find(&colors.base));
     Saved {
         choice,
-        pair: Pair::restore(pick(file.light), pick(file.dark), custom),
+        pair: Pair::restore(pick(file.light, old), pick(file.dark, old)),
         custom,
         names: if file.colorful_names {
             name::Style::Colorful
@@ -248,9 +267,13 @@ pub fn load() -> Saved {
     }
 }
 
-fn pick(word: String) -> Pick {
+/// The theme that a word in the file stands for. `old` is the mode of the only
+/// custom theme of an earlier version.
+fn pick(word: String, old: Mode) -> Pick {
     match word.as_str() {
-        "custom" => Pick::Custom,
+        "custom-dark" => Pick::Custom(Mode::Dark),
+        "custom-light" => Pick::Custom(Mode::Light),
+        "custom" => Pick::Custom(old),
         id => Pick::BuiltIn(scheme::latest(id).to_owned()),
     }
 }
@@ -258,7 +281,8 @@ fn pick(word: String) -> Pick {
 fn word(pick: &Pick) -> String {
     match pick {
         Pick::BuiltIn(id) => id.clone(),
-        Pick::Custom => "custom".to_owned(),
+        Pick::Custom(Mode::Dark) => "custom-dark".to_owned(),
+        Pick::Custom(Mode::Light) => "custom-light".to_owned(),
     }
 }
 
@@ -281,7 +305,9 @@ pub fn save(saved: &Saved) {
         },
         light: word(saved.pair.get(Mode::Light)),
         dark: word(saved.pair.get(Mode::Dark)),
-        custom: Some(saved.custom.into()),
+        custom_dark: Some(saved.custom.get(Mode::Dark).into()),
+        custom_light: Some(saved.custom.get(Mode::Light).into()),
+        custom: None,
         colorful_names: saved.names == name::Style::Colorful,
         gradient: Some(saved.has_gradient),
         code: match &saved.code.choice {
@@ -329,7 +355,8 @@ mod tests {
                 "second": {"hue": 330.0, "strength": 0.5},
                 "accent": {"hue": 277.0, "strength": 0.9}}}"#,
         );
-        assert_eq!(saved.custom, scheme::Custom::default());
+        assert_eq!(saved.custom, custom::Themes::default());
+        assert_eq!(saved.choice, Choice::Fixed(Pick::Custom(Mode::Dark)));
     }
 
     #[test]
@@ -340,8 +367,7 @@ mod tests {
                     "first": {{"hue": 80.0, "strength": 0.5, "lightness": 0.9}},
                     "accent": {{"hue": {hue}, "strength": 0.4, "lightness": 0.5}}}}}}"#,
             ));
-            assert_eq!(saved.custom.mode, Mode::Light);
-            saved.custom.accent
+            saved.custom.get(Mode::Light).accent
         };
         assert_eq!(accent(300.0), Some(Tint::new(300.0, 0.4, 0.5)));
         assert_eq!(accent(92.0), Some(Tint::new(92.0, 0.4, 0.5)));
@@ -371,8 +397,16 @@ mod tests {
                 "light dark",
             ),
             (
+                r#"{"theme": "device", "light": "custom-dark", "dark": "custom-light"}"#,
+                "light dark",
+            ),
+            (
+                r#"{"theme": "device", "light": "custom-light", "dark": "custom-dark"}"#,
+                "custom-light custom-dark",
+            ),
+            (
                 r#"{"theme": "device", "light": "custom", "dark": "custom"}"#,
-                "light custom",
+                "light custom-dark",
             ),
         ] {
             assert_eq!(pair(text), expected, "{text}");
@@ -436,8 +470,88 @@ mod tests {
     #[test]
     fn what_a_file_leaves_out_gets_its_default() {
         let saved = read(r#"{"theme": "ash", "custom": {"light": true}, "new": 1}"#);
-        assert_eq!(saved.choice, Choice::Fixed(pick("ash".into())));
-        assert_eq!(saved.custom.mode, Mode::Light);
-        assert_eq!(saved.custom.first, scheme::Custom::default().first);
+        assert_eq!(saved.choice, Choice::Fixed(Pick::BuiltIn("ash".into())));
+        let light = saved.custom.get(Mode::Light);
+        assert_eq!(light.first, scheme::Custom::new(Mode::Light).first);
+        assert_eq!(light.second, None);
+    }
+
+    /// The only custom theme of version 0.1.1, as it was saved, and its colors.
+    fn old_custom(is_light: bool, lightness: f32) -> (String, scheme::Custom) {
+        let json = format!(
+            r##"{{
+                "light": {is_light},
+                "first": {{"hue": 200.0, "strength": 0.25, "lightness": {lightness}}},
+                "second": {{"hue": 90.0, "strength": 0.5, "lightness": {lightness}}},
+                "accent": {{"hue": 20.0, "strength": 0.75, "lightness": 0.5}},
+                "text": {{"hue": 30.0, "strength": 0.125, "lightness": 0.375}},
+                "red": {{"hue": 10.0, "strength": 1.0, "lightness": 0.625}}
+            }}"##
+        );
+        let mode = if is_light { Mode::Light } else { Mode::Dark };
+        let custom = scheme::Custom {
+            first: Tint::new(200.0, 0.25, lightness),
+            second: Some(Tint::new(90.0, 0.5, lightness)),
+            accent: Some(Tint::new(20.0, 0.75, 0.5)),
+            text: Some(Tint::new(30.0, 0.125, 0.375)),
+            red: Some(Tint::new(10.0, 1.0, 0.625)),
+            ..scheme::Custom::new(mode)
+        };
+        (json, custom)
+    }
+
+    #[test]
+    fn an_old_light_custom_theme_stays_the_one_for_light_mode() {
+        let (json, custom) = old_custom(true, 0.875);
+        let saved = read(&format!(
+            r#"{{"version": 2, "theme": "device", "light": "custom",
+                "dark": "classic-nord", "custom": {json}, "colorful_names": true,
+                "gradient": true, "code": "", "custom_code": {{}},
+                "hides_previews": false}}"#
+        ));
+        assert_eq!(saved.choice, Choice::Device);
+        assert_eq!(saved.pair.get(Mode::Light), &Pick::Custom(Mode::Light));
+        let nord = Pick::BuiltIn("classic-nord".into());
+        assert_eq!(saved.pair.get(Mode::Dark), &nord);
+        assert_eq!(saved.custom.get(Mode::Light), custom);
+        let default = scheme::Custom::new(Mode::Dark);
+        assert_eq!(saved.custom.get(Mode::Dark), default);
+        // Nothing changes when it is saved in the new format.
+        save(&saved);
+        assert_eq!(load(), saved);
+    }
+
+    #[test]
+    fn an_old_dark_custom_theme_stays_the_fixed_theme() {
+        let (json, custom) = old_custom(false, 0.25);
+        let saved = read(&format!(
+            r#"{{"version": 2, "theme": "custom", "light": "light", "dark": "dark",
+                "custom": {json}}}"#
+        ));
+        assert_eq!(saved.choice, Choice::Fixed(Pick::Custom(Mode::Dark)));
+        assert_eq!(saved.custom.get(Mode::Dark), custom);
+        let default = scheme::Custom::new(Mode::Light);
+        assert_eq!(saved.custom.get(Mode::Light), default);
+        save(&saved);
+        assert_eq!(load(), saved);
+    }
+
+    #[test]
+    fn an_old_file_without_a_custom_theme_gets_both_defaults() {
+        let saved = read(r#"{"version": 2, "theme": "embers", "light": "lilac"}"#);
+        assert_eq!(saved.custom, custom::Themes::default());
+        assert_eq!(saved.choice, Choice::Fixed(Pick::BuiltIn("embers".into())));
+        assert_eq!(word(saved.pair.get(Mode::Light)), "lilac");
+    }
+
+    #[test]
+    fn both_custom_themes_are_saved() {
+        let mut saved = Saved::default();
+        for (is_light, lightness) in [(true, 0.875), (false, 0.25)] {
+            let (_, custom) = old_custom(is_light, lightness);
+            saved.custom.put(custom);
+        }
+        save(&saved);
+        assert_eq!(load(), saved);
     }
 }

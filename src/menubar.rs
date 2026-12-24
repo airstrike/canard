@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc;
 use ui::runtime::menu::{self, Bar, Entry, Menu, Role};
 use ui::runtime::{Task, keyboard, window};
-use ui::theme::scheme::{self, Family};
+use ui::theme::scheme::{self, Family, Mode};
 
 use crate::appearance::{Choice, Pick};
 use crate::shortcut;
@@ -219,7 +219,10 @@ fn themes(current: &Choice) -> Menu<Message> {
         .extend(light)
         .push(menu::separator())
         .push(classic)
-        .push(theme("Custom", Choice::Fixed(Pick::Custom)))
+        .extend(Mode::ALL.map(|mode| {
+            let name = scheme::Custom::new(mode).name();
+            theme(name, Choice::Fixed(Pick::Custom(mode)))
+        }))
 }
 
 #[cfg(all(test, target_os = "macos"))]

@@ -52,11 +52,10 @@ mod tests {
                         let tint = |part, hue, strength| Tint::fitting(part, mode, hue, strength);
                         schemes.push(
                             Custom {
-                                mode,
                                 first: tint(Part::First, hue, strength),
                                 second: turn.map(|turn| tint(Part::Second, hue + turn, 1.0)),
                                 accent: turn.map(|_| tint(Part::Accent, hue + 90.0, strength)),
-                                ..Custom::default()
+                                ..Custom::new(mode)
                             }
                             .into(),
                         );
@@ -72,25 +71,23 @@ mod tests {
             for first in colors {
                 schemes.extend(colors.map(|second| {
                     Scheme::from(Custom {
-                        mode,
                         first,
                         second: (second != first).then_some(second),
                         accent: Some(second),
-                        ..Custom::default()
+                        ..Custom::new(mode)
                     })
                 }));
                 // Custom themes with other colors for the text and the status
                 // colors.
                 schemes.extend(colors.map(|other| {
                     Scheme::from(Custom {
-                        mode,
                         first,
                         second: None,
                         text: Some(other),
                         green: Some(other),
                         yellow: Some(other),
                         red: Some(other),
-                        ..Custom::default()
+                        ..Custom::new(mode)
                     })
                 }));
             }
@@ -246,7 +243,7 @@ mod tests {
             for role in [&theme.primary, &theme.destructive] {
                 check("a button", role.foreground, &[role.base]);
             }
-            if scheme.name == "Custom" {
+            if scheme.name.starts_with("Custom") {
                 for role in [&theme.success, &theme.warning] {
                     assert_readable(&scheme, "a dot", role.base, &grounds.page, 1.5);
                 }
@@ -392,7 +389,7 @@ mod tests {
 
     #[test]
     fn a_window_has_exactly_the_colors_chosen_for_it() {
-        let mut custom = Custom::default();
+        let mut custom = Custom::new(Mode::Dark);
         for (part, text) in [(Part::First, "#1e475d"), (Part::Second, "#0e262e")] {
             custom.set(part, custom.tint(part).with_hex(text).unwrap());
         }
@@ -401,27 +398,61 @@ mod tests {
         assert_eq!(hex(scheme.window()[1]), "#0e262e");
     }
 
+    /// Whether the average lightness of the window colors fits the mode.
+    fn fits(custom: &Custom) -> bool {
+        let last = custom.second.unwrap_or(custom.first);
+        let average = custom.first.lightness().midpoint(last.lightness());
+        match custom.mode {
+            Mode::Dark => average < 0.6801,
+            Mode::Light => average > 0.5999,
+        }
+    }
+
     #[test]
-    fn a_window_turns_light_or_dark_only_once_it_is_clearly_so() {
-        let mut custom = Custom::default();
-        custom.reset(Part::Second);
-        let mut modes = |steps: [f32; 5]| {
-            steps.map(|lightness| {
-                custom.set(Part::First, custom.first.with_lightness(lightness));
-                custom.mode
-            })
-        };
-        use Mode::{Dark, Light};
-        let up = modes([0.3, 0.6, 0.66, 0.7, 0.9]);
-        assert_eq!(up, [Dark, Dark, Dark, Light, Light]);
-        // Going back and forth between the two limits changes nothing.
-        let down = modes([0.7, 0.62, 0.66, 0.61, 0.55]);
-        assert_eq!(down, [Light, Light, Light, Light, Dark]);
+    fn a_dark_custom_theme_stays_dark_and_a_light_one_light() {
+        let steps = [0.0, 0.2, 0.5, 0.6, 0.64, 0.68, 0.8, 1.0];
+        let pairs = steps.map(|first| steps.map(|second| [first, second]));
+        for (mode, pair) in Mode::ALL
+            .into_iter()
+            .flat_map(|mode| pairs.as_flattened().iter().map(move |pair| (mode, *pair)))
+        {
+            let [first, second] = pair.map(|lightness| Tint::new(40.0, 0.7, lightness));
+            let mut custom = Custom::new(mode);
+            for (part, picked) in [(Part::First, first), (Part::Second, second)] {
+                custom.set(part, picked);
+                let tint = custom.tint(part);
+                assert!(fits(&custom), "{custom:?}");
+                assert_eq!((tint.hue(), tint.strength()), (40.0, 0.7));
+                // Setting it again changes nothing, so the picker doesn't jump
+                // while a color is dragged beyond the limit.
+                let before = custom;
+                custom.set(part, picked);
+                assert_eq!(custom, before);
+                custom.set(part, tint);
+                assert_eq!(custom, before);
+            }
+            assert_eq!(custom.limited(), custom);
+            for part in [Part::First, Part::Second] {
+                let mut custom = custom;
+                custom.reset(part);
+                assert!(fits(&custom) && !custom.is_set(part), "{custom:?}");
+                // Add a second color again.
+                custom.set(Part::Second, custom.tint(Part::Second));
+                assert!(fits(&custom), "{custom:?}");
+            }
+            let any = Custom {
+                first,
+                second: Some(second),
+                ..Custom::new(mode)
+            };
+            assert!(fits(&any.limited()), "{any:?}");
+            assert!(!fits(&any) || any.limited() == any);
+        }
     }
 
     #[test]
     fn the_accent_goes_with_the_first_color_until_it_is_chosen() {
-        let mut custom = Custom::default();
+        let mut custom = Custom::new(Mode::Dark);
         let hue = |custom: &Custom| custom.tint(Part::Accent).hue();
         custom.set(Part::First, custom.first.with_hue(100.0));
         assert_eq!(hue(&custom), 112.0);
@@ -434,7 +465,7 @@ mod tests {
 
     #[test]
     fn text_and_the_other_colors_are_as_usual_until_they_are_chosen() {
-        let mut custom = Custom::default();
+        let mut custom = Custom::new(Mode::Dark);
         let look = |custom: Custom| Theme::from(&Scheme::from(custom)).design().clone();
         let before = look(custom);
         let blue = Tint::new(250.0, 0.6, 0.8);
@@ -457,7 +488,7 @@ mod tests {
         }
         let again = look(custom);
         assert!(again.neutral == before.neutral && again.success == before.success);
-        assert_eq!(custom, Custom::default());
+        assert_eq!(custom, Custom::new(Mode::Dark));
     }
 
     #[test]
@@ -472,6 +503,7 @@ mod tests {
         for scheme in copies {
             let custom = Custom::of(&scheme);
             assert!(custom.is_untouched());
+            assert_eq!(custom.limited(), custom);
             let copy = Scheme::from(custom);
             assert_eq!(copy.mode, scheme.mode);
             assert_eq!(copy.is_gradient(), scheme.is_gradient());
