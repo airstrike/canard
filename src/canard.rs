@@ -1379,6 +1379,7 @@ mod tests {
     mod galleries;
     mod harbor;
     mod hearings;
+    mod integrations;
     mod mentions;
     mod menus;
     mod newcomers;

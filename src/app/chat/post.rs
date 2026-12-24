@@ -193,7 +193,8 @@ impl<'a> Post<'a> {
                 Message::Reply(Reply::to(message, org)),
             )
         };
-        let previews = self.content.map(|parsed| {
+        let linked = self.content.filter(|parsed| !parsed.is_card());
+        let previews = linked.map(|parsed| {
             self.gallery
                 .view_links(message.id, &parsed.links, look.previews)
         });

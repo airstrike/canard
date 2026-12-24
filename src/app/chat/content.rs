@@ -1,6 +1,7 @@
 //! What Zulip's flavor of Markdown says beyond the text: replies, quotes and
 //! mentions.
 
+mod github;
 pub mod links;
 mod reference;
 
@@ -11,6 +12,8 @@ use std::sync::LazyLock;
 use canard_client::upload;
 use canard_model::message;
 use regex::Regex;
+use ui::component::Tone;
+use ui::component::embed;
 use ui::component::reply::Piece;
 use ui::content::markdown;
 use ui::theme::code::Inks;
@@ -30,11 +33,14 @@ pub struct Content {
     pub pictures: Vec<Picture>,
     /// The other sites that it links to.
     pub links: Vec<Link>,
+    /// The card that a message of the GitHub integration is shown as. The
+    /// Markdown is then that of its body.
+    card: Option<github::Card>,
 }
 
 impl Content {
-    /// Draw the text, with the names that everything has now.
-    pub fn view<'a, Message: 'static>(
+    /// Draw the text or the card, with the names that everything has now.
+    pub fn view<'a, Message: Clone + 'static>(
         &'a self,
         org: &Org,
         theme: &Theme,
@@ -44,7 +50,30 @@ impl Content {
     ) -> Element<'a, Message> {
         let mentions = self.references.iter().map(|it| it.resolve(org));
         let mentions = mentions.collect();
-        markdown::view(&self.markdown, theme, inks, mentions, is_dim, on_link)
+        let Some(card) = &self.card else {
+            return markdown::view(&self.markdown, theme, inks, mentions, is_dim, on_link);
+        };
+        let on_press = card.url.clone().map(&on_link);
+        let body = card
+            .body
+            .is_some()
+            .then(|| markdown::view(&self.markdown, theme, inks, mentions, is_dim, on_link));
+        embed::card(&*card.title, on_press)
+            .site(Some(&*card.person))
+            .description(card.note.as_deref())
+            .edge(match card.event {
+                github::Event::Opened => Some(Tone::Success),
+                github::Event::Closed => Some(Tone::Danger),
+                github::Event::Pushed | github::Event::Merged => Some(Tone::Accent),
+                github::Event::Other => None,
+            })
+            .body(body)
+            .into()
+    }
+
+    /// Whether it is shown as a card, which has no link previews below it.
+    pub fn is_card(&self) -> bool {
+        self.card.is_some()
     }
 }
 
@@ -204,6 +233,27 @@ impl Reply {
     }
 }
 
+/// Parse a message from `server`. One of the GitHub integration can become a
+/// card.
+pub fn read(message: &message::Message, server: &str, emoji: &Standard) -> Content {
+    let Some(mut card) = github::parse(message) else {
+        return parse(&message.content, server, emoji);
+    };
+    card.person = spell(&card.person, emoji).into_owned();
+    card.title = spell(&card.title, emoji).into_owned();
+    card.note = card.note.map(|note| spell(&note, emoji).into_owned());
+    let body = card.body.as_deref().unwrap_or_default();
+    let mut references = Vec::new();
+    let text = lines(body, emoji, &mut Names::Marked(&mut references)).join("\n");
+    Content {
+        markdown: markdown::parse(&text),
+        references,
+        pictures: Vec::new(),
+        links: Vec::new(),
+        card: Some(card),
+    }
+}
+
 /// Parse the body of a message on `server`, without the message it replies to.
 pub fn parse(content: &str, server: &str, emoji: &Standard) -> Content {
     let (text, pictures) = split(content, server);
@@ -214,6 +264,7 @@ pub fn parse(content: &str, server: &str, emoji: &Standard) -> Content {
         references,
         pictures,
         links: links::parse(content, server),
+        card: None,
     }
 }
 
@@ -221,9 +272,12 @@ pub fn parse(content: &str, server: &str, emoji: &Standard) -> Content {
 static LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r#"`+[^`]*`+|!?\[([^\]]*)\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)"#));
 
-/// Whether a message may link to another site.
-pub fn has_link(content: &str) -> bool {
-    content.contains("https://") || content.contains("http://")
+/// Whether a message may have link previews: it links to another site and is not
+/// shown as a card.
+pub fn has_previews(message: &message::Message) -> bool {
+    let content = &message.content;
+    let has_link = content.contains("https://") || content.contains("http://");
+    has_link && !github::is_card(message)
 }
 
 /// Whether a video that was uploaded to `server` is in a message.

@@ -110,7 +110,7 @@ impl History {
         let passage = self.passage.iter().flat_map(|it| &it.messages);
         let known = self.messages.values().flatten().chain(passage);
         for message in known.filter(|it| it.content.contains(':')) {
-            let content = content::parse(&message.content, &self.server, emoji);
+            let content = content::read(message, &self.server, emoji);
             self.contents.insert(message.id, content);
         }
     }
@@ -356,7 +356,7 @@ impl History {
         passage.settle(part, page);
         // What was parsed before can be of an older text.
         for message in passage.messages.iter().filter(|it| !known.contains(&it.id)) {
-            let content = content::parse(&message.content, &self.server, &self.emoji);
+            let content = content::read(message, &self.server, &self.emoji);
             self.contents.insert(message.id, content);
         }
         if passage.is_complete() {
@@ -408,7 +408,7 @@ impl History {
             if old.as_ref().is_none_or(|it| it.content != message.content) {
                 self.contents.insert(
                     message.id,
-                    content::parse(&message.content, &self.server, &self.emoji),
+                    content::read(&message, &self.server, &self.emoji),
                 );
             }
             match old {
@@ -430,7 +430,7 @@ impl History {
         };
         let known = self.messages.entry(base).or_default();
         if !known.iter().any(|it| it.id == message.id) {
-            let content = content::parse(&message.content, &self.server, &self.emoji);
+            let content = content::read(&message, &self.server, &self.emoji);
             self.contents.insert(message.id, content);
             known.push(message);
         }
@@ -442,14 +442,14 @@ impl History {
         for passage in self.passage.iter_mut().chain(&mut self.sought) {
             passage.edit(id, &text);
         }
-        let mut is_known = false;
+        let mut edited = None;
         for message in self.every_mut().filter(|it| it.id == id) {
             message.content.clone_from(&text);
-            is_known = true;
+            edited = Some(message.clone());
         }
-        if is_known {
-            self.contents
-                .insert(id, content::parse(&text, &self.server, &self.emoji));
+        if let Some(message) = edited {
+            let content = content::read(&message, &self.server, &self.emoji);
+            self.contents.insert(id, content);
         }
     }
 

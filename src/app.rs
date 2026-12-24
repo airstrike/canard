@@ -593,7 +593,7 @@ impl App {
                 self.forum.record(messages);
                 if let Some(client) = client {
                     let messages = messages.iter().chain(self.chat.passage_messages());
-                    let linked = messages.filter(|it| content::has_link(&it.content));
+                    let linked = messages.filter(|it| content::has_previews(it));
                     let links = self.gallery.read_links(linked.map(|it| it.id), client);
                     out = Action::task(Task::batch([out.task, links.map(Message::Gallery)]));
                 }
@@ -1091,7 +1091,7 @@ impl App {
             event_queue::Event::Message(msg) => {
                 self.forum.record([&msg]);
                 let lacks_topics = msg.stream_id.filter(|id| self.streams.lacks_topics(*id));
-                let linked = content::has_link(&msg.content).then_some(msg.id);
+                let linked = content::has_previews(&msg).then_some(msg.id);
                 let links = self.gallery.read_links(linked, client);
                 self.typing.receive(&msg);
                 self.chat.insert_message(msg);

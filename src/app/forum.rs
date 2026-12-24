@@ -304,7 +304,7 @@ impl State {
         let message = match message {
             Message::Loaded(loaded) => {
                 let first = loaded.result.as_ref().ok().and_then(|it| it.first.as_ref());
-                let linked = first.filter(|first| content::has_link(&first.content));
+                let linked = first.filter(|first| content::has_previews(first));
                 let loads = Instruction::Loaded {
                     stream_id: loaded.stream_id,
                     linked: linked.map(|first| first.id),
@@ -666,7 +666,7 @@ fn pictures(gallery: &Gallery, first: &message::Message, own: &[content::Picture
 /// did not want that.
 fn linked<'a>(gallery: &'a Gallery, first: &message::Message) -> Vec<&'a Preview> {
     let previews = gallery.links.of(first.id);
-    if previews.is_empty() {
+    if previews.is_empty() || !content::has_previews(first) {
         return Vec::new();
     }
     let mut links = links::parse(&first.content, "");
