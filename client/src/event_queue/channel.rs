@@ -78,7 +78,7 @@ const OPEN_GROUPS: [&str; 4] = [
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Policy {
     /// The channel where the organization announces new channels.
-    news: Option<i64>,
+    announcements: Option<i64>,
     /// The ids of the [`OPEN_GROUPS`]. `None` if the server sends no groups.
     open: Option<Vec<i64>>,
     /// The signed-in user with their role, and all groups.
@@ -274,7 +274,7 @@ impl Policy {
                 .is_some_and(|name| OPEN_GROUPS.contains(&name))
         };
         let mut policy = Self {
-            news: body
+            announcements: body
                 .get("realm_new_stream_announcements_stream_id")
                 .or_else(|| body.get("realm_notifications_stream_id"))
                 .and_then(Value::as_i64),
@@ -468,7 +468,7 @@ impl Policy {
     /// JSON.
     pub(crate) fn is_announcements(&self, value: &Value) -> bool {
         let id = value.get("stream_id").and_then(Value::as_i64);
-        (id.is_some() && id == self.news) || self.is_restricted(value)
+        (id.is_some() && id == self.announcements) || self.is_restricted(value)
     }
 
     fn is_restricted(&self, value: &Value) -> bool {

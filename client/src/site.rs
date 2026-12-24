@@ -2,10 +2,10 @@
 //! a link, so requests only go to public addresses, contain nothing about the
 //! user, and download no more than a preview needs.
 
+mod address;
+pub mod caching;
 mod failure;
 mod head;
-mod reach;
-mod terms;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,19 +16,19 @@ use reqwest::{Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use tokio::time;
 
-use self::reach::Resolver;
+use self::address::Resolver;
 use crate::api::file;
 use crate::error::Error;
 
+pub use caching::Validator;
 pub use failure::Failure;
-pub use terms::{Terms, Validator};
 
 /// The `User-Agent` that sites see. It names the app and nothing about the
 /// user.
 const AGENT: &str = "Mozilla/5.0 (compatible; Canard)";
 
 /// The most redirects that are followed for one page or image.
-const MOST_REDIRECTS: usize = 5;
+const MAX_REDIRECTS: usize = 5;
 
 /// How many bytes of a page to read, at most, to find its `<head>`. Some sites
 /// have most of a megabyte of scripts before the tags with the title and
@@ -49,8 +49,8 @@ const PICTURE: Duration = Duration::from_secs(20);
 pub struct Answer<T> {
     /// The new content. `None` if it is unchanged since the version that the
     /// request named.
-    pub news: Option<T>,
-    pub terms: Terms,
+    pub content: Option<T>,
+    pub caching: caching::Policy,
 }
 
 /// The title, description and image of a page, for its preview.
@@ -131,7 +131,7 @@ impl Visitor {
     }
 
     /// Fetch a page and read its preview. The page is `None` if it isn't HTML
-    /// or has no title. The answer has no `news` if the page is unchanged since
+    /// or has no title. The answer has no `content` if the page is unchanged since
     /// the version `known`.
     pub async fn page(
         &self,
@@ -139,19 +139,19 @@ impl Visitor {
         known: &Validator,
     ) -> Result<Answer<Option<Page>>, Failure> {
         let visit = async {
-            let mut left = MOST_REDIRECTS;
+            let mut left = MAX_REDIRECTS;
             let mut url = url.clone();
             loop {
                 let accept = "text/html,application/xhtml+xml";
                 let (here, response) = self.go(url, accept, known, &mut left).await?;
-                let terms = Terms::read(&here, response.headers());
+                let caching = caching::Policy::read(&here, response.headers());
                 if response.status() == StatusCode::NOT_MODIFIED {
-                    return Ok(Answer::unchanged(terms, known));
+                    return Ok(Answer::unchanged(caching, known));
                 }
                 let answer = |page| {
                     Ok(Answer {
-                        news: Some(page),
-                        terms,
+                        content: Some(page),
+                        caching,
                     })
                 };
                 let kind = response.headers().get(CONTENT_TYPE);
@@ -180,7 +180,7 @@ impl Visitor {
         answer.unwrap_or_else(|_| Err(Error::Slow.into()))
     }
 
-    /// Download the preview image of a page. The answer has no `news` if the
+    /// Download the preview image of a page. The answer has no `content` if the
     /// image is unchanged since the version `known`.
     pub async fn picture(
         &self,
@@ -188,17 +188,17 @@ impl Visitor {
         known: &Validator,
     ) -> Result<Answer<Vec<u8>>, Failure> {
         let visit = async {
-            let mut left = MOST_REDIRECTS;
+            let mut left = MAX_REDIRECTS;
             let url = picture.0.clone();
             let (here, response) = self.go(url, "image/*", known, &mut left).await?;
-            let terms = Terms::read(&here, response.headers());
+            let caching = caching::Policy::read(&here, response.headers());
             if response.status() == StatusCode::NOT_MODIFIED {
-                return Ok(Answer::unchanged(terms, known));
+                return Ok(Answer::unchanged(caching, known));
             }
             let bytes = file::read_up_to(LARGEST_PICTURE, response).await?;
             Ok(Answer {
-                news: Some(bytes),
-                terms,
+                content: Some(bytes),
+                caching,
             })
         };
         let answer = time::timeout(PICTURE, visit).await;
@@ -215,7 +215,7 @@ impl Visitor {
         left: &mut usize,
     ) -> Result<(Url, Response), Failure> {
         loop {
-            if !reach::is_allowed(&url) {
+            if !address::is_allowed(&url) {
                 return Err(Error::Private.into());
             }
             let request = self.0.get(url.clone()).header(ACCEPT, accept);
@@ -232,7 +232,7 @@ impl Visitor {
                 _ => {
                     return Err(Failure {
                         error: Error::Status(status),
-                        rest: terms::rest(response.headers()),
+                        delay: caching::delay(response.headers()),
                     });
                 }
             }
@@ -244,11 +244,14 @@ impl Visitor {
 impl<T> Answer<T> {
     /// An answer for content that is unchanged. If the site didn't repeat the
     /// version in its response, the `known` one is kept.
-    fn unchanged(mut terms: Terms, known: &Validator) -> Self {
-        if terms.validator.is_empty() {
-            terms.validator = known.clone();
+    fn unchanged(mut caching: caching::Policy, known: &Validator) -> Self {
+        if caching.validator.is_empty() {
+            caching.validator = known.clone();
         }
-        Self { news: None, terms }
+        Self {
+            content: None,
+            caching,
+        }
     }
 }
 
@@ -320,14 +323,14 @@ mod tests {
     async fn visit(visitor: &Visitor, url: &Url) -> Result<Option<Page>, Error> {
         let answer = visitor.page(url, &Validator::default()).await;
         let answer = answer.map_err(|failure| failure.error)?;
-        Ok(answer.news.unwrap())
+        Ok(answer.content.unwrap())
     }
 
     /// Download an image without a known version.
     async fn download(visitor: &Visitor, picture: &Picture) -> Result<Vec<u8>, Error> {
         let answer = visitor.picture(picture, &Validator::default()).await;
         let answer = answer.map_err(|failure| failure.error)?;
-        Ok(answer.news.unwrap())
+        Ok(answer.content.unwrap())
     }
 
     fn url(port: u16, path: &str) -> Url {
@@ -365,10 +368,10 @@ mod tests {
         // resolver.
         let url = Url::parse(&format!("http://localhost:{port}/")).unwrap();
         let refused = visit(&Visitor::default(), &url).await;
-        assert!(refused.unwrap_err().is_unheard());
+        assert!(refused.unwrap_err().is_unreachable());
         let picture = Picture(url);
         let refused = download(&Visitor::default(), &picture).await;
-        assert!(refused.unwrap_err().is_unheard());
+        assert!(refused.unwrap_err().is_unreachable());
     }
 
     #[tokio::test]
@@ -392,10 +395,10 @@ mod tests {
     #[tokio::test]
     async fn a_visit_ends_after_a_few_redirects() {
         let again = answer("302 Found\r\nLocation: /again", b"");
-        let (port, served) = site(vec![again; MOST_REDIRECTS + 1]).await;
+        let (port, served) = site(vec![again; MAX_REDIRECTS + 1]).await;
         let refused = visit(&visitor(), &url(port, "/")).await;
         assert!(matches!(refused, Err(Error::Status(_))));
-        assert_eq!(served.await.unwrap().len(), MOST_REDIRECTS + 1);
+        assert_eq!(served.await.unwrap().len(), MAX_REDIRECTS + 1);
     }
 
     /// A page that redirects with a `<meta http-equiv="refresh">` tag.
@@ -426,16 +429,16 @@ mod tests {
     async fn both_kinds_of_redirects_count_together_and_a_loop_shows_nothing() {
         let moved = answer("302 Found\r\nLocation: /a", b"");
         let answers = [onward("/b"), moved].into_iter().cycle();
-        let answers = answers.take(MOST_REDIRECTS + 1).collect();
+        let answers = answers.take(MAX_REDIRECTS + 1).collect();
         let (port, served) = site(answers).await;
         assert!(visit(&visitor(), &url(port, "/a")).await.is_err());
-        assert_eq!(served.await.unwrap().len(), MOST_REDIRECTS + 1);
+        assert_eq!(served.await.unwrap().len(), MAX_REDIRECTS + 1);
 
         let answers = [onward("/b"), onward("/a")].into_iter().cycle();
-        let answers = answers.take(MOST_REDIRECTS + 1).collect();
+        let answers = answers.take(MAX_REDIRECTS + 1).collect();
         let (port, served) = site(answers).await;
         assert_eq!(visit(&visitor(), &url(port, "/a")).await.unwrap(), None);
-        assert_eq!(served.await.unwrap().len(), MOST_REDIRECTS + 1);
+        assert_eq!(served.await.unwrap().len(), MAX_REDIRECTS + 1);
     }
 
     #[tokio::test]
@@ -454,7 +457,7 @@ mod tests {
         }
         let (port, _served) = site(vec![onward(&format!("http://localhost:{secret}/"))]).await;
         let refused = visit(&visitor(), &url(port, "/")).await;
-        assert!(refused.unwrap_err().is_unheard());
+        assert!(refused.unwrap_err().is_unreachable());
     }
 
     #[tokio::test]
@@ -539,14 +542,14 @@ mod tests {
         let (port, served) = site(answers).await;
         let page = url(port, "/a");
         let first = visitor().page(&page, &Validator::default()).await.unwrap();
-        let known = first.terms.validator;
+        let known = first.caching.validator;
         let second = visitor().page(&page, &known).await.unwrap();
-        assert_eq!(second.news, None);
-        assert_eq!(second.terms.lifetime, Some(Duration::from_secs(60)));
+        assert_eq!(second.content, None);
+        assert_eq!(second.caching.lifetime, Some(Duration::from_secs(60)));
         // The response had no `ETag`, so the known version is kept.
-        assert_eq!(second.terms.validator, known);
+        assert_eq!(second.caching.validator, known);
         let third = visitor().page(&page, &known).await.unwrap();
-        assert_eq!(third.news.unwrap().unwrap().title, "Moon");
+        assert_eq!(third.content.unwrap().unwrap().title, "Moon");
         // The known version is only sent to `/b`, where it came from.
         let asked = served.await.unwrap();
         let asked: Vec<bool> = asked
@@ -567,9 +570,12 @@ mod tests {
         let visitor = visitor();
         let new = Validator::default();
         let first = visitor.picture(&picture, &new).await.unwrap();
-        assert_eq!(first.news.as_deref(), Some(&b"meow"[..]));
-        let known = first.terms.validator;
-        assert_eq!(visitor.picture(&picture, &known).await.unwrap().news, None);
+        assert_eq!(first.content.as_deref(), Some(&b"meow"[..]));
+        let known = first.caching.validator;
+        assert_eq!(
+            visitor.picture(&picture, &known).await.unwrap().content,
+            None
+        );
         // A "304 Not Modified" is an error if the request named no version.
         assert!(visitor.picture(&picture, &new).await.is_err());
     }
@@ -583,10 +589,10 @@ mod tests {
         let (port, _served) = site(answers).await;
         let (visitor, page, new) = (visitor(), url(port, "/"), Validator::default());
         let busy = visitor.page(&page, &new).await.unwrap_err();
-        assert_eq!(busy.rest, Some(Duration::from_secs(90)));
+        assert_eq!(busy.delay, Some(Duration::from_secs(90)));
         assert!(busy.is_passing());
         let gone = visitor.page(&page, &new).await.unwrap_err();
-        assert!(gone.rest.is_none() && !gone.is_passing());
+        assert!(gone.delay.is_none() && !gone.is_passing());
     }
 
     #[test]

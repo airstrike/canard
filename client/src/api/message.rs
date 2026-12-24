@@ -1,8 +1,8 @@
 //! Reading, writing and changing messages.
 
-mod own;
+mod sent;
 
-pub use own::{Own, is_unnamed};
+pub use sent::{Sent, is_unnamed};
 
 use canard_model::message;
 use canard_model::people::People;
@@ -157,7 +157,7 @@ pub async fn first_of_topic(
 /// Fetch messages by their ids, with their current content. Deleted ones are
 /// left out.
 pub async fn by_ids(client: &zulip::Client, ids: &[i64]) -> error::Result<Vec<message::Message>> {
-    those(client, ids, "false").await
+    fetch(client, ids, "false").await
 }
 
 /// The first feature level that takes a list of message ids in one request.
@@ -179,7 +179,7 @@ pub async fn previews(
     client: &zulip::Client,
     ids: &[i64],
 ) -> error::Result<Vec<(i64, Vec<preview::Preview>)>> {
-    let rendered = those(client, ids, "true").await?;
+    let rendered = fetch(client, ids, "true").await?;
     let read = |message: message::Message| {
         let previews = preview::parse(client.base_url(), &message.content);
         (message.id, previews)
@@ -189,7 +189,7 @@ pub async fn previews(
 
 /// Fetch messages by their ids. Their content is HTML if `is_rendered` is
 /// `"true"`, and Markdown if it is `"false"`.
-async fn those(
+async fn fetch(
     client: &zulip::Client,
     ids: &[i64],
     is_rendered: &str,
@@ -342,8 +342,8 @@ async fn post(client: &zulip::Client, form: &[(&str, &str)]) -> error::Result<i6
 
 /// The id of the newest message that the signed-in user sent, or `None` if
 /// there is none.
-pub async fn newest_own(client: &zulip::Client) -> error::Result<Option<i64>> {
-    let narrow = own_narrow(client);
+pub async fn newest_sent(client: &zulip::Client) -> error::Result<Option<i64>> {
+    let narrow = sent_narrow(client);
     let page = get(client, Range::newest(&narrow, 1)).await?;
     Ok(page.messages.last().map(|message| message.id))
 }
@@ -351,21 +351,21 @@ pub async fn newest_own(client: &zulip::Client) -> error::Result<Option<i64>> {
 /// The messages with this `content` that the signed-in user sent after the
 /// message with the id `after`, in any conversation. If the response to sending
 /// a message was lost, this tells whether the message arrived.
-pub async fn find_own(
+pub async fn find_sent(
     client: &zulip::Client,
     content: &str,
     after: i64,
-) -> error::Result<Vec<Own>> {
+) -> error::Result<Vec<Sent>> {
     const COUNT: u32 = 100;
 
     #[derive(Deserialize)]
     struct Content {
-        messages: Vec<own::Raw>,
+        messages: Vec<sent::Raw>,
         #[serde(default, rename = "found_newest")]
         has_newest: bool,
     }
 
-    let narrow = own_narrow(client);
+    let narrow = sent_narrow(client);
     let mut found = Vec::new();
     let mut last = after;
     loop {
@@ -381,7 +381,7 @@ pub async fn find_own(
         let newest = newer.iter().map(|it| it.id).max();
         let same = newer.into_iter();
         let same = same.filter(|it| it.content.trim() == content.trim());
-        found.extend(same.filter_map(own::Raw::read));
+        found.extend(same.filter_map(sent::Raw::read));
         match newest {
             Some(newest) if !page.has_newest => last = newest,
             _ => return Ok(found),
@@ -389,7 +389,7 @@ pub async fn find_own(
     }
 }
 
-fn own_narrow(client: &zulip::Client) -> String {
+fn sent_narrow(client: &zulip::Client) -> String {
     serde_json::json!([{"operator": "sender", "operand": client.email()}]).to_string()
 }
 

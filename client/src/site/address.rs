@@ -51,16 +51,16 @@ impl Resolve for Resolver {
         #[cfg(any(test, feature = "testing"))]
         if let Some(only) = &self.only {
             let known = only.get(name.as_str()).map(|ip| SocketAddr::new(*ip, 0));
-            return Box::pin(async move { answer(known.into_iter().collect()) });
+            return Box::pin(async move { addresses(known.into_iter().collect()) });
         }
         Box::pin(async move {
             let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
-            answer(found.filter(|it| is_public(it.ip())).collect())
+            addresses(found.filter(|it| is_public(it.ip())).collect())
         })
     }
 }
 
-fn answer(found: Vec<SocketAddr>) -> Result<Addrs, Box<dyn std::error::Error + Send + Sync>> {
+fn addresses(found: Vec<SocketAddr>) -> Result<Addrs, Box<dyn std::error::Error + Send + Sync>> {
     if found.is_empty() {
         return Err(Hidden.into());
     }

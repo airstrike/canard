@@ -93,12 +93,12 @@ mod tests {
 
     #[tokio::test]
     async fn events_are_waited_for_longer_than_a_server_holds_on() {
-        let polled = timeout::patience(async |client, _| {
+        let polled = timeout::timeouts(async |client, _| {
             poll_events(&client, "queue", 1, &mut channel::Policy::default()).await
         });
         assert_eq!(polled.await, timeout::POLL);
         let registered =
-            timeout::patience(async |client, _| registration::register(&client).await.map(|_| ()));
+            timeout::timeouts(async |client, _| registration::register(&client).await.map(|_| ()));
         assert_eq!(registered.await, timeout::REGISTER);
     }
 }

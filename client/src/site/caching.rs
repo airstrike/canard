@@ -12,15 +12,15 @@ use serde::{Deserialize, Serialize};
 
 /// How a response may be cached.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Terms {
+pub struct Policy {
     /// How long the response is fresh, if the site says so.
     pub lifetime: Option<Duration>,
     /// Whether the response must not be saved to disk (`no-store`).
-    pub is_fleeting: bool,
+    pub is_temporary: bool,
     pub validator: Validator,
 }
 
-impl Terms {
+impl Policy {
     pub(super) fn read(url: &Url, headers: &HeaderMap) -> Self {
         let orders = headers.get_all(CACHE_CONTROL).iter();
         let orders: Vec<String> = orders
@@ -48,7 +48,7 @@ impl Terms {
         };
         Self {
             lifetime,
-            is_fleeting: has("no-store"),
+            is_temporary: has("no-store"),
             validator: Validator {
                 url: url.to_string(),
                 etag: text(headers, ETAG).map(str::to_owned),
@@ -96,7 +96,7 @@ impl Validator {
 }
 
 /// How long a site asks to wait before the next request (`Retry-After`).
-pub(super) fn rest(headers: &HeaderMap) -> Option<Duration> {
+pub(super) fn delay(headers: &HeaderMap) -> Option<Duration> {
     let seconds = text(headers, RETRY_AFTER)?.trim().parse();
     seconds
         .ok()
@@ -137,8 +137,8 @@ mod tests {
         Url::parse("https://a.example").unwrap().join(path).unwrap()
     }
 
-    fn read(lines: &[(&str, &str)]) -> Terms {
-        Terms::read(&url("/"), &headers(lines))
+    fn read(lines: &[(&str, &str)]) -> Policy {
+        Policy::read(&url("/"), &headers(lines))
     }
 
     #[test]
@@ -164,8 +164,8 @@ mod tests {
         }
         let endless = read(&[order("max-age=99999999999999999999")]);
         assert!(endless.lifetime > Some(HOUR * 1000));
-        assert!(read(&[order("private, No-Store")]).is_fleeting);
-        assert!(!read(&[order("private")]).is_fleeting);
+        assert!(read(&[order("private, No-Store")]).is_temporary);
+        assert!(!read(&[order("private")]).is_temporary);
     }
 
     #[test]
@@ -185,10 +185,10 @@ mod tests {
     fn a_site_says_when_to_come_back() {
         let date = ("date", "Tue, 22 Dec 2026 08:00:00 GMT");
         let later = ("retry-after", "Tue, 22 Dec 2026 09:00:00 GMT");
-        assert_eq!(rest(&headers(&[("retry-after", "3600")])), Some(HOUR));
-        assert_eq!(rest(&headers(&[date, later])), Some(HOUR));
-        assert_eq!(rest(&headers(&[later])), None);
-        assert_eq!(rest(&headers(&[("retry-after", "soon")])), None);
-        assert_eq!(rest(&headers(&[])), None);
+        assert_eq!(delay(&headers(&[("retry-after", "3600")])), Some(HOUR));
+        assert_eq!(delay(&headers(&[date, later])), Some(HOUR));
+        assert_eq!(delay(&headers(&[later])), None);
+        assert_eq!(delay(&headers(&[("retry-after", "soon")])), None);
+        assert_eq!(delay(&headers(&[])), None);
     }
 }

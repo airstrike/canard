@@ -360,10 +360,10 @@ impl Canard {
         Some((org, place))
     }
 
-    /// The open conversation as a goal, so that the switcher can leave it out.
-    fn goal(&self) -> Option<switcher::Goal> {
+    /// The open conversation as a target, so that the switcher can leave it out.
+    fn target(&self) -> Option<switcher::Target> {
         let (org, place) = self.place()?;
-        Some(switcher::Goal {
+        Some(switcher::Target {
             org: org.id,
             place: Some(place),
         })
@@ -399,7 +399,7 @@ impl Canard {
         if is_asking || !self.make_room() {
             return Task::none();
         }
-        let open = self.goal();
+        let open = self.target();
         self.switcher = Some(switcher::State::new(
             &self.orgs,
             &self.visits,
@@ -414,8 +414,8 @@ impl Canard {
 
     /// Go to a conversation or an organization, as a click in the sidebar does,
     /// and focus the composer. Closes whatever covers the conversation.
-    fn go(&mut self, goal: switcher::Goal) -> Task<Message> {
-        let switcher::Goal { org: id, place } = goal;
+    fn go(&mut self, target: switcher::Target) -> Task<Message> {
+        let switcher::Target { org: id, place } = target;
         let Some(position) = self.orgs.iter().position(|org| org.id == id) else {
             return Task::none();
         };
@@ -483,7 +483,7 @@ impl Canard {
     /// Go to the previous or next conversation in the sidebar. With
     /// `only_unread`, skips those without unread messages.
     fn step(&mut self, step: Step, only_unread: bool) -> Task<Message> {
-        let goal = if self.home.is_shown() {
+        let target = if self.home.is_shown() {
             let next = home::next(&self.home, &self.orgs, step, only_unread);
             next.map(|it| (it.org, chat::Place::Direct(it.people)))
         } else {
@@ -495,9 +495,9 @@ impl Canard {
                 Some((org.id, next))
             })
         };
-        goal.map_or_else(Task::none, |(org, place)| {
+        target.map_or_else(Task::none, |(org, place)| {
             let place = Some(place);
-            self.go(switcher::Goal { org, place })
+            self.go(switcher::Target { org, place })
         })
     }
 
@@ -546,7 +546,7 @@ impl Canard {
         let task = self.handle(message);
         self.home.check(&self.orgs);
         if self.switcher.is_some() {
-            let open = self.goal();
+            let open = self.target();
             if let Some(switcher) = &mut self.switcher {
                 switcher.follow(&self.orgs, &self.visits, open.as_ref());
             }
@@ -693,7 +693,7 @@ impl Canard {
             .message
             .and_then(|id| org.unread.place_of(id).cloned());
         let place = now.or(target.place()).map(chat::Place::from);
-        let went = self.go(switcher::Goal {
+        let went = self.go(switcher::Target {
             org: id,
             place: place.clone(),
         });
@@ -996,15 +996,15 @@ impl Canard {
                 Task::none()
             }
             Message::Switcher(msg) => {
-                let open = self.goal();
+                let open = self.target();
                 let Some(switcher) = &mut self.switcher else {
                     return Task::none();
                 };
                 let action = switcher.update(msg, &self.orgs, &self.visits, open.as_ref());
                 let followed = match action.instruction {
-                    Some(switcher::Instruction::Go(goal)) => {
+                    Some(switcher::Instruction::Go(target)) => {
                         self.switcher = None;
-                        self.go(goal)
+                        self.go(target)
                     }
                     Some(switcher::Instruction::Close) => {
                         self.switcher = None;

@@ -2401,7 +2401,7 @@ mod tests {
         ] {
             let (server, client) = fixture::server().await;
             let mut chat = chat();
-            let newest = api::message::newest_own(&client).await.unwrap();
+            let newest = api::message::newest_sent(&client).await.unwrap();
             chat.learn_newest(newest.unwrap());
             let mut arrived = Vec::new();
             for topic in topics {
@@ -2409,7 +2409,7 @@ mod tests {
                 let _ = chat.narrow(GENERAL, topic.into(), Pane::Main, None);
                 settle(&mut chat, &client, typed("ok")).await;
                 settle(&mut chat, &client, submit(topic)).await;
-                let own = api::message::newest_own(&client).await;
+                let own = api::message::newest_sent(&client).await;
                 arrived.extend(own.unwrap());
             }
             if !is_whole {

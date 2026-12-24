@@ -253,7 +253,7 @@ impl State {
                 let server = address.clone();
                 let request = async move {
                     Message::Answered {
-                        answer: api::server::look(&server).await,
+                        answer: api::server::fetch(&server).await,
                         address: server,
                     }
                 };

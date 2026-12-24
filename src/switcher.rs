@@ -26,7 +26,7 @@ const MOST: usize = 50;
 /// Where to go: a conversation in an organization. If `place` is `None`, it is
 /// what was last open there.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Goal {
+pub struct Target {
     pub org: org::Id,
     pub place: Option<Place>,
 }
@@ -39,7 +39,7 @@ pub enum Message {
     Step(Step),
     /// Go to the selected result.
     Enter,
-    Go(Goal),
+    Go(Target),
     Scrolled(f32),
     /// This user scrolled into view, so load the avatar.
     Seen(org::Id, i64),
@@ -48,7 +48,7 @@ pub enum Message {
 
 /// An instruction for the parent. The first two close the dialog.
 pub enum Instruction {
-    Go(Goal),
+    Go(Target),
     Close,
     /// Load the avatar of a user.
     RequestAvatar(org::Id, i64),
@@ -57,7 +57,7 @@ pub enum Instruction {
 /// A result in the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Found {
-    goal: Goal,
+    target: Target,
     title: String,
     /// The channel of a topic, or what distinguishes a person from others with
     /// the same name.
@@ -79,7 +79,7 @@ struct Source {
 #[derive(Default)]
 pub struct State {
     query: String,
-    entries: Vec<Entry<Goal>>,
+    entries: Vec<Entry<Target>>,
     sources: Vec<Source>,
     /// The channels whose topics are among the entries.
     channels: HashSet<(org::Id, i64)>,
@@ -91,7 +91,7 @@ pub struct State {
 impl State {
     /// Open with the unread and recent conversations. `open` is the
     /// conversation that is open, which is left out.
-    pub fn new(orgs: &[Org], visits: &Visits, open: Option<&Goal>) -> Self {
+    pub fn new(orgs: &[Org], visits: &Visits, open: Option<&Target>) -> Self {
         let mut state = Self::default();
         state.follow(orgs, visits, open);
         state
@@ -109,7 +109,7 @@ impl State {
         message: Message,
         orgs: &[Org],
         visits: &Visits,
-        open: Option<&Goal>,
+        open: Option<&Target>,
     ) -> Action<Instruction, Message> {
         match message {
             Message::Find(query) => {
@@ -127,10 +127,10 @@ impl State {
                 Action::task(switcher::reveal(self.active))
             }
             Message::Enter => match self.found.get(self.active) {
-                Some(found) => Action::instruction(Instruction::Go(found.goal.clone())),
+                Some(found) => Action::instruction(Instruction::Go(found.target.clone())),
                 None => Action::none(),
             },
-            Message::Go(goal) => Action::instruction(Instruction::Go(goal)),
+            Message::Go(target) => Action::instruction(Instruction::Go(target)),
             Message::Scrolled(scrolled) => {
                 self.scrolled = scrolled;
                 Action::none()
@@ -142,7 +142,7 @@ impl State {
 
     /// Add what was loaded since then, such as a new connection or the topics
     /// of a channel. The selected result stays selected.
-    pub fn follow(&mut self, orgs: &[Org], visits: &Visits, open: Option<&Goal>) {
+    pub fn follow(&mut self, orgs: &[Org], visits: &Visits, open: Option<&Target>) {
         let sources: Vec<Source> = orgs
             .iter()
             .map(|org| Source {
@@ -181,11 +181,11 @@ impl State {
                     let time = recent.get(&place).copied().unwrap_or_default();
                     let name = stream::topic_name(&topic.name);
                     let name = name.trim_start_matches(RESOLVED).trim_start();
-                    let goal = Goal {
+                    let target = Target {
                         org: org.id,
                         place: Some(place),
                     };
-                    Entry::new(Kind::Topic, name, goal)
+                    Entry::new(Kind::Topic, name, target)
                         .parent(&parent)
                         .recent(time)
                         .newest(topic.max_id)
@@ -195,7 +195,7 @@ impl State {
         if is_same && self.entries.len() == before {
             return;
         }
-        let chosen = self.found.get(self.active).map(|it| it.goal.clone());
+        let chosen = self.found.get(self.active).map(|it| it.target.clone());
         self.search(orgs, visits, open);
         // If the first result is selected, the selection stays at the top, even
         // if a better result appears there.
@@ -203,21 +203,21 @@ impl State {
         let position = self
             .found
             .iter()
-            .position(|it| Some(&it.goal) == chosen.as_ref());
+            .position(|it| Some(&it.target) == chosen.as_ref());
         self.active = position.unwrap_or(0);
     }
 
-    fn search(&mut self, orgs: &[Org], visits: &Visits, open: Option<&Goal>) {
+    fn search(&mut self, orgs: &[Org], visits: &Visits, open: Option<&Target>) {
         let query = Query::read(&self.query);
-        let goals = if query.is_empty() {
+        let targets = if query.is_empty() {
             overview(orgs, visits, open)
         } else {
             let found = finder::find(&self.entries, &query, MOST).into_iter();
             found.map(|entry| entry.target.clone()).collect()
         };
-        let found = goals.into_iter().filter_map(|goal| {
-            let org = orgs.iter().find(|org| org.id == goal.org)?;
-            describe(org, goal)
+        let found = targets.into_iter().filter_map(|target| {
+            let org = orgs.iter().find(|org| org.id == target.org)?;
+            describe(org, target)
         });
         self.found = found.collect();
     }
@@ -232,15 +232,15 @@ fn recent(org: &Org, visits: &Visits) -> HashMap<Place, i64> {
 }
 
 /// The entries for an organization, without its topics.
-fn entries(org: &Org, visits: &Visits) -> Vec<Entry<Goal>> {
+fn entries(org: &Org, visits: &Visits) -> Vec<Entry<Target>> {
     let recent = recent(org, visits);
     let time = |place: &Place| recent.get(place).copied().unwrap_or_default();
-    let goal = |place: Option<Place>| Goal { org: org.id, place };
-    let mut entries = vec![Entry::new(Kind::Organization, org.name(), goal(None))];
+    let target = |place: Option<Place>| Target { org: org.id, place };
+    let mut entries = vec![Entry::new(Kind::Organization, org.name(), target(None))];
     entries.extend(org.streams.iter().map(|channel| {
         let place = Place::channel(channel.id);
         let time = time(&place);
-        Entry::new(Kind::Channel, &channel.name, goal(Some(place)))
+        Entry::new(Kind::Channel, &channel.name, target(Some(place)))
             .parent(org.name())
             .recent(time)
     }));
@@ -261,7 +261,7 @@ fn entries(org: &Org, visits: &Visits) -> Vec<Entry<Goal>> {
         let place = Place::Direct(people);
         let time = time(&place);
         let email = user.delivery_email.as_deref().unwrap_or(&user.email);
-        let entry = Entry::new(Kind::Person, &user.full_name, goal(Some(place)));
+        let entry = Entry::new(Kind::Person, &user.full_name, target(Some(place)));
         let entry = entry.alias(email).parent(org.name()).recent(time);
         // `dated` returns the largest time if no time is known.
         Some(entry.recent(last.filter(|time| *time < i64::MAX).unwrap_or_default()))
@@ -275,7 +275,7 @@ fn entries(org: &Org, visits: &Visits) -> Vec<Entry<Goal>> {
         let title = org.title(&people);
         let place = Place::Direct(people);
         let time = time(&place);
-        let entry = Entry::new(Kind::Person, &title, goal(Some(place)));
+        let entry = Entry::new(Kind::Person, &title, target(Some(place)));
         let entry = entry.parent(org.name()).recent(time);
         Some(entry.recent(if last < i64::MAX { last } else { 0 }))
     }));
@@ -285,16 +285,16 @@ fn entries(org: &Org, visits: &Visits) -> Vec<Entry<Goal>> {
 /// What the dialog shows without a search text: unread conversations, then
 /// recent ones. Unread direct messages come first, then mentions, then other
 /// unread messages. `open` is the conversation that is open, which is left out.
-fn overview(orgs: &[Org], visits: &Visits, open: Option<&Goal>) -> Vec<Goal> {
+fn overview(orgs: &[Org], visits: &Visits, open: Option<&Target>) -> Vec<Target> {
     let mut unread = Vec::new();
     for (position, org) in orgs.iter().enumerate() {
-        let goal = |place| Goal {
+        let target = |place| Target {
             org: org.id,
             place: Some(place),
         };
         for (people, time) in org.direct.dated() {
             if org.unread.count(&people) > 0 && org.is_in(&people) {
-                unread.push(((0, Reverse(time), 0), goal(Place::Direct(people))));
+                unread.push(((0, Reverse(time), 0), target(Place::Direct(people))));
             }
         }
         let Some(app) = &org.app else {
@@ -328,29 +328,29 @@ fn overview(orgs: &[Org], visits: &Visits, open: Option<&Goal>) -> Vec<Goal> {
                     _ => 1,
                 };
                 // Message ids are only ordered within an organization.
-                unread.push(((rank, Reverse(-(position as i64)), -id), goal(place)));
+                unread.push(((rank, Reverse(-(position as i64)), -id), target(place)));
             }
         }
     }
     unread.sort_by_key(|(order, _)| *order);
-    let mut visited: Vec<(usize, Goal)> = orgs
+    let mut visited: Vec<(usize, Target)> = orgs
         .iter()
         .flat_map(|org| {
             let recent = visits.recent(&org.account);
             let there = recent.filter(|(_, place, _)| is_there(org, place));
             there.map(|(index, place, _)| {
                 let place = Some(whole(org, place));
-                (index, Goal { org: org.id, place })
+                (index, Target { org: org.id, place })
             })
         })
         .collect();
     visited.sort_by_key(|(index, _)| *index);
-    let unread = unread.into_iter().map(|(_, goal)| goal);
-    let visited = visited.into_iter().map(|(_, goal)| goal);
+    let unread = unread.into_iter().map(|(_, target)| target);
+    let visited = visited.into_iter().map(|(_, target)| target);
     let mut seen = HashSet::new();
     unread
         .chain(visited)
-        .filter(|goal| Some(goal) != open && seen.insert(goal.clone()))
+        .filter(|target| Some(target) != open && seen.insert(target.clone()))
         .take(MOST)
         .collect()
 }
@@ -386,8 +386,8 @@ fn is_there(org: &Org, place: &Place) -> bool {
 }
 
 /// The title and detail of a result. `None` if it no longer exists.
-fn describe(org: &Org, goal: Goal) -> Option<Found> {
-    let (title, detail) = match &goal.place {
+fn describe(org: &Org, target: Target) -> Option<Found> {
+    let (title, detail) = match &target.place {
         None => (org.name().to_owned(), None),
         Some(Place::Direct(people)) => {
             let title = org.title(people);
@@ -411,7 +411,7 @@ fn describe(org: &Org, goal: Goal) -> Option<Found> {
         }
     };
     Some(Found {
-        goal,
+        target,
         title,
         detail,
     })
@@ -446,14 +446,14 @@ pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
 
 fn row<'a>(state: &'a State, orgs: &'a [Org], index: usize) -> Element<'a, Message> {
     let found = &state.found[index];
-    let Some(org) = orgs.iter().find(|org| org.id == found.goal.org) else {
+    let Some(org) = orgs.iter().find(|org| org.id == found.target.org) else {
         return ui::component::column::<Element<'a, Message>>([]).into();
     };
     let title = found.title.as_str();
-    let go = Message::Go(found.goal.clone());
+    let go = Message::Go(found.target.clone());
     let several = orgs.len() > 1;
     let mut unknown = None;
-    let row = match &found.goal.place {
+    let row = match &found.target.place {
         None => {
             let total = org.total();
             switcher::organization(org.icon.as_ref(), title, go)

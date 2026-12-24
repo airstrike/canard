@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use canard_client::Client;
 use canard_client::event_queue;
 use canard_client::event_queue::rights::Rights;
-use canard_client::link::{self, Goal};
+use canard_client::link::{self, Target};
 use canard_client::presence;
 use canard_model::folder;
 use canard_model::group;
@@ -915,9 +915,9 @@ impl Org {
             Some(id) => app::Message::GoTo { place, id },
             None => app::Message::Visit(place),
         };
-        match Goal::parse(self.client.base_url(), link)? {
-            Goal::Channel(id) => has(id).then(|| go(Place::channel(id), None)),
-            Goal::Topic {
+        match Target::parse(self.client.base_url(), link)? {
+            Target::Channel(id) => has(id).then(|| go(Place::channel(id), None)),
+            Target::Topic {
                 stream_id,
                 name,
                 message,
@@ -929,12 +929,12 @@ impl Org {
                 has(topic.stream_id)
                     .then(|| go(Place::topic(topic.stream_id, &topic.name), message))
             }
-            Goal::Direct { people, message } => {
+            Target::Direct { people, message } => {
                 let people = People::new(people.into_iter().chain([self.me()]));
                 let is_known = people.ids().iter().all(|id| self.person(*id).is_some());
                 is_known.then(|| go(Place::Direct(people), message))
             }
-            Goal::Person(id) => {
+            Target::Person(id) => {
                 self.person(id)?;
                 let edges = Edges::WORD;
                 let open = app::profile::Message::Open { id, edges };

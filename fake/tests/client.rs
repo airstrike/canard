@@ -811,7 +811,7 @@ async fn a_direct_conversation_is_read_written_and_marked() {
 
         let own = api::message::send_direct(&wren, &people, "Hush").await;
         let own = own.unwrap();
-        let found = api::message::find_own(&wren, "Hush", id).await.unwrap();
+        let found = api::message::find_sent(&wren, "Hush", id).await.unwrap();
         assert!(found.iter().any(|it| it.id == own && it.is_with(&people)));
         // A conversation with oneself has no other people in it.
         let notes = People::new([WREN]);
@@ -910,7 +910,7 @@ async fn a_server_says_how_one_can_sign_in() {
 
     let server = server().await;
     let address = address::Server::parse(server.url()).unwrap();
-    let known = api::server::look(&address).await.unwrap();
+    let known = api::server::fetch(&address).await.unwrap();
     assert_eq!(known.name, "Tidepool Workshop");
     assert_eq!(known.address, address);
     assert!(known.icon.is_some_and(|icon| address.has(&icon)));
@@ -918,7 +918,7 @@ async fn a_server_says_how_one_can_sign_in() {
     assert_eq!(known.methods.len(), 1);
 
     server.set("entrance", "browser").unwrap();
-    let known = api::server::look(&address).await.unwrap();
+    let known = api::server::fetch(&address).await.unwrap();
     assert_eq!(known.password, None);
     let names: Vec<_> = known.methods.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(names, ["GitHub", "GitLab"]);

@@ -20,7 +20,7 @@ pub const DOWNLOAD: Duration = Duration::from_secs(5 * MINUTE);
 pub const UPLOAD: Duration = Duration::from_secs(30 * MINUTE);
 
 #[cfg(test)]
-pub use tests::patience;
+pub use tests::timeouts;
 
 #[cfg(test)]
 mod tests {
@@ -33,7 +33,7 @@ mod tests {
 
     /// How long a request waits for a server that accepts it and never
     /// responds.
-    pub async fn patience<T>(
+    pub async fn timeouts<T>(
         ask: impl AsyncFnOnce(Client, String) -> Result<T, Error>,
     ) -> Duration {
         const FOREVER: Duration = Duration::from_secs(24 * 60 * MINUTE);
@@ -64,15 +64,15 @@ mod tests {
 
     #[tokio::test]
     async fn an_ordinary_request_is_given_up_after_a_while() {
-        let sent = patience(async |client, _| api::message::send(&client, 1, "a", "b").await);
+        let sent = timeouts(async |client, _| api::message::send(&client, 1, "a", "b").await);
         assert_eq!(sent.await, ORDINARY);
-        let read = patience(async |client, _| api::stream::list_subscribed(&client).await);
+        let read = timeouts(async |client, _| api::stream::list_subscribed(&client).await);
         assert_eq!(read.await, ORDINARY);
     }
 
     #[tokio::test]
     async fn signing_in_is_given_up_after_a_while() {
-        let asked = patience(async |_, server| {
+        let asked = timeouts(async |_, server| {
             api::auth::fetch_api_key(&server, "me", &"secret".into()).await
         });
         assert_eq!(asked.await, ORDINARY);
@@ -80,12 +80,12 @@ mod tests {
 
     #[tokio::test]
     async fn files_have_more_time() {
-        let thumbnail = patience(async |client, server| {
+        let thumbnail = timeouts(async |client, server| {
             let path = upload::Path::parse(&server, "/user_uploads/2/cat.png").unwrap();
             api::upload::thumbnail(&client, &path).await
         });
         assert_eq!(thumbnail.await, DOWNLOAD);
-        let uploaded = patience(async |client, _| {
+        let uploaded = timeouts(async |client, _| {
             api::upload::post(&client, "cat.png", b"meow".to_vec()).await
         });
         assert_eq!(uploaded.await, UPLOAD);

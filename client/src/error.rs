@@ -56,7 +56,7 @@ pub enum Error {
 impl Error {
     /// Whether the connection failed, so that the server never received the
     /// request.
-    pub fn is_unheard(&self) -> bool {
+    pub fn is_unreachable(&self) -> bool {
         matches!(self, Self::Http(error) if error.is_connect())
     }
 

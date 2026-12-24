@@ -128,15 +128,15 @@ async fn the_numbers_do_nothing_before_anyone_signs_in() {
 #[tokio::test]
 async fn nothing_happens_below_a_dialog() {
     let (_servers, mut canard) = neighbours().await;
-    let before = canard.goal();
+    let before = canard.target();
     settle(&mut canard, press(shortcut::Action::Switch)).await;
     settle(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
     settle(&mut canard, press(shortcut::Action::Organization(2))).await;
-    assert_eq!(canard.goal(), before);
+    assert_eq!(canard.target(), before);
     settle(&mut canard, press(shortcut::Action::Switch)).await;
     settle(&mut canard, Message::Menu(menubar::Message::Settings)).await;
     settle(&mut canard, press(shortcut::Action::Organization(2))).await;
-    assert_eq!(canard.goal(), before);
+    assert_eq!(canard.target(), before);
 }
 
 #[tokio::test]
@@ -207,10 +207,10 @@ fn only_sections_that_match_the_search_are_reached() {
 fn the_section_stays_while_the_settings_are_closed_or_covered() {
     let mut canard = canard(vec![fixture::org()]);
     let next = || press(shortcut::Action::Section(Step::Down));
-    let before = canard.goal();
+    let before = canard.target();
     let _ = canard.update(next());
     assert_eq!(settings_of(&canard).section, None);
-    assert!(!settings_of(&canard).is_open() && canard.goal() == before);
+    assert!(!settings_of(&canard).is_open() && canard.target() == before);
 
     let _ = canard.update(settings(settings::Message::Open));
     for cover in [shortcut::Action::Switch, shortcut::Action::List] {

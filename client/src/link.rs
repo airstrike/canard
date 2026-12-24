@@ -46,7 +46,7 @@ pub fn person(server: &str, id: i64) -> String {
 /// What a link to a server points to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Goal {
+pub enum Target {
     Channel(i64),
     Topic {
         stream_id: i64,
@@ -63,7 +63,7 @@ pub enum Goal {
     Person(i64),
 }
 
-impl Goal {
+impl Target {
     /// The message that the link points to, if any.
     pub fn message(&self) -> Option<i64> {
         match self {
@@ -159,32 +159,32 @@ mod tests {
     #[test]
     fn an_address_leads_where_it_was_made_for() {
         let server = "https://chat.example";
-        let to = |name: &str, message| Goal::Topic {
+        let to = |name: &str, message| Target::Topic {
             stream_id: 7,
             name: name.into(),
             message,
         };
         let people = People::new([7, 2]);
-        let talk = Goal::Direct {
+        let talk = Target::Direct {
             people: people.ids().to_vec(),
             message: Some(42),
         };
-        for (link, goal) in [
-            (channel(server, 7, "boat repair"), Goal::Channel(7)),
+        for (link, target) in [
+            (channel(server, 7, "boat repair"), Target::Channel(7)),
             (topic(server, 7, "a/b", "v1.0 (é)?"), to("v1.0 (é)?", None)),
             (
                 message(server, 7, "a", "50% off", 42),
                 to("50% off", Some(42)),
             ),
             (topic(server, 7, "a", ""), to("", None)),
-            (person(server, 9), Goal::Person(9)),
+            (person(server, 9), Target::Person(9)),
             (direct(server, &people, 42), talk),
             (
                 "#narrow/stream/7-old/subject/a.20b/with/3".into(),
                 to("a b", None),
             ),
         ] {
-            assert_eq!(Goal::parse(server, &link), Some(goal), "{link}");
+            assert_eq!(Target::parse(server, &link), Some(target), "{link}");
         }
         for link in [
             "https://other.example/#narrow/channel/7-a",
@@ -195,7 +195,7 @@ mod tests {
             "#narrow/channel/boats",
             "",
         ] {
-            assert_eq!(Goal::parse(server, link), None, "{link}");
+            assert_eq!(Target::parse(server, link), None, "{link}");
         }
     }
 

@@ -10,7 +10,7 @@ use ui::runtime::keyboard::key::Named;
 
 use super::harbor::*;
 use super::*;
-use crate::switcher::Goal;
+use crate::switcher::Target;
 
 const TALL: (f32, f32) = (1100.0, 820.0);
 
@@ -44,12 +44,12 @@ const INES: i64 = 9;
 /// A user in the other organization.
 const MAUD: i64 = 51;
 
-fn chosen(canard: &Canard) -> Option<Goal> {
-    canard.goal()
+fn chosen(canard: &Canard) -> Option<Target> {
+    canard.target()
 }
 
-fn direct(org: u64, other: i64) -> Goal {
-    Goal {
+fn direct(org: u64, other: i64) -> Target {
+    Target {
         org: org::Id(org),
         place: Some(chat::Place::Direct(People::new([WREN, other]))),
     }
@@ -89,8 +89,8 @@ async fn a_name_leads_to_a_place_in_any_organization() {
     assert!(canard.home.is_shown());
 
     go(&mut canard, "#buoy log").await;
-    let goal = chosen(&canard).unwrap();
-    assert_eq!(goal.org, org::Id(0));
+    let target = chosen(&canard).unwrap();
+    assert_eq!(target.org, org::Id(0));
     assert!(!canard.home.is_shown() && canard.active_org == 0);
     assert!(shows(
         &canard,

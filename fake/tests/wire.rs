@@ -460,7 +460,7 @@ async fn a_browser_login_hands_back_an_encrypted_key() {
         .unwrap();
     let pad = canard_client::otp::Pad::from([7; 32]);
     let address = canard_client::address::Server::parse(server.url()).unwrap();
-    let known = canard_client::api::server::look(&address).await.unwrap();
+    let known = canard_client::api::server::fetch(&address).await.unwrap();
     let url = known.methods[0].page(&pad);
     let response = browser.get(url.reveal()).send().await.unwrap();
     let address = response.headers()["location"].to_str().unwrap();

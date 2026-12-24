@@ -10,13 +10,13 @@ use crate::error::Error;
 #[error("{error}")]
 pub struct Failure {
     pub error: Error,
-    pub rest: Option<Duration>,
+    pub delay: Option<Duration>,
 }
 
 impl Failure {
     /// Whether no site responded at all, which can also mean that this computer
     /// is offline.
-    pub fn is_unheard(&self) -> bool {
+    pub fn is_unreachable(&self) -> bool {
         match &self.error {
             Error::Http(error) => error.is_connect() || error.is_timeout(),
             Error::Slow => true,
@@ -39,7 +39,7 @@ impl<E: Into<Error>> From<E> for Failure {
     fn from(error: E) -> Self {
         Self {
             error: error.into(),
-            rest: None,
+            delay: None,
         }
     }
 }

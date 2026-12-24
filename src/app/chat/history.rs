@@ -9,7 +9,7 @@ use std::sync::Arc;
 use canard_client::api::message::Page;
 use canard_client::error::Error;
 use canard_client::event_queue::reaction;
-use canard_client::link::Goal;
+use canard_client::link::Target;
 use canard_client::{Client, api};
 use canard_model::message;
 use canard_model::reaction::Reaction;
@@ -149,7 +149,7 @@ impl History {
     pub fn answered(&self, answer: &message::Message) -> Option<&message::Message> {
         let quote = content::Quote::parse(&answer.content)?;
         if let Some(link) = quote.link {
-            return self.message(Goal::parse(&self.server, link)?.message()?);
+            return self.message(Target::parse(&self.server, link)?.message()?);
         }
         let known = self.messages(&Base::of(answer)?).iter().rev();
         // A message in the outbox has id 0.

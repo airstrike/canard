@@ -376,7 +376,7 @@ async fn the_switcher_leads_to_the_chat_by_what_it_is_now() {
     settle(&mut canard, app(app::Message::Stream(open))).await;
     visit(&mut canard, ENGINEERING).await;
     let found = |canard: &Canard, words: &str| {
-        let open = canard.goal();
+        let open = canard.target();
         let mut state = switcher::State::new(&canard.orgs, &canard.visits, open.as_ref());
         let _ = state.update(
             switcher::Message::Find(words.into()),

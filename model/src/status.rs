@@ -60,7 +60,7 @@ mod tests {
     #[test]
     fn only_what_changed_is_taken_over() {
         let mut status = Status::default();
-        let mut hear = |value: Value| {
+        let mut read = |value: Value| {
             status.update(Change::from_value(&value));
             (status.words.clone(), status.emoji.clone().map(|it| it.name))
         };
@@ -70,11 +70,11 @@ mod tests {
             "emoji_code": "26f5",
             "reaction_type": "unicode_emoji",
         });
-        assert_eq!(hear(boat), ("On the water".into(), Some("boat".into())));
+        assert_eq!(read(boat), ("On the water".into(), Some("boat".into())));
         let words = json!({"status_text": "Back", "away": false});
-        assert_eq!(hear(words), ("Back".into(), Some("boat".into())));
+        assert_eq!(read(words), ("Back".into(), Some("boat".into())));
         let gone = json!({"emoji_name": "", "emoji_code": "", "status_text": ""});
-        assert_eq!(hear(gone), (String::new(), None));
+        assert_eq!(read(gone), (String::new(), None));
         assert!(status.is_empty());
     }
 }

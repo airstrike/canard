@@ -17,7 +17,7 @@ pub const PAGE: &str = "https://zulip.com/communities/";
 /// The largest page that is read, in bytes.
 const LARGEST: usize = 8 * 1024 * 1024;
 /// The most communities that are read from the page.
-const MOST: usize = 5_000;
+const MAX: usize = 5_000;
 /// The most characters of a name that are shown.
 const NAME: usize = 80;
 /// The most characters of a description that are kept.
@@ -54,23 +54,23 @@ pub async fn list(page: &str) -> error::Result<Vec<Community>> {
 /// first: a name or address that is equal, then one that starts with the text,
 /// then one that contains it, then a description that contains it.
 pub fn search<'a>(known: &'a [Community], typed: &str) -> Vec<&'a Community> {
-    let sought = typed.trim().to_lowercase();
-    let sought = sought.strip_prefix("https://").unwrap_or(&sought);
-    let sought = sought.trim_end_matches('/');
-    if sought.is_empty() {
+    let query = typed.trim().to_lowercase();
+    let query = query.strip_prefix("https://").unwrap_or(&query);
+    let query = query.trim_end_matches('/');
+    if query.is_empty() {
         return Vec::new();
     }
     let rank = |it: &Community| {
         let name = it.name.to_lowercase();
         let host = it.address.to_string();
-        if host == sought || name == sought {
+        if host == query || name == query {
             Some(0)
-        } else if name.starts_with(sought) || host.starts_with(sought) {
+        } else if name.starts_with(query) || host.starts_with(query) {
             Some(1)
-        } else if name.contains(sought) || host.contains(sought) {
+        } else if name.contains(query) || host.contains(query) {
             Some(2)
         } else {
-            it.description.to_lowercase().contains(sought).then_some(3)
+            it.description.to_lowercase().contains(query).then_some(3)
         }
     };
     let ranked = known.iter().filter_map(|it| Some((rank(it)?, it)));
@@ -85,7 +85,7 @@ fn parse(base: &Url, page: &str) -> Vec<Community> {
     let mut found: Vec<Community> = Vec::new();
     let links = page.split("<a ").skip(1);
     for link in links.filter_map(|link| community(base, link)) {
-        if found.len() == MOST {
+        if found.len() == MAX {
             break;
         }
         if found.iter().all(|it| it.address != link.address) {

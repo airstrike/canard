@@ -30,7 +30,7 @@ fn app_of(canard: &Canard) -> &app::App {
 /// The event for the newest message of the signed-in user.
 async fn newest(canard: &Canard) -> Signal {
     let client = &canard.orgs[0].client;
-    let id = api::message::newest_own(client).await.unwrap().unwrap();
+    let id = api::message::newest_sent(client).await.unwrap().unwrap();
     let mut found = api::message::by_ids(client, &[id]).await.unwrap();
     Signal::Dispatch(Event::Message(found.remove(0)))
 }

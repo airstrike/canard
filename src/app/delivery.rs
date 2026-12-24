@@ -100,7 +100,7 @@ impl Message {
 
     async fn attempt(&mut self, client: &Client, others: &HashSet<i64>) -> Result<i64, Error> {
         if self.after.is_none() {
-            self.after = Some(api::message::newest_own(client).await?.unwrap_or(0));
+            self.after = Some(api::message::newest_sent(client).await?.unwrap_or(0));
         }
         if self.is_uncertain
             && let Some(id) = self.find(client, others).await?
@@ -116,7 +116,7 @@ impl Message {
         };
         self.is_uncertain = match &sent {
             Ok(_) | Err(Error::Api { .. }) => false,
-            Err(error) => !error.is_unheard(),
+            Err(error) => !error.is_unreachable(),
         };
         sent
     }
@@ -134,7 +134,7 @@ impl Message {
         let Some(after) = self.after else {
             return Ok(None);
         };
-        let mut found = api::message::find_own(client, &self.content, after).await?;
+        let mut found = api::message::find_sent(client, &self.content, after).await?;
         found.retain(|it| !others.contains(&it.id));
         let topic = match &self.to {
             To::Topic(topic) => topic,
@@ -143,8 +143,8 @@ impl Message {
                 return Ok(own.map(|it| it.id));
             }
         };
-        let is_in = |it: &&api::message::Own| it.is_in(topic.stream_id, &topic.name);
-        let can_be_in = |it: &&api::message::Own| {
+        let is_in = |it: &&api::message::Sent| it.is_in(topic.stream_id, &topic.name);
+        let can_be_in = |it: &&api::message::Sent| {
             let mut topics = self.others.iter().chain([topic]);
             topics.any(|topic| it.was_in(topic.stream_id, &topic.name))
         };
@@ -256,7 +256,7 @@ mod tests {
     #[tokio::test]
     async fn a_letter_is_found_first_in_its_own_topic() {
         let (server, client) = fixture::server().await;
-        let after = api::message::newest_own(&client).await.unwrap();
+        let after = api::message::newest_sent(&client).await.unwrap();
         // This older message was in the topic, and was moved to another one.
         let moved = api::message::send(&client, GENERAL, "boats", "ahoy").await;
         let moved = moved.unwrap();

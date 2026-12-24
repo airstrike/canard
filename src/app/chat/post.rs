@@ -1,6 +1,6 @@
 //! A message in the list, with its toolbar, reactions and context menus.
 
-use canard_client::link::Goal;
+use canard_client::link;
 use canard_model::message;
 use canard_model::user::User;
 use ui::component::anchor::Edges;
@@ -146,7 +146,7 @@ impl<'a> Post<'a> {
             Some(reply) => {
                 let server = org.client.base_url();
                 let link = reply.link.clone();
-                let link = link.filter(|link| Goal::parse(server, link).is_some());
+                let link = link.filter(|link| link::Target::parse(server, link).is_some());
                 let link = link.or_else(|| org.address_of(answered?));
                 post.reply(quote(reply, answered, org, look), link.map(Message::Link))
             }

@@ -54,9 +54,9 @@ impl Method {
 
 /// Fetch the name and the login methods of a server. The request has no
 /// credentials.
-pub async fn look(server: &address::Server) -> error::Result<Server> {
+pub async fn fetch(server: &address::Server) -> error::Result<Server> {
     let page = format!("{}/api/v1/server_settings", server.as_str());
-    let response = zulip::connections(Policy::custom(stay))
+    let response = zulip::connections(Policy::custom(redirect))
         .get(page)
         .timeout(timeout::ORDINARY)
         .send()
@@ -69,15 +69,15 @@ pub async fn look(server: &address::Server) -> error::Result<Server> {
 
 /// Follow a redirect only if it stays on the same host and doesn't go from
 /// `https` to `http`.
-fn stay(attempt: Attempt<'_>) -> reqwest::redirect::Action {
-    const MOST: usize = 5;
+fn redirect(attempt: Attempt<'_>) -> reqwest::redirect::Action {
+    const MAX: usize = 5;
 
     let next = attempt.url();
     let is_same = attempt.previous().last().is_some_and(|last| {
         let is_upgraded = last.scheme() == "http" && next.scheme() == "https";
         last.host_str() == next.host_str() && (last.scheme() == next.scheme() || is_upgraded)
     });
-    if is_same && attempt.previous().len() <= MOST {
+    if is_same && attempt.previous().len() <= MAX {
         attempt.follow()
     } else {
         attempt.stop()
@@ -233,7 +233,7 @@ mod tests {
     async fn a_real_server_is_understood() {
         let address = std::env::var("SERVER").unwrap();
         let address = address::Server::parse(&address).unwrap();
-        let known = look(&address).await.unwrap();
+        let known = fetch(&address).await.unwrap();
         println!("{known:#?}");
         assert!(known.password.is_some() || !known.methods.is_empty());
     }
@@ -250,7 +250,7 @@ mod tests {
             stream.write_all(answer.as_bytes()).await.unwrap();
         });
         let address = address::Server::parse(&address).unwrap();
-        let refused = look(&address).await.unwrap_err();
+        let refused = fetch(&address).await.unwrap_err();
         assert!(matches!(refused, error::Error::Json(_)), "{refused:?}");
         answered.await.unwrap();
     }

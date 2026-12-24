@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use canard_client::site::{Answer, Failure, Page, Terms, Validator};
+use canard_client::site::{Answer, Failure, Page, Validator, caching};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -56,12 +56,12 @@ pub struct Entry {
     validator: Validator,
     /// Whether the site doesn't allow saving it to disk.
     #[serde(skip)]
-    pub is_fleeting: bool,
+    pub is_temporary: bool,
     /// Whether the last visit didn't reach the site. Such an entry is only kept
     /// in memory. It takes precedence over the file on disk and doesn't change
     /// it.
     #[serde(skip)]
-    pub is_unheard: bool,
+    pub is_unreachable: bool,
 }
 
 impl Entry {
@@ -74,24 +74,32 @@ impl Entry {
         now: i64,
     ) -> Self {
         let old = old.filter(|old| old.is_usable(now));
-        let (content, terms, was_fleeting) = match (result, old) {
-            (Ok(Answer { news: None, terms }), Some(old)) => (old.content, terms, old.is_fleeting),
-            (Ok(Answer { news, terms }), old) => match (news.unwrap_or(Content::Nothing), old) {
-                // The site had a preview before, so this may be a temporary
-                // problem.
-                (Content::Nothing, Some(old)) => return old.rested(now + DAY),
-                (Content::Nothing, None) => {
-                    return Self {
-                        is_fleeting: terms.is_fleeting,
-                        ..Self::nothing(address, now, DAY)
-                    };
+        let (content, caching, was_temporary) = match (result, old) {
+            (
+                Ok(Answer {
+                    content: None,
+                    caching,
+                }),
+                Some(old),
+            ) => (old.content, caching, old.is_temporary),
+            (Ok(Answer { content, caching }), old) => {
+                match (content.unwrap_or(Content::Nothing), old) {
+                    // The site had a preview before, so this may be a temporary
+                    // problem.
+                    (Content::Nothing, Some(old)) => return old.rested(now + DAY),
+                    (Content::Nothing, None) => {
+                        return Self {
+                            is_temporary: caching.is_temporary,
+                            ..Self::nothing(address, now, DAY)
+                        };
+                    }
+                    (content, _) => (content, caching, false),
                 }
-                (content, _) => (content, terms, false),
-            },
+            }
             (Err(failure), old) => {
-                let rest = failure.rest.map_or(0, seconds);
-                let is_unheard = failure.is_unheard();
-                let rest = if is_unheard {
+                let rest = failure.delay.map_or(0, seconds);
+                let is_unreachable = failure.is_unreachable();
+                let rest = if is_unreachable {
                     5 * MINUTE
                 } else if failure.is_passing() {
                     rest.clamp(HOUR, DAY)
@@ -103,16 +111,16 @@ impl Entry {
                     None => Self::nothing(address, now, rest),
                 };
                 return Self {
-                    is_unheard,
+                    is_unreachable,
                     ..entry
                 };
             }
         };
-        let Terms {
+        let caching::Policy {
             lifetime,
-            is_fleeting,
+            is_temporary,
             validator,
-        } = terms;
+        } = caching;
         let lifetime = lifetime.map_or(SHORTEST, seconds);
         Self {
             address,
@@ -120,8 +128,8 @@ impl Entry {
             confirmed: now,
             until: now + lifetime.clamp(SHORTEST, LONGEST),
             validator,
-            is_fleeting: is_fleeting || was_fleeting,
-            is_unheard: false,
+            is_temporary: is_temporary || was_temporary,
+            is_unreachable: false,
         }
     }
 
@@ -132,8 +140,8 @@ impl Entry {
             confirmed: now,
             until: now + rest,
             validator: Validator::default(),
-            is_fleeting: false,
-            is_unheard: false,
+            is_temporary: false,
+            is_unreachable: false,
         }
     }
 
@@ -141,7 +149,7 @@ impl Entry {
     fn rested(self, until: i64) -> Self {
         Self {
             until,
-            is_unheard: false,
+            is_unreachable: false,
             ..self
         }
     }
@@ -242,12 +250,12 @@ mod tests {
         Entry::after("page https://a.example/".into(), old.cloned(), result, now)
     }
 
-    fn answer(news: Option<Content>, lifetime: Option<i64>) -> Result<Answer<Content>, Failure> {
+    fn answer(content: Option<Content>, lifetime: Option<i64>) -> Result<Answer<Content>, Failure> {
         Ok(Answer {
-            news,
-            terms: Terms {
+            content,
+            caching: caching::Policy {
                 lifetime: lifetime.map(|it| Duration::from_secs(it.cast_unsigned())),
-                ..Terms::default()
+                ..caching::Policy::default()
             },
         })
     }
@@ -256,7 +264,7 @@ mod tests {
         let status = reqwest::StatusCode::from_u16(status).unwrap();
         Err(Failure {
             error: Error::Status(status),
-            rest: rest.map(|it| Duration::from_secs(it.cast_unsigned())),
+            delay: rest.map(|it| Duration::from_secs(it.cast_unsigned())),
         })
     }
 
@@ -317,13 +325,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_site_that_was_not_reached_is_unheard() {
+    fn only_a_site_that_did_not_respond_is_unreachable() {
         let old = after(None, answer(Some(page("A")), None), NOW);
         let lost = after(Some(&old), Err(Error::Slow.into()), NOW + 2 * DAY);
-        assert!(lost.is_unheard && lost.content == old.content);
+        assert!(lost.is_unreachable && lost.content == old.content);
         for result in [answer(None, None), refused(500, None), refused(404, None)] {
             let heard = after(Some(&lost), result, NOW + 3 * DAY);
-            assert!(!heard.is_unheard && heard.content == old.content);
+            assert!(!heard.is_unreachable && heard.content == old.content);
         }
     }
 
@@ -336,11 +344,11 @@ mod tests {
     #[test]
     fn what_must_not_be_written_down_stays_so_when_it_did_not_change() {
         let mut secret = answer(Some(page("A")), None).unwrap();
-        secret.terms.is_fleeting = true;
+        secret.caching.is_temporary = true;
         let old = after(None, Ok(secret), NOW);
-        assert!(old.is_fleeting);
-        assert!(after(Some(&old), answer(None, None), NOW + DAY).is_fleeting);
-        assert!(!after(Some(&old), answer(Some(page("B")), None), NOW + DAY).is_fleeting);
+        assert!(old.is_temporary);
+        assert!(after(Some(&old), answer(None, None), NOW + DAY).is_temporary);
+        assert!(!after(Some(&old), answer(Some(page("B")), None), NOW + DAY).is_temporary);
     }
 
     #[test]

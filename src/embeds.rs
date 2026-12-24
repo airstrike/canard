@@ -227,10 +227,10 @@ impl Cache {
             Address::Page(url) => {
                 let answer = self.0.visitor.page(url, &known).await;
                 answer.map(|answer| Answer {
-                    news: answer
-                        .news
+                    content: answer
+                        .content
                         .map(|page| page.map_or(Content::Nothing, Content::Page)),
-                    terms: answer.terms,
+                    caching: answer.caching,
                 })
             }
             Address::Picture(picture) => match self.0.visitor.picture(picture, &known).await {
@@ -271,7 +271,7 @@ impl Cache {
 
 /// Scale a downloaded image down to the size of a preview.
 async fn pack(answer: Answer<Vec<u8>>) -> Answer<Content> {
-    let news = match answer.news {
+    let news = match answer.content {
         Some(bytes) => {
             let packed = spawn_blocking(move || bitmap::pack(bytes, SMALL)).await;
             let packed = packed.ok().and_then(Result::ok);
@@ -280,8 +280,8 @@ async fn pack(answer: Answer<Vec<u8>>) -> Answer<Content> {
         None => None,
     };
     Answer {
-        news,
-        terms: answer.terms,
+        content: news,
+        caching: answer.caching,
     }
 }
 

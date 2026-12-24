@@ -155,11 +155,11 @@ impl Shelf {
         let name = entry::sum(entry.address.as_bytes());
         self.fleeting.remove(&name);
         self.held.remove(&name);
-        if entry.is_unheard {
+        if entry.is_unreachable {
             self.hold(name, entry, now);
             return;
         }
-        if entry.is_fleeting {
+        if entry.is_temporary {
             self.discard(&name, now);
             self.hold(name, entry, now);
             return;
@@ -289,7 +289,7 @@ fn seconds(time: SystemTime) -> i64 {
 mod tests {
     use super::*;
     use crate::embeds::Content;
-    use canard_client::site::{Answer, Page, Terms};
+    use canard_client::site::{Answer, Page, caching};
 
     const NOW: i64 = 1_800_000_000;
 
@@ -299,7 +299,7 @@ mod tests {
         crate::directory::cache().join(thread)
     }
 
-    fn entry(address: &str, is_fleeting: bool) -> Entry {
+    fn entry(address: &str, is_temporary: bool) -> Entry {
         let page = Page {
             site: None,
             title: "Tides".into(),
@@ -307,10 +307,10 @@ mod tests {
             picture: None,
         };
         let answer = Answer {
-            news: Some(Content::Page(page)),
-            terms: Terms {
-                is_fleeting,
-                ..Terms::default()
+            content: Some(Content::Page(page)),
+            caching: caching::Policy {
+                is_temporary,
+                ..caching::Policy::default()
             },
         };
         Entry::after(address.into(), None, Ok(answer), NOW)
@@ -415,11 +415,11 @@ mod tests {
     #[test]
     fn a_visit_from_before_the_cache_was_cleared_leaves_nothing() {
         let mut shelf = Shelf::new(folder(), FILES);
-        for is_fleeting in [true, false] {
+        for is_temporary in [true, false] {
             put(&mut shelf, "a", NOW);
             let before = shelf.generation;
             shelf.clear().unwrap();
-            shelf.put(entry("b", is_fleeting), before, NOW);
+            shelf.put(entry("b", is_temporary), before, NOW);
             assert!(shelf.get("a", NOW).is_none() && shelf.get("b", NOW).is_none());
             assert_eq!((shelf.size(NOW), count(&folder())), (0, 0));
         }
