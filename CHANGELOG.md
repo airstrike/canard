@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - If more than three people reacted, open the Reactions dialog from there to see everyone grouped by emoji.
 - When you open Canard, the window is the same size and in the same place as when you last used it. On Linux with Wayland, only the size is the same.
 - On Linux and Windows, you now see an icon beside the settings button when a new version is available. Click it to open the download page.
+- You can now choose Tokyo Night Ultra and Tokyo City in Classic themes and in the Code Theme list.
 
 ### Changed
 
