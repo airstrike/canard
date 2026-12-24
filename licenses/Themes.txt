@@ -66,6 +66,13 @@ Under the MIT license, whose text follows the list:
     https://github.com/microsoft/vscode
     Copyright (c) 2011 Ethan Schoonover
     Copyright (c) 2015 - present Microsoft Corporation
+  Tokyo City
+    https://github.com/huytd/vscode-tokyo-city
+    Copyright Huy Tran
+  Tokyo Night Ultra
+    By huanamigo, modified from Tokyo Night
+    https://github.com/huanamigo/tokyo-night-ultra
+    Copyright (c) 2018-present Enkia
   Tokyo Night, Storm, Light
     https://github.com/tokyo-night/tokyo-night-vscode-theme
     Copyright (c) 2018-present Enkia

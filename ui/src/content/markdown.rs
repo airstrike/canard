@@ -777,24 +777,16 @@ mod tests {
         let mut count = 0;
         for (published, scheme) in classic.chain(separate) {
             count += 1;
-            let (worn, inks) = scheme.wear();
+            let inks = Inks::from(&scheme);
             let drawn = colored(EVERY_KIND, &inks);
             for (word, kind) in words {
                 let color = drawn.iter().find(|it| it.0 == word).expect(word).1;
-                let color = icedcn::Color::from_srgb(color.unwrap());
+                let color = color.unwrap().into_rgba8();
                 let ink = iced::Color::from_packed_rgb8(published.ink(kind).unwrap());
-                let ground = worn.code.base.over(worn.neutral.base);
-                let ratio = |ink| theme::contrast::ratio(ink, ground);
-                if ratio(icedcn::Color::from_srgb(ink)) >= 3.0 {
-                    let color = iced::Color::from(color).into_rgba8();
-                    assert_eq!(color, ink.into_rgba8(), "{word} in {}", scheme.id);
-                } else {
-                    // The few that can hardly be seen are moved.
-                    assert!(ratio(color) >= 3.0, "{word} in {}", scheme.id);
-                }
+                assert_eq!(color, ink.into_rgba8(), "{word} in {}", scheme.id);
             }
         }
-        assert_eq!(count, 20 + 14);
+        assert_eq!(count, 22 + 16);
     }
 
     /// These themes are Canard's own, and nobody else says how code looks in

@@ -1,29 +1,84 @@
-//! The themes that come with iced.
+//! The themes that come with iced, and a few more that are known from editors.
 //!
-//! Each is made from the six colors that iced has for it. Its ground is the
-//! page, and everything around the page is a shade of that. Code has the colors
-//! that the makers of each give to it, which iced doesn't know.
+//! Each is made from six colors: page and text are those of its makers, and the
+//! others those that iced has for it. Everything around the page is a shade of
+//! that. Code has the colors that the makers give to it.
 //!
 //! `licenses/Themes.txt` names who made them.
 
 use iced::Theme;
 use iced::theme::Base as _;
-use iced::theme::palette::Seed;
 use icedcn::Color;
 
-use super::look::{self, Look};
+use super::look::{self, Look, rgb};
 use super::{Entry, Mode, Scheme};
 use crate::theme::code::{self, Swatches};
 
 /// Keeps "Light" and "Dark" apart from Canard's own.
 const PREFIX: &str = "classic-";
 
+/// What a theme of this tab is made from.
+#[derive(Debug, Clone, Copy)]
+struct Palette {
+    name: &'static str,
+    page: Color,
+    text: Color,
+    accent: Color,
+    success: Color,
+    warning: Color,
+    danger: Color,
+    swatches: Swatches,
+}
+
+/// A theme that iced doesn't have, with colors that its makers use for the
+/// same purposes. Its page and its text are those of its code.
+struct Extra {
+    /// Of its colors for code.
+    id: &'static str,
+    accent: u32,
+    success: u32,
+    warning: u32,
+    danger: u32,
+}
+
+/// These come after the Tokyo Night themes of iced.
+const EXTRA: [Extra; 2] = [
+    // Its badges and progress bars, the green and the yellow of its terminal,
+    // and its errors.
+    Extra {
+        id: "tokyo-night-ultra",
+        accent: 0x3D59A1,
+        success: 0x41A6B5,
+        warning: 0xE0AF68,
+        danger: 0xDB4B4B,
+    },
+    // The same, with the accent of its main buttons.
+    Extra {
+        id: "tokyo-city",
+        accent: 0x008B94,
+        success: 0x8BD49C,
+        warning: 0xEBBF83,
+        danger: 0xE27E8D,
+    },
+];
+
+/// All of them, in the order they are shown in.
+fn palettes() -> impl Iterator<Item = Palette> {
+    Theme::ALL.iter().flat_map(|theme| {
+        let extra: &[Extra] = match theme {
+            Theme::TokyoNightLight => &EXTRA,
+            _ => &[],
+        };
+        let extra = extra.iter().filter_map(Palette::of_makers);
+        std::iter::once(Palette::of_iced(theme)).chain(extra)
+    })
+}
+
 /// The names of all of them.
 pub(super) fn entries(mode: Mode) -> Vec<Entry> {
-    Theme::ALL
-        .iter()
-        .filter(|theme| look::mode(theme.seed().background) == mode)
-        .map(entry)
+    palettes()
+        .filter(|palette| palette.mode() == mode)
+        .map(|palette| palette.entry())
         .collect()
 }
 
@@ -34,45 +89,88 @@ pub(super) fn is_id(id: &str) -> bool {
 
 /// The theme with this id.
 pub(super) fn find(id: &str) -> Option<Scheme> {
-    let theme = is_id(id).then(|| Theme::ALL.iter().find(|theme| entry(theme).id == id))??;
-    let entry = entry(theme);
-    let look = look(theme.seed(), swatches(&entry.id, theme.seed()));
-    Some(entry.wearing(look))
+    let palette = is_id(id).then(|| palettes().find(|palette| palette.entry().id == id))??;
+    Some(palette.entry().wearing(look(palette)))
 }
 
-/// The colors that its makers give to code. "Light" and "Dark" have none, and
-/// take those of Canard's own.
-fn swatches(id: &str, seed: Seed) -> Swatches {
-    let published = id.strip_prefix(PREFIX).and_then(code::known);
-    published.map_or_else(
-        || {
-            let mode = look::mode(seed.background);
-            super::swatches(mode, super::muted(mode))
-        },
-        Swatches::Published,
-    )
+/// The name of a theme as it is written in an id.
+fn slug(name: &str) -> String {
+    name.to_lowercase().replace(' ', "-").replace('é', "e")
 }
 
-fn entry(theme: &'static Theme) -> Entry {
-    let name = theme.name();
-    let slug = name.to_lowercase().replace(' ', "-").replace('é', "e");
-    Entry {
-        id: format!("{PREFIX}{slug}").into(),
-        name,
+impl Palette {
+    /// The page and the text are those that its makers have. Iced has others
+    /// for some. "Light" and "Dark" have no makers but iced, and code in them
+    /// has the colors of Canard's own.
+    fn of_iced(theme: &'static Theme) -> Self {
+        let name = theme.name();
+        let seed = theme.seed();
+        let [page, text, accent, success, warning, danger] = [
+            seed.background,
+            seed.text,
+            seed.primary,
+            seed.success,
+            seed.warning,
+            seed.danger,
+        ]
+        .map(Color::from_srgb);
+        let (page, text, swatches) = match code::known(&slug(name)) {
+            Some(theme) => (theme.background(), theme.text(), Swatches::Published(theme)),
+            None => {
+                let mode = look::mode(seed.background);
+                (page, text, super::swatches(mode, super::muted(mode)))
+            }
+        };
+        Self {
+            name,
+            page,
+            text,
+            accent,
+            success,
+            warning,
+            danger,
+            swatches,
+        }
+    }
+
+    fn of_makers(extra: &Extra) -> Option<Self> {
+        let theme = code::known(extra.id)?;
+        Some(Self {
+            name: theme.name,
+            page: theme.background(),
+            text: theme.text(),
+            accent: rgb(extra.accent),
+            success: rgb(extra.success),
+            warning: rgb(extra.warning),
+            danger: rgb(extra.danger),
+            swatches: Swatches::Published(theme),
+        })
+    }
+
+    fn mode(&self) -> Mode {
+        look::mode(self.page.into())
+    }
+
+    fn entry(&self) -> Entry {
+        Entry {
+            id: format!("{PREFIX}{}", slug(self.name)).into(),
+            name: self.name,
+        }
     }
 }
 
-fn look(seed: Seed, swatches: Swatches) -> Look {
-    let [page, text, accent, success, warning, danger] = [
-        seed.background,
-        seed.text,
-        seed.primary,
-        seed.success,
-        seed.warning,
-        seed.danger,
-    ]
-    .map(Color::from_srgb);
-    let mode = look::mode(seed.background);
+fn look(palette: Palette) -> Look {
+    let mode = palette.mode();
+    let Palette {
+        page,
+        text,
+        accent,
+        success,
+        warning,
+        danger,
+        swatches,
+        ..
+    } = palette;
     let shade = |step: f32| Color {
         l: (page.l + step).clamp(0.0, 1.0),
         ..page
@@ -118,7 +216,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_theme_of_iced_is_here_under_its_name() {
+    fn every_theme_of_iced_and_two_more_are_here_by_name() {
         let names = [Mode::Light, Mode::Dark].map(|mode| {
             let entries = entries(mode).into_iter();
             entries.map(|entry| entry.name).collect::<Vec<_>>()
@@ -148,6 +246,8 @@ mod tests {
                 "Catppuccin Mocha",
                 "Tokyo Night",
                 "Tokyo Night Storm",
+                "Tokyo Night Ultra",
+                "Tokyo City",
                 "Kanagawa Wave",
                 "Kanagawa Dragon",
                 "Moonfly",
@@ -156,26 +256,44 @@ mod tests {
                 "Ferra",
             ]
         );
-        assert_eq!(names.concat().len(), Theme::ALL.len());
+        assert_eq!(names.concat().len(), Theme::ALL.len() + EXTRA.len());
     }
 
     #[test]
     fn code_has_the_colors_of_the_makers_of_each_theme() {
-        for theme in Theme::ALL {
-            let entry = entry(theme);
-            let is_ours = matches!(entry.name, "Light" | "Dark");
-            match find(&entry.id).unwrap().look.unwrap().swatches {
-                Swatches::Plain { .. } => assert!(is_ours, "{}", entry.name),
-                Swatches::Published(published) => assert_eq!(published.name, entry.name),
+        for palette in palettes() {
+            let is_ours = matches!(palette.name, "Light" | "Dark");
+            match find(&palette.entry().id).unwrap().look.unwrap().swatches {
+                Swatches::Plain { .. } => assert!(is_ours, "{}", palette.name),
+                Swatches::Published(published) => assert_eq!(published.name, palette.name),
             }
         }
     }
 
     #[test]
-    fn a_theme_has_the_ground_and_the_accent_of_iced() {
+    fn a_theme_has_the_page_and_the_text_of_its_makers() {
+        for palette in palettes() {
+            let look = find(&palette.entry().id).unwrap().look.unwrap();
+            let ground = match look.swatches {
+                Swatches::Published(theme) => (theme.background(), theme.text()),
+                Swatches::Plain { .. } => (palette.page, palette.text),
+            };
+            assert_eq!((look.page, look.text), ground, "{}", palette.name);
+        }
+        let nord = find("classic-nord").unwrap().look.unwrap();
+        assert_eq!((nord.page, nord.text), (rgb(0x2E3440), rgb(0xD8DEE9)));
+        for theme in [&Theme::Light, &Theme::Dark] {
+            let palette = Palette::of_iced(theme);
+            assert_eq!(palette.page, Color::from_srgb(theme.seed().background));
+            assert_eq!(palette.text, Color::from_srgb(theme.seed().text));
+        }
+    }
+
+    #[test]
+    fn a_theme_of_iced_has_the_accent_it_has_there() {
         for theme in Theme::ALL {
-            let look = find(&entry(theme).id).unwrap().look.unwrap();
-            assert_eq!(look.page, Color::from_srgb(theme.seed().background));
+            let id = Palette::of_iced(theme).entry().id;
+            let look = find(&id).unwrap().look.unwrap();
             assert_eq!(look.accent, Color::from_srgb(theme.seed().primary));
         }
     }

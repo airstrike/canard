@@ -1,6 +1,8 @@
 //! The colors that known themes give to code, read where their makers keep them.
 
-use super::Kind;
+use icedcn::Color;
+
+use super::{Kind, rgb};
 use crate::theme::scheme::Mode;
 
 /// A theme for code that is known from editors, with the colors that its
@@ -20,6 +22,16 @@ pub struct Published {
 }
 
 impl Published {
+    /// What it has behind code, and behind a page that goes with it.
+    pub(in crate::theme) fn background(&self) -> Color {
+        rgb(self.background)
+    }
+
+    /// What it has for text without a color of its own.
+    pub(in crate::theme) fn text(&self) -> Color {
+        rgb(self.text)
+    }
+
     /// The color of a kind, or `None` for the one kind that no theme has here.
     pub(crate) fn ink(&self, kind: Kind) -> Option<u32> {
         let [keywords, functions, types, strings, values, comments] = self.inks;
@@ -53,9 +65,11 @@ impl Published {
 ///   comes with
 /// - Nord: `nordtheme/visual-studio-code` 0.19.0
 /// - One: `atom/atom` at `1c3bd35`, with its grammar for Rust
+/// - Tokyo City: `huytd/vscode-tokyo-city` 0.2.4
 /// - Tokyo Night: `tokyo-night/tokyo-night-vscode-theme` 1.1.2, which leaves
 ///   the words of rust-analyzer out
-pub static PUBLISHED: [Published; 14] = [
+/// - Tokyo Night Ultra: `huanamigo/tokyo-night-ultra` 0.0.2
+pub static PUBLISHED: [Published; 16] = [
     Published {
         id: "catppuccin-mocha",
         name: "Catppuccin Mocha",
@@ -256,6 +270,64 @@ pub static PUBLISHED: [Published; 14] = [
             (Kind::Punctuation, 0x89DDFF),
             (Kind::Variable, 0xC0CAF5),
             (Kind::Access, 0xA9B1D6),
+        ],
+    },
+    Published {
+        id: "tokyo-night-ultra",
+        name: "Tokyo Night Ultra",
+        mode: Mode::Dark,
+        background: 0x0A0A0D,
+        text: 0xA9B1D6,
+        inks: [0x89DDFF, 0x7AA2F7, 0xC0CAF5, 0x9ECE6A, 0xFF9E64, 0x444B6A],
+        finer: &[
+            (Kind::Storage, 0xBB9AF7),
+            (Kind::Pub, 0x9D7CD8),
+            (Kind::Control, 0xBB9AF7),
+            (Kind::Attribute, 0xA9B1D6),
+            (Kind::Primitive, 0xBB9AF7),
+            (Kind::SelfType, 0xF7768E),
+            (Kind::Filled, 0x7AA2F7),
+            (Kind::Namespace, 0x0DB9D7),
+            (Kind::Lifetime, 0xC0CAF5),
+            (Kind::Tick, 0x89DDFF),
+            (Kind::Receiver, 0xF7768E),
+            (Kind::Quote, 0x89DDFF),
+            (Kind::Escape, 0x89DDFF),
+            (Kind::Backslash, 0xC0CAF5),
+            (Kind::Constant, 0xE0AF68),
+            (Kind::Comparison, 0xBB9AF7),
+            (Kind::Punctuation, 0x89DDFF),
+            (Kind::Variable, 0xC0CAF5),
+            (Kind::Access, 0xA9B1D6),
+        ],
+    },
+    Published {
+        id: "tokyo-city",
+        name: "Tokyo City",
+        mode: Mode::Dark,
+        background: 0x1D252C,
+        text: 0xD8E2EC,
+        inks: [0x89DDFF, 0x7AA2F7, 0xC0F0F5, 0x9ECE6A, 0xFF9E64, 0x526270],
+        finer: &[
+            (Kind::Storage, 0xBB9AF7),
+            (Kind::Pub, 0x9D7CD8),
+            (Kind::Control, 0xBB9AF7),
+            (Kind::Attribute, 0xD8E2EC),
+            (Kind::Primitive, 0xBB9AF7),
+            (Kind::SelfType, 0xF7768E),
+            (Kind::Filled, 0x7AA2F7),
+            (Kind::Namespace, 0x0DB9D7),
+            (Kind::Lifetime, 0xC0F0F5),
+            (Kind::Tick, 0x89DDFF),
+            (Kind::Receiver, 0xF7768E),
+            (Kind::Quote, 0x89DDFF),
+            (Kind::Escape, 0x89DDFF),
+            (Kind::Backslash, 0xC0F0F5),
+            (Kind::Constant, 0xE0AF68),
+            (Kind::Comparison, 0xBB9AF7),
+            (Kind::Punctuation, 0x89DDFF),
+            (Kind::Variable, 0xC0F0F5),
+            (Kind::Access, 0xD8E2EC),
         ],
     },
     Published {

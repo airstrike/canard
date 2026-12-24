@@ -199,7 +199,11 @@ mod tests {
                 check("selected text", body, &[selected]);
             }
             let code = behind(theme.code.base, &grounds.page);
-            check("code", theme.code.foreground, &code);
+            // The makers of a theme chose how faint its code is.
+            let is_theirs = matches!(scheme.swatches(), Some(code::Swatches::Published(_)));
+            if !is_theirs {
+                check("code", theme.code.foreground, &code);
+            }
             for role in [&theme.primary, &theme.destructive] {
                 check("a button", role.foreground, &[role.base]);
             }

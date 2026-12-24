@@ -1039,8 +1039,8 @@ impl Scheme {
         design.sidebar.border = on(ink(lifts.line), sidebar);
         design.input = on(ink(lifts.input), page);
 
+        self.code.dress(&mut design, &roles.swatches);
         if self.code != code::Colors::NONE {
-            self.code.dress(&mut design);
             // Code within a line that was colored once stays so for a theme of
             // the same name.
             design.name = format!("{} {:?}", self.id, design.code);

@@ -187,14 +187,6 @@ impl Swatches {
         }
     }
 
-    /// What its inks need against the background it is made for.
-    fn needed(&self) -> f32 {
-        match self {
-            Self::Plain { .. } => contrast::TEXT,
-            Self::Published(_) => SEEN,
-        }
-    }
-
     /// The part that a kind changes with: the one whose color it has here, or
     /// else the one it is a finer kind of. What looks like text has none.
     fn part(&self, kind: Kind) -> Option<Part> {
@@ -215,8 +207,9 @@ impl Swatches {
     }
 }
 
-/// The color that each kind of word has, made to be read on the background of
-/// code in one theme. A block of code is drawn with these and a [`Theme`],
+/// The color that each kind of word has. Those of the makers of a theme are as
+/// they wrote them, and all others are made to be read on what is behind code.
+/// A block of code is drawn with these and a [`Theme`],
 /// which has no room for them. Clones share them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Inks(Arc<[Option<Color>; Kind::COUNT]>);
@@ -264,16 +257,21 @@ impl Colors {
     }
 
     /// Put its background into a design that is ready but for that, with a
-    /// color for text on it.
-    pub(super) fn dress(&self, design: &mut Design) {
+    /// color for text on it. `usual` are the colors that go with the theme.
+    pub(super) fn dress(&self, design: &mut Design, usual: &Swatches) {
         let Some(background) = self.background() else {
+            if let Swatches::Published(theme) = usual {
+                design.code.foreground = rgb(theme.text);
+            }
             return;
         };
         let text = self
             .base
             .map_or(design.code.foreground, |base| rgb(base.text));
-        let read = |grounds: &[Color]| {
-            contrast::readable(text, grounds, mode_of(background), contrast::TEXT)
+        let read = |grounds: &[Color]| match self.background {
+            // As its makers have it.
+            Source::Base => text,
+            _ => contrast::readable(text, grounds, mode_of(background), contrast::TEXT),
         };
         // Code within a line lies on the color of the edge.
         let edge = read(&[background]).alpha(0.1).over(background);
@@ -298,29 +296,33 @@ impl Colors {
                 (page.iter().map(|under| wash.over(*under)).collect(), mode)
             }
         };
-        let read = |ink, needed| contrast::readable(ink, &grounds, mode, needed);
+        let read = |ink| contrast::readable(ink, &grounds, mode, contrast::TEXT);
         let base = self.base.map(Swatches::Published);
         let start = base.as_ref().unwrap_or(usual);
         let ink = |kind: Kind| {
             if kind == Kind::Invalid {
-                return Some(read(design.destructive.tint_text, contrast::TEXT));
+                return Some(read(design.destructive.tint_text));
             }
             let source = start
                 .part(kind)
                 .map_or(Source::Base, |part| self.parts[part as usize]);
-            let (swatches, own) = match source {
-                Source::Base => (start, None),
-                Source::Theme => (usual, None),
-                Source::Own(color) => (start, Some(color)),
+            let swatches = match source {
+                Source::Base => start,
+                Source::Theme => usual,
+                Source::Own(color) => return Some(read(color)),
             };
-            if let Some(own) = own {
-                return Some(read(own, contrast::TEXT));
-            }
-            let needed = match self.background {
-                Source::Own(_) => contrast::TEXT,
-                _ => swatches.needed(),
+            // How faint a color is on the background it was made for is a
+            // choice of the makers. Elsewhere it may not be seen at all.
+            let is_at_home = match self.background {
+                Source::Theme => swatches == usual,
+                Source::Base => swatches == start,
+                Source::Own(_) => false,
             };
-            swatches.ink(kind).map(|ink| read(ink, needed))
+            let ink = swatches.ink(kind)?;
+            Some(match swatches {
+                Swatches::Published(_) if is_at_home => ink,
+                _ => read(ink),
+            })
         };
         Inks(Arc::new(Kind::ALL.map(ink)))
     }
@@ -337,7 +339,7 @@ fn mode_of(background: Color) -> Mode {
 }
 
 impl From<&'static Published> for Colors {
-    /// They stay as they are, but for the few that can hardly be seen.
+    /// They stay as they are.
     fn from(theme: &'static Published) -> Self {
         Self {
             base: Some(theme),
@@ -357,10 +359,6 @@ impl From<Custom> for Colors {
         }
     }
 }
-
-/// What the inks of a published theme need. Some of them ask for less than
-/// other text, above all for comments.
-pub(super) const SEEN: f32 = 3.0;
 
 /// The color that a part has now.
 pub fn tint(theme: &Theme, inks: &Inks, part: Part) -> Tint {
@@ -390,18 +388,24 @@ mod tests {
         schemes.flat_map(|it| [false, true].map(|is_on| it.clone().with_gradient(is_on)))
     }
 
-    /// Every ink with what is behind it, and what it needs.
-    fn check((theme, inks): &(Theme, Inks), page: &[Color], needed: f32) {
+    /// Every ink with what is behind it. Those of `makers` only have to be
+    /// what they wrote.
+    fn check((theme, inks): &(Theme, Inks), page: &[Color], makers: Option<&Published>) {
         let code = &theme.code;
         let on = |fill: Color| -> Vec<Color> { page.iter().map(|page| fill.over(*page)).collect() };
         for kind in Kind::ALL {
-            let needed = match kind {
-                Kind::Invalid => contrast::TEXT,
-                _ => needed,
-            };
-            if let Some(ink) = inks.get(kind) {
-                assert!(contrast::worst(ink, &on(code.base)) >= needed, "{kind:?}");
+            let theirs = makers.and_then(|it| it.ink(kind)).map(rgb);
+            if let Some(ink) = inks.get(kind)
+                && Some(ink) != theirs
+            {
+                assert!(
+                    contrast::worst(ink, &on(code.base)) >= contrast::TEXT,
+                    "{kind:?}"
+                );
             }
+        }
+        if makers.is_some_and(|it| code.foreground == rgb(it.text)) {
+            return;
         }
         for ground in [code.base, code.border] {
             assert!(contrast::worst(code.foreground, &on(ground)) >= contrast::TEXT);
@@ -418,19 +422,33 @@ mod tests {
     fn code_can_be_read_in_every_mix_of_themes() {
         for scheme in schemes() {
             let page = scheme.grounds().page;
-            let has_makers = matches!(scheme.swatches(), Some(Swatches::Published(_)));
-            let needed = if has_makers { SEEN } else { contrast::TEXT };
-            check(&scheme.wear(), &page, needed);
+            let makers = match scheme.swatches() {
+                Some(Swatches::Published(theme)) => Some(theme),
+                _ => None,
+            };
+            check(&scheme.wear(), &page, makers);
             for published in &PUBLISHED {
-                check(&dressed(&scheme, published), &page, SEEN);
+                check(&dressed(&scheme, published), &page, Some(published));
+                if makers == Some(published) {
+                    continue;
+                }
+                // Colors away from the background they were made for.
+                let mut custom = Custom::from(published);
+                custom.set(Part::Background, None);
+                check(&dressed(&scheme, custom), &page, makers);
+                let mut custom = Custom::from(published);
+                custom.set(Part::Strings, None);
+                let worn = dressed(&scheme, custom);
+                let ground = [worn.0.code.base];
+                let string = worn.1.get(Kind::String).unwrap();
+                assert!(contrast::worst(string, &ground) >= contrast::TEXT);
             }
             for part in Part::ALL {
                 for lightness in [0.0, 0.5, 1.0] {
                     let tint = Tint::new(30.0, 0.7, lightness);
                     let worn = dressed(&scheme, with(part, tint));
                     let is_ground = part == Part::Background;
-                    let needed = if is_ground { contrast::TEXT } else { needed };
-                    check(&worn, &page, needed);
+                    check(&worn, &page, makers.filter(|_| !is_ground));
                     if let Some(kind) = part.kind() {
                         let own = worn.1.get(kind).unwrap();
                         let ground: Vec<Color> =
@@ -442,29 +460,36 @@ mod tests {
         }
     }
 
-    /// A published ink, moved only if it can hardly be seen on `grounds`.
-    fn seen(ink: u32, grounds: &[Color], mode: Mode) -> Color {
-        let ink = rgb(ink);
-        if contrast::worst(ink, grounds) >= SEEN {
-            ink
-        } else {
-            contrast::readable(ink, grounds, mode, SEEN)
-        }
-    }
-
     #[test]
     fn a_published_theme_keeps_its_colors_in_any_other() {
         for id in ["canard", "light", "classic-nord", "paper-light"] {
             for published in &PUBLISHED {
                 let (theme, inks) = dressed(&scheme::find(id).unwrap(), published);
-                let ground = rgb(published.background);
-                assert_eq!(theme.code.base, ground);
-                for kind in Kind::ALL.into_iter().filter(|it| *it != Kind::Invalid) {
-                    let wanted = seen(published.ink(kind).unwrap(), &[ground], published.mode);
-                    assert_eq!(inks.get(kind), Some(wanted), "{kind:?}");
-                }
+                assert_eq!(theme.code.base, rgb(published.background));
+                assert_exact(published, &theme, &inks);
             }
         }
+    }
+
+    fn assert_exact(published: &Published, theme: &Theme, inks: &Inks) {
+        for kind in Kind::ALL.into_iter().filter(|it| *it != Kind::Invalid) {
+            let wanted = published.ink(kind).map(rgb);
+            assert_eq!(inks.get(kind), wanted, "{kind:?} in {}", published.name);
+        }
+        assert_eq!(theme.code.foreground, rgb(published.text));
+    }
+
+    #[test]
+    fn a_classic_theme_has_the_colors_of_its_makers() {
+        let mut count = 0;
+        for scheme in schemes() {
+            if let Some(Swatches::Published(published)) = scheme.swatches() {
+                let (theme, inks) = scheme.wear();
+                assert_exact(published, &theme, &inks);
+                count += 1;
+            }
+        }
+        assert_eq!(count, 2 * 22);
     }
 
     #[test]
