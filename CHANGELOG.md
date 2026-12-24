@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - You could lose your place in a conversation when the “new messages” bar appeared or disappeared. [`eb808bb`](https://github.com/airstrike/canard/commit/eb808bb8d7abc8c054f220c832026d29fe9ea3f8)
 - In link previews, you could see codes such as `&#39;` instead of an apostrophe. [`47ed24c`](https://github.com/airstrike/canard/commit/47ed24cc09a9f085913c965c9402f96fb77346ec)
 - When you pasted a picture, you had to click the message box again before you could type. [`09f928a`](https://github.com/airstrike/canard/commit/09f928a1de833e68cdb942ebe81cdfb8010281b5)
+- When you pointed at “Jump to Present”, the messages behind it reacted too. The cursor is now a hand over the button. [`f5de605`](https://github.com/airstrike/canard/commit/f5de605e756f624946a8a2798b2155d25fe11610)
+- In some themes, you couldn’t see a change when you pointed at a filled button. [`825978b`](https://github.com/airstrike/canard/commit/825978b3ec61546784fdb443cccb8a51959c8517)
 
 ## [0.1.1] - 2026-12-23
 
