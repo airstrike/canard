@@ -14,7 +14,7 @@ use ui::runtime::Task;
 use ui::{Action, Element, Widget, icon};
 
 use crate::app::context::Target;
-use crate::app::direct::portrait;
+use crate::app::direct::avatar;
 use crate::org::{self, Org};
 use crate::shortcut;
 
@@ -308,7 +308,7 @@ pub fn tiles<'a>(state: &State, orgs: &'a [Org]) -> Vec<Element<'a, Message>> {
             Some(distinction) => format!("{title} \u{b7} {distinction}"),
             None => title,
         };
-        let tile = organization::conversation(portrait(org, people).alone(), name)
+        let tile = organization::conversation(avatar(org, people).alone(), name)
             .unread(true)
             .mentions(count)
             .on_press(Message::Open(listed.conversation()));
@@ -371,7 +371,7 @@ fn row<'a>(state: &State, listed: &Listed<'a>, several: bool) -> Element<'a, Mes
     let detail = (!detail.is_empty()).then(|| detail.join(" \u{b7} "));
     let conversation = listed.conversation();
     let row = direct::conversation(
-        portrait(org, people),
+        avatar(org, people),
         title,
         Message::Open(conversation.clone()),
     )

@@ -8,7 +8,7 @@ use canard_client::event_queue::{Event, Signal};
 use ui::runtime::event;
 use ui::testing::Picture;
 
-use super::harbor::{harbor, hear, look, neighbours, settle, visit};
+use super::harness::{draw, finish, pair, receive, session, visit};
 use super::*;
 
 /// A public channel, and a topic in it without messages.
@@ -20,13 +20,13 @@ const ASKS: &str = "Are you sure?";
 
 /// An app with the topic open, which has no messages yet.
 async fn start() -> (fake::Server, Canard) {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     visit(&mut canard, READING).await;
     let thread = stream::Message::SelectTopic {
         stream_id: READING,
         topic: TOPIC.into(),
     };
-    settle(&mut canard, app(app::Message::Stream(thread))).await;
+    finish(&mut canard, app(app::Message::Stream(thread))).await;
     (server, canard)
 }
 
@@ -38,8 +38,8 @@ async fn say(canard: &mut Canard, words: &str) -> i64 {
     let own = canard.orgs[0].self_user.as_ref().unwrap().id;
     let mut message = fixture::message(id, own, TOPIC, canard.now, words);
     message.stream_id = Some(READING);
-    hear(canard, Signal::Dispatch(Event::Message(message))).await;
-    look(canard, WINDOW).await;
+    receive(canard, Signal::Dispatch(Event::Message(message))).await;
+    draw(canard, WINDOW).await;
     id
 }
 
@@ -60,7 +60,7 @@ async fn reread(canard: &mut Canard, id: i64) -> String {
         old_topic: None,
         is_whole_topic: false,
     };
-    hear(canard, Signal::Dispatch(event)).await;
+    receive(canard, Signal::Dispatch(event)).await;
     content
 }
 
@@ -84,7 +84,7 @@ async fn remove(canard: &mut Canard, modifiers: keyboard::Modifiers) {
         window.into_messages().collect()
     };
     for message in messages {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
@@ -97,7 +97,7 @@ async fn press(canard: &mut Canard, label: &str) {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
@@ -115,7 +115,7 @@ async fn escape(canard: &mut Canard) {
         window.into_messages().chain(left).collect()
     };
     for message in messages {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
@@ -164,13 +164,13 @@ async fn nobody_visits_a_site_once_previews_are_off() {
             appearance::Message::Previews(are_shown),
         )))
     };
-    settle(&mut canard, previews(false)).await;
+    finish(&mut canard, previews(false)).await;
     server.requests();
     say(&mut canard, page.as_str()).await;
     assert_eq!(visits(&server), 0);
     assert!(!shows(&canard, TITLE));
-    settle(&mut canard, previews(true)).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, previews(true)).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, TITLE));
 }
 
@@ -181,9 +181,9 @@ async fn open_settings(canard: &mut Canard) {
         settings::Message::Open,
         settings::Message::Select(settings::Section::Previews),
     ] {
-        settle(canard, app(app::Message::Settings(message))).await;
+        finish(canard, app(app::Message::Settings(message))).await;
     }
-    look(canard, WINDOW).await;
+    draw(canard, WINDOW).await;
 }
 
 fn says(canard: &Canard, words: &str) -> bool {
@@ -193,7 +193,7 @@ fn says(canard: &Canard, words: &str) -> bool {
 }
 
 #[tokio::test]
-async fn the_cache_is_cleared_in_the_settings_and_what_is_in_sight_stays() {
+async fn clearing_the_cache_keeps_the_visible_previews() {
     let (server, mut canard) = start().await;
     let page = fixture::external(&server).join("almanac").unwrap();
     say(&mut canard, page.as_str()).await;
@@ -204,7 +204,7 @@ async fn the_cache_is_cleared_in_the_settings_and_what_is_in_sight_stays() {
     assert!(says(&canard, "Cleared") && says(&canard, "no space"));
     assert_eq!(crate::embeds::Cache::restarted().size(canard.now).await, 0);
     let close = app(app::Message::Settings(settings::Message::Close));
-    settle(&mut canard, close).await;
+    finish(&mut canard, close).await;
     assert!(shows(&canard, TITLE));
     assert_eq!(visits(&server), 0);
     // The previews in memory are gone too, so they are loaded again when the
@@ -214,8 +214,8 @@ async fn the_cache_is_cleared_in_the_settings_and_what_is_in_sight_stays() {
             stream_id: READING,
             topic: topic.into(),
         };
-        settle(&mut canard, app(app::Message::Stream(thread))).await;
-        look(&mut canard, WINDOW).await;
+        finish(&mut canard, app(app::Message::Stream(thread))).await;
+        draw(&mut canard, WINDOW).await;
     }
     assert!(shows(&canard, TITLE));
     assert_eq!(visits(&server), 2);
@@ -226,7 +226,7 @@ async fn the_cache_is_cleared_in_the_settings_and_what_is_in_sight_stays() {
 
 #[tokio::test]
 async fn previews_go_with_the_last_account() {
-    let (servers, mut canard) = neighbours().await;
+    let (servers, mut canard) = pair().await;
     let page = fixture::external(&servers[0]).join("almanac").unwrap();
     let cache = crate::embeds::Cache::shared();
     cache.page(&page, canard.now).await;
@@ -236,13 +236,13 @@ async fn previews_go_with_the_last_account() {
             id: org::Id(id),
             msg: org::Message::App(leave),
         };
-        settle(&mut canard, leave).await;
+        finish(&mut canard, leave).await;
         assert_eq!(cache.size(canard.now).await > 0, is_kept);
     }
 }
 
 #[tokio::test]
-async fn what_is_kept_is_not_shown_while_previews_are_off() {
+async fn saved_previews_are_hidden_while_previews_are_off() {
     let (server, mut canard) = start().await;
     let page = fixture::external(&server).join("almanac").unwrap();
     crate::embeds::Cache::shared().page(&page, canard.now).await;
@@ -250,7 +250,7 @@ async fn what_is_kept_is_not_shown_while_previews_are_off() {
     say(&mut canard, page.as_str()).await;
     assert!(!shows(&canard, TITLE));
     canard.appearance.hides_previews = false;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, TITLE));
 }
 
@@ -285,7 +285,7 @@ async fn escape_closes_the_question_and_then_cancels_the_answer() {
         content: page.to_string(),
         ..Default::default()
     });
-    settle(&mut canard, chat(answer)).await;
+    finish(&mut canard, chat(answer)).await;
     remove(&mut canard, keyboard::Modifiers::empty()).await;
     assert!(shows(&canard, ASKS));
     escape(&mut canard).await;
@@ -310,7 +310,7 @@ async fn shift_removes_previews_at_once() {
 }
 
 #[tokio::test]
-async fn previews_stay_when_the_server_does_not_let_go_of_them() {
+async fn previews_stay_if_the_server_refuses_to_remove_them() {
     let (server, mut canard) = start().await;
     let page = fixture::external(&server).join("almanac").unwrap();
     let id = say(&mut canard, page.as_str()).await;
@@ -356,7 +356,7 @@ async fn what_is_read_stays_in_place_while_a_preview_above_it_grows() {
     let mut place = |canard: &Canard| frames.show(canard.view(), 0.0, WORDS);
     let before = place(&canard).unwrap().round();
     let near = gallery::Message::Near(vec![page]);
-    settle(&mut canard, app(app::Message::Gallery(near))).await;
+    finish(&mut canard, app(app::Message::Gallery(near))).await;
     assert_eq!(place(&canard).unwrap().round(), before);
     let mut tall = testing::Frames::new((1300.0, 3000.0));
     assert!(tall.find(canard.view(), TITLE).is_some());
@@ -389,7 +389,7 @@ async fn settings_pictures() {
     say(&mut canard, page.as_str()).await;
     open_settings(&mut canard).await;
     let search = settings::Message::Search("preview".into());
-    settle(&mut canard, app(app::Message::Settings(search))).await;
+    finish(&mut canard, app(app::Message::Settings(search))).await;
     for name in ["settings.png", "settings-cleared.png"] {
         if name == "settings-cleared.png" {
             press(&mut canard, "Clear Cache").await;
@@ -456,7 +456,7 @@ async fn pictures() {
     )
     .await;
     say(&mut canard, &format!("But [this one]({page}) has one")).await;
-    look(&mut canard, SIZE).await;
+    draw(&mut canard, SIZE).await;
     let mut frames = testing::Frames::new(SIZE);
     let name = frames.find(canard.view(), SITE).unwrap();
     let pointer = (name.x + 430.0, name.y + 4.0);

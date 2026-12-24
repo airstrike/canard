@@ -91,7 +91,7 @@ impl<'a> Avatar<'a> {
 
     fn element<Message: 'a>(self) -> Element<'a, Message> {
         let size = self.size;
-        let portrait: Element<'a, Message> = match self.picture {
+        let avatar: Element<'a, Message> = match self.picture {
             Some(picture) => image(picture.clone())
                 .width(size)
                 .height(size)
@@ -121,10 +121,10 @@ impl<'a> Avatar<'a> {
             }
         };
         let Some(presence) = self.presence else {
-            return portrait;
+            return avatar;
         };
         layout::stack![
-            portrait,
+            avatar,
             Element::from(
                 container(presence.mark(self.ground, size))
                     .align_x(Right)

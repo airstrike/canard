@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_is_visited_once_whether_it_says_something_or_not() {
+    async fn a_page_is_visited_once_with_or_without_a_preview() {
         let (server, _client) = fixture::server().await;
         let urls = ["almanac", "gone", "bare"].map(|name| url(&server, name));
         let mut pages = Pages::default();
@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_in_sight_is_forgotten_once_it_is_far_away() {
+    async fn a_page_far_out_of_view_is_dropped() {
         let (server, _client) = fixture::server().await;
         let urls = ["almanac", "moved"].map(|name| url(&server, name));
         let mut pages = Pages::default();

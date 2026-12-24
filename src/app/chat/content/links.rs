@@ -61,7 +61,7 @@ struct Written {
 /// its links can.
 pub fn parse(content: &str, server: &str) -> Vec<Link> {
     let mut links: Vec<Link> = Vec::new();
-    for Written { range, preview } in elsewhere(content, server) {
+    for Written { range, preview } in external(content, server) {
         let Ok(url) = Url::parse(&content[range]) else {
             continue;
         };
@@ -78,7 +78,7 @@ pub fn parse(content: &str, server: &str) -> Vec<Link> {
 pub fn refuse(content: &str, server: &str) -> String {
     let mut written = String::with_capacity(content.len());
     let mut last = 0;
-    for link in elsewhere(content, server) {
+    for link in external(content, server) {
         if link.preview == Preview::Refused {
             continue;
         }
@@ -114,7 +114,7 @@ pub fn address(text: &str) -> &str {
     address
 }
 
-fn elsewhere(content: &str, server: &str) -> Vec<Written> {
+fn external(content: &str, server: &str) -> Vec<Written> {
     let home = address::resolve(server, "/");
     let home = home.as_ref().and_then(Url::host_str);
     let mut links = Vec::new();
@@ -345,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_beside_code_is_none_of_it() {
+    fn a_link_next_to_code_has_a_preview() {
         for content in [
             "`a` https://a.example/",
             "it's a ` and https://a.example/",
@@ -359,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn a_spoiler_keeps_its_links_to_itself() {
+    fn links_in_a_spoiler_have_no_preview() {
         let content = "```spoiler https://a.example/\nhttps://b.example/\n```";
         let expected = [
             ("https://a.example/".to_owned(), Preview::Wanted),
@@ -429,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn strange_text_is_no_trouble() {
+    fn unusual_text_does_not_panic() {
         for content in [
             "[",
             "[]",

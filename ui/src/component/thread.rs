@@ -38,7 +38,7 @@ pub fn person<'a>(avatar: Avatar<'a>, name: impl Into<Cow<'a, str>>, tone: Tone)
 }
 
 impl<'a> Person<'a> {
-    fn portrait(self) -> (Avatar<'a>, text::Text<'a>) {
+    fn avatar(self) -> (Avatar<'a>, text::Text<'a>) {
         let name = text::role(self.name, theme::TEXT_BASE, Weight::Semibold, self.tone);
         (self.avatar.size(theme::AVATAR_QUOTE), text::snug(name))
     }
@@ -179,7 +179,7 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
             .into(),
         );
         let (person, words, ago) = self.latest;
-        let (avatar, name) = person.portrait();
+        let (avatar, name) = person.avatar();
         let words = text::phrase(words, theme::TEXT_BASE, Weight::Normal, Tone::Body);
         let foot = row![avatar, name, words, text::caption(ago)]
             .spacing(6)
@@ -235,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_opens_from_its_title_and_its_card_and_leads_to_all_threads() {
+    fn a_thread_opens_from_its_title_and_card_and_has_a_link_to_all_threads() {
         for (words, message) in [
             ("timetable", "open"),
             ("On the pier", "open"),

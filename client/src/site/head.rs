@@ -50,7 +50,7 @@ pub fn read(html: &str, url: &Url) -> Head {
     let mut title = None;
     let mut base = None;
     let mut next = None;
-    let mut said: Vec<(String, String)> = Vec::new();
+    let mut tags: Vec<(String, String)> = Vec::new();
     let mut rest = html;
     while let Some((_, tag)) = rest.split_once('<') {
         if let Some(comment) = tag.strip_prefix("!--") {
@@ -78,7 +78,7 @@ pub fn read(html: &str, url: &Url) -> Head {
                 }
                 let key = get("property").or(get("name"));
                 if let (Some(key), Some(value)) = (key, get("content")) {
-                    said.push((key.to_ascii_lowercase(), value.clone()));
+                    tags.push((key.to_ascii_lowercase(), value.clone()));
                 }
                 rest = after;
             }
@@ -115,7 +115,7 @@ pub fn read(html: &str, url: &Url) -> Head {
     };
     // Some pages exist only to provide a preview, and then redirect to a page
     // without one.
-    let has_words = said.iter().any(|(name, value)| {
+    let has_words = tags.iter().any(|(name, value)| {
         let is_word = ["title", "description"].iter().any(|word| {
             let kind = name.strip_suffix(word);
             matches!(kind, Some("og:" | "twitter:"))
@@ -123,7 +123,7 @@ pub fn read(html: &str, url: &Url) -> Head {
         is_word && !value.trim().is_empty()
     });
     Head {
-        page: page(&said, title, url),
+        page: page(&tags, title, url),
         next: next
             .filter(|_| !has_words)
             .filter(|(delay, _)| *delay <= LONGEST_DELAY)
@@ -132,12 +132,12 @@ pub fn read(html: &str, url: &Url) -> Head {
     }
 }
 
-/// Build the preview of the page at `url`. `said` has the names and contents of
+/// Build the preview of the page at `url`. `tags` has the names and contents of
 /// its `<meta>` tags, and `title` is the content of `<title>`.
-fn page(said: &[(String, String)], title: Option<String>, url: &Url) -> Option<Page> {
+fn page(tags: &[(String, String)], title: Option<String>, url: &Url) -> Option<Page> {
     let first = |names: &[&str], longest| {
         names.iter().find_map(|name| {
-            let mut values = said.iter().filter(|(key, _)| key == name);
+            let mut values = tags.iter().filter(|(key, _)| key == name);
             values.find_map(|(_, value)| plain(value, longest))
         })
     };
@@ -154,7 +154,7 @@ fn page(said: &[(String, String)], title: Option<String>, url: &Url) -> Option<P
     ]
     .iter()
     .find_map(|name| {
-        let (_, link) = said.iter().find(|(key, _)| key == name)?;
+        let (_, link) = tags.iter().find(|(key, _)| key == name)?;
         let link = Some(link.trim()).filter(|link| !link.is_empty())?;
         let picture = url.join(link).ok()?;
         matches!(picture.scheme(), "http" | "https").then_some(Picture(picture))
@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn what_a_page_says_for_links_comes_first() {
+    fn link_preview_tags_come_before_the_title() {
         let html = r#"<!DOCTYPE html><html lang=en><head>
             <!-- <meta property="og:title" content="Commented"> -->
             <script>if (a < b) { "<title>Script</title>" }</script>
@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn other_words_stand_in_for_what_is_missing() {
+    fn missing_tags_have_a_fallback() {
         let html = r#"<TITLE lang="en">
             The page </TITLE><meta name="Description" content="For searches">
             <meta property="og:title" content=" "><meta name="twitter:image" content="c.png">"#;
@@ -314,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn long_words_are_cut_and_none_turn_others_around() {
+    fn long_text_is_cut_and_direction_marks_are_removed() {
         let html = format!("<title>{}</title>", "é".repeat(1000));
         let title = page(&html).unwrap().title;
         assert_eq!(title.chars().count(), LONGEST_TITLE + 1);
@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_can_send_its_visitors_elsewhere() {
+    fn a_refresh_to_another_page_is_read() {
         let html = r#"<title>Redirecting...</title>
             <meta http-equiv="refresh" content="0; URL='/iced/'" />"#;
         assert_eq!(next(html).as_deref(), Some("https://a.example/iced/"));
@@ -347,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_with_words_for_links_keeps_them_wherever_it_leads() {
+    fn a_page_with_preview_tags_is_used_despite_a_refresh() {
         let html = |name: &str, words: &str| {
             format!(
                 r#"<title>A post</title><meta property="{name}" content="{words}">
@@ -372,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_that_stays_is_read_itself() {
+    fn a_page_that_only_reloads_itself_is_used() {
         for html in [
             // A page that only reloads itself.
             r#"<meta http-equiv="refresh" content="0">"#,

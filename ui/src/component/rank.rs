@@ -50,7 +50,7 @@ mod tests {
     use crate::testing;
 
     #[test]
-    fn a_mark_says_its_rank_under_the_pointer() {
+    fn a_mark_shows_its_rank_under_the_pointer() {
         for rank in Rank::ALL {
             let mut ui = testing::view(mark::<()>(rank), (200.0, 200.0));
             assert!(ui.find(rank.label()).is_err());

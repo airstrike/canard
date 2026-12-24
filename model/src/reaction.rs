@@ -50,7 +50,7 @@ mod tests {
     }
 
     #[test]
-    fn an_emoji_of_the_organization_is_told_from_a_character() {
+    fn a_custom_emoji_is_told_from_a_character() {
         let json = r#"{"emoji_name": "duck", "emoji_code": "25", "user_id": 7,
                        "reaction_type": "realm_emoji"}"#;
         let reaction: Reaction = serde_json::from_str(json).unwrap();

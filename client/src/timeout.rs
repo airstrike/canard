@@ -63,7 +63,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_ordinary_request_is_given_up_after_a_while() {
+    async fn an_ordinary_request_times_out() {
         let sent = timeouts(async |client, _| api::message::send(&client, 1, "a", "b").await);
         assert_eq!(sent.await, ORDINARY);
         let read = timeouts(async |client, _| api::stream::list_subscribed(&client).await);
@@ -71,11 +71,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn signing_in_is_given_up_after_a_while() {
-        let asked = timeouts(async |_, server| {
+    async fn signing_in_times_out() {
+        let login = timeouts(async |_, server| {
             api::auth::fetch_api_key(&server, "me", &"secret".into()).await
         });
-        assert_eq!(asked.await, ORDINARY);
+        assert_eq!(login.await, ORDINARY);
     }
 
     #[tokio::test]

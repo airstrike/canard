@@ -284,13 +284,13 @@ impl Cards {
         while self
             .requests
             .front()
-            .is_some_and(|asked| now.saturating_duration_since(*asked) > WINDOW)
+            .is_some_and(|time| now.saturating_duration_since(*time) > WINDOW)
         {
             self.requests.pop_front();
         }
         let before = self.requests.len().checked_sub(MAX_REQUESTS);
         let at = before.and_then(|index| self.requests.get(index));
-        let at = at.map_or(now, |asked| (*asked + WINDOW).max(now));
+        let at = at.map_or(now, |time| (*time + WINDOW).max(now));
         self.requests.push_back(at);
         at.saturating_duration_since(now)
     }

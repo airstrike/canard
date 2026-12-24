@@ -17,7 +17,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn words_stay_in_a_line_and_in_their_direction() {
+    fn line_breaks_and_direction_marks_are_removed() {
         assert_eq!(tidy("  A\n\t b ", 10), "A b");
         assert_eq!(tidy("moc\u{202e}.live\u{200b}", 20), "moc.live");
         assert_eq!(tidy("\u{1f986}\u{1f986}\u{1f986}", 2), "\u{1f986}\u{1f986}");

@@ -421,7 +421,7 @@ pub async fn server() -> (fake::Server, Client) {
 }
 
 /// A visitor for link previews that only knows one site, the one of
-/// [`elsewhere`].
+/// [`external`].
 pub fn visitor() -> Visitor {
     Visitor::within(&[("pages.example", Ipv4Addr::LOCALHOST.into())])
 }

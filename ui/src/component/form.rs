@@ -233,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_lead_through_a_card_while_a_field_has_the_focus() {
+    fn keys_move_through_a_card_while_a_field_has_the_focus() {
         let field = text_field("Email", "you@example.com", "", |_| None);
         let card = card("Sign in", None, vec![field.into()]);
         let mut ui = simulator(guided(card, |key| Some(Some(key))));

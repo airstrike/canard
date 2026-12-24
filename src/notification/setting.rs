@@ -86,7 +86,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_was_chosen_holds_after_a_restart() {
+    fn the_settings_are_there_after_a_restart() {
         let mut settings = Settings::load();
         assert_eq!(settings, Settings::default());
         settings.change(Change::Text(false));

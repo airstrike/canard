@@ -253,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn what_needs_an_organization_waits_for_one() {
+    fn items_that_need_an_organization_are_disabled_without_one() {
         let theme = Choice::default();
         let mut situation = Situation {
             theme: &theme,

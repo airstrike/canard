@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn an_address_is_of_the_web_and_has_no_secrets() {
+    fn an_address_needs_http_and_no_password() {
         let is_allowed = |url: &str| is_allowed(&Url::parse(url).unwrap());
         for url in [
             "https://a.example/b",
@@ -212,7 +212,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_name_of_this_computer_leads_nowhere() {
+    async fn a_name_of_this_computer_is_refused() {
         let name = || "localhost".parse::<Name>().unwrap();
         assert!(Resolver::default().resolve(name()).await.is_err());
         let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);

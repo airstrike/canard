@@ -224,7 +224,7 @@ impl<'a, Message: Clone + 'static> Item<'a, Message> {
             Content::Emoji(choices) => return emoji_row(choices),
         };
         let content = line(icon, label, self.detail, self.mark, theme::MENU_ITEM);
-        let look = theme::button::menu_item(self.is_danger);
+        let style = theme::button::menu_item(self.is_danger);
         let style: StyleFn<'a, Theme> = Box::new(move |theme, status| {
             // An item that is focused with the arrow keys looks like a hovered
             // one.
@@ -232,7 +232,7 @@ impl<'a, Message: Clone + 'static> Item<'a, Message> {
                 Status::Focused { .. } => Status::Hovered,
                 status => status,
             };
-            look(theme, status.into()).into()
+            style(theme, status.into()).into()
         });
         let item = widget::Button::new(Element::from(content))
             .padding(padding::horizontal(8))

@@ -493,10 +493,10 @@ mod tests {
             for text in lines(&content) {
                 for width in [40.0, 200.0, 333.3] {
                     let line = text.line(width, None);
-                    let taken = line.paragraph.min_bounds().width;
+                    let used = line.paragraph.min_bounds().width;
                     let shown = shown(&line);
                     let size = text.size;
-                    assert!(taken <= width, "{taken} of {width} at {size}: {shown}");
+                    assert!(used <= width, "{used} of {width} at {size}: {shown}");
                     let start = shown.strip_suffix(ELLIPSIS).expect("it is cut");
                     assert!(content.starts_with(start), "{shown}");
                 }
@@ -507,7 +507,7 @@ mod tests {
     /// Most systems have no single glyph for these, and draw each as several
     /// letters or emoji. Windows has none for flags of countries either.
     #[test]
-    fn an_emoji_that_falls_apart_is_cut_as_a_whole() {
+    fn an_emoji_of_several_characters_is_cut_as_a_whole() {
         for emoji in [
             "\u{1F1FD}\u{1F1FD}",
             "\u{1F986}\u{200D}\u{1F680}",
@@ -518,10 +518,10 @@ mod tests {
                 for width in (30..240).step_by(7) {
                     let width = width as f32;
                     let line = text.line(width, None);
-                    let taken = line.paragraph.min_bounds().width;
+                    let used = line.paragraph.min_bounds().width;
                     let shown = shown(&line);
                     let size = text.size;
-                    assert!(taken <= width, "{taken} of {width} at {size}: {shown}");
+                    assert!(used <= width, "{used} of {width} at {size}: {shown}");
                     let start = shown.strip_suffix(ELLIPSIS).expect("it is cut");
                     assert!(start.replace(emoji, "").is_empty(), "{width}: {shown}");
                 }

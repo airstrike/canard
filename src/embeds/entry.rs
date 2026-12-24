@@ -269,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_counts_for_a_day_to_a_week() {
+    fn an_entry_is_fresh_for_a_day_to_a_week() {
         for (said, counts) in [
             (None, DAY),
             (Some(0), DAY),
@@ -284,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn failures_are_remembered_by_what_went_wrong() {
+    fn the_kind_of_failure_sets_the_time_of_the_next_visit() {
         for (result, pause) in [
             (Err(Error::Slow.into()), 5 * MINUTE),
             (refused(500, None), HOUR),
@@ -304,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn the_old_answer_stays_for_a_month_while_there_is_no_new_one() {
+    fn an_old_preview_stays_for_a_month_while_visits_fail() {
         let old = after(None, answer(Some(page("A")), None), NOW);
         let later = NOW + 2 * DAY;
         for result in [refused(404, None), answer(Some(Content::Nothing), None)] {
@@ -336,13 +336,13 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_from_the_future_is_asked_about_again() {
+    fn an_entry_from_the_future_is_refreshed() {
         let entry = after(None, answer(Some(page("A")), None), NOW + 365 * DAY);
         assert_eq!(entry.age(NOW), Age::Stale);
     }
 
     #[test]
-    fn what_must_not_be_written_down_stays_so_when_it_did_not_change() {
+    fn an_unchanged_page_that_may_not_be_saved_stays_out_of_the_files() {
         let mut secret = answer(Some(page("A")), None).unwrap();
         secret.caching.is_temporary = true;
         let old = after(None, Ok(secret), NOW);

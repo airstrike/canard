@@ -637,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn a_line_of_pictures_gives_way_to_them() {
+    fn a_line_with_only_picture_links_is_replaced_by_the_pictures() {
         for (content, text, names) in [
             ("[a.png](/user_uploads/2/a.png)", "", vec!["a.png"]),
             ("![](/user_uploads/2/x/a.png)", "", vec!["a.png"]),

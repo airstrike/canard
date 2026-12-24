@@ -7,7 +7,7 @@ use canard_model::message;
 use canard_model::people::People;
 use canard_model::topic::Visibility;
 
-use super::harbor::{harbor, hear, look, neighbours, settle, visit};
+use super::harness::{draw, finish, pair, receive, session, visit};
 use super::*;
 use crate::app::chat::time;
 use crate::notification::delivery::{self, Delivery, Error, Notice};
@@ -40,7 +40,7 @@ fn direct(canard: &Canard, id: i64, words: &str) -> message::Message {
 }
 
 async fn arrive(canard: &mut Canard, message: message::Message) {
-    hear(canard, Signal::Dispatch(Event::Message(message))).await;
+    receive(canard, Signal::Dispatch(Event::Message(message))).await;
 }
 
 fn shown(canard: &Canard) -> &[Notice] {
@@ -65,8 +65,8 @@ fn click(notice: &Notice) -> Message {
 }
 
 #[tokio::test]
-async fn a_mention_and_a_direct_message_are_told_of() {
-    let (_server, mut canard) = harbor().await;
+async fn a_mention_and_a_direct_message_are_notified() {
+    let (_server, mut canard) = session().await;
     assert!(shown(&canard).is_empty(), "what is unread is no news");
     assert_eq!(canard.notification.delivery.system.asked, 0);
 
@@ -101,8 +101,8 @@ fn direct_again(canard: &Canard) -> message::Message {
 }
 
 #[tokio::test]
-async fn nothing_muted_is_told_of_and_the_badge_still_counts_it() {
-    let (_server, mut canard) = harbor().await;
+async fn muted_messages_are_not_notified_but_the_badge_counts_them() {
+    let (_server, mut canard) = session().await;
     let before = count(&canard);
     let mention = |id| post(id, DESIGN, "colors", "you", &["mentioned"]);
     for stream in &mut canard.orgs[0].streams {
@@ -127,41 +127,41 @@ async fn nothing_muted_is_told_of_and_the_badge_still_counts_it() {
 
 #[tokio::test]
 async fn the_choices_for_a_channel_come_before_those_for_the_organization() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let mut id = LATER;
-    let mut tells = async |canard: &mut Canard, flags: &[&str]| {
+    let mut notifies = async |canard: &mut Canard, flags: &[&str]| {
         id += 1;
         let before = shown(canard).len();
         arrive(canard, post(id, DESIGN, "colors", "words", flags)).await;
         shown(canard).len() > before
     };
     let everyone = ["stream_wildcard_mentioned"];
-    assert!(tells(&mut canard, &everyone).await);
+    assert!(notifies(&mut canard, &everyone).await);
     let _ = canard.orgs[0].apply(alerts::Change::Setting(Name::MentionsOfAll, false));
-    assert!(!tells(&mut canard, &everyone).await);
+    assert!(!notifies(&mut canard, &everyone).await);
     for stream in &mut canard.orgs[0].streams {
         stream.notifies_mentions_of_all = Some(true);
     }
-    assert!(tells(&mut canard, &everyone).await);
+    assert!(notifies(&mut canard, &everyone).await);
 
     let _ = canard.orgs[0].apply(alerts::Change::Level(Level::All));
-    assert!(tells(&mut canard, &[]).await);
+    assert!(notifies(&mut canard, &[]).await);
     let _ = canard.orgs[0].apply(alerts::Change::LevelOf(DESIGN, Some(Level::Nothing)));
-    assert!(!tells(&mut canard, &["mentioned"]).await);
+    assert!(!notifies(&mut canard, &["mentioned"]).await);
     let _ = canard.orgs[0].apply(alerts::Change::Level(Level::Nothing));
     let _ = canard.orgs[0].apply(alerts::Change::LevelOf(DESIGN, Some(Level::Mentions)));
-    assert!(tells(&mut canard, &["mentioned"]).await);
-    assert!(!tells(&mut canard, &[]).await);
+    assert!(notifies(&mut canard, &["mentioned"]).await);
+    assert!(!notifies(&mut canard, &[]).await);
     let _ = canard.orgs[0].apply(alerts::Change::LevelOf(DESIGN, None));
-    assert!(!tells(&mut canard, &["mentioned"]).await);
+    assert!(!notifies(&mut canard, &["mentioned"]).await);
 }
 
 #[tokio::test]
-async fn an_open_conversation_is_told_of_only_without_the_focus() {
-    let (_server, mut canard) = harbor().await;
+async fn an_open_conversation_is_notified_only_without_the_focus() {
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     let mention = |id, stream_id| post(id, stream_id, "", "you", &["mentioned"]);
-    settle(&mut canard, Message::Focused(true)).await;
+    finish(&mut canard, Message::Focused(true)).await;
     arrive(&mut canard, mention(LATER, GENERAL)).await;
     assert!(shown(&canard).is_empty());
     arrive(&mut canard, mention(LATER + 1, DESIGN)).await;
@@ -169,20 +169,20 @@ async fn an_open_conversation_is_told_of_only_without_the_focus() {
 
     // The settings cover the conversation.
     let settings = |message| app(app::Message::Settings(message));
-    settle(&mut canard, settings(settings::Message::Open)).await;
+    finish(&mut canard, settings(settings::Message::Open)).await;
     arrive(&mut canard, mention(LATER + 2, GENERAL)).await;
     assert_eq!(shown(&canard).len(), 2);
-    settle(&mut canard, settings(settings::Message::Close)).await;
+    finish(&mut canard, settings(settings::Message::Close)).await;
 
-    settle(&mut canard, Message::Focused(false)).await;
+    finish(&mut canard, Message::Focused(false)).await;
     arrive(&mut canard, mention(LATER + 3, GENERAL)).await;
     let last = shown(&canard).last().unwrap();
     assert!(last.key.contains(&(LATER + 3).to_string()));
 }
 
 #[tokio::test]
-async fn what_is_read_is_taken_back() {
-    let (_server, mut canard) = harbor().await;
+async fn notifications_of_read_messages_are_removed() {
+    let (_server, mut canard) = session().await;
     for id in [LATER, LATER + 1] {
         let hello = direct(&canard, id, "hello");
         arrive(&mut canard, hello).await;
@@ -190,27 +190,27 @@ async fn what_is_read_is_taken_back() {
     let before = count(&canard);
     // The message is read in another client.
     let read = unread::Change::Read(vec![LATER]);
-    hear(&mut canard, Signal::Dispatch(Event::Unread(read))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Unread(read))).await;
     assert_eq!(shown(&canard).len(), 1);
     assert_eq!(count(&canard), before - 1);
 
     let deleted = Event::DeleteMessage {
         message_ids: vec![LATER + 1],
     };
-    hear(&mut canard, Signal::Dispatch(deleted)).await;
+    receive(&mut canard, Signal::Dispatch(deleted)).await;
     assert!(shown(&canard).is_empty());
 
     let hello = direct(&canard, LATER + 2, "hello");
     arrive(&mut canard, hello).await;
     canard.sign_out(org::Id(0));
-    settle(&mut canard, Message::Tick).await;
+    finish(&mut canard, Message::Tick).await;
     assert!(shown(&canard).is_empty());
     assert_eq!(count(&canard), 0);
 }
 
 #[tokio::test]
 async fn a_click_opens_the_message_in_its_organization() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     let client = canard.orgs[0].client.clone();
     let id = api::message::send(&client, GENERAL, "boats", "ahoy").await;
     let message = post(id.unwrap(), GENERAL, "boats", "ahoy", &["mentioned"]);
@@ -220,12 +220,12 @@ async fn a_click_opens_the_message_in_its_organization() {
     let where_ = notice.subtitle.as_deref().unwrap();
     assert!(where_.starts_with("Tidepool"), "{where_}");
 
-    settle(&mut canard, Message::Focused(true)).await;
-    settle(&mut canard, click(&notice)).await;
+    finish(&mut canard, Message::Focused(true)).await;
+    finish(&mut canard, click(&notice)).await;
     assert_eq!(canard.active_org, 0);
     let open = place(&canard);
     assert_eq!(open, Some((GENERAL, Some("boats".to_owned()))));
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "ahoy"));
     assert!(shown(&canard).is_empty());
     assert!(!canard.orgs[0].unread.is_unread(message.id), "it is read");
@@ -235,26 +235,26 @@ async fn a_click_opens_the_message_in_its_organization() {
         key: "gone".into(),
         ..notice
     };
-    settle(&mut canard, click(&stale)).await;
+    finish(&mut canard, click(&stale)).await;
     assert_eq!(place(&canard), open);
 }
 
 #[tokio::test]
 async fn a_click_on_a_direct_message_opens_the_conversation() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     let hello = direct(&canard, LATER, "hello");
     let people = hello.conversation().unwrap();
     arrive(&mut canard, hello).await;
     let notice = shown(&canard)[0].clone();
-    settle(&mut canard, click(&notice)).await;
+    finish(&mut canard, click(&notice)).await;
     let open = canard.home.shown().map(|it| it.people.clone());
     assert_eq!(open, Some(people));
 }
 
 #[tokio::test]
 async fn a_click_waits_for_an_organization_that_is_still_connecting() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let id = api::message::send(&client, GENERAL, "boats", "ahoy").await;
     let message = post(id.unwrap(), GENERAL, "boats", "ahoy", &["mentioned"]);
@@ -262,7 +262,7 @@ async fn a_click_waits_for_an_organization_that_is_still_connecting() {
     let notice = shown(&canard)[0].clone();
 
     let opened = canard.orgs[0].app.take();
-    settle(&mut canard, click(&notice)).await;
+    finish(&mut canard, click(&notice)).await;
     assert!(canard.pending.is_some());
     canard.orgs[0].app = opened;
     reconnect(&mut canard).await;
@@ -275,12 +275,12 @@ async fn a_click_waits_for_an_organization_that_is_still_connecting() {
 async fn reconnect(canard: &mut Canard) {
     let org = &canard.orgs[0];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
-    settle(canard, connected.unwrap()).await;
+    finish(canard, connected.unwrap()).await;
 }
 
 #[tokio::test]
-async fn what_was_missed_comes_in_one_notification() {
-    let (_server, mut canard) = harbor().await;
+async fn missed_messages_are_summarized_in_one_notification() {
+    let (_server, mut canard) = session().await;
     let me = canard.orgs[0].me();
     let org = &canard.orgs[0];
     let last = org.newest.unwrap();
@@ -306,7 +306,7 @@ async fn what_was_missed_comes_in_one_notification() {
         unread(last + 2, topic.clone(), true),
         unread(last + 3, topic, false),
     ];
-    hear(&mut canard, Signal::Connected(initial)).await;
+    receive(&mut canard, Signal::Connected(initial)).await;
     assert_eq!(bodies(&canard), ["2 new messages"]);
     assert_eq!(shown(&canard)[0].title, canard.orgs[0].name());
 
@@ -323,34 +323,34 @@ async fn what_was_missed_comes_in_one_notification() {
     }
     assert_eq!(bodies(&canard), ["2 new messages"]);
     let id = canard.orgs[0].id;
-    settle(
+    finish(
         &mut canard,
         Message::Notification(notification::Message::Summarize(id)),
     )
     .await;
     assert_eq!(bodies(&canard), ["42 new messages"]);
     let summary = shown(&canard)[0].clone();
-    settle(&mut canard, click(&summary)).await;
+    finish(&mut canard, click(&summary)).await;
     assert!(shown(&canard).is_empty());
 }
 
 #[tokio::test]
 async fn without_their_text_notifications_name_only_the_organization() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let secret = direct(&canard, LATER, "the secret");
     arrive(&mut canard, secret).await;
-    settle(&mut canard, change(Change::Text(false))).await;
+    finish(&mut canard, change(Change::Text(false))).await;
     assert!(shown(&canard).is_empty(), "what showed it is taken back");
     let secret = direct(&canard, LATER + 1, "the secret");
     arrive(&mut canard, secret).await;
     let notice = &shown(&canard)[0];
-    let said = (&*notice.title, notice.subtitle.as_deref(), &*notice.body);
-    assert_eq!(said, (canard.orgs[0].name(), None, "New message"));
+    let texts = (&*notice.title, notice.subtitle.as_deref(), &*notice.body);
+    assert_eq!(texts, (canard.orgs[0].name(), None, "New message"));
 }
 
 #[tokio::test]
 async fn spoilers_stay_hidden() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     for (id, words, body) in [
         (
             0,
@@ -379,28 +379,28 @@ async fn spoilers_stay_hidden() {
 }
 
 #[tokio::test]
-async fn the_settings_hold_for_what_comes_next() {
-    let (_server, mut canard) = harbor().await;
-    let asked = |canard: &Canard| canard.notification.delivery.system.asked;
-    settle(&mut canard, change(Change::On(false))).await;
+async fn changed_settings_apply_to_the_next_message() {
+    let (_server, mut canard) = session().await;
+    let requests = |canard: &Canard| canard.notification.delivery.system.asked;
+    finish(&mut canard, change(Change::On(false))).await;
     let hello = direct(&canard, LATER, "hello");
     arrive(&mut canard, hello).await;
     assert!(shown(&canard).is_empty());
-    assert_eq!(asked(&canard), 0);
+    assert_eq!(requests(&canard), 0);
     assert!(count(&canard) > 0, "the badge has a switch of its own");
-    settle(&mut canard, change(Change::Badge(false))).await;
+    finish(&mut canard, change(Change::Badge(false))).await;
     assert_eq!(count(&canard), 0);
 
-    settle(&mut canard, change(Change::Sound(false))).await;
-    settle(&mut canard, change(Change::On(true))).await;
-    assert_eq!(asked(&canard), 1, "the person is asked now");
+    finish(&mut canard, change(Change::Sound(false))).await;
+    finish(&mut canard, change(Change::On(true))).await;
+    assert_eq!(requests(&canard), 1, "the person is asked now");
     let hello = direct(&canard, LATER + 1, "hello");
     arrive(&mut canard, hello).await;
     assert!(!shown(&canard)[0].has_sound);
 }
 
 #[test]
-fn the_settings_say_so_if_nothing_can_be_shown() {
+fn the_settings_show_why_notifications_do_not_work() {
     let mut canard = canard(vec![fixture::org()]);
     let _ = canard.update(settings(settings::Message::Open));
     let page = settings::Section::Notifications;
@@ -422,15 +422,15 @@ fn the_settings_say_so_if_nothing_can_be_shown() {
 }
 
 #[tokio::test]
-async fn what_the_system_says_reaches_the_app() {
-    let (mut delivery, heard) = Delivery::start();
+async fn the_result_of_the_permission_request_reaches_the_app() {
+    let (mut delivery, events) = Delivery::start();
     delivery.ask();
-    let first = testing::first(heard).await;
+    let first = testing::first(events).await;
     assert_eq!(first, Some(delivery::Event::Checked(Ok(()))));
 }
 
 #[test]
-fn logs_say_nothing_of_a_message() {
+fn logs_do_not_contain_the_text_of_a_message() {
     let mut message = fixture::direct(LATER, 9, &[9, 1], time::now(), "the secret");
     message.sender_full_name = "Imke Brandt".into();
     let log = fixture::logged(|| {

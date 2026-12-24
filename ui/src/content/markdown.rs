@@ -592,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mention_leads_where_it_says_and_an_unknown_one_nowhere() {
+    fn a_mention_is_a_link_and_an_unknown_one_is_not() {
         let content = parse(&format!("see {}\n\nor {}", mention(0), mention(1)));
         let known = Mention::Known {
             words: "#boats".into(),
@@ -616,7 +616,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_lights_up_under_the_pointer_whether_it_leads_somewhere_or_not() {
+    fn a_name_is_highlighted_under_the_pointer_with_or_without_a_link() {
         let content = parse(&format!("{} and more", mention(0)));
         let theme = testing::theme();
         let palette = testing::palette();
@@ -628,7 +628,7 @@ mod tests {
                 link,
                 is_quiet,
             };
-            let look = || {
+            let element = || {
                 view(
                     &content,
                     &theme,
@@ -638,18 +638,18 @@ mod tests {
                     |it| it,
                 )
             };
-            let draw = |at| testing::picture(look(), SIZE, Some(at), &theme, 1.0).pixels;
+            let draw = |at| testing::picture(element(), SIZE, Some(at), &theme, 1.0).pixels;
             let (on, beside) = ((20.0, 10.0), (390.0, 35.0));
             assert_ne!(draw(on), draw(beside));
-            let interaction = testing::interaction(look(), SIZE, on);
+            let interaction = testing::interaction(element(), SIZE, on);
             assert_eq!(interaction, iced::mouse::Interaction::Pointer);
         }
     }
 
     #[test]
-    fn code_keeps_the_colors_of_its_theme_and_loses_some_on_its_way() {
+    fn code_has_the_colors_of_its_theme_and_can_be_dimmed() {
         let content = parse("`plain` and [`link`](https://a.example)\n\n```\nwords\n```");
-        let settled = testing::theme();
+        let default = testing::theme();
         for published in &theme::code::PUBLISHED {
             let scheme = theme::scheme::DARK.clone();
             let theme = Theme::from(&scheme.with_code(published.into()));
@@ -675,7 +675,7 @@ mod tests {
             };
             let name = published.name;
             let code = iced::Color::from(theme.code.foreground);
-            assert_ne!(theme.code.base, settled.code.base, "{name}");
+            assert_ne!(theme.code.base, default.code.base, "{name}");
             let [plain, link, block] = colors(false);
             assert_eq!([plain, block], [code; 2], "{name}");
             for (dim, full) in colors(true).into_iter().zip([plain, link, block]) {

@@ -306,13 +306,13 @@ impl<'a, Message: Clone + 'static> Card<'a, Message> {
             }
             Detail::Missing => vec![small("Couldn't load messages.".into()).into()],
             Detail::Latest { person, words, ago } => {
-                let (avatar, name) = person.portrait();
+                let (avatar, name) = person.avatar();
                 let words = text::phrase(words, theme::TEXT_BASE, Weight::Normal, Tone::Body);
                 let ago = small(format!("\u{2022} {ago}").into());
                 vec![avatar.into(), name.into(), words, ago.into()]
             }
             Detail::Started { by, ago } => {
-                let (avatar, name) = by.portrait();
+                let (avatar, name) = by.avatar();
                 let ago = small(format!("\u{2022} Last active {ago}").into());
                 vec![
                     avatar.into(),

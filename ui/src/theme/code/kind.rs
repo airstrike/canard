@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn every_kind_without_a_color_leads_to_one_that_every_theme_has() {
+    fn every_kind_falls_back_to_a_color_that_every_theme_has() {
         for kind in Kind::ALL {
             assert_eq!(kind.broadest().broader(), None);
         }

@@ -10,15 +10,15 @@ use crate::org::Org;
 
 /// The avatar of a direct conversation: the picture of the other person with
 /// their presence, or the group avatar.
-pub fn portrait<'a>(org: &'a Org, people: &People) -> Avatar<'a> {
+pub fn avatar<'a>(org: &'a Org, people: &People) -> Avatar<'a> {
     let Some(id) = org.partner(people) else {
         return avatar::group(people.ids().iter().sum());
     };
-    let portrait = component::avatar(id, org.name_of(id).unwrap_or_default());
-    let portrait = portrait.picture(app::avatar::picture(&org.avatar_cache, id));
+    let avatar = component::avatar(id, org.name_of(id).unwrap_or_default());
+    let avatar = avatar.picture(app::avatar::picture(&org.avatar_cache, id));
     match presence(org, id) {
-        Some(presence) => portrait.presence(presence),
-        None => portrait,
+        Some(presence) => avatar.presence(presence),
+        None => avatar,
     }
 }
 

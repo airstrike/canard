@@ -355,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn the_emoji_under_the_pointer_is_told_and_chosen() {
+    fn the_emoji_under_the_pointer_is_reported_and_chosen() {
         let press = |x, y| {
             let view: Element<'_, Option<usize>> = crate::Widget::boxed(grid(&[12, 3]));
             let mut ui = testing::view(view, (400.0, 400.0));

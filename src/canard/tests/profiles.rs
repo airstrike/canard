@@ -9,7 +9,7 @@ use ui::component::window::Room;
 use ui::runtime::keyboard::Modifiers;
 use ui::runtime::keyboard::key::Named;
 
-use super::harbor::{harbor, hear, look, settle, signed_in, visit};
+use super::harness::{draw, finish, receive, session, signed_in, visit};
 use super::*;
 use crate::app::chat::{Pane, Place};
 use crate::app::profile;
@@ -37,7 +37,7 @@ fn toggle_members() -> Message {
 }
 
 /// The id of the user whose profile card is open.
-fn told(canard: &Canard) -> Option<i64> {
+fn shown(canard: &Canard) -> Option<i64> {
     app_of(canard).card.as_ref().map(profile::Card::id)
 }
 
@@ -72,42 +72,42 @@ async fn press(canard: &mut Canard, words: &str) {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
 #[tokio::test]
 async fn a_name_in_the_chat_and_a_row_of_the_members_open_the_card() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     // The members list is drawn after the messages, so the last text with the
     // name is in it.
     let member = name_of(&canard, INES);
     press(&mut canard, &member).await;
-    assert_eq!(told(&canard), Some(INES));
-    settle(&mut canard, card(profile::Message::Close)).await;
-    assert_eq!(told(&canard), None);
-    settle(&mut canard, toggle_members()).await;
+    assert_eq!(shown(&canard), Some(INES));
+    finish(&mut canard, card(profile::Message::Close)).await;
+    assert_eq!(shown(&canard), None);
+    finish(&mut canard, toggle_members()).await;
     let author = canard.orgs[0].users.iter().map(|user| user.id);
     let author: Vec<i64> = author.collect();
-    let said = {
+    let words = {
         let mut ui = testing::view(canard.view(), WINDOW);
         testing::wait(&mut ui);
         testing::words(&mut ui)
     };
     let mut author = author.into_iter();
-    let author = author.find(|id| said.contains(&name_of(&canard, *id)) && *id != 8);
+    let author = author.find(|id| words.contains(&name_of(&canard, *id)) && *id != 8);
     let name = name_of(&canard, author.unwrap());
     press(&mut canard, &name).await;
-    assert_eq!(told(&canard), author);
+    assert_eq!(shown(&canard), author);
 }
 
 #[tokio::test]
-async fn a_card_tells_what_the_organization_knows() {
-    let (_server, mut canard) = harbor().await;
+async fn a_card_shows_the_profile_of_the_person() {
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
-    settle(&mut canard, open(INES)).await;
+    finish(&mut canard, open(INES)).await;
     for words in [
         "Out with the gauges",
         "Administrator",
@@ -122,7 +122,7 @@ async fn a_card_tells_what_the_organization_knows() {
     let change = serde_json::json!({"status_text": "Home again", "emoji_name": ""});
     let change = canard_model::status::Change::from_value(&change);
     let user_id = INES;
-    hear(
+    receive(
         &mut canard,
         Signal::Dispatch(Event::Status { user_id, change }),
     )
@@ -135,31 +135,31 @@ fn a_mention_of_a_person_opens_their_card() {
     let mut canard = canard(vec![fixture::org()]);
     let link = "https://harbor.example/#user/2";
     let _ = canard.update(chat(chat::Message::LinkClicked(link.into())));
-    assert_eq!(told(&canard), Some(2));
+    assert_eq!(shown(&canard), Some(2));
 }
 
 #[tokio::test]
 async fn nobody_writes_to_themselves_on_their_card() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     let me = canard.orgs[0].me();
-    settle(&mut canard, open(me)).await;
-    assert_eq!(told(&canard), Some(me));
+    finish(&mut canard, open(me)).await;
+    assert_eq!(shown(&canard), Some(me));
     assert!(!has_field(&canard).await);
 }
 
 #[tokio::test]
 async fn words_on_the_card_are_sent_and_their_conversation_opens() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
-    settle(&mut canard, open(INES)).await;
+    finish(&mut canard, open(INES)).await;
     // An empty message isn't sent.
-    settle(&mut canard, card(profile::Message::Send)).await;
-    assert_eq!(told(&canard), Some(INES));
+    finish(&mut canard, card(profile::Message::Send)).await;
+    assert_eq!(shown(&canard), Some(INES));
     let words = "Is the van free?";
-    settle(&mut canard, card(profile::Message::Write(words.into()))).await;
-    settle(&mut canard, card(profile::Message::Send)).await;
-    assert_eq!(told(&canard), None);
+    finish(&mut canard, card(profile::Message::Write(words.into()))).await;
+    finish(&mut canard, card(profile::Message::Send)).await;
+    assert_eq!(shown(&canard), None);
     let place = app_of(&canard).conversation_in(Pane::Main);
     let me = canard.orgs[0].me();
     assert_eq!(place, Some(Place::Direct(People::new([me, INES]))));
@@ -169,9 +169,9 @@ async fn words_on_the_card_are_sent_and_their_conversation_opens() {
 
 #[tokio::test]
 async fn a_card_closes_with_escape_and_with_its_place() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
-    settle(&mut canard, open(INES)).await;
+    finish(&mut canard, open(INES)).await;
     let mut frames = testing::Frames::new(WINDOW);
     let key = testing::press_named(Modifiers::empty(), Named::Escape);
     frames.find(canard.view(), "");
@@ -180,11 +180,11 @@ async fn a_card_closes_with_escape_and_with_its_place() {
     let [message] = &messages[..] else {
         panic!("{messages:?}");
     };
-    settle(&mut canard, message.clone()).await;
-    assert_eq!(told(&canard), None);
-    settle(&mut canard, open(INES)).await;
+    finish(&mut canard, message.clone()).await;
+    assert_eq!(shown(&canard), None);
+    finish(&mut canard, open(INES)).await;
     visit(&mut canard, 3).await;
-    assert_eq!(told(&canard), None);
+    assert_eq!(shown(&canard), None);
 }
 
 #[test]
@@ -237,7 +237,7 @@ async fn previews() {
     for canard in [&mut before, &mut after] {
         canard.orgs[0].emoji = fixture::emoji();
         visit(canard, GENERAL).await;
-        look(canard, WINDOW).await;
+        draw(canard, WINDOW).await;
     }
     let name = name_of(&after, INES);
     for file in ["profile.png", "profile-chat.png"] {
@@ -251,7 +251,7 @@ async fn previews() {
             ui.into_messages().collect()
         };
         for message in pressed {
-            settle(&mut after, message).await;
+            finish(&mut after, message).await;
         }
         let theme = after.theme();
         let picture = {
@@ -263,10 +263,10 @@ async fn previews() {
         let path = folder.join(file);
         image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
         // In the second picture, the members list is hidden.
-        settle(&mut after, card(profile::Message::Close)).await;
+        finish(&mut after, card(profile::Message::Close)).await;
         for canard in [&mut before, &mut after] {
-            settle(canard, toggle_members()).await;
-            look(canard, WINDOW).await;
+            finish(canard, toggle_members()).await;
+            draw(canard, WINDOW).await;
         }
     }
     drop(server);

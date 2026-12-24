@@ -27,7 +27,7 @@ fn visited(org: &org::Org, link: &str) -> Option<(Place, Option<i64>)> {
 }
 
 #[test]
-fn names_in_a_message_lead_there_and_unknown_ones_are_words() {
+fn names_in_a_message_are_links_and_unknown_ones_are_text() {
     let canard = saying(NAMES);
     let mut ui = testing::view(canard.view(), WINDOW);
     let words = testing::words(&mut ui).concat();
@@ -97,15 +97,15 @@ async fn previews() {
     const DESIGN: i64 = 3;
 
     let folder = std::path::PathBuf::from(std::env::var_os("PREVIEW").unwrap());
-    let (server, mut canard) = harbor::harbor().await;
+    let (server, mut canard) = harness::session().await;
     let mut org = canard.orgs.remove(0);
     org.emoji = fixture::emoji();
     canard.orgs.push(org);
     canard.appearance = appearance::State::load();
-    harbor::visit(&mut canard, DESIGN).await;
+    harness::visit(&mut canard, DESIGN).await;
     let topic = Place::topic(DESIGN, "Chart colours");
-    harbor::settle(&mut canard, app(app::Message::Visit(topic))).await;
-    harbor::look(&mut canard, WINDOW).await;
+    harness::finish(&mut canard, app(app::Message::Visit(topic))).await;
+    harness::draw(&mut canard, WINDOW).await;
     let picture = testing::picture(canard.view(), WINDOW, None, &canard.theme(), 2.0);
     let (width, height) = (picture.width, picture.height);
     let format = image::ColorType::Rgba8;

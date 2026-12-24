@@ -58,7 +58,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_what_changed_is_taken_over() {
+    fn only_changed_fields_are_updated() {
         let mut status = Status::default();
         let mut read = |value: Value| {
             status.update(Change::from_value(&value));

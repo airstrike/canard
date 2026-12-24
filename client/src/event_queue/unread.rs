@@ -175,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_that_is_unread_again_says_where_it_is() {
+    fn a_message_that_is_unread_again_has_its_place() {
         let event = json!({
             "op": "remove",
             "flag": "read",

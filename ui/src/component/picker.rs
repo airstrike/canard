@@ -21,7 +21,7 @@ const ROW: f32 = 44.0;
 
 /// A person in the list.
 pub struct Choice<'a, Message> {
-    pub portrait: Avatar<'a>,
+    pub avatar: Avatar<'a>,
     pub name: &'a str,
     /// Tells them apart from other people with the same name.
     pub detail: Option<Cow<'a, str>>,
@@ -137,7 +137,7 @@ impl<'a, Message: Clone + 'static> Choice<'a, Message> {
             .align_y(Center)
             .width(Fill);
         let content = row![
-            self.portrait.size(theme::AVATAR_ROW).on_card(),
+            self.avatar.size(theme::AVATAR_ROW).on_card(),
             words,
             menu::check(self.is_chosen)
         ]
@@ -177,7 +177,7 @@ mod tests {
                 on_remove: "out",
             }],
             choices: vec![Choice {
-                portrait: avatar(7, "Ada"),
+                avatar: avatar(7, "Ada"),
                 name: "Ada Lovelace",
                 detail: None,
                 is_chosen: false,

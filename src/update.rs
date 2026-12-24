@@ -553,7 +553,7 @@ pub mod tests {
     }
 
     /// Handle a message and everything that follows from it.
-    async fn settle(state: &mut State, message: Message) {
+    async fn finish(state: &mut State, message: Message) {
         let mut next = vec![message];
         while let Some(message) = next.pop() {
             next.extend(testing::finish(state.update(message)).await);
@@ -571,17 +571,17 @@ pub mod tests {
     async fn no_newer_version_is_the_latest() {
         for version in ["1.0.0", "0.9.0"] {
             let mut state = installed(Fake::Offers(version));
-            settle(&mut state, Message::Waited(Ok(None))).await;
+            finish(&mut state, Message::Waited(Ok(None))).await;
             assert!(matches!(state.progress(), Progress::Latest));
         }
     }
 
     #[tokio::test]
-    async fn only_who_asks_hears_of_a_failure() {
+    async fn a_failure_shows_only_if_the_user_started_the_check() {
         let mut state = installed(Fake::Offline);
-        settle(&mut state, Message::Check(Asker::App)).await;
+        finish(&mut state, Message::Check(Asker::App)).await;
         assert!(matches!(state.progress(), Progress::Unknown));
-        settle(&mut state, Message::Check(Asker::Person)).await;
+        finish(&mut state, Message::Check(Asker::Person)).await;
         assert!(matches!(state.progress(), Progress::Failed));
 
         // The user asks while a check by the app is running.
@@ -597,9 +597,9 @@ pub mod tests {
         let downloads = Arc::new(AtomicUsize::new(0));
         let fake = Fake::Counts("1.1.0", downloads.clone());
         let mut state = from(Installation::of(fake, UPDATER).trusting());
-        settle(&mut state, Message::Waited(Ok(None))).await;
-        settle(&mut state, Message::Check(Asker::App)).await;
-        settle(&mut state, Message::Check(Asker::Person)).await;
+        finish(&mut state, Message::Waited(Ok(None))).await;
+        finish(&mut state, Message::Check(Asker::App)).await;
+        finish(&mut state, Message::Check(Asker::Person)).await;
         assert_eq!(offered(&state).as_deref(), Some("1.1.0"));
         assert_eq!(downloads.load(Ordering::Relaxed), 0);
 
@@ -624,9 +624,9 @@ pub mod tests {
     async fn a_download_that_is_no_app_is_deleted_and_can_be_tried_again() {
         let downloads = Arc::new(AtomicUsize::new(0));
         let mut state = installed(Fake::Counts("1.1.0", downloads.clone()));
-        settle(&mut state, Message::Check(Asker::App)).await;
+        finish(&mut state, Message::Check(Asker::App)).await;
         for attempt in 1..=2 {
-            settle(&mut state, Message::Get).await;
+            finish(&mut state, Message::Get).await;
             assert_eq!(downloads.load(Ordering::Relaxed), attempt);
             let Progress::Available { has_failed, .. } = state.progress() else {
                 panic!("it is there to be had");
@@ -644,23 +644,23 @@ pub mod tests {
         for (version, is_better) in [("1.1.0", false), ("1.2.0", true)] {
             let mut state = installed(Fake::Offers(version));
             let waiting = Message::Waited(Ok(Some(Release::of("1.1.0"))));
-            settle(&mut state, waiting).await;
+            finish(&mut state, waiting).await;
             assert_eq!(state.ready().is_none(), is_better, "{version}");
             assert_eq!(offered(&state).is_some(), is_better, "{version}");
         }
     }
 
     #[tokio::test]
-    async fn nothing_is_asked_by_itself_when_that_is_off() {
+    async fn nothing_is_checked_automatically_if_that_is_off() {
         let mut state = installed(Fake::Offers("1.1.0"));
-        settle(&mut state, Message::Notify(false)).await;
+        finish(&mut state, Message::Notify(false)).await;
         assert!(!Settings::load().notifies);
-        settle(&mut state, Message::Waited(Ok(None))).await;
+        finish(&mut state, Message::Waited(Ok(None))).await;
         assert!(matches!(state.progress(), Progress::Unknown));
         assert!(!state.is_announced());
-        settle(&mut state, Message::Check(Asker::Person)).await;
+        finish(&mut state, Message::Check(Asker::Person)).await;
         assert!(offered(&state).is_some() && state.is_announced());
-        settle(&mut state, Message::Notify(true)).await;
+        finish(&mut state, Message::Notify(true)).await;
         assert!(Settings::load().notifies);
     }
 
@@ -680,7 +680,7 @@ pub mod tests {
         website.is_released = false;
         let mut state = source(website.clone());
         assert_eq!(testing::finish(state.check_automatically()).await.len(), 0);
-        settle(&mut state, Message::Check(Asker::Person)).await;
+        finish(&mut state, Message::Check(Asker::Person)).await;
         assert_eq!(offered(&state).as_deref(), Some("1.10.0"));
 
         website.is_released = true;
@@ -688,10 +688,10 @@ pub mod tests {
         let found = testing::finish(state.check_automatically()).await;
         assert_eq!(found.len(), 1);
         for message in found {
-            settle(&mut state, message).await;
+            finish(&mut state, message).await;
         }
         assert_eq!(SHOWN.get(), 0);
-        settle(&mut state, Message::Get).await;
+        finish(&mut state, Message::Get).await;
         assert_eq!(SHOWN.get(), 1);
         assert_eq!(offered(&state).as_deref(), Some("1.10.0"));
     }
@@ -719,7 +719,7 @@ pub mod tests {
     }
 
     #[test]
-    fn an_app_that_can_not_be_updated_asks_for_nothing() {
+    fn an_app_that_can_not_be_updated_sends_no_requests() {
         let mut state = State::stuck(Obstacle::Misplaced);
         let _ = state.update(Message::Check(Asker::Person));
         assert!(matches!(state.progress(), Progress::Unknown));

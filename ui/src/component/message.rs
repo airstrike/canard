@@ -387,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn the_actions_under_the_pointer_leave_escape_to_the_window() {
+    fn the_actions_under_the_pointer_do_not_capture_escape() {
         use crate::testing;
         use iced::keyboard::key::Named;
 
@@ -526,7 +526,7 @@ mod tests {
     }
 
     #[test]
-    fn a_press_on_a_quote_leads_to_what_it_quotes() {
+    fn a_press_on_a_quote_opens_the_quoted_message() {
         let post = post(body())
             .author(author("Ada", avatar(), "9:41 AM"))
             .reply(said("Hi"), Some("led"));
@@ -601,7 +601,7 @@ mod tests {
     fn choosing_from_the_open_picker_publishes_the_emoji() {
         let mut ui = picking();
         ui.click("\u{1F986}").unwrap();
-        assert_eq!(told(ui), ["chose 1"]);
+        assert_eq!(messages(ui), ["chose 1"]);
     }
 
     fn picking<'a>() -> crate::testing::View<'a, String> {
@@ -626,7 +626,7 @@ mod tests {
         crate::testing::view(post.into(), (600.0, 600.0))
     }
 
-    fn told(ui: crate::testing::View<'_, String>) -> Vec<String> {
+    fn messages(ui: crate::testing::View<'_, String>) -> Vec<String> {
         ui.into_messages().filter(|it| it != "hovered").collect()
     }
 
@@ -637,11 +637,11 @@ mod tests {
             let mut ui = picking();
             ui.click("Search emoji").unwrap();
             let _ = ui.tap_key(key);
-            assert_eq!(told(ui), [message]);
+            assert_eq!(messages(ui), [message]);
         }
         let mut ui = picking();
         crate::testing::click(&mut ui, 20.0, 590.0);
-        assert_eq!(told(ui), ["closed"]);
+        assert_eq!(messages(ui), ["closed"]);
     }
 
     #[test]
@@ -650,7 +650,7 @@ mod tests {
         for event in [Focused, Unfocused] {
             let mut ui = picking();
             ui.simulate([iced::Event::Window(event)]);
-            assert_eq!(told(ui), ["closed"]);
+            assert_eq!(messages(ui), ["closed"]);
         }
     }
 }

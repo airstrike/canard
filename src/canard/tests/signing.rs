@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::harbor::*;
+use super::harness::*;
 use super::*;
 
 fn server(message: auth::server::Message) -> Message {
@@ -20,13 +20,13 @@ async fn whoever_chooses_a_server_and_has_a_password_gets_in() {
     let mut canard = canard(Vec::new());
     canard.screen = Screen::Auth(auth::Auth::beside(&fake));
     let typed = auth::server::Message::Typed(fake.url().into());
-    settle(&mut canard, server(typed)).await;
-    settle(&mut canard, server(auth::server::Message::Submit)).await;
+    finish(&mut canard, server(typed)).await;
+    finish(&mut canard, server(auth::server::Message::Submit)).await;
     for message in [
         auth::login::Message::Login("wren@tidepool.test".into()),
         auth::login::Message::Password("right".into()),
     ] {
-        settle(&mut canard, login(message)).await;
+        finish(&mut canard, login(message)).await;
     }
     // The task of the event queue never ends, so only the first message is
     // handled.
@@ -55,8 +55,8 @@ fn pictured() -> Vec<String> {
 }
 
 #[tokio::test]
-async fn the_pictures_of_a_server_go_with_the_last_who_is_signed_in_to_it() {
-    let (servers, mut canard) = neighbours().await;
+async fn the_pictures_of_a_server_are_deleted_with_its_last_account() {
+    let (servers, mut canard) = pair().await;
     let [tidepool, allotment] = servers.each_ref().map(|it| cache::filename_for(it.url()));
     let of = |server: &str| {
         [
@@ -99,8 +99,8 @@ async fn previews() {
         .update(appearance::Message::Choose(choice));
     let save = |name: &str, canard: &Canard, size: (f32, f32)| {
         for scale in [1_u8, 2] {
-            let (view, look) = (canard.view(), canard.theme());
-            let picture = testing::picture(view, size, None, &look, f32::from(scale));
+            let (view, active) = (canard.view(), canard.theme());
+            let picture = testing::picture(view, size, None, &active, f32::from(scale));
             let path = folder.join(format!("{name}-{theme}@{scale}x.png"));
             let (width, height) = (picture.width, picture.height);
             let format = image::ColorType::Rgba8;
@@ -117,49 +117,49 @@ async fn previews() {
     let loading = canard.update(typed("k"));
     save("server-loading", &canard, size);
     for message in testing::finish(loading).await {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
-    settle(&mut canard, typed("i")).await;
+    finish(&mut canard, typed("i")).await;
     save("server-found", &canard, size);
-    settle(&mut canard, typed("chat.boats.example")).await;
+    finish(&mut canard, typed("chat.boats.example")).await;
     save("server-address", &canard, size);
-    settle(&mut canard, typed("boathouse")).await;
+    finish(&mut canard, typed("boathouse")).await;
     save("server-nothing", &canard, size);
-    settle(&mut canard, typed("http://127.0.0.1:1")).await;
+    finish(&mut canard, typed("http://127.0.0.1:1")).await;
     drop(canard.update(server(auth::server::Message::Submit)));
     save("server-connecting", &canard, size);
     let _ = canard.update(server(auth::server::Message::Back));
-    settle(&mut canard, server(auth::server::Message::Submit)).await;
+    finish(&mut canard, server(auth::server::Message::Submit)).await;
     save("server-silent", &canard, size);
 
     fake.set("communities", "fail").unwrap();
     canard.screen = Screen::Auth(auth::Auth::beside(&fake));
-    settle(&mut canard, typed("kelp")).await;
+    finish(&mut canard, typed("kelp")).await;
     save("server-failed", &canard, size);
 
-    for ways in ["any", "browser", "password"] {
-        fake.set("entrance", ways).unwrap();
+    for methods in ["any", "browser", "password"] {
+        fake.set("entrance", methods).unwrap();
         canard.screen = Screen::Auth(auth::Auth::beside(&fake));
-        settle(&mut canard, typed(fake.url())).await;
-        settle(&mut canard, server(auth::server::Message::Submit)).await;
-        save(&format!("ways-{ways}"), &canard, size);
-        if ways == "any" {
-            save("ways-narrow", &canard, small);
+        finish(&mut canard, typed(fake.url())).await;
+        finish(&mut canard, server(auth::server::Message::Submit)).await;
+        save(&format!("methods-{methods}"), &canard, size);
+        if methods == "any" {
+            save("methods-narrow", &canard, small);
         }
-        if ways == "browser" {
-            settle(&mut canard, login(auth::login::Message::Browse(0))).await;
+        if methods == "browser" {
+            finish(&mut canard, login(auth::login::Message::Browse(0))).await;
             save("key", &canard, size);
             save("key-narrow", &canard, small);
-            settle(&mut canard, login(auth::login::Message::Submit)).await;
+            finish(&mut canard, login(auth::login::Message::Submit)).await;
             save("key-refused", &canard, size);
         }
     }
     let wrong = auth::login::Message::Password("wrong".into());
-    settle(&mut canard, login(wrong)).await;
-    settle(&mut canard, login(auth::login::Message::Submit)).await;
-    save("ways-refused", &canard, size);
+    finish(&mut canard, login(wrong)).await;
+    finish(&mut canard, login(auth::login::Message::Submit)).await;
+    save("methods-refused", &canard, size);
     let _ = canard.update(login(auth::login::Message::Submit));
-    save("ways-busy", &canard, size);
+    save("methods-busy", &canard, size);
     canard.screen = Screen::Auth(auth::Auth::waiting());
     save("browser", &canard, size);
 }

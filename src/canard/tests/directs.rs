@@ -11,7 +11,7 @@ use canard_model::people::People;
 use canard_model::place;
 use ui::runtime::keyboard::key::Named;
 
-use super::harbor::{harbor, hear, look, neighbours, settle, visit};
+use super::harness::{draw, finish, pair, receive, session, visit};
 use super::*;
 use crate::app::search;
 use crate::home::{Conversation, people, picker};
@@ -51,7 +51,7 @@ async fn talk(canard: &mut Canard, others: &[i64]) {
 /// The same in the organization with this id.
 async fn talk_in(canard: &mut Canard, org: u64, others: &[i64]) {
     let open = conversation(org, others);
-    settle(canard, Message::Home(home::Message::Open(open))).await;
+    finish(canard, Message::Home(home::Message::Open(open))).await;
 }
 
 fn conversation(org: u64, others: &[i64]) -> Conversation {
@@ -72,7 +72,7 @@ fn within(org: u64, message: app::Message) -> Message {
 async fn write(canard: &mut Canard, words: &str) {
     let paste = text_editor::Edit::Paste(Arc::new(words.to_owned()));
     let typed = chat::composer::Message::Typed(text_editor::Action::Edit(paste));
-    settle(canard, chat(chat::Message::Composer(typed))).await;
+    finish(canard, chat(chat::Message::Composer(typed))).await;
 }
 
 /// The message for Enter in the open conversation.
@@ -84,7 +84,7 @@ fn enter(canard: &Canard) -> chat::composer::Message {
 async fn send(canard: &mut Canard, words: &str) {
     write(canard, words).await;
     let submit = enter(canard);
-    settle(canard, chat(chat::Message::Composer(submit))).await;
+    finish(canard, chat(chat::Message::Composer(submit))).await;
 }
 
 /// The server reports a new message from `sender` to these users and the
@@ -92,7 +92,7 @@ async fn send(canard: &mut Canard, words: &str) {
 async fn arrive(canard: &mut Canard, id: i64, sender: i64, others: &[i64], words: &str) {
     let people = with(others);
     let message = fixture::direct(id, sender, people.ids(), canard.now, words);
-    hear(canard, Signal::Dispatch(Event::Message(message))).await;
+    receive(canard, Signal::Dispatch(Event::Message(message))).await;
 }
 
 async fn on_server(client: &Client, others: &[i64]) -> Vec<String> {
@@ -107,10 +107,10 @@ async fn on_server(client: &Client, others: &[i64]) -> Vec<String> {
 
 #[tokio::test]
 async fn a_direct_message_goes_to_its_conversation_and_no_other() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     talk(&mut canard, &[INES]).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "Perfect."));
     assert!(!shows(&canard, "Is the spare gauge calibrated?"));
 
@@ -138,9 +138,9 @@ async fn a_direct_message_goes_to_its_conversation_and_no_other() {
 
 #[tokio::test]
 async fn what_arrives_is_shown_only_in_its_own_conversation() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     talk(&mut canard, &[INES]).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     arrive(&mut canard, LATER, INES, &[INES], "It is me.").await;
     arrive(&mut canard, LATER + 1, TOMASZ, &[TOMASZ], "Is it sold?").await;
     arrive(&mut canard, LATER + 2, INES, &[INES, TOMASZ], "All three.").await;
@@ -162,8 +162,8 @@ async fn what_arrives_is_shown_only_in_its_own_conversation() {
 }
 
 #[tokio::test]
-async fn enter_that_comes_after_a_switch_sends_nothing_elsewhere() {
-    let (_server, mut canard) = harbor().await;
+async fn enter_after_a_switch_sends_nothing_to_the_other_conversation() {
+    let (_server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     talk(&mut canard, &[INES]).await;
     write(&mut canard, "for Ines").await;
@@ -182,13 +182,13 @@ async fn enter_that_comes_after_a_switch_sends_nothing_elsewhere() {
 
     // An Enter that belongs to another conversation doesn't send this draft.
     let mixed = chat::composer::Message::Submit(chat::Place::Direct(with(&[INES])));
-    settle(&mut canard, chat(chat::Message::Composer(mixed))).await;
+    finish(&mut canard, chat(chat::Message::Composer(mixed))).await;
     assert!(
         !on_server(&client, &[INES])
             .await
             .contains(&"for Tomasz".into())
     );
-    settle(&mut canard, chat(chat::Message::Composer(late))).await;
+    finish(&mut canard, chat(chat::Message::Composer(late))).await;
     assert!(
         !on_server(&client, &[TOMASZ])
             .await
@@ -197,7 +197,7 @@ async fn enter_that_comes_after_a_switch_sends_nothing_elsewhere() {
     );
 
     let submit = enter(&canard);
-    settle(&mut canard, chat(chat::Message::Composer(submit))).await;
+    finish(&mut canard, chat(chat::Message::Composer(submit))).await;
     assert!(
         on_server(&client, &[TOMASZ])
             .await
@@ -212,10 +212,10 @@ async fn enter_that_comes_after_a_switch_sends_nothing_elsewhere() {
 
 #[tokio::test]
 async fn a_direct_message_that_failed_waits_where_it_was_written() {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     talk(&mut canard, &[INES]).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     server.set("sends", "once").unwrap();
     send(&mut canard, "A bad line.").await;
     assert!(shows(&canard, "Retry"));
@@ -226,7 +226,7 @@ async fn a_direct_message_that_failed_waits_where_it_was_written() {
     ui.click("Retry").unwrap();
     let messages: Vec<_> = ui.into_messages().collect();
     for message in messages {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert!(!shows(&canard, "Retry"));
     let sent = on_server(&client, &[INES]).await;
@@ -240,7 +240,7 @@ async fn a_direct_message_that_failed_waits_where_it_was_written() {
 
 #[tokio::test]
 async fn every_unread_direct_message_counts_until_it_is_seen() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let total = |canard: &Canard| canard.orgs[0].unread.direct();
     let count = |canard: &Canard, others: &[i64]| canard.orgs[0].unread.count(&with(others));
     assert_eq!(
@@ -250,7 +250,7 @@ async fn every_unread_direct_message_counts_until_it_is_seen() {
     let before = total(&canard);
     canard.is_focused = true;
     talk(&mut canard, &[INES]).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(count(&canard, &[INES]), 0);
     assert_eq!(count(&canard, &[ODALYS, BRAM]), 1);
     assert_eq!(total(&canard), before - 2);
@@ -264,9 +264,9 @@ async fn every_unread_direct_message_counts_until_it_is_seen() {
 
 #[tokio::test]
 async fn what_was_missed_is_there_after_a_reconnect() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     talk(&mut canard, &[INES]).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let server = canard.orgs[0].client.base_url();
     let ines = Client::new(server, "ines@tidepool.test", key(INES));
     let sent = api::message::send_direct(&ines, &with(&[INES]), "While you were out").await;
@@ -276,7 +276,7 @@ async fn what_was_missed_is_there_after_a_reconnect() {
     assert!(!shows(&canard, "While you were out"));
     let org = &canard.orgs[0];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
-    settle(&mut canard, connected.unwrap()).await;
+    finish(&mut canard, connected.unwrap()).await;
     assert!(shows(&canard, "While you were out") && !shows(&canard, "To both"));
     talk(&mut canard, &[INES, TOMASZ]).await;
     assert!(shows(&canard, "To both") && !shows(&canard, "While you were out"));
@@ -284,7 +284,7 @@ async fn what_was_missed_is_there_after_a_reconnect() {
 
 #[tokio::test]
 async fn a_restart_opens_the_same_direct_conversation() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     talk(&mut canard, &[ODALYS, BRAM]).await;
     saved(&mut canard.orgs[0]);
     let canard = restart();
@@ -300,7 +300,7 @@ async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
     /// The new id of the signed-in user.
     const NEW: i64 = 77;
 
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     talk(&mut canard, &[INES]).await;
     write(&mut canard, "for Ines").await;
@@ -316,7 +316,7 @@ async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
     initial.recent.clear();
     let signal = Signal::Connected(initial);
     let client = canard.orgs[0].client.clone();
-    settle(&mut canard, Message::EventQueue { id, signal }).await;
+    finish(&mut canard, Message::EventQueue { id, signal }).await;
     assert_eq!(canard.home.open(), None);
     assert!(canard.home.is_shown(), "among the direct messages");
     assert_eq!(state(&canard).streams.people(), None);
@@ -330,7 +330,7 @@ async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
     assert!(!sidebar.contains("Wren Halloway"), "{sidebar}");
     let people = with(&[INES]);
     let late = chat::composer::Message::Submit(chat::Place::Direct(people));
-    settle(&mut canard, chat(chat::Message::Composer(late))).await;
+    finish(&mut canard, chat(chat::Message::Composer(late))).await;
     assert!(
         !on_server(&client, &[INES])
             .await
@@ -339,7 +339,7 @@ async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
 
     // A conversation that was saved as the open one is closed too, after a
     // restart.
-    settle(&mut canard, Message::Home(home::Message::Enter)).await;
+    finish(&mut canard, Message::Home(home::Message::Enter)).await;
     canard
         .visits
         .set_direct(Some((&canard.orgs[0].account, &with(&[INES]))));
@@ -353,16 +353,16 @@ async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
 
 #[tokio::test]
 async fn whoever_left_can_be_read_but_not_written_to() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     talk(&mut canard, &[TOMASZ]).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let reason = "This account is deactivated.";
     assert!(!shows(&canard, reason));
     let left = user::Change::Active {
         user_id: TOMASZ,
         is_active: false,
     };
-    hear(&mut canard, Signal::Dispatch(Event::User(left))).await;
+    receive(&mut canard, Signal::Dispatch(Event::User(left))).await;
     assert!(shows(&canard, "Is the spare gauge calibrated?"));
     assert!(shows(&canard, reason));
     let org = &canard.orgs[0];
@@ -381,7 +381,7 @@ fn typing(sender_id: i64, others: &[i64], op: Op) -> Signal {
 
 #[tokio::test]
 async fn typing_shows_in_its_conversation_and_ends_with_the_message() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     talk(&mut canard, &[INES]).await;
     // Don't wait for the typing notification to expire.
     let notice = |canard: &mut Canard, signal| {
@@ -399,8 +399,8 @@ async fn typing_shows_in_its_conversation_and_ends_with_the_message() {
     notice(&mut canard, typing(INES, &[INES], Op::Start));
     arrive(&mut canard, LATER, INES, &[INES], "Done.").await;
     assert!(!shows(&canard, "is typing\u{2026}"));
-    // `hear` also waits for the typing notification to expire.
-    hear(&mut canard, typing(INES, &[INES], Op::Start)).await;
+    // `receive` also waits for the typing notification to expire.
+    receive(&mut canard, typing(INES, &[INES], Op::Start)).await;
     assert!(!shows(&canard, "is typing\u{2026}"));
 }
 
@@ -435,7 +435,7 @@ impl Listener {
         }
     }
 
-    async fn heard(&mut self) -> Vec<String> {
+    async fn received(&mut self) -> Vec<String> {
         let url = format!("{}/api/v1/events", self.server);
         let last = self.last.to_string();
         let fields = [
@@ -448,26 +448,26 @@ impl Listener {
         let answer: serde_json::Value = request.send().await.unwrap().json().await.unwrap();
         let events = answer["events"].as_array().unwrap();
         let typing = events.iter().filter(|it| it["type"] == "typing");
-        let heard = typing
+        let received = typing
             .map(|it| it["op"].as_str().unwrap().to_owned())
             .collect();
         if let Some(event) = events.last() {
             self.last = event["id"].as_i64().unwrap();
         }
-        heard
+        received
     }
 }
 
 #[tokio::test]
-async fn others_hear_of_typing_unless_the_person_keeps_it_to_themselves() {
-    let (_server, mut canard) = harbor().await;
+async fn typing_is_sent_unless_the_user_turned_it_off() {
+    let (_server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let mut ines = Listener::new(&client, INES).await;
     let mut tomasz = Listener::new(&client, TOMASZ).await;
     talk(&mut canard, &[INES]).await;
     write(&mut canard, "well").await;
-    assert_eq!(ines.heard().await, ["start", "stop"], "a pause ends it");
-    assert!(tomasz.heard().await.is_empty());
+    assert_eq!(ines.received().await, ["start", "stop"], "a pause ends it");
+    assert!(tomasz.received().await.is_empty());
 
     canard.orgs[0]
         .app
@@ -477,7 +477,7 @@ async fn others_hear_of_typing_unless_the_person_keeps_it_to_themselves() {
         .policy
         .is_sent_direct = false;
     write(&mut canard, "then").await;
-    assert!(ines.heard().await.is_empty());
+    assert!(ines.received().await.is_empty());
 }
 
 fn pick(message: picker::Message) -> Message {
@@ -486,9 +486,9 @@ fn pick(message: picker::Message) -> Message {
 
 #[tokio::test]
 async fn whom_to_write_to_is_chosen_by_name() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let compose = Message::Home(home::Message::Compose);
-    settle(&mut canard, compose).await;
+    finish(&mut canard, compose).await;
     assert!(shows(&canard, "New Message"));
     let (mut other, _) = picker::State::new();
     let offers = |picker: &picker::State, name: &'static str| {
@@ -501,8 +501,8 @@ async fn whom_to_write_to_is_chosen_by_name() {
     let _ = other.update(picker::Message::Find("mirem".into()));
     assert!(offers(&other, "Mirembe Atuhaire"));
     assert!(!offers(&other, "Sunniva Rask"));
-    settle(&mut canard, pick(picker::Message::Toggle(org::Id(0), 18))).await;
-    settle(&mut canard, pick(picker::Message::Toggle(org::Id(0), INES))).await;
+    finish(&mut canard, pick(picker::Message::Toggle(org::Id(0), 18))).await;
+    finish(&mut canard, pick(picker::Message::Toggle(org::Id(0), INES))).await;
     press(&mut canard, "Create Group DM");
     assert!(!shows(&canard, "New Message"));
     assert_eq!(state(&canard).streams.people(), Some(&with(&[18, INES])));
@@ -510,14 +510,14 @@ async fn whom_to_write_to_is_chosen_by_name() {
 
 #[tokio::test]
 async fn whom_one_may_not_write_to_can_not_be_chosen() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     canard.orgs[0].direct.rights.with = Some(Arc::new(HashSet::from([INES])));
     let compose = Message::Home(home::Message::Compose);
-    settle(&mut canard, compose).await;
-    settle(&mut canard, pick(picker::Message::Toggle(org::Id(0), 18))).await;
+    finish(&mut canard, compose).await;
+    finish(&mut canard, pick(picker::Message::Toggle(org::Id(0), 18))).await;
     press(&mut canard, "Create DM");
     assert!(shows(&canard, "New Message"));
-    settle(&mut canard, pick(picker::Message::Toggle(org::Id(0), INES))).await;
+    finish(&mut canard, pick(picker::Message::Toggle(org::Id(0), INES))).await;
     press(&mut canard, "Create Group DM");
     assert_eq!(state(&canard).streams.people(), Some(&with(&[18, INES])));
     assert!(canard.orgs[0].person(CORWIN).is_some());
@@ -525,7 +525,7 @@ async fn whom_one_may_not_write_to_can_not_be_chosen() {
 
 #[tokio::test]
 async fn everything_goes_through_the_account_of_the_conversation() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     let clients = [0, 1].map(|it: usize| canard.orgs[it].client.clone());
     // The user has the same id in both organizations, so the ids in their notes
     // to themselves are the same too.
@@ -547,14 +547,14 @@ async fn everything_goes_through_the_account_of_the_conversation() {
     drop(ui);
     let typed = chat::composer::Message::Typed(text_editor::Action::Edit(typed));
     let typed = app::Message::Chat(chat::Message::Composer(typed));
-    settle(&mut canard, within(1, typed)).await;
+    finish(&mut canard, within(1, typed)).await;
     let mut ui = testing::view(canard.view(), WINDOW);
     testing::wait(&mut ui);
     ui.click("Buy beans.").unwrap();
     let _ = ui.tap_key(Named::Enter);
     let messages: Vec<_> = ui.into_messages().collect();
     for message in messages {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert!(shows(&canard, "Buy beans."));
     let beans = "Buy beans.".to_owned();
@@ -566,18 +566,18 @@ async fn everything_goes_through_the_account_of_the_conversation() {
 
 #[tokio::test]
 async fn pictures_and_reactions_go_through_the_account_of_the_conversation() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     talk_in(&mut canard, 1, &[MAUD]).await;
     let pasted = chat::composer::Message::ImagePasted {
         place: chat::Place::Direct(with(&[MAUD])),
         image: testing::bitmap(),
     };
     let pasted = app::Message::Chat(chat::Message::Composer(pasted));
-    settle(&mut canard, within(1, pasted)).await;
+    finish(&mut canard, within(1, pasted)).await;
     let people = with(&[MAUD]);
     let submit = chat::composer::Message::Submit(chat::Place::Direct(people));
     let submit = app::Message::Chat(chat::Message::Composer(submit));
-    settle(&mut canard, within(1, submit)).await;
+    finish(&mut canard, within(1, submit)).await;
     let sent = on_server(&canard.orgs[1].client, &[MAUD]).await;
     let sent = sent.iter().find_map(|it| it.split_once("(/user_uploads/"));
     let (path, _) = sent.unwrap().1.split_once(')').unwrap();
@@ -603,28 +603,28 @@ async fn pictures_and_reactions_go_through_the_account_of_the_conversation() {
         },
     };
     let react = app::Message::Chat(chat::Message::Reactions(react));
-    settle(&mut canard, within(1, react)).await;
+    finish(&mut canard, within(1, react)).await;
     let reacted = newest().await.unwrap().messages.remove(0).reactions;
     assert_eq!(reacted.len(), message.reactions.len() + 1);
 }
 
 #[tokio::test]
 async fn what_is_seen_is_read_in_its_own_organization() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     let unread = [0, 1].map(|it: usize| canard.orgs[it].unread.direct());
     assert!(unread[0] > 0);
     let newer = fixture::direct(LATER, MAUD, with(&[MAUD]).ids(), canard.now, "Hello?");
     let signal = Signal::Dispatch(Event::Message(newer));
     let id = org::Id(1);
-    settle(&mut canard, Message::EventQueue { id, signal }).await;
+    finish(&mut canard, Message::EventQueue { id, signal }).await;
     assert_eq!(canard.orgs[1].unread.direct(), unread[1] + 1);
     canard.is_focused = true;
     // The People page doesn't mark anything as read.
-    settle(&mut canard, Message::Home(home::Message::People)).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, Message::Home(home::Message::People)).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(canard.orgs[1].unread.direct(), unread[1] + 1);
     talk_in(&mut canard, 1, &[MAUD]).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "Hello?"));
     assert_eq!(canard.orgs[1].unread.count(&with(&[MAUD])), 0);
     assert_eq!(canard.orgs[0].unread.direct(), unread[0]);
@@ -632,8 +632,8 @@ async fn what_is_seen_is_read_in_its_own_organization() {
 
 #[tokio::test]
 async fn the_list_has_the_conversations_of_all_organizations() {
-    let (_servers, mut canard) = neighbours().await;
-    settle(&mut canard, Message::Home(home::Message::People)).await;
+    let (_servers, mut canard) = pair().await;
+    finish(&mut canard, Message::Home(home::Message::People)).await;
     let names = |canard: &Canard| {
         let mut ui = testing::view(home::sidebar(&canard.home, &canard.orgs), (264.0, 9000.0));
         testing::wait(&mut ui);
@@ -655,18 +655,18 @@ async fn the_list_has_the_conversations_of_all_organizations() {
 }
 
 #[tokio::test]
-async fn one_organization_that_is_gone_does_not_stop_the_others() {
-    let ([_tidepool, allotment], mut canard) = neighbours().await;
+async fn an_organization_without_a_connection_does_not_block_the_others() {
+    let ([_tidepool, allotment], mut canard) = pair().await;
     drop(allotment);
     let signal = Signal::Disconnected;
     let id = org::Id(1);
-    settle(&mut canard, Message::EventQueue { id, signal }).await;
+    finish(&mut canard, Message::EventQueue { id, signal }).await;
     // The server of the third organization never responded.
     let mut unknown = fixture::account();
     unknown.server_url = "http://127.0.0.1:1".into();
     canard.orgs.push(org::Org::new(org::Id(2), unknown));
     canard.active_org = 2;
-    settle(&mut canard, Message::Home(home::Message::Enter)).await;
+    finish(&mut canard, Message::Home(home::Message::Enter)).await;
     assert!(shows(&canard, "Ines Corvalho") && shows(&canard, "Maud Pettifer"));
     talk_in(&mut canard, 1, &[MAUD]).await;
     talk_in(&mut canard, 0, &[INES]).await;
@@ -678,16 +678,16 @@ async fn one_organization_that_is_gone_does_not_stop_the_others() {
 
 #[tokio::test]
 async fn the_tile_goes_back_to_the_conversation_and_an_organization_to_its_channel() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     talk(&mut canard, &[INES]).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "Perfect."));
-    settle(&mut canard, Message::SelectOrg(0)).await;
+    finish(&mut canard, Message::SelectOrg(0)).await;
     assert_eq!(place(&canard).unwrap().0, GENERAL);
     assert!(!shows(&canard, "Perfect."));
     saved(&mut canard.orgs[0]);
-    settle(&mut canard, Message::Home(home::Message::Enter)).await;
+    finish(&mut canard, Message::Home(home::Message::Enter)).await;
     assert!(shows(&canard, "Perfect."));
 
     // The direct conversation and the channel are still open after a restart.
@@ -699,11 +699,11 @@ async fn the_tile_goes_back_to_the_conversation_and_an_organization_to_its_chann
 
 #[tokio::test]
 async fn message_in_a_menu_goes_to_the_conversation_and_a_channel_leaves_it() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     let person = app::context::Target::Person(TOMASZ);
     let menu = app::context::Message::Open(person);
-    settle(&mut canard, app(app::Message::Context(menu))).await;
+    finish(&mut canard, app(app::Message::Context(menu))).await;
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
         testing::wait(&mut ui);
@@ -711,7 +711,7 @@ async fn message_in_a_menu_goes_to_the_conversation_and_a_channel_leaves_it() {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert_eq!(canard.home.shown(), Some(&conversation(0, &[TOMASZ])));
     // A link in a message can open a channel this way.
@@ -723,13 +723,13 @@ async fn message_in_a_menu_goes_to_the_conversation_and_a_channel_leaves_it() {
 
 #[tokio::test]
 async fn a_channel_below_a_conversation_is_followed() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     talk(&mut canard, &[INES]).await;
     // A reconnect doesn't change what is open.
     let org = &canard.orgs[0];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
-    settle(&mut canard, connected.unwrap()).await;
+    finish(&mut canard, connected.unwrap()).await;
     assert_eq!(state(&canard).streams.people(), Some(&with(&[INES])));
     // The user unsubscribes from the channel in another client.
     let gone = canard.orgs[0].streams.iter().find(|it| it.id == GENERAL);
@@ -737,15 +737,15 @@ async fn a_channel_below_a_conversation_is_followed() {
         op: subscription::Op::Remove,
         subscriptions: gone.cloned().into_iter().collect(),
     };
-    hear(&mut canard, Signal::Dispatch(left)).await;
+    receive(&mut canard, Signal::Dispatch(left)).await;
     assert_eq!(state(&canard).streams.people(), Some(&with(&[INES])));
-    settle(&mut canard, Message::SelectOrg(0)).await;
+    finish(&mut canard, Message::SelectOrg(0)).await;
     assert_ne!(place(&canard).unwrap().0, GENERAL);
 }
 
 #[tokio::test]
 async fn an_account_that_signs_out_takes_its_conversation_along() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     talk_in(&mut canard, 1, &[MAUD]).await;
     canard.sign_out(org::Id(1));
     assert_eq!(canard.home.open(), None);
@@ -813,8 +813,8 @@ fn the_page_lists_those_one_talks_to_and_its_search_finds_everyone() {
 }
 
 #[tokio::test]
-async fn whom_one_talks_to_is_shown_in_all_organizations_or_in_none() {
-    let (_servers, mut canard) = neighbours().await;
+async fn the_profile_beside_a_conversation_is_hidden_in_all_organizations() {
+    let (_servers, mut canard) = pair().await;
     talk_in(&mut canard, 1, &[MAUD]).await;
     assert!(shows(&canard, "Role") && shows(&canard, "Member Since"));
     assert!(shows(&canard, "Pronouns"));
@@ -837,7 +837,7 @@ async fn whom_one_talks_to_is_shown_in_all_organizations_or_in_none() {
 async fn find(canard: &mut Canard, org: u64, words: &str) {
     let typed = search::Message::Type(words.into());
     for message in [typed, search::Message::Submit] {
-        settle(canard, within(org, app::Message::Search(message))).await;
+        finish(canard, within(org, app::Message::Search(message))).await;
     }
 }
 
@@ -852,7 +852,7 @@ fn found(canard: &Canard, org: usize) -> Vec<String> {
 async fn a_search_stays_in_its_direct_conversation() {
     const THANKS: &str = "Thank you for earlier. That helped a lot.";
 
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     // The word was also sent in a channel.
     visit(&mut canard, GENERAL).await;
     assert!(shows(&canard, "Search Tidepool Workshop"));
@@ -861,7 +861,7 @@ async fn a_search_stays_in_its_direct_conversation() {
     assert!(!everywhere.is_empty() && !everywhere.iter().any(|it| it == THANKS));
 
     talk(&mut canard, &[INES]).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(found(&canard, 0).is_empty(), "that was another search");
     assert!(shows(&canard, "Search Ines Corvalho"));
     find(&mut canard, 0, "lot").await;
@@ -902,7 +902,7 @@ async fn a_search_stays_in_its_direct_conversation() {
 
 #[tokio::test]
 async fn a_search_goes_through_the_account_of_the_conversation() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     talk_in(&mut canard, 1, &[MAUD]).await;
     let client = canard.orgs[1].client.clone();
     let people = canard.orgs[1].app.as_ref().unwrap();
@@ -916,7 +916,7 @@ async fn a_search_goes_through_the_account_of_the_conversation() {
 
 #[tokio::test]
 async fn two_people_with_one_name_are_told_apart_wherever_one_is_named() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     let org = &mut canard.orgs[0];
     let ines = org.person(INES).unwrap().clone();
     let double = canard_model::user::User {
@@ -947,19 +947,19 @@ async fn two_people_with_one_name_are_told_apart_wherever_one_is_named() {
 
     let page = people::Message::Show(people::Tab::All);
     for message in [home::Message::People, home::Message::Page(page)] {
-        settle(&mut canard, Message::Home(message)).await;
+        finish(&mut canard, Message::Home(message)).await;
     }
     let find = people::Message::Find("ines corv".into());
-    settle(&mut canard, Message::Home(home::Message::Page(find))).await;
+    finish(&mut canard, Message::Home(home::Message::Page(find))).await;
     let listed = words(&canard);
     let is_listed = |detail: &String| listed.iter().any(|it| it.ends_with(detail.as_str()));
     assert!(details.iter().all(is_listed));
 
     let compose = Message::Home(home::Message::Compose);
-    settle(&mut canard, compose).await;
+    finish(&mut canard, compose).await;
     let chosen = picker::Message::Toggle(org::Id(0), LATER);
-    settle(&mut canard, pick(chosen)).await;
-    settle(&mut canard, pick(picker::Message::Find("tomasz".into()))).await;
+    finish(&mut canard, pick(chosen)).await;
+    finish(&mut canard, pick(picker::Message::Find("tomasz".into()))).await;
     // Besides the search results, only the selected user is shown now.
     assert!(words(&canard).contains(&details[1]));
 }
@@ -970,39 +970,39 @@ async fn two_people_with_one_name_are_told_apart_wherever_one_is_named() {
 async fn previews() {
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let theme = std::env::var("THEME").unwrap_or_else(|_| "dark".into());
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(theme.clone()));
     canard
         .appearance
         .update(appearance::Message::Choose(choice));
     let save = |name: &str, canard: &Canard, size: (f32, f32)| {
-        let (view, look) = (canard.view(), canard.theme());
-        let picture = testing::picture(view, size, None, &look, 1.0);
+        let (view, active) = (canard.view(), canard.theme());
+        let picture = testing::picture(view, size, None, &active, 1.0);
         let path = folder.join(format!("{name}-{theme}.png"));
         let (width, height) = (picture.width, picture.height);
         let format = image::ColorType::Rgba8;
         image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
     };
     let size = (1280.0, 860.0);
-    let hear_typing = |canard: &mut Canard, signal| {
+    let receive_typing = |canard: &mut Canard, signal| {
         let id = canard.orgs[0].id;
         let _ = canard.update(Message::EventQueue { id, signal });
     };
-    look(&mut canard, size).await;
+    draw(&mut canard, size).await;
     save("organization", &canard, size);
-    settle(&mut canard, Message::Home(home::Message::Enter)).await;
-    look(&mut canard, size).await;
+    finish(&mut canard, Message::Home(home::Message::Enter)).await;
+    draw(&mut canard, size).await;
     save("people", &canard, size);
     let all = people::Message::Show(people::Tab::All);
-    settle(&mut canard, Message::Home(home::Message::Page(all))).await;
+    finish(&mut canard, Message::Home(home::Message::Page(all))).await;
     let menu = people::Message::Menu(org::Id(0), TOMASZ);
-    settle(&mut canard, Message::Home(home::Message::Page(menu))).await;
+    finish(&mut canard, Message::Home(home::Message::Page(menu))).await;
     save("people-menu", &canard, size);
     let close = app::context::Message::Close;
-    settle(&mut canard, app(app::Message::Context(close))).await;
+    finish(&mut canard, app(app::Message::Context(close))).await;
     talk(&mut canard, &[INES]).await;
-    look(&mut canard, size).await;
-    hear_typing(&mut canard, typing(INES, &[INES], Op::Start));
+    draw(&mut canard, size).await;
+    receive_typing(&mut canard, typing(INES, &[INES], Op::Start));
     save("one", &canard, size);
     save("one-narrow", &canard, (1000.0, 700.0));
     let profile = app::header::Message::ToggleMembers(window::Room::Over);
@@ -1011,30 +1011,30 @@ async fn previews() {
     find(&mut canard, 0, "a").await;
     save("one-search", &canard, size);
     talk(&mut canard, &[ODALYS, BRAM]).await;
-    look(&mut canard, size).await;
-    hear_typing(&mut canard, typing(BRAM, &[ODALYS, BRAM], Op::Start));
-    hear_typing(&mut canard, typing(ODALYS, &[ODALYS, BRAM], Op::Start));
+    draw(&mut canard, size).await;
+    receive_typing(&mut canard, typing(BRAM, &[ODALYS, BRAM], Op::Start));
+    receive_typing(&mut canard, typing(ODALYS, &[ODALYS, BRAM], Op::Start));
     save("group", &canard, size);
     talk_in(&mut canard, 1, &[MAUD]).await;
-    look(&mut canard, size).await;
+    draw(&mut canard, size).await;
     save("other", &canard, size);
     talk(&mut canard, &[CORWIN]).await;
-    look(&mut canard, size).await;
+    draw(&mut canard, size).await;
     save("left", &canard, size);
     let compose = Message::Home(home::Message::Compose);
-    settle(&mut canard, compose).await;
-    look(&mut canard, size).await;
+    finish(&mut canard, compose).await;
+    draw(&mut canard, size).await;
     save("picker", &canard, size);
-    settle(&mut canard, pick(picker::Message::Toggle(org::Id(0), INES))).await;
-    settle(
+    finish(&mut canard, pick(picker::Message::Toggle(org::Id(0), INES))).await;
+    finish(
         &mut canard,
         pick(picker::Message::Toggle(org::Id(0), TOMASZ)),
     )
     .await;
-    settle(&mut canard, pick(picker::Message::Find("o".into()))).await;
-    look(&mut canard, size).await;
+    finish(&mut canard, pick(picker::Message::Find("o".into()))).await;
+    draw(&mut canard, size).await;
     save("picker-many", &canard, size);
-    settle(&mut canard, pick(picker::Message::Cancel)).await;
+    finish(&mut canard, pick(picker::Message::Cancel)).await;
 
     let ines = canard.orgs[0].person(INES).unwrap().clone();
     canard.orgs[0].users.push(canard_model::user::User {
@@ -1044,24 +1044,24 @@ async fn previews() {
         ..ines
     });
     talk(&mut canard, &[LATER]).await;
-    look(&mut canard, size).await;
+    draw(&mut canard, size).await;
     save("namesake", &canard, size);
     let compose = Message::Home(home::Message::Compose);
-    settle(&mut canard, compose).await;
-    settle(
+    finish(&mut canard, compose).await;
+    finish(
         &mut canard,
         pick(picker::Message::Toggle(org::Id(0), LATER)),
     )
     .await;
-    look(&mut canard, size).await;
+    draw(&mut canard, size).await;
     save("namesake-picker", &canard, size);
-    settle(&mut canard, pick(picker::Message::Cancel)).await;
+    finish(&mut canard, pick(picker::Message::Cancel)).await;
 
     canard.orgs[0].direct = Default::default();
     canard.orgs.truncate(1);
     let page = people::Message::Show(people::Tab::All);
     for message in [home::Message::People, home::Message::Page(page)] {
-        settle(&mut canard, Message::Home(message)).await;
+        finish(&mut canard, Message::Home(message)).await;
     }
     save("people-none", &canard, size);
 }

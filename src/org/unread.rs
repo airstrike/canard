@@ -566,14 +566,14 @@ mod tests {
         Place::topic(OPEN, name)
     }
 
-    fn hear(org: &mut Org, event: Event) {
+    fn receive(org: &mut Org, event: Event) {
         let _ = org.handle_event(event);
     }
 
     fn arrive(org: &mut Org, id: i64, sender: i64, flags: &[&str]) {
         let mut message = fixture::message(id, sender, "Boats", 100, "ahoy");
         message.flags = flags.iter().map(|&flag| flag.into()).collect();
-        hear(org, Event::Message(message));
+        receive(org, Event::Message(message));
     }
 
     #[test]
@@ -600,7 +600,7 @@ mod tests {
         let mut message = fixture::message(50, 2, "", 100, "psst");
         message.stream_id = None;
         message.people = vec![2, 1];
-        hear(&mut org, Event::Message(message));
+        receive(&mut org, Event::Message(message));
         let place = unread::Place::Direct(People::new([1, 2]));
         assert_eq!(org.unread.conversations[&place].ids.len(), 1);
         let expected = Tally {
@@ -617,7 +617,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_muted_stays_dark_but_a_mention_counts() {
+    fn muted_messages_do_not_count_but_mentions_do() {
         let mut org = org(vec![unread(50, OPEN, "boats"), mention(51, OPEN, "lunch")]);
         let _ = org.choose(topic("Boats"), Visibility::Muted);
         assert!(!org.tally(&topic("boats")).is_unread);
@@ -656,23 +656,23 @@ mod tests {
             old_topic: Some("boats".into()),
             is_whole_topic: false,
         };
-        hear(&mut org, moved(vec![50], Some(FORUM), "ships"));
+        receive(&mut org, moved(vec![50], Some(FORUM), "ships"));
         assert_eq!(org.unread.first(&topic("boats")), Some(51));
         assert_eq!(org.tally(&Place::topic(FORUM, "ships")).mentions, 1);
-        hear(&mut org, moved(vec![49, 51], None, "Vessels"));
+        receive(&mut org, moved(vec![49, 51], None, "Vessels"));
         assert_eq!(org.unread.first(&topic("boats")), None);
         let topics: Vec<_> = org.unread.topics(OPEN).collect();
         assert_eq!(topics, [("lunch", 52), ("Vessels", 51)]);
 
         let message_ids = vec![52];
-        hear(&mut org, Event::DeleteMessage { message_ids });
+        receive(&mut org, Event::DeleteMessage { message_ids });
         assert_eq!(org.unread.after(&channel(), 0), [51]);
         let gone = org.streams.iter().find(|it| it.id == OPEN).cloned();
         let left = Event::Subscription {
             op: subscription::Op::Remove,
             subscriptions: vec![gone.unwrap()],
         };
-        hear(&mut org, left);
+        receive(&mut org, left);
         assert_eq!(org.unread.after(&channel(), 0), [0_i64; 0]);
         assert_eq!(org.unread.mentions(&Place::channel(FORUM)), 1);
         // A topic with the same name in another channel is a different topic.
@@ -690,12 +690,12 @@ mod tests {
     #[test]
     fn what_is_read_and_unread_elsewhere_shows_here() {
         let mut org = org(vec![unread(50, OPEN, "boats"), unread(51, OPEN, "boats")]);
-        hear(&mut org, Event::Unread(Change::Read(vec![50])));
+        receive(&mut org, Event::Unread(Change::Read(vec![50])));
         assert_eq!(org.unread.first(&channel()), Some(51));
-        hear(&mut org, Event::Unread(Change::AllRead));
+        receive(&mut org, Event::Unread(Change::AllRead));
         assert_eq!(org.unread.first(&channel()), None);
         let again = vec![mention(50, OPEN, "boats")];
-        hear(&mut org, Event::Unread(Change::Unread(again)));
+        receive(&mut org, Event::Unread(Change::Unread(again)));
         assert_eq!(org.tally(&topic("boats")).mentions, 1);
     }
 
@@ -704,7 +704,7 @@ mod tests {
     }
 
     #[test]
-    fn what_the_server_did_not_hear_is_read_and_told_again() {
+    fn an_unconfirmed_message_stays_read_and_is_reported_again() {
         let messages = || (50..53).map(|id| unread(id, OPEN, "boats")).collect();
         let mut org = org(messages());
         let _ = org.read(&topic("boats"), 51);
@@ -750,11 +750,11 @@ mod tests {
     }
 
     #[test]
-    fn a_message_marked_as_unread_is_not_told_as_read_again() {
+    fn a_message_marked_as_unread_is_not_reported_as_read_again() {
         let mut org = org(vec![unread(50, OPEN, "boats")]);
         let _ = org.read(&channel(), 50);
         let again = Change::Unread(vec![unread(50, OPEN, "boats")]);
-        hear(&mut org, Event::Unread(again));
+        receive(&mut org, Event::Unread(again));
         let _ = org.update_unread(Message::Sent(Err(refused())));
         let _ = org.update_unread(Message::Retry);
         assert_eq!(org.unread.sent, None);
@@ -762,7 +762,7 @@ mod tests {
     }
 
     #[test]
-    fn a_server_that_fails_is_asked_less_and_less() {
+    fn the_pause_between_failed_requests_gets_longer() {
         let mut state = State::default();
         let mut waits = (0..12).map(|_| state.finish(&Err(refused())).unwrap());
         assert_eq!(waits.next(), Some(Duration::from_secs(2)));

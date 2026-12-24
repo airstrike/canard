@@ -82,7 +82,7 @@ pub fn focus<Message: Send + 'static>() -> Task<Message> {
 
 /// A person in the list.
 pub struct Entry<'a, Message> {
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     name: Cow<'a, str>,
     detail: Cow<'a, str>,
     is_app: bool,
@@ -94,14 +94,14 @@ pub struct Entry<'a, Message> {
 /// "Message" button publishes `on_write`. The "More" button at the end
 /// publishes `on_menu`.
 pub fn person<'a, Message>(
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
     detail: impl Into<Cow<'a, str>>,
     on_write: Message,
     on_menu: Message,
 ) -> Entry<'a, Message> {
     Entry {
-        portrait,
+        avatar,
         name: name.into(),
         detail: detail.into(),
         is_app: false,
@@ -128,7 +128,7 @@ impl<'a, Message: Clone + 'static> Entry<'a, Message> {
             .spacing(1)
             .width(Fill);
         let content = row![
-            self.portrait.size(theme::AVATAR_ROW),
+            self.avatar.size(theme::AVATAR_ROW),
             words,
             round(icon::message_circle(), "Message", self.on_write.clone()),
             round(icon::ellipsis(), "More", self.on_menu),

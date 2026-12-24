@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn a_window_in_reach_stays_where_it_was() {
+    fn a_window_on_a_screen_stays_where_it_was() {
         for window in [
             at((100.0, 80.0), (1280.0, 860.0)),
             // On the second screen, and across both.
@@ -266,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn a_minimized_window_and_nonsense_are_not_sound() {
+    fn a_minimized_window_and_invalid_sizes_are_rejected() {
         let window = at((100.0, 80.0), (1280.0, 860.0));
         assert!(window.is_sound());
         let away = Some((-32_000.0, -32_000.0));

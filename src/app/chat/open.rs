@@ -109,7 +109,7 @@ mod tests {
     use crate::fixture;
 
     #[test]
-    fn the_chat_of_a_channel_is_no_thread() {
+    fn the_general_chat_of_a_channel_is_not_a_thread() {
         let stream = fixture::channel(9, "watercooler", "");
         let thread = |home, name| {
             let open = Channel {

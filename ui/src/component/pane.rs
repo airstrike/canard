@@ -206,19 +206,19 @@ mod tests {
     }
 
     #[test]
-    fn a_pane_has_the_colors_of_its_veil_over_the_window_at_every_size() {
+    fn a_pane_has_the_colors_of_its_overlay_on_the_window_at_every_size() {
         let empty = || layout::space().width(Fill).height(Fill);
         for size in [(300.0, 200.0), (420.0, 640.0)] {
             let drawn = window(pane(Pane::Page, empty().boxed()), size);
-            let veil = container(empty())
+            let overlay = container(empty())
                 .width(Fill)
                 .height(Fill)
                 .style(veil_alone);
-            let veiled = window(veil.into(), size);
+            let covered = window(overlay.into(), size);
             let far = drawn
                 .iter()
-                .zip(&veiled)
-                .filter(|(drawn, veiled)| drawn.abs_diff(**veiled) > 1);
+                .zip(&covered)
+                .filter(|(drawn, covered)| drawn.abs_diff(**covered) > 1);
             assert_eq!(far.count(), 0);
         }
     }

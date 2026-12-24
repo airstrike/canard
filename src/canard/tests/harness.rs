@@ -8,7 +8,7 @@ use canard_client::event_queue::Signal;
 use super::*;
 
 /// A new fake server, and an app that is signed in to it.
-pub async fn harbor() -> (fake::Server, Canard) {
+pub async fn session() -> (fake::Server, Canard) {
     let (server, client) = fixture::server().await;
     let canard = signed_in(&client).await;
     (server, canard)
@@ -40,8 +40,8 @@ pub async fn added(client: &Client) -> Canard {
 }
 
 /// An app that is signed in to both fake organizations.
-pub async fn neighbours() -> ([fake::Server; 2], Canard) {
-    let (tidepool, mut canard) = harbor().await;
+pub async fn pair() -> ([fake::Server; 2], Canard) {
+    let (tidepool, mut canard) = session().await;
     let allotment = fake::Server::start(fake::Community::Allotment, 0).await;
     let allotment = allotment.unwrap();
     let account = session::Account {
@@ -62,8 +62,8 @@ async fn connect(canard: &mut Canard, position: usize) {
     canard.now = now.as_secs().cast_signed();
     let org = &canard.orgs[position];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
-    settle(canard, connected.unwrap()).await;
-    // `settle` waits for timers too, so those for typing notifications are made
+    finish(canard, connected.unwrap()).await;
+    // `finish` waits for timers too, so those for typing notifications are made
     // short.
     if let Some(app) = &mut canard.orgs[position].app {
         app.typing.policy.pause = Duration::from_millis(1);
@@ -81,7 +81,7 @@ pub async fn patch(client: &Client, path: &str, fields: &[(&str, &str)]) {
 }
 
 /// Handle a message, and all messages from the tasks that follow.
-pub async fn settle(canard: &mut Canard, message: Message) {
+pub async fn finish(canard: &mut Canard, message: Message) {
     let mut messages = VecDeque::from([message]);
     while let Some(message) = messages.pop_front() {
         let task = canard.update(message);
@@ -90,14 +90,14 @@ pub async fn settle(canard: &mut Canard, message: Message) {
 }
 
 /// Handle a signal from the event queue of the first organization.
-pub async fn hear(canard: &mut Canard, signal: Signal) {
+pub async fn receive(canard: &mut Canard, signal: Signal) {
     let id = canard.orgs[0].id;
-    settle(canard, Message::EventQueue { id, signal }).await;
+    finish(canard, Message::EventQueue { id, signal }).await;
 }
 
 /// Draw the window several times, so that everything that is visible gets
 /// loaded.
-pub async fn look(canard: &mut Canard, size: (f32, f32)) {
+pub async fn draw(canard: &mut Canard, size: (f32, f32)) {
     for _ in 0..6 {
         let messages: Vec<_> = {
             let mut ui = testing::view(canard.view(), size);
@@ -105,7 +105,7 @@ pub async fn look(canard: &mut Canard, size: (f32, f32)) {
             ui.into_messages().collect()
         };
         for message in messages {
-            settle(canard, message).await;
+            finish(canard, message).await;
         }
     }
 }
@@ -113,5 +113,5 @@ pub async fn look(canard: &mut Canard, size: (f32, f32)) {
 /// Open a channel, and handle everything that follows.
 pub async fn visit(canard: &mut Canard, stream_id: i64) {
     let select = stream::Message::Select(stream_id);
-    settle(canard, app(app::Message::Stream(select))).await;
+    finish(canard, app(app::Message::Stream(select))).await;
 }

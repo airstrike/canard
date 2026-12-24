@@ -73,7 +73,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_server_is_found_in_whatever_a_person_types() {
+    fn a_server_address_is_read_in_every_usual_form() {
         for typed in [
             "xi.zulipchat.com",
             " https://xi.zulipchat.com/ ",
@@ -93,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn words_and_other_addresses_are_no_server() {
+    fn words_and_other_addresses_are_not_a_server() {
         for typed in [
             "",
             "xi",
@@ -112,14 +112,14 @@ mod tests {
     }
 
     #[test]
-    fn a_name_that_only_looks_like_another_shows_what_it_is() {
+    fn a_host_name_with_lookalike_letters_is_shown_encoded() {
         // The first letter is a Cyrillic one.
         let server = Server::parse("\u{445}i.zulipchat.com").unwrap();
         assert!(server.to_string().starts_with("xn--"), "{server}");
     }
 
     #[test]
-    fn a_link_leads_away_from_the_server_or_to_a_place_on_it() {
+    fn a_link_is_resolved_against_the_server() {
         let whole = |link| {
             resolve("https://zulip.example.com", link)
                 .unwrap()

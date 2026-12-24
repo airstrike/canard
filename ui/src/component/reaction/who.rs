@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn up_to_three_people_are_named_and_the_others_counted() {
-        let said = |names: &[&str]| {
+        let text = |names: &[&str]| {
             let (words, others) = sentence(":tada:", names);
             words + &others.unwrap_or_default()
         };
@@ -181,7 +181,7 @@ mod tests {
             (4, "Ada, Bo, Cy, and 1 other"),
             (5, "Ada, Bo, Cy, and 2 others"),
         ] {
-            assert_eq!(said(&names[..count]), format!(":tada: reacted by {list}"));
+            assert_eq!(text(&names[..count]), format!(":tada: reacted by {list}"));
         }
     }
 

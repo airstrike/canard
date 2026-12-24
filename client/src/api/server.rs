@@ -176,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_ways_in_that_a_server_offers_are_there() {
+    fn only_the_login_methods_of_the_server_are_listed() {
         let xi = server(json!({
             "realm_name": "Linebender",
             "realm_icon": "https://avatars.example.com/8784/icon.png",
@@ -209,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn a_way_in_that_leads_away_from_the_server_is_left_out() {
+    fn a_login_method_on_another_server_is_left_out() {
         let odd = server(json!({
             "realm_name": " \u{202e} ",
             "realm_icon": "http://elsewhere.example/icon.png",
@@ -239,7 +239,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_server_that_sends_the_request_elsewhere_is_not_followed() {
+    async fn a_redirect_to_another_server_is_not_followed() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let answered = tokio::spawn(async move {

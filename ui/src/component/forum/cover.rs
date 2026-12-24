@@ -346,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_name_makes_room_for_the_age() {
+    fn a_long_name_is_cut_before_the_age() {
         let height = |name: &'static str| {
             let cover = cover("Rust", ()).author(name, Tone::Body, "12 days ago".into());
             let mut ui = testing::view(Element::from(cover), (260.0, 400.0));

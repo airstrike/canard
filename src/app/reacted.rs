@@ -65,14 +65,14 @@ pub fn view<'a>(
     let people = people.map(|id| {
         let user = org.person(id);
         let name = org.name_of(id).unwrap_or(profile::UNKNOWN);
-        let portrait = avatar(id, name)
+        let avatar = avatar(id, name)
             .size(ui::theme::AVATAR_ROW)
             .picture(picture(&org.avatar_cache, id));
-        let portrait = sensor(Element::from(portrait))
+        let avatar = sensor(Element::from(avatar))
             .key(id)
             .on_show(move |_| Message::Seen(id))
             .boxed();
-        let person = reaction::person(portrait, name);
+        let person = reaction::person(avatar, name);
         if user.is_none() {
             return person;
         }

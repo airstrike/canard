@@ -271,7 +271,7 @@ impl Cache {
 
 /// Scale a downloaded image down to the size of a preview.
 async fn pack(answer: Answer<Vec<u8>>) -> Answer<Content> {
-    let news = match answer.content {
+    let content = match answer.content {
         Some(bytes) => {
             let packed = spawn_blocking(move || bitmap::pack(bytes, SMALL)).await;
             let packed = packed.ok().and_then(Result::ok);
@@ -280,7 +280,7 @@ async fn pack(answer: Answer<Vec<u8>>) -> Answer<Content> {
         None => None,
     };
     Answer {
-        content: news,
+        content,
         caching: answer.caching,
     }
 }
@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_address_is_asked_once_for_everyone_and_after_a_restart() {
+    async fn an_address_is_visited_once_for_all_requests_and_restarts() {
         let (server, _client) = fixture::server().await;
         let page = url(&server, "almanac");
         let section = url(&server, "almanac#tables");
@@ -363,7 +363,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_old_preview_shows_at_once_and_is_asked_about_meanwhile() {
+    async fn an_old_preview_shows_at_once_and_is_refreshed() {
         let (server, _client) = fixture::server().await;
         let page = url(&server, "edition");
         let cache = Cache::shared();
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_old_preview_stays_while_its_site_has_trouble() {
+    async fn an_old_preview_stays_while_its_site_fails() {
         let (server, _client) = fixture::server().await;
         let page = url(&server, "edition");
         let cache = Cache::shared();
@@ -479,7 +479,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_that_wants_to_be_on_no_disk_is_asked_again_after_a_restart() {
+    async fn a_page_that_may_not_be_saved_is_visited_again_after_a_restart() {
         let (server, _client) = fixture::server().await;
         let page = url(&server, "secret");
         let cache = Cache::shared();
@@ -514,7 +514,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_that_sends_its_visitors_on_is_known_by_its_own_address() {
+    async fn a_page_with_a_redirect_is_saved_under_its_own_address() {
         let (server, _client) = fixture::server().await;
         let cache = Cache::shared();
         let moved = url(&server, "moved");
@@ -528,11 +528,11 @@ mod tests {
         assert_eq!(requests.len(), 2 + 6);
     }
 
-    /// Run with `PAGE=https://docs.iced.rs/ cargo test asks_a_real_site --
+    /// Run with `PAGE=https://docs.iced.rs/ cargo test a_real_site_has_a_preview --
     /// --ignored`.
     #[tokio::test]
     #[ignore = "goes to a site on the internet"]
-    async fn asks_a_real_site() {
+    async fn a_real_site_has_a_preview() {
         let page = Url::parse(&std::env::var("PAGE").unwrap()).unwrap();
         let cache = Cache::new(folder(), store::FILES, Visitor::default());
         let start = std::time::Instant::now();

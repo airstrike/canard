@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use canard_client::api;
 use canard_client::event_queue::{Event, Signal, unread};
 
-use super::harbor::{added, hear, look, settle, visit};
+use super::harness::{added, draw, finish, receive, visit};
 use super::*;
 use crate::app::context;
 
@@ -71,7 +71,7 @@ fn shown(canard: &Canard) -> BTreeSet<i64> {
 async fn reconnect(canard: &mut Canard) {
     let org = &canard.orgs[0];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
-    settle(canard, connected.unwrap()).await;
+    finish(canard, connected.unwrap()).await;
 }
 
 #[tokio::test]
@@ -85,7 +85,7 @@ async fn channels_start_as_read_except_for_what_mentions_the_person() {
         assert_eq!(shown(&canard), newcomer.mentions, "old: {old}");
         assert_eq!(canard.orgs[0].total().mentions, newcomer.mentions.len());
         assert!(canard.orgs[0].unread.direct() > 0);
-        assert!(!told(&newcomer));
+        assert!(!has_reported(&newcomer));
     }
 }
 
@@ -104,9 +104,9 @@ async fn what_comes_after_the_start_is_unread() {
 }
 
 #[tokio::test]
-async fn an_account_from_before_this_starts_afresh_once() {
+async fn an_account_from_an_older_version_starts_as_read_once() {
     let mut newcomer = Newcomer::new("false").await;
-    let canard = harbor::signed_in(&newcomer.client).await;
+    let canard = harness::signed_in(&newcomer.client).await;
     assert!(shown(&canard).len() > newcomer.mentions.len());
     // Earlier versions had the cache, but not this file.
     let account = canard.orgs[0].account.clone();
@@ -146,7 +146,7 @@ async fn when_an_account_was_added_is_written_down_before_it_connects() {
 }
 
 #[tokio::test]
-async fn signing_out_and_in_is_another_start() {
+async fn signing_in_again_starts_as_read_again() {
     let newcomer = Newcomer::new("false").await;
     let mut canard = added(&newcomer.client).await;
     let id = newcomer.say(DESIGN, "ahoy").await;
@@ -173,7 +173,7 @@ async fn mentions_of_everyone_show_only_while_the_server_does_not_tell_them_apar
         stream_id: DESIGN,
         topic: "boats".into(),
     };
-    settle(&mut canard, app(app::Message::Stream(boats))).await;
+    finish(&mut canard, app(app::Message::Stream(boats))).await;
     let line = |canard: &Canard| {
         let app = canard.orgs[0].app.as_ref().unwrap();
         app.chat.reading.line(chat::Pane::Main).map(|line| line.id)
@@ -192,7 +192,7 @@ async fn a_hidden_message_that_is_marked_as_unread_shows() {
     let marked = newcomer.early[0].clone();
     expected.insert(marked.id);
     let change = unread::Change::Unread(vec![marked]);
-    hear(&mut canard, Signal::Dispatch(Event::Unread(change))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Unread(change))).await;
     assert_eq!(shown(&canard), expected);
     reconnect(&mut canard).await;
     assert_eq!(shown(&canard), expected);
@@ -203,7 +203,7 @@ async fn a_hidden_message_that_is_marked_as_unread_shows() {
     let client = &newcomer.client;
     api::flag::read_messages(client, &[away.id]).await.unwrap();
     let change = unread::Change::Read(vec![away.id]);
-    hear(&mut canard, Signal::Dispatch(Event::Unread(change))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Unread(change))).await;
     let (stream_id, topic) = topic_of(away);
     api::flag::unread_from(client, stream_id, &topic, away.id)
         .await
@@ -253,7 +253,7 @@ async fn latecomer() -> (Newcomer, Canard, (i64, String), BTreeSet<i64>) {
 }
 
 /// Whether the app reported anything as read to the server since the last call.
-fn told(newcomer: &Newcomer) -> bool {
+fn has_reported(newcomer: &Newcomer) -> bool {
     let requests = newcomer.server.requests();
     requests
         .iter()
@@ -266,12 +266,12 @@ async fn what_is_hidden_is_read_once_someone_looks_at_the_end_of_its_chat() {
     let client = &newcomer.client;
     // The window has no focus, so nothing is marked as read.
     visit(&mut canard, id).await;
-    look(&mut canard, WINDOW).await;
-    assert!(!told(&newcomer));
+    draw(&mut canard, WINDOW).await;
+    assert!(!has_reported(&newcomer));
     assert_eq!(unread_there(client, id, Some(&topic)).await, hidden);
 
-    settle(&mut canard, Message::Focused(true)).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, Message::Focused(true)).await;
+    draw(&mut canard, WINDOW).await;
     assert!(unread_there(client, id, Some(&topic)).await.is_empty());
     assert!(shown(&canard).is_empty());
     let is_hidden = |it: &&unread::Message| canard.orgs[0].unread.hidden.is_hidden(it.id);
@@ -279,8 +279,8 @@ async fn what_is_hidden_is_read_once_someone_looks_at_the_end_of_its_chat() {
     assert_eq!(left, newcomer.early.len() - hidden.len());
     // It is only reported once.
     let _ = newcomer.server.requests();
-    look(&mut canard, WINDOW).await;
-    assert!(!told(&newcomer));
+    draw(&mut canard, WINDOW).await;
+    assert!(!has_reported(&newcomer));
 }
 
 #[tokio::test]
@@ -297,7 +297,7 @@ async fn what_is_hidden_is_read_only_as_far_as_the_person_came() {
 }
 
 #[tokio::test]
-async fn what_is_hidden_stays_so_if_the_server_does_not_hear_that_it_was_read() {
+async fn hidden_messages_stay_hidden_if_the_server_was_not_told_that_they_were_read() {
     let (newcomer, mut canard, (id, topic), hidden) = latecomer().await;
     newcomer.server.set("changes", "fail").unwrap();
     let place = chat::Place::topic(id, &topic);
@@ -328,17 +328,17 @@ async fn marking_as_read_covers_what_is_hidden() {
         let thread = newcomer.early.iter().map(topic_of);
         let thread = thread.filter(|(_, it)| !it.is_empty()).min().unwrap();
         let place = chat::Place::topic(thread.0, &thread.1);
-        settle(&mut canard, mark(Some(place))).await;
+        finish(&mut canard, mark(Some(place))).await;
         let left = unread_there(&client, thread.0, Some(&thread.1)).await;
         assert!(left.is_empty(), "a thread, old: {old}");
 
         let before = unread_there(&client, id, None).await;
         assert!(before.is_superset(&hidden), "{topic} is not read yet");
-        settle(&mut canard, mark(Some(chat::Place::channel(id)))).await;
+        finish(&mut canard, mark(Some(chat::Place::channel(id)))).await;
         let left = unread_there(&client, id, None).await;
         assert!(left.is_empty(), "a channel, old: {old}");
 
-        settle(&mut canard, mark(None)).await;
+        finish(&mut canard, mark(None)).await;
         for stream in canard.orgs[0].streams.clone() {
             let left = unread_there(&client, stream.id, None).await;
             assert!(left.is_empty(), "everything, old: {old}");
@@ -347,13 +347,13 @@ async fn marking_as_read_covers_what_is_hidden() {
 }
 
 #[tokio::test]
-async fn opening_an_organization_tells_the_server_nothing() {
+async fn opening_an_organization_marks_nothing_as_read() {
     for old in ["false", "true"] {
         let newcomer = Newcomer::new(old).await;
         let mut canard = added(&newcomer.client).await;
         reconnect(&mut canard).await;
-        look(&mut canard, WINDOW).await;
+        draw(&mut canard, WINDOW).await;
         let _ = added(&newcomer.client).await;
-        assert!(!told(&newcomer), "old: {old}");
+        assert!(!has_reported(&newcomer), "old: {old}");
     }
 }

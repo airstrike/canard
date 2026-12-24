@@ -9,7 +9,7 @@ use ui::{Element, Widget};
 
 use super::Conversation;
 use crate::app::context::Target;
-use crate::app::direct::{portrait, presence};
+use crate::app::direct::{avatar, presence};
 use crate::org::{self, Org};
 
 /// The id of the list.
@@ -160,7 +160,7 @@ fn row<'a>(org: &'a Org, user: &'a User, several: bool) -> Element<'a, Message> 
     let (id, user_id) = (org.id, user.id);
     let menu = Message::Menu(id, user_id);
     let entry = people::person(
-        portrait(org, &people),
+        avatar(org, &people),
         &user.full_name,
         detail,
         Message::Open(Conversation { org: id, people }),

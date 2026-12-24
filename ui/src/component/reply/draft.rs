@@ -101,7 +101,7 @@ mod tests {
     use iced_test::simulator;
 
     #[test]
-    fn the_button_at_the_end_cancels_the_reply_and_the_words_lead_to_the_message() {
+    fn the_button_at_the_end_cancels_the_reply_and_the_text_goes_to_the_message() {
         let bar = draft("Ada", Tone::Body, "cancel").on_press(Some("go"));
         let mut ui = simulator(Element::from(bar));
         ui.click("Replying to").unwrap();

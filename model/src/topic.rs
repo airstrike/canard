@@ -93,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn a_topic_is_muted_and_heard_of_again_whatever_its_channel_is() {
+    fn a_topic_can_be_muted_and_unmuted_in_any_channel() {
         for is_channel_muted in [false, true] {
             for is_muted in [false, true] {
                 let chosen = Visibility::muting(is_muted, is_channel_muted);

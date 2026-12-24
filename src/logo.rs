@@ -258,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_loses_the_bands_beside_it_and_no_other_room() {
+    fn only_the_bands_beside_a_logo_are_cut_off() {
         assert_eq!(unpadded(0, 8, 64, 49), (64, 49), "it is wide");
         assert_eq!(unpadded(20, 0, 24, 64), (24, 64), "it is tall");
         assert_eq!(unpadded(0, 0, 64, 64), (64, 64), "it fills the square");
@@ -343,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn a_transparent_logo_stands_out_from_what_is_filled_in() {
+    fn the_fill_of_a_transparent_logo_contrasts_with_it() {
         let filled = |shade, opacity| {
             let mut logo = RgbaImage::from_pixel(2, 1, Rgba([shade, shade, shade, opacity]));
             logo.put_pixel(1, 0, Rgba([0, 0, 0, 0]));

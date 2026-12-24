@@ -6,7 +6,7 @@ use canard_client::api;
 use canard_client::api::search::Scope;
 use canard_client::event_queue::{Event, Signal};
 
-use super::harbor::{harbor, hear, look, settle, visit};
+use super::harness::{draw, finish, receive, session, visit};
 use super::*;
 use crate::app::search;
 
@@ -24,8 +24,8 @@ fn say(message: search::Message) -> Message {
 
 /// Type this text into the search field and press Enter.
 async fn find(canard: &mut Canard, words: &str) {
-    settle(canard, say(search::Message::Type(words.into()))).await;
-    settle(canard, say(search::Message::Submit)).await;
+    finish(canard, say(search::Message::Type(words.into()))).await;
+    finish(canard, say(search::Message::Submit)).await;
 }
 
 fn state(canard: &Canard) -> &app::App {
@@ -42,7 +42,7 @@ async fn press_in(canard: &mut Canard, target: &'static str, size: (f32, f32)) {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
@@ -57,7 +57,7 @@ async fn press_members(canard: &mut Canard) {
     };
     assert!(!messages.is_empty());
     for message in messages {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
@@ -112,8 +112,8 @@ fn go_to(id: i64) -> Message {
 }
 
 #[tokio::test]
-async fn results_take_the_place_of_the_members_and_give_it_back() {
-    let (_server, mut canard) = harbor().await;
+async fn results_replace_the_members_until_the_search_is_closed() {
+    let (_server, mut canard) = session().await;
     visit(&mut canard, DRAFTING).await;
     assert!(has(&canard, WINDOW, "Offline"));
     assert!(has_field(&canard, WINDOW, IN_HEADER));
@@ -136,7 +136,7 @@ async fn results_take_the_place_of_the_members_and_give_it_back() {
 
 #[tokio::test]
 async fn escape_closes_a_search_and_leaves_hidden_members_hidden() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, DRAFTING).await;
     press_members(&mut canard).await;
     assert!(!has(&canard, WINDOW, "Offline"));
@@ -147,7 +147,7 @@ async fn escape_closes_a_search_and_leaves_hidden_members_hidden() {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert!(!has(&canard, WINDOW, "#buoy-log"));
     assert!(!has(&canard, WINDOW, "Offline"));
@@ -155,7 +155,7 @@ async fn escape_closes_a_search_and_leaves_hidden_members_hidden() {
 
 #[tokio::test]
 async fn a_search_can_find_nothing_or_fail() {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     visit(&mut canard, DRAFTING).await;
     find(&mut canard, "zyzzyva").await;
     assert!(has(&canard, WINDOW, "No results"));
@@ -169,7 +169,7 @@ async fn a_search_can_find_nothing_or_fail() {
 
 #[tokio::test]
 async fn more_results_load_at_the_end_of_the_list() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, DRAFTING).await;
     find(&mut canard, "battery").await;
     let tall = (1200.0, 30_000.0);
@@ -178,17 +178,17 @@ async fn more_results_load_at_the_end_of_the_list() {
         words.filter(|words| words.starts_with('#')).count()
     };
     assert_eq!(count(&canard), 25);
-    look(&mut canard, tall).await;
+    draw(&mut canard, tall).await;
     assert!(count(&canard) > 100);
 }
 
 #[tokio::test]
 async fn a_result_opens_among_the_messages_around_it() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let old = *otters(&canard).await.last().unwrap();
     visit(&mut canard, DRAFTING).await;
     find(&mut canard, "otter pillow").await;
-    settle(&mut canard, go_to(old)).await;
+    finish(&mut canard, go_to(old)).await;
     let place = state(&canard).conversation_in(chat::Pane::Main).unwrap();
     assert_eq!(place, chat::Place::topic(BUOY_LOG, ""));
     let ids = |canard: &Canard| {
@@ -203,7 +203,7 @@ async fn a_result_opens_among_the_messages_around_it() {
 
     // Newer messages can be loaded from there.
     let near = chat::Message::Near(chat::Part::Newer);
-    settle(&mut canard, chat(near)).await;
+    finish(&mut canard, chat(near)).await;
     let more = ids(&canard);
     assert!(more.len() > around.len());
     assert!(more.starts_with(&around));
@@ -212,7 +212,7 @@ async fn a_result_opens_among_the_messages_around_it() {
     let newest = *more.last().unwrap();
     let mut message = fixture::message(newest + 100_000, 8, "", canard.now, "Just now");
     message.stream_id = Some(BUOY_LOG);
-    hear(&mut canard, Signal::Dispatch(Event::Message(message))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Message(message))).await;
     assert!(!has(&canard, WINDOW, "Just now"));
 
     press_in(&mut canard, "Jump to Present", WINDOW).await;
@@ -222,14 +222,14 @@ async fn a_result_opens_among_the_messages_around_it() {
 }
 
 #[tokio::test]
-async fn one_who_reads_on_from_a_result_arrives_at_the_latest() {
-    let (_server, mut canard) = harbor().await;
+async fn scrolling_down_from_a_result_reaches_the_latest_message() {
+    let (_server, mut canard) = session().await;
     let old = *otters(&canard).await.last().unwrap();
     visit(&mut canard, BUOY_LOG).await;
-    settle(&mut canard, go_to(old)).await;
+    finish(&mut canard, go_to(old)).await;
     for _ in 0..12 {
         let near = chat::Message::Near(chat::Part::Newer);
-        settle(&mut canard, chat(near)).await;
+        finish(&mut canard, chat(near)).await;
     }
     assert!(
         !has(&canard, WINDOW, OLDER),
@@ -254,26 +254,26 @@ async fn one_who_reads_on_from_a_result_arrives_at_the_latest() {
 }
 
 #[tokio::test]
-async fn a_message_that_was_gone_to_is_marked_for_a_moment() {
-    let (_server, mut canard) = harbor().await;
+async fn the_message_of_a_result_is_highlighted_for_a_moment() {
+    let (_server, mut canard) = session().await;
     let old = *otters(&canard).await.last().unwrap();
     visit(&mut canard, BUOY_LOG).await;
     let client = canard.orgs[0].client.clone();
     let place = chat::Place::topic(BUOY_LOG, "");
     let app = canard.orgs[0].app.as_mut().unwrap();
-    let asked = app.chat.go_to(spot(&place), old, Some(&client));
-    let answer = testing::finish(asked).await.remove(0);
+    let task = app.chat.go_to(spot(&place), old, Some(&client));
+    let answer = testing::finish(task).await.remove(0);
     let marking = canard.update(chat(answer));
     assert_eq!(state(&canard).chat.marked(), Some(old));
     for message in testing::finish(marking).await {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert_eq!(state(&canard).chat.marked(), None);
 }
 
 #[tokio::test]
-async fn a_late_answer_does_not_bring_a_passage_back() {
-    let (_server, mut canard) = harbor().await;
+async fn a_late_response_does_not_reopen_a_passage() {
+    let (_server, mut canard) = session().await;
     let found = otters(&canard).await;
     visit(&mut canard, BUOY_LOG).await;
     let client = canard.orgs[0].client.clone();
@@ -282,8 +282,8 @@ async fn a_late_answer_does_not_bring_a_passage_back() {
     let last = *found.last().unwrap();
     let first = app.chat.go_to(spot(&place), found[0], Some(&client));
     let second = app.chat.go_to(spot(&place), last, Some(&client));
-    for asked in [second, first] {
-        for answer in testing::finish(asked).await {
+    for task in [second, first] {
+        for answer in testing::finish(task).await {
             let _ = canard.update(chat(answer));
         }
     }
@@ -296,10 +296,10 @@ async fn a_late_answer_does_not_bring_a_passage_back() {
 async fn changes_reach_the_messages_around_a_result() {
     const TEXT: &str = "A walrus, on a second look";
 
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let old = *otters(&canard).await.last().unwrap();
     visit(&mut canard, BUOY_LOG).await;
-    settle(&mut canard, go_to(old)).await;
+    finish(&mut canard, go_to(old)).await;
     let event = Event::UpdateMessage {
         message_id: old,
         content: Some(TEXT.into()),
@@ -311,12 +311,12 @@ async fn changes_reach_the_messages_around_a_result() {
         old_topic: None,
         is_whole_topic: false,
     };
-    hear(&mut canard, Signal::Dispatch(event)).await;
+    receive(&mut canard, Signal::Dispatch(event)).await;
     let message = state(&canard).chat.message(old).unwrap();
     assert_eq!(message.content, TEXT);
     let message_ids = vec![old];
     let event = Event::DeleteMessage { message_ids };
-    hear(&mut canard, Signal::Dispatch(event)).await;
+    receive(&mut canard, Signal::Dispatch(event)).await;
     assert!(state(&canard).chat.message(old).is_none());
 }
 
@@ -347,53 +347,53 @@ fn choices(canard: &Canard) -> Vec<(chat::Place, i64)> {
 
 #[tokio::test]
 async fn results_follow_what_happens_to_their_messages() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let found = otters(&canard).await;
     assert!(found.len() > 1);
     visit(&mut canard, DRAFTING).await;
     find(&mut canard, "otter pillow").await;
 
     let moved = updated(found[0], &found, None, Some("Otters"));
-    hear(&mut canard, moved).await;
+    receive(&mut canard, moved).await;
     let place = chat::Place::topic(BUOY_LOG, "Otters");
     let expected: Vec<_> = found.iter().map(|id| (place.clone(), *id)).collect();
     assert_eq!(choices(&canard), expected);
     assert!(has(&canard, WINDOW, "#buoy-log \u{203a} Otters"));
 
     let edited = updated(found[0], &[], Some("A walrus, no otter"), None);
-    hear(&mut canard, edited).await;
+    receive(&mut canard, edited).await;
     assert!(has(&canard, WINDOW, "A walrus"));
 
     let message_ids = vec![found[0]];
     let deleted = Event::DeleteMessage { message_ids };
-    hear(&mut canard, Signal::Dispatch(deleted)).await;
+    receive(&mut canard, Signal::Dispatch(deleted)).await;
     assert!(!has(&canard, WINDOW, "A walrus"));
     assert_eq!(choices(&canard), expected[1..]);
 }
 
 #[tokio::test]
-async fn an_answer_that_is_older_than_a_change_is_brought_up_to_date() {
-    let (_server, mut canard) = harbor().await;
+async fn changes_are_applied_to_an_older_response() {
+    let (_server, mut canard) = session().await;
     let found = otters(&canard).await;
     visit(&mut canard, DRAFTING).await;
-    settle(
+    finish(
         &mut canard,
         say(search::Message::Type("otter pillow".into())),
     )
     .await;
-    let asked = canard.update(say(search::Message::Submit));
-    let answers = testing::finish(asked).await;
+    let task = canard.update(say(search::Message::Submit));
+    let answers = testing::finish(task).await;
 
     let moved = updated(found[0], &found, None, Some("Otters"));
-    hear(&mut canard, moved).await;
+    receive(&mut canard, moved).await;
     let edited = updated(found[0], &[], Some("A walrus"), None);
-    hear(&mut canard, edited).await;
+    receive(&mut canard, edited).await;
     let message_ids = vec![found[1]];
     let deleted = Event::DeleteMessage { message_ids };
-    hear(&mut canard, Signal::Dispatch(deleted)).await;
+    receive(&mut canard, Signal::Dispatch(deleted)).await;
 
     for answer in answers {
-        settle(&mut canard, answer).await;
+        finish(&mut canard, answer).await;
     }
     let choices = choices(&canard);
     assert_eq!(choices.len(), found.len() - 1);
@@ -410,10 +410,10 @@ async fn an_answer_that_is_older_than_a_change_is_brought_up_to_date() {
 async fn a_message_that_was_edited_since_it_was_read_shows_its_new_text() {
     const TEXT: &str = "A walrus, on a second look";
 
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     let old = *otters(&canard).await.last().unwrap();
     visit(&mut canard, DRAFTING).await;
-    settle(&mut canard, go_to(old)).await;
+    finish(&mut canard, go_to(old)).await;
     assert!(!has(&canard, WINDOW, TEXT));
     visit(&mut canard, DRAFTING).await;
     // The author edits the message.
@@ -426,8 +426,8 @@ async fn a_message_that_was_edited_since_it_was_read_shows_its_new_text() {
         canard_client::Client::new(server.url(), &author.email, key)
     };
     api::message::edit(&author, old, TEXT).await.unwrap();
-    hear(&mut canard, updated(old, &[], Some(TEXT), None)).await;
-    settle(&mut canard, go_to(old)).await;
+    receive(&mut canard, updated(old, &[], Some(TEXT), None)).await;
+    finish(&mut canard, go_to(old)).await;
     let content = |canard: &Canard| {
         let app = state(canard);
         app.chat.message(old).unwrap().content.clone()
@@ -438,11 +438,11 @@ async fn a_message_that_was_edited_since_it_was_read_shows_its_new_text() {
     // A response can be older than an edit that arrived before it.
     const LATER: &str = "Only a buoy";
     visit(&mut canard, DRAFTING).await;
-    let asked = canard.update(go_to(old));
-    let answers = testing::finish(asked).await;
-    hear(&mut canard, updated(old, &[], Some(LATER), None)).await;
+    let task = canard.update(go_to(old));
+    let answers = testing::finish(task).await;
+    receive(&mut canard, updated(old, &[], Some(LATER), None)).await;
     for answer in answers {
-        settle(&mut canard, answer).await;
+        finish(&mut canard, answer).await;
     }
     assert_eq!(content(&canard), LATER);
     assert!(has(&canard, WINDOW, LATER));
@@ -450,7 +450,7 @@ async fn a_message_that_was_edited_since_it_was_read_shows_its_new_text() {
 
 #[tokio::test]
 async fn a_narrow_window_has_an_icon_that_opens_the_field() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, DRAFTING).await;
     assert!(!has_field(&canard, NARROW, IN_PANEL));
     press_in(&mut canard, testing::symbol("search"), NARROW).await;
@@ -461,7 +461,7 @@ async fn a_narrow_window_has_an_icon_that_opens_the_field() {
     // In a narrow window, the results close when one is opened, but they are
     // kept.
     let newest = otters(&canard).await[0];
-    settle(&mut canard, go_to(newest)).await;
+    finish(&mut canard, go_to(newest)).await;
     assert!(!has(&canard, NARROW, "#buoy-log"));
     press_in(&mut canard, testing::symbol("search"), NARROW).await;
     assert!(has(&canard, NARROW, "#buoy-log"));
@@ -469,14 +469,14 @@ async fn a_narrow_window_has_an_icon_that_opens_the_field() {
 
 #[tokio::test]
 async fn a_topic_beside_its_channel_and_a_search_take_turns() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, BUOY_LOG).await;
     find(&mut canard, "otter pillow").await;
     let storm = chat::Message::SelectTopic("Storm of the 9th".into());
-    settle(&mut canard, chat(storm)).await;
+    finish(&mut canard, chat(storm)).await;
     assert!(!state(&canard).search.is_shown(window::Room::Beside));
     let open = search::Message::Open(window::Room::Beside);
-    settle(&mut canard, say(open)).await;
+    finish(&mut canard, say(open)).await;
     assert_eq!(state(&canard).chat.pane(), chat::Pane::Main);
     assert!(has_field(&canard, WINDOW, IN_HEADER));
 }
@@ -487,7 +487,7 @@ async fn a_topic_beside_its_channel_and_a_search_take_turns() {
 async fn previews() {
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let theme = std::env::var("THEME").unwrap_or_else(|_| "dark".into());
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(theme));
     canard
         .appearance
@@ -504,7 +504,7 @@ async fn previews() {
     };
     let wide = (1400.0, 900.0);
     visit(&mut canard, DRAFTING).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("header", &canard, wide);
     save("header-narrow", &canard, NARROW);
     find(&mut canard, "trim").await;
@@ -520,6 +520,6 @@ async fn previews() {
     }
     save("opened", &canard, wide);
     let open = search::Message::Open(window::Room::Over);
-    settle(&mut canard, say(open)).await;
+    finish(&mut canard, say(open)).await;
     save("results-narrow", &canard, NARROW);
 }

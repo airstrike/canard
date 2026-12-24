@@ -92,7 +92,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn events_are_waited_for_longer_than_a_server_holds_on() {
+    async fn a_poll_times_out_later_than_the_server() {
         let polled = timeout::timeouts(async |client, _| {
             poll_events(&client, "queue", 1, &mut channel::Policy::default()).await
         });

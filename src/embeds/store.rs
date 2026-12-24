@@ -329,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn what_was_used_the_longest_ago_goes_first() {
+    fn the_least_recently_used_entry_is_removed_first() {
         let size = entry("0", false).write().unwrap().len() as u64;
         for limit in [
             Limit {
@@ -364,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn the_same_address_takes_room_once() {
+    fn the_same_address_is_counted_once() {
         let mut store = Store::new(folder(), FILES);
         put(&mut store, "a", NOW);
         let size = store.size(NOW);
@@ -408,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn what_a_site_wants_on_no_disk_is_only_in_memory() {
+    fn a_page_that_may_not_be_saved_is_only_in_memory() {
         let mut store = Store::new(folder(), FILES);
         put(&mut store, "a", NOW);
         store.put(entry("a", true), 0, NOW);
@@ -436,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_that_can_not_be_written_to_leaves_it_in_memory() {
+    fn entries_stay_in_memory_if_the_folder_can_not_be_written_to() {
         let folder = folder();
         fs::create_dir_all(folder.parent().unwrap()).unwrap();
         fs::write(&folder, "").unwrap();

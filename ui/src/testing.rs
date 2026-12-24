@@ -520,7 +520,7 @@ pub fn picture<'a, Message: 'a>(
     theme: &Theme,
     scale: f32,
 ) -> Picture {
-    let stage = Stage::new(element, size, pointer, SETTLED);
+    let stage = Stage::new(element, size, pointer, WAIT);
     stage.draw(size, theme, scale)
 }
 
@@ -533,9 +533,9 @@ pub fn picture_rested<'a, Message: 'a>(
     theme: &Theme,
     scale: f32,
 ) -> Picture {
-    let mut stage = Stage::new(element, size, Some(pointer), SETTLED);
+    let mut stage = Stage::new(element, size, Some(pointer), WAIT);
     std::thread::sleep(REST);
-    for after in [Duration::ZERO, SETTLED] {
+    for after in [Duration::ZERO, WAIT] {
         let time = Instant::now() + after;
         stage.update(&[Event::Window(window::Event::RedrawRequested(time))]);
     }
@@ -578,7 +578,7 @@ fn after_press<'a, Message: 'a>(
 ) -> Picture {
     let before = Stage::new(before, size, Some(point), Duration::ZERO);
     let pressed = before.after(&[press]);
-    let stage = Stage::with_cache(after, size, None, SETTLED, pressed);
+    let stage = Stage::with_cache(after, size, None, WAIT, pressed);
     stage.draw(size, theme, scale)
 }
 
@@ -590,7 +590,7 @@ pub fn picture_clicked<'a, Message: 'a>(
     points: &[(f32, f32)],
     theme: &Theme,
 ) -> Picture {
-    let mut stage = Stage::new(element, size, None, SETTLED);
+    let mut stage = Stage::new(element, size, None, WAIT);
     let start = Instant::now();
     for (after, point) in (1..).zip(points) {
         let position = Point::from(*point);
@@ -598,7 +598,7 @@ pub fn picture_clicked<'a, Message: 'a>(
         stage.update(&[Event::Mouse(mouse::Event::CursorMoved { position })]);
         stage.update(&iced_test::simulator::click().collect::<Vec<_>>());
         for half in [0, 500] {
-            let time = start + SETTLED * after + Duration::from_millis(half);
+            let time = start + WAIT * after + Duration::from_millis(half);
             stage.update(&[Event::Window(window::Event::RedrawRequested(time))]);
         }
     }
@@ -616,9 +616,9 @@ pub fn picture_in_turn<'a, Message: 'a, const N: usize>(
 ) -> Picture {
     let mut views = views.into_iter();
     let (first, pointer) = views.next().expect("there is a view");
-    let mut stage = Stage::new(first, size, pointer, SETTLED);
+    let mut stage = Stage::new(first, size, pointer, WAIT);
     for (view, pointer) in views {
-        stage = Stage::with_cache(view, size, pointer, SETTLED, stage.after(&[]));
+        stage = Stage::with_cache(view, size, pointer, WAIT, stage.after(&[]));
         for _ in 0..2 {
             // Fade-out animations take real time.
             std::thread::sleep(Duration::from_millis(200));
@@ -644,7 +644,7 @@ pub fn picture_focused<'a, Message: 'a>(
         button(mouse::Event::ButtonPressed),
         button(mouse::Event::ButtonReleased),
     ];
-    let mut stage = Stage::new(element, size, Some(point), SETTLED);
+    let mut stage = Stage::new(element, size, Some(point), WAIT);
     stage.update(&click);
     let now = Event::Window(window::Event::RedrawRequested(Instant::now()));
     stage.update(&[now]);
@@ -664,7 +664,7 @@ pub fn snapshot<'a, Message: 'a>(
 }
 
 /// Long enough for all fade-in animations to finish.
-const SETTLED: Duration = Duration::from_secs(2);
+const WAIT: Duration = Duration::from_secs(2);
 
 /// The mouse cursor at a point of a view.
 pub fn interaction<'a, Message: 'a>(
@@ -672,7 +672,7 @@ pub fn interaction<'a, Message: 'a>(
     size: (f32, f32),
     pointer: (f32, f32),
 ) -> mouse::Interaction {
-    match Stage::new(element, size, Some(pointer), SETTLED).state {
+    match Stage::new(element, size, Some(pointer), WAIT).state {
         State::Updated {
             mouse_interaction, ..
         } => mouse_interaction,

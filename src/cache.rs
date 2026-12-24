@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn two_accounts_on_a_server_keep_apart() {
+    fn two_accounts_on_a_server_have_separate_files() {
         let (ada, other) = (account("ada@harbor.example"), account("Ada@harbor.example"));
         save(&ada, &kept(&ada.email, true));
         save(&other, &kept(&other.email, false));
@@ -238,7 +238,7 @@ mod tests {
     }
 
     #[test]
-    fn what_was_kept_of_an_account_goes_with_it() {
+    fn the_files_of_an_account_are_deleted_with_it() {
         let accounts = ["ada@harbor.example", "imke@harbor.example"].map(account);
         let shared = shared_path(&accounts[0].server_url);
         for account in &accounts {
@@ -255,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn how_channels_are_shown_moves_from_the_cache_and_outlives_it() {
+    fn the_layouts_move_from_the_cache_to_their_own_file() {
         use crate::app::stream::layouts::Layout;
         use crate::org;
 

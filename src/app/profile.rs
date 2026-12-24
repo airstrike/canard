@@ -13,7 +13,7 @@ use ui::{Element, Widget};
 
 use super::App;
 use super::context;
-use super::direct::portrait;
+use super::direct::avatar;
 use super::name;
 use crate::org::Org;
 
@@ -161,7 +161,7 @@ fn start<'a, Message>(
     // In a direct conversation with oneself, both ids are the same.
     let people = People::new([org.me(), id]);
     let name = org.name_of(id).unwrap_or(UNKNOWN);
-    let mut profile = component::profile(id, portrait(org, &people), name);
+    let mut profile = component::profile(id, avatar(org, &people), name);
     let user = org.person(id);
     if let Some(user) = user {
         profile = profile
@@ -268,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn values_that_stand_for_something_are_put_in_words() {
+    fn values_with_a_label_show_the_label() {
         let org = fixture::org();
         let field = |kind| Field {
             id: 1,

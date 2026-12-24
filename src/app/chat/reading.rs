@@ -422,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn a_line_that_was_dismissed_is_back_only_for_later_messages() {
+    fn a_dismissed_divider_returns_only_for_later_messages() {
         for is_read in [true, false] {
             let mut desk = Desk::new([8, 9, 10]);
             desk.view(is_read, vec![]);
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_marked_as_unread_has_a_line_after_one_was_dismissed() {
+    fn a_message_marked_as_unread_has_a_divider_after_one_was_dismissed() {
         let mut desk = Desk::new([8, 9]);
         desk.view(true, vec![]);
         desk.state.dismiss(PANE);
@@ -458,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn new_messages_are_told_of_before_the_line_is_seen() {
+    fn new_messages_are_announced_until_the_divider_was_visible() {
         let mut desk = Desk::new([8, 9]);
         desk.go_on();
         assert_eq!(desk.state.unseen(PANE), None);

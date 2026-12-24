@@ -207,7 +207,7 @@ mod tests {
     const GENERAL: i64 = 1;
 
     #[tokio::test]
-    async fn the_server_does_what_is_asked_or_says_why_not() {
+    async fn a_request_succeeds_or_shows_the_reason_of_the_server() {
         let (_server, client) = fixture::server().await;
         let place = Place::topic(GENERAL, "boats");
         let id = api::message::send(&client, GENERAL, "boats", "ahoy").await;

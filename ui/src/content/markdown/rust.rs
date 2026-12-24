@@ -539,7 +539,7 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
     }
 
     #[test]
-    fn a_comment_leans_and_other_code_stands() {
+    fn only_comments_are_italic() {
         let code = "// a\nlet b;\n";
         let lines = read(code, &mut Highlighter::new()).unwrap();
         let palette = crate::testing::palette();
@@ -553,7 +553,7 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
 
     #[test]
     #[ignore = "measures"]
-    fn time_to_read() {
+    fn measure_the_time_to_highlight() {
         use std::time::Instant;
         let long: String = std::iter::repeat_n(DUCKS, 12)
             .collect::<Vec<_>>()

@@ -240,7 +240,7 @@ mod tests {
     use iced::Point;
 
     #[tokio::test(start_paused = true)]
-    async fn a_window_that_moves_on_and_on_is_told_of_once() {
+    async fn a_window_that_keeps_moving_is_reported_once() {
         let moves = stream::iter(0..20).then(async |step| {
             tokio::time::sleep(STILL / 2).await;
             subscription::Event::Interaction {
@@ -257,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn a_window_opens_as_ever_where_nothing_is_known() {
+    fn a_window_opens_with_the_defaults_without_a_saved_position() {
         let settings = settings(None);
         assert_eq!((settings.size, settings.visible), (SIZE, true));
         assert!(matches!(settings.position, Position::Default));

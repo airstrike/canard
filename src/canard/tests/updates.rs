@@ -1,7 +1,7 @@
 //! Tests of the update button, and of what is restored after the restart into a
 //! new version.
 
-use super::harbor::{harbor, settle, visit};
+use super::harness::{finish, session, visit};
 use super::views::write;
 use super::*;
 use crate::app::chat::{Pane, Place, composer};
@@ -64,8 +64,8 @@ fn a_new_version_shows_a_button_beside_the_gear() {
     // updates.
     let _ = canard.update.update(update::Message::Notify(false));
     assert!(!has_button(&canard));
-    let look = update::Message::Check(Asker::Person);
-    let _ = canard.update.update(look);
+    let check = update::Message::Check(Asker::Person);
+    let _ = canard.update.update(check);
     assert!(has_button(&canard));
 }
 
@@ -107,7 +107,7 @@ fn the_page_about_the_app_offers_what_the_button_does() {
 }
 
 #[test]
-fn the_menu_looks_for_updates_on_the_page_about_the_app() {
+fn the_menu_checks_for_updates_on_the_page_about_the_app() {
     let mut canard = updatable();
     let _ = canard.update(Message::Menu(menubar::Message::CheckForUpdates));
     assert!(shows(&canard, "Written by Andy Terra"));
@@ -177,13 +177,13 @@ fn text_in(canard: &Canard, place: &Place) -> String {
 
 #[tokio::test]
 async fn what_is_written_during_a_download_is_there_after_the_restart() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     canard.update = installed(Fake::Offline);
     arrive(&mut canard.update, 35);
     saved(&mut canard.orgs[0]);
     visit(&mut canard, GENERAL).await;
     let place = Place::topic(GENERAL, "");
-    settle(&mut canard, app(app::Message::Visit(place.clone()))).await;
+    finish(&mut canard, app(app::Message::Visit(place.clone()))).await;
 
     // A draft with an image, as a reply to a message.
     write(&mut canard, Pane::Main, "Ferries\n\nare late").await;
@@ -191,7 +191,7 @@ async fn what_is_written_during_a_download_is_there_after_the_restart() {
         place: place.clone(),
         image: testing::bitmap(),
     };
-    settle(&mut canard, composed(pasted)).await;
+    finish(&mut canard, composed(pasted)).await;
     let main = canard.orgs[0].app.as_mut().unwrap();
     let reply = composer::Reply {
         message_id: 1,
@@ -209,7 +209,7 @@ async fn what_is_written_during_a_download_is_there_after_the_restart() {
         let _ = main.chat.composer.edit(place.clone(), 7, old, Pane::Main);
     }
     visit(&mut canard, 4).await;
-    settle(&mut canard, app(app::Message::Visit(elsewhere.clone()))).await;
+    finish(&mut canard, app(app::Message::Visit(elsewhere.clone()))).await;
     let pane = chat_of(&canard).pane();
     write(&mut canard, pane, " and new ones").await;
 

@@ -321,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn a_press_chooses_a_topic_and_one_elsewhere_leaves_it() {
+    fn a_press_chooses_a_topic_and_one_outside_closes_the_list() {
         let pressed = |press: fn(&mut testing::View<'_, String>)| {
             let mut ui = testing::view(window(ROWS, 0), SIZE);
             testing::wait(&mut ui);

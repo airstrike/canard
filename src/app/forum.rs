@@ -826,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn a_post_waits_for_the_titles_that_are_taken() {
+    fn a_post_is_not_sent_before_the_existing_titles_are_known() {
         let org = fixture::org();
         let forum_channel = fixture::channel(FORUM, "help", "");
         let mut forum = State::new();

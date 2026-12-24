@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_name_is_asked_for_as_it_is_written_in_its_link() {
+    async fn a_file_name_is_requested_as_it_is_written_in_its_link() {
         let (home, server) = listen().await;
         let client = zulip::Client::new(&server, "me@example.com", "key");
         let name = "2/ab/a%20caf%c3%a9%20%231%25.png";
@@ -143,14 +143,14 @@ mod tests {
         let client = zulip::Client::new(&server, "me@example.com", "key");
         let url = format!(r#"{{"result":"success","msg":"","url":"{elsewhere}/cat.png?token=1"}}"#);
         let path = cat(&server);
-        let (result, asked, fetched) = tokio::join!(
+        let (result, request, download) = tokio::join!(
             original(&client, &path),
             answer(&home, "200 OK", &url),
             answer(&away, "200 OK", "meow"),
         );
         assert_eq!(result.unwrap(), b"meow");
-        assert!(asked.contains("authorization: basic"));
-        assert!(fetched.starts_with("get /cat.png?token=1"));
-        assert!(!fetched.contains("authorization"));
+        assert!(request.contains("authorization: basic"));
+        assert!(download.starts_with("get /cat.png?token=1"));
+        assert!(!download.contains("authorization"));
     }
 }

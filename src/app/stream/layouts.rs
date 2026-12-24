@@ -204,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn what_fits_is_no_choice_and_changes_none() {
+    fn the_automatic_layout_does_not_change_a_choice() {
         let mut layouts = Layouts::default();
         assert!(layouts.fit(1, Layout::Gallery));
         assert_eq!(layouts.chosen(1), None);
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_from_before_channels_could_be_either_still_loads() {
+    fn a_file_from_before_the_choice_of_layouts_still_loads() {
         let old = r#"{"channels": [
             {"stream_id": 1, "layout": "gallery", "is_chosen": true},
             {"stream_id": 2, "layout": "gallery", "is_chosen": false}

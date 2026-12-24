@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn letters_of_more_than_a_byte_survive_a_query() {
+    fn non_ascii_characters_survive_a_query() {
         let decoded = |input| percent_decode(input).unwrap();
         assert_eq!(
             decoded("j%C3%BCrgen%40caf%c3%a9.example"),

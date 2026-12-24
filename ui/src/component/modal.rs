@@ -162,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_asked_lies_over_what_is_there() {
+    fn a_question_covers_the_content_below() {
         for is_asking in [false, true] {
             let base = text::body("base").into();
             let ask_it = || question("Leave?", "For good.", Some("Refused"), Vec::new());
@@ -174,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ways_out_are_at_the_right_with_the_main_one_last() {
+    fn the_buttons_are_at_the_right_with_the_main_one_last() {
         // Check the dialog at its maximum width and in a narrow window.
         for (window, right) in [(1000.0, 720.0), (360.0, 344.0)] {
             let ask = || {

@@ -6,7 +6,7 @@ use ui::runtime::event::Status;
 use ui::runtime::keyboard::Modifiers;
 use ui::runtime::keyboard::key::Named;
 
-use super::harbor::*;
+use super::harness::*;
 use super::*;
 
 fn press(action: shortcut::Action) -> Message {
@@ -45,7 +45,7 @@ fn named(canard: &Canard, name: &str) -> i64 {
 
 #[tokio::test]
 async fn the_arrows_go_through_the_channels_as_they_are_listed() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let names = channels(&canard);
     let mut ui = testing::view(canard.view(), (1200.0, 2400.0));
     let words = testing::words(&mut ui);
@@ -57,14 +57,14 @@ async fn the_arrows_go_through_the_channels_as_they_are_listed() {
     }
     let first = named(&canard, &names[0]);
     visit(&mut canard, first).await;
-    settle(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
+    finish(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
     assert_eq!(open_channel(&canard), named(&canard, &names[1]));
-    settle(&mut canard, press(shortcut::Action::Go(Step::Up))).await;
-    settle(&mut canard, press(shortcut::Action::Go(Step::Up))).await;
+    finish(&mut canard, press(shortcut::Action::Go(Step::Up))).await;
+    finish(&mut canard, press(shortcut::Action::Go(Step::Up))).await;
     let last = names.last().unwrap();
     assert_eq!(open_channel(&canard), named(&canard, last));
 
-    settle(&mut canard, press(shortcut::Action::GoUnread(Step::Down))).await;
+    finish(&mut canard, press(shortcut::Action::GoUnread(Step::Down))).await;
     let id = open_channel(&canard);
     let is_unread = |canard: &Canard, id| {
         let tally = canard.orgs[0].tally(&chat::Place::channel(id));
@@ -75,42 +75,42 @@ async fn the_arrows_go_through_the_channels_as_they_are_listed() {
 
 #[tokio::test]
 async fn the_arrows_go_through_the_conversations_in_their_place() {
-    let (_servers, mut canard) = neighbours().await;
-    settle(&mut canard, Message::Home(home::Message::People)).await;
-    settle(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
+    let (_servers, mut canard) = pair().await;
+    finish(&mut canard, Message::Home(home::Message::People)).await;
+    finish(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
     let first = canard.home.shown().cloned().unwrap();
-    settle(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
+    finish(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
     let second = canard.home.shown().cloned().unwrap();
     assert_ne!(first, second);
-    settle(&mut canard, press(shortcut::Action::Go(Step::Up))).await;
+    finish(&mut canard, press(shortcut::Action::Go(Step::Up))).await;
     assert_eq!(canard.home.shown(), Some(&first));
 }
 
 #[tokio::test]
 async fn a_number_opens_the_organization_in_that_position() {
-    let (_servers, mut canard) = neighbours().await;
-    settle(&mut canard, Message::Home(home::Message::Enter)).await;
-    settle(&mut canard, press(shortcut::Action::Organization(2))).await;
+    let (_servers, mut canard) = pair().await;
+    finish(&mut canard, Message::Home(home::Message::Enter)).await;
+    finish(&mut canard, press(shortcut::Action::Organization(2))).await;
     assert!(canard.active_org == 1 && !canard.home.is_shown());
     // There is no organization with this number.
-    settle(&mut canard, press(shortcut::Action::Organization(9))).await;
+    finish(&mut canard, press(shortcut::Action::Organization(9))).await;
     assert_eq!(canard.active_org, 1);
-    settle(&mut canard, press(shortcut::Action::Organization(1))).await;
+    finish(&mut canard, press(shortcut::Action::Organization(1))).await;
     assert_eq!(canard.active_org, 0);
 }
 
 #[tokio::test]
 async fn the_direct_messages_open_from_an_organization_and_stay_open() {
-    let (_servers, mut canard) = neighbours().await;
-    settle(&mut canard, press(shortcut::Action::Organization(2))).await;
+    let (_servers, mut canard) = pair().await;
+    finish(&mut canard, press(shortcut::Action::Organization(2))).await;
     assert!(!canard.home.is_shown());
-    settle(&mut canard, press(shortcut::Action::Direct)).await;
+    finish(&mut canard, press(shortcut::Action::Direct)).await;
     assert!(canard.home.is_shown());
 
-    settle(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
+    finish(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
     let open = canard.home.shown().cloned();
     assert!(open.is_some());
-    settle(&mut canard, press(shortcut::Action::Direct)).await;
+    finish(&mut canard, press(shortcut::Action::Direct)).await;
     assert_eq!(canard.home.shown().cloned(), open);
 }
 
@@ -119,7 +119,7 @@ async fn the_numbers_do_nothing_before_anyone_signs_in() {
     let mut canard = canard(Vec::new());
     canard.screen = Screen::Auth(auth::Auth::new());
     for action in [shortcut::Action::Direct, shortcut::Action::Organization(1)] {
-        settle(&mut canard, press(action)).await;
+        finish(&mut canard, press(action)).await;
         assert!(matches!(canard.screen, Screen::Auth(_)));
         assert!(!canard.home.is_shown());
     }
@@ -127,23 +127,23 @@ async fn the_numbers_do_nothing_before_anyone_signs_in() {
 
 #[tokio::test]
 async fn nothing_happens_below_a_dialog() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     let before = canard.target();
-    settle(&mut canard, press(shortcut::Action::Switch)).await;
-    settle(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
-    settle(&mut canard, press(shortcut::Action::Organization(2))).await;
+    finish(&mut canard, press(shortcut::Action::Switch)).await;
+    finish(&mut canard, press(shortcut::Action::Go(Step::Down))).await;
+    finish(&mut canard, press(shortcut::Action::Organization(2))).await;
     assert_eq!(canard.target(), before);
-    settle(&mut canard, press(shortcut::Action::Switch)).await;
-    settle(&mut canard, Message::Menu(menubar::Message::Settings)).await;
-    settle(&mut canard, press(shortcut::Action::Organization(2))).await;
+    finish(&mut canard, press(shortcut::Action::Switch)).await;
+    finish(&mut canard, Message::Menu(menubar::Message::Settings)).await;
+    finish(&mut canard, press(shortcut::Action::Organization(2))).await;
     assert_eq!(canard.target(), before);
 }
 
 #[tokio::test]
 async fn the_field_to_search_in_is_there_in_any_window() {
     for width in [1300.0, 800.0] {
-        let (_server, mut canard) = harbor().await;
-        settle(&mut canard, press(shortcut::Action::Search)).await;
+        let (_server, mut canard) = session().await;
+        finish(&mut canard, press(shortcut::Action::Search)).await;
         let mut ui = testing::view(canard.view(), (width, 700.0));
         let hint = "Search Tidepool Workshop";
         assert!(ui.find(hint).is_ok(), "{width}");
@@ -155,7 +155,7 @@ fn settings_of(canard: &Canard) -> &settings::State {
 }
 
 #[test]
-fn the_sections_of_the_settings_go_round_in_both_directions() {
+fn the_sections_of_the_settings_wrap_around_in_both_directions() {
     use settings::Section::*;
 
     let mut canard = canard(vec![fixture::org()]);
@@ -237,18 +237,18 @@ async fn type_key(canard: &mut Canard, key: ui::runtime::event::Event) {
     });
     assert!(found);
     for message in frames.send(canard.view(), [key]) {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
 #[tokio::test]
 async fn typing_goes_on_at_the_cursor_after_a_picture_is_pasted() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let channel = named(&canard, "design");
     visit(&mut canard, channel).await;
     let place = chat::Place::topic(channel, "");
-    settle(&mut canard, app(app::Message::Visit(place.clone()))).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, app(app::Message::Visit(place.clone()))).await;
+    draw(&mut canard, WINDOW).await;
     let mut frames = testing::Frames::new(WINDOW);
     let name = chat::Pane::Main.text();
     let found = (0..80).any(|at| {
@@ -260,18 +260,18 @@ async fn typing_goes_on_at_the_cursor_after_a_picture_is_pasted() {
     let left = testing::press_named(Modifiers::empty(), Named::ArrowLeft);
     for key in [letter('a'), letter('b'), left] {
         for message in frames.send(canard.view(), [key]) {
-            settle(&mut canard, message).await;
+            finish(&mut canard, message).await;
         }
     }
     let pasted = chat::composer::Message::ImagePasted {
         place: place.clone(),
         image: testing::bitmap(),
     };
-    settle(&mut canard, chat(chat::Message::Composer(pasted))).await;
+    finish(&mut canard, chat(chat::Message::Composer(pasted))).await;
     let app = canard.orgs[0].app.as_ref().unwrap();
     assert_eq!(app.chat.composer.draft(&place).attachments.len(), 1);
     for message in frames.send(canard.view(), [letter('x')]) {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert_eq!(written(&canard), "axb");
 }
@@ -290,7 +290,7 @@ fn is_editing(canard: &Canard) -> bool {
 
 #[tokio::test]
 async fn up_edits_the_last_message_of_ones_own_if_nothing_is_written() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let channel = named(&canard, "design");
     for words in ["the first", "the second"] {
@@ -298,7 +298,7 @@ async fn up_edits_the_last_message_of_ones_own_if_nothing_is_written() {
         sent.await.unwrap();
     }
     visit(&mut canard, channel).await;
-    look(&mut canard, (1300.0, 900.0)).await;
+    draw(&mut canard, (1300.0, 900.0)).await;
     let up = || testing::press_named(Modifiers::empty(), Named::ArrowUp);
 
     type_key(&mut canard, testing::press(Modifiers::empty(), 'h')).await;
@@ -313,7 +313,7 @@ async fn up_edits_the_last_message_of_ones_own_if_nothing_is_written() {
 
 #[tokio::test]
 async fn up_does_nothing_where_the_message_can_not_be_edited() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let channel = named(&canard, "design");
     let sent = canard_client::api::message::send(&client, channel, "", "ahoy");
@@ -329,7 +329,7 @@ async fn up_does_nothing_where_the_message_can_not_be_edited() {
 
 #[tokio::test]
 async fn escape_marks_the_open_place_as_read_once_nothing_is_left_to_close() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let unread = |canard: &Canard, id| {
         let place = chat::Place::channel(id);
         canard.orgs[0].tally(&place) != org::unread::Tally::default()
@@ -339,17 +339,17 @@ async fn escape_marks_the_open_place_as_read_once_nothing_is_left_to_close() {
     visit(&mut canard, channel).await;
     assert!(unread(&canard, channel));
 
-    settle(&mut canard, press(shortcut::Action::Search)).await;
-    settle(&mut canard, escape()).await;
+    finish(&mut canard, press(shortcut::Action::Search)).await;
+    finish(&mut canard, escape()).await;
     assert!(unread(&canard, channel));
 
-    settle(&mut canard, chat(answer())).await;
+    finish(&mut canard, chat(answer())).await;
     assert!(is_answering(&canard, chat::Pane::Main));
-    settle(&mut canard, escape()).await;
+    finish(&mut canard, escape()).await;
     assert!(!is_answering(&canard, chat::Pane::Main));
     assert!(unread(&canard, channel));
 
-    settle(&mut canard, escape()).await;
+    finish(&mut canard, escape()).await;
     assert!(!unread(&canard, channel));
 }
 
@@ -373,13 +373,13 @@ fn answer() -> chat::Message {
 
 #[tokio::test]
 async fn escape_in_the_message_cancels_the_answer_before_anything_else() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let channel = named(&canard, "releases");
     visit(&mut canard, channel).await;
     let place = chat::Place::channel(channel);
     let before = canard.orgs[0].tally(&place);
-    settle(&mut canard, chat(answer())).await;
-    look(&mut canard, (1300.0, 900.0)).await;
+    finish(&mut canard, chat(answer())).await;
+    draw(&mut canard, (1300.0, 900.0)).await;
     let escape = testing::press_named(Modifiers::empty(), Named::Escape);
     type_key(&mut canard, escape).await;
     assert!(!is_answering(&canard, chat::Pane::Main));
@@ -388,7 +388,7 @@ async fn escape_in_the_message_cancels_the_answer_before_anything_else() {
 
 #[tokio::test]
 async fn escape_cancels_an_edit_and_leaves_the_rest_unread() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let channel = named(&canard, "design");
     let sent = canard_client::api::message::send(&client, channel, "", "ahoy");
@@ -399,56 +399,56 @@ async fn escape_cancels_an_edit_and_leaves_the_rest_unread() {
     let up = testing::press_named(Modifiers::empty(), Named::ArrowUp);
     type_key(&mut canard, up).await;
     assert!(is_editing(&canard));
-    settle(&mut canard, press(shortcut::Action::Read)).await;
+    finish(&mut canard, press(shortcut::Action::Read)).await;
     assert!(!is_editing(&canard));
     assert_eq!(canard.orgs[0].tally(&place), before);
 }
 
 #[tokio::test]
 async fn escape_beside_the_channel_cancels_the_answer_and_then_leaves_the_topic() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let channel = named(&canard, "general");
     visit(&mut canard, channel).await;
     let select = chat::Message::SelectTopic("lunch".into());
-    settle(&mut canard, chat(select)).await;
+    finish(&mut canard, chat(select)).await;
     let pane = |canard: &Canard| canard.orgs[0].app.as_ref().unwrap().chat.pane();
     assert_eq!(pane(&canard), chat::Pane::Beside);
-    settle(&mut canard, app(app::Message::Beside(answer()))).await;
+    finish(&mut canard, app(app::Message::Beside(answer()))).await;
     assert!(is_answering(&canard, chat::Pane::Beside));
-    settle(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, app(app::Message::Escape)).await;
     assert!(!is_answering(&canard, chat::Pane::Beside));
     assert_eq!(pane(&canard), chat::Pane::Beside);
-    settle(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, app(app::Message::Escape)).await;
     assert_eq!(pane(&canard), chat::Pane::Main);
 }
 
 /// The keys that the composer doesn't handle, so that they work as shortcuts of
 /// the window.
 #[tokio::test]
-async fn the_message_leaves_escape_and_the_arrows_with_alt_to_the_window() {
-    let (_server, mut canard) = harbor().await;
+async fn the_composer_does_not_use_escape_and_the_arrows_with_alt() {
+    let (_server, mut canard) = session().await;
     let channel = named(&canard, "general");
     visit(&mut canard, channel).await;
-    look(&mut canard, (1300.0, 900.0)).await;
+    draw(&mut canard, (1300.0, 900.0)).await;
     let mut ui = testing::view(canard.view(), (1300.0, 900.0));
-    let mut hear = |modifiers, name| {
+    let mut press = |modifiers, name| {
         let status = ui.simulate([testing::press_named(modifiers, name)]);
         status[0]
     };
     let none = Modifiers::empty();
     // The composer handles Up only if it has the focus and is empty.
-    assert_eq!(hear(none, Named::ArrowUp), Status::Ignored);
+    assert_eq!(press(none, Named::ArrowUp), Status::Ignored);
     testing::click(&mut ui, 700.0, 860.0);
-    let mut hear = |modifiers, name| {
+    let mut press = |modifiers, name| {
         let status = ui.simulate([testing::press_named(modifiers, name)]);
         status[0]
     };
     for modifiers in [Modifiers::ALT, Modifiers::ALT | Modifiers::SHIFT] {
-        assert_eq!(hear(modifiers, Named::ArrowUp), Status::Ignored);
-        assert_eq!(hear(modifiers, Named::ArrowDown), Status::Ignored);
+        assert_eq!(press(modifiers, Named::ArrowUp), Status::Ignored);
+        assert_eq!(press(modifiers, Named::ArrowDown), Status::Ignored);
     }
-    assert_eq!(hear(none, Named::ArrowUp), Status::Captured);
-    assert_eq!(hear(none, Named::Escape), Status::Ignored);
+    assert_eq!(press(none, Named::ArrowUp), Status::Captured);
+    assert_eq!(press(none, Named::Escape), Status::Ignored);
 
     drop(ui);
     // Shortcuts don't type their letter into the composer.
@@ -459,14 +459,14 @@ async fn the_message_leaves_escape_and_the_arrows_with_alt_to_the_window() {
     }
     let messages: Vec<_> = ui.into_messages().collect();
     for message in messages {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert_eq!(written(&canard), "");
 }
 
 #[tokio::test]
 async fn the_arrows_scroll_the_sidebar_to_a_channel_out_of_sight() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let names = channels(&canard);
     let first = named(&canard, &names[0]);
     visit(&mut canard, first).await;
@@ -478,7 +478,7 @@ async fn the_arrows_scroll_the_sidebar_to_a_channel_out_of_sight() {
     assert!(!shown(&canard, &mut frames, last));
     let up = canard.update(press(shortcut::Action::Go(Step::Up)));
     for message in frames.run(|| canard.view(), up).await {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert_eq!(open_channel(&canard), named(&canard, last));
     assert!(!shown(&canard, &mut frames, &names[1]));

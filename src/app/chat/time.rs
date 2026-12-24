@@ -126,12 +126,12 @@ mod tests {
     #[test]
     fn an_older_message_says_which_day_it_is_from() {
         let now = noon(2026, 3, 2);
-        let told = |unix| [moment(unix, now), short(unix, now), date(unix, now)];
-        assert_eq!(told(now), ["12:05 PM", "12:05 PM", "Today"]);
+        let texts = |unix| [moment(unix, now), short(unix, now), date(unix, now)];
+        assert_eq!(texts(now), ["12:05 PM", "12:05 PM", "Today"]);
         let yesterday = ["Yesterday at 12:05 PM", "Yesterday", "Yesterday"];
-        assert_eq!(told(noon(2026, 3, 1)), yesterday);
+        assert_eq!(texts(noon(2026, 3, 1)), yesterday);
         let before = ["2/9/2026 12:05 PM", "2/9/2026", "February 9, 2026"];
-        assert_eq!(told(noon(2026, 2, 9)), before);
+        assert_eq!(texts(noon(2026, 2, 9)), before);
     }
 
     #[test]
@@ -155,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn the_time_since_is_told_in_its_largest_unit() {
+    fn the_elapsed_time_shows_its_largest_unit() {
         for (seconds, words) in [
             (5, "just now"),
             (19 * 60 + 59, "19m ago"),

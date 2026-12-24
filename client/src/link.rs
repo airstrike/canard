@@ -157,7 +157,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_address_leads_where_it_was_made_for() {
+    fn an_address_is_read_as_the_place_it_was_made_for() {
         let server = "https://chat.example";
         let to = |name: &str, message| Target::Topic {
             stream_id: 7,

@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn nobody_is_told_before_the_server_says_that_the_person_wants_it() {
+    fn no_typing_notices_are_sent_before_the_setting_is_known() {
         let is_silent = |policy: Policy| !policy.is_sent_direct && !policy.is_sent_in_channels;
         assert!(is_silent(Policy::default()));
         assert!(is_silent(Policy::from_register(
@@ -196,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn the_server_says_how_long_and_the_person_whether() {
+    fn the_server_sets_the_times_and_the_user_allows_the_notices() {
         let body = json!({
             "server_typing_started_expiry_period_milliseconds": 4000,
             "server_typing_started_wait_period_milliseconds": 3000,

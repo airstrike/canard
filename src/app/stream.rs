@@ -685,7 +685,7 @@ mod tests {
     }
 
     /// A message to a channel that is not open.
-    fn elsewhere(topic: &str) -> message::Message {
+    fn other_channel(topic: &str) -> message::Message {
         message::Message {
             stream_id: Some(3),
             ..fixture::message(50, 1, topic, fixture::NOW, "")
@@ -696,9 +696,13 @@ mod tests {
     fn a_topic_one_wrote_in_shows_below_a_channel_that_is_not_open() {
         let mut org = fixture::org();
         org.topic_counts.insert(3, 2);
-        record(&mut org, elsewhere("lost keys"), joined::Author::Other);
+        record(&mut org, other_channel("lost keys"), joined::Author::Other);
         assert!(sidebar(&org).find("lost keys").is_err());
-        record(&mut org, elsewhere("lost keys"), joined::Author::Oneself);
+        record(
+            &mut org,
+            other_channel("lost keys"),
+            joined::Author::Oneself,
+        );
         let mut ui = sidebar(&org);
         ui.click("lost keys").unwrap();
         let messages: Vec<_> = ui.into_messages().collect();
@@ -712,7 +716,7 @@ mod tests {
     fn a_topic_that_is_the_only_one_or_may_be_has_no_row() {
         for topic in ["", "lost keys"] {
             let mut org = fixture::org();
-            record(&mut org, elsewhere(topic), joined::Author::Oneself);
+            record(&mut org, other_channel(topic), joined::Author::Oneself);
             assert!(sidebar(&org).find(topic_name(topic)).is_err());
             let loaded = Message::TopicsLoaded {
                 stream_id: 3,
@@ -724,7 +728,7 @@ mod tests {
             org.app.as_mut().unwrap().streams.update(loaded);
             assert!(sidebar(&org).find(topic_name(topic)).is_err());
             // Another user starts a second topic.
-            record(&mut org, elsewhere("found keys"), joined::Author::Other);
+            record(&mut org, other_channel("found keys"), joined::Author::Other);
             assert!(sidebar(&org).find(topic_name(topic)).is_ok());
         }
     }
@@ -740,7 +744,7 @@ mod tests {
         app.streams.update(loaded);
         let _ = app.streams.select(Base::Channel(3), None);
         for topic in ["one", "two"] {
-            record(&mut org, elsewhere(topic), joined::Author::Other);
+            record(&mut org, other_channel(topic), joined::Author::Other);
         }
         let is = |org: &org::Org| kind(&org.app.as_ref().unwrap().streams, org, &org.streams[2]);
         assert_eq!(is(&org), Channel::Public);

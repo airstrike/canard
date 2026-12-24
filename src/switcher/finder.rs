@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mark_before_a_name_is_not_its_start() {
+    fn a_symbol_before_a_name_is_skipped() {
         let entries = [channel("late ferry times"), channel("\u{2714} ferry times")];
         assert_eq!(
             found(&entries, "ferry times"),
@@ -465,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn a_letter_before_the_words_narrows_them_to_one_kind() {
+    fn a_prefix_limits_the_results_to_one_kind() {
         let entries = [
             channel("ferry"),
             Entry::new(Kind::Topic, "ferry", "topic"),

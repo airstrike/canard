@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn only_encrypted_addresses_are_taken() {
+    fn only_https_addresses_are_accepted() {
         let page: String = [
             "http://a.example",
             "javascript:alert(1)",
@@ -302,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_that_is_cut_or_broken_anywhere_does_no_harm() {
+    fn a_page_that_is_cut_or_broken_does_not_panic() {
         let page = link(
             "https://a.example",
             "H\u{e4}fen &amp; \u{1f986}",

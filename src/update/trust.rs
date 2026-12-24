@@ -153,7 +153,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn files_stay_in_the_app() {
+    fn paths_out_of_the_app_are_refused() {
         for name in [
             "Canard.nuspec",
             "lib/app/Contents/",

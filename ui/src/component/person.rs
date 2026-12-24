@@ -32,13 +32,13 @@ pub fn bar<'a, Message: 'a>(
     ]
     .spacing(1)
     .width(Fill);
-    let portrait = avatar(id, name)
+    let avatar = avatar(id, name)
         .size(theme::AVATAR_ROW)
         .picture(picture)
         .presence(presence)
         .on_card();
     let bar = container(
-        row![portrait, who, row(controls)]
+        row![avatar, who, row(controls)]
             .spacing(theme::MARGIN)
             .align_y(Center)
             .width(Fill),
@@ -56,7 +56,7 @@ pub fn bar<'a, Message: 'a>(
 /// A person in the member list.
 pub struct Member<'a> {
     name: Cow<'a, str>,
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     presence: Presence,
     tone: Tone,
     rank: Option<Rank>,
@@ -73,7 +73,7 @@ pub fn member<'a>(
 ) -> Member<'a> {
     Member {
         name: name.into(),
-        portrait: avatar(id, name)
+        avatar: avatar(id, name)
             .size(theme::AVATAR_ROW)
             .picture(picture)
             .presence(presence),
@@ -119,7 +119,7 @@ impl<'a> Member<'a> {
             .align_y(Center)
             .width(Fill);
         container(
-            row![self.portrait, name]
+            row![self.avatar, name]
                 .spacing(12)
                 .align_y(Center)
                 .width(Fill),

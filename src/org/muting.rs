@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn a_topic_is_heard_of_in_a_muted_channel() {
+    fn a_topic_can_be_unmuted_in_a_muted_channel() {
         let [channel, topic] = places();
         let mut org = fixture::org();
         let _ = toggle(&mut org, channel);

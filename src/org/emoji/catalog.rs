@@ -438,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn characters_ask_for_a_picture_and_a_name_is_enough() {
+    fn an_emoji_is_found_by_its_code_or_its_name() {
         let mut heart = Emoji {
             name: "love".into(),
             code: "2764".into(),

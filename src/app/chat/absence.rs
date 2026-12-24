@@ -250,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_goes_where_it_would_be_mixed_up() {
+    fn no_move_is_applied_if_it_would_mix_two_topics() {
         // The draft for the other topic is still under that name.
         let found = || vec![at(1, "tea"), at(5, "tea"), at(7, "boats")];
         assert!(absence().moved(&answer(found(), &["boats"])).is_empty());
@@ -269,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_from_before_another_move_does_not_undo_it() {
+    fn a_response_from_before_a_move_does_not_undo_it() {
         let mut absence = absence();
         assert!(absence.relocate(&renamed(vec![7], "tea", "coffee")));
         let old = answer(vec![at(7, "tea")], &[]);
@@ -285,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn what_was_known_before_the_first_absence_counts_in_the_second() {
+    fn what_was_known_before_the_first_disconnect_is_used_in_the_second() {
         let again = [(Topic::new(BOATS, "tea"), vec![9])];
         let again = Search::new(2, again, Some(absence()));
         assert_eq!(again.known[0].ids, [7]);

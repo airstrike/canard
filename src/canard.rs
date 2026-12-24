@@ -1433,7 +1433,7 @@ mod tests {
     mod directs;
     mod embeds;
     mod galleries;
-    mod harbor;
+    mod harness;
     mod integrations;
     mod mentions;
     mod menus;
@@ -1607,7 +1607,7 @@ mod tests {
     }
 
     #[test]
-    fn an_account_that_is_not_saved_is_no_secret() {
+    fn accounts_that_can_not_be_saved_or_removed_show_an_error() {
         const UNSAVED: &str = "Couldn't save your account. You'll have to sign in again next time.";
 
         let mut canard = canard(Vec::new());
@@ -1659,7 +1659,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_kept_of_an_organization_that_was_left() {
+    fn signing_out_deletes_all_files_of_the_organization() {
         let mut org = fixture::org();
         saved(&mut org);
         let account = org.account.clone();
@@ -1670,7 +1670,7 @@ mod tests {
     }
 
     #[test]
-    fn accounts_that_are_lost_at_the_start_are_missed() {
+    fn damaged_accounts_are_reported_at_the_start() {
         let mut canard = two();
         assert!(!shows(
             &canard,
@@ -1740,7 +1740,7 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_that_is_gone_makes_way_for_the_first_one() {
+    fn the_first_channel_opens_if_the_last_one_is_gone() {
         let mut org = fixture::org();
         saved(&mut org);
         let select = |id| app(app::Message::Stream(stream::Message::Select(id)));
@@ -1808,7 +1808,7 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_open_at_the_section_that_was_looked_at_last() {
+    fn the_settings_open_at_the_last_section() {
         saved(&mut fixture::org());
         let mut canard = restart();
         press(&mut canard, testing::symbol("settings"));
@@ -2135,7 +2135,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bad_answer_of_the_browser_is_told_while_waiting() {
+    fn a_bad_response_from_the_browser_shows_an_error() {
         let mut canard = canard(Vec::new());
         canard.screen = Screen::Auth(auth::Auth::waiting());
         let _ = canard.update(Message::UrlReceived("zulip://login?email=a".into()));
@@ -2217,10 +2217,10 @@ mod tests {
         let draft = app.chat.composer.draft(&place());
         assert_eq!(draft.text.text().trim(), "This one is not sent yet.");
         assert_eq!(draft.attachments.len(), 1);
-        let letter = app.chat.outgoing(0).unwrap().request.clone();
-        assert_eq!(letter.content, "This one fails.");
+        let request = app.chat.outgoing(0).unwrap().request.clone();
+        assert_eq!(request.content, "This one fails.");
         let failed = app::delivery::Failure {
-            request: letter,
+            request,
             error: fixture::lost(),
         };
         let _ = canard.update(chat(chat::Message::Sent {

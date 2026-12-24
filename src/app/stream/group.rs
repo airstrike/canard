@@ -168,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_in_an_unknown_or_archived_folder_has_a_home() {
+    fn a_channel_in_an_unknown_or_archived_folder_is_still_listed() {
         let mut gone = folder(1, "Gone", 0);
         gone.is_archived = true;
         let streams = [

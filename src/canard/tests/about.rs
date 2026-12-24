@@ -76,7 +76,7 @@ async fn five_clicks_on_the_logo_show_a_quack_for_a_moment() {
 }
 
 #[test]
-fn the_pointer_does_not_tell_that_the_logo_can_be_clicked() {
+fn the_pointer_does_not_change_over_the_logo() {
     let mut canard = opened();
     press(&mut canard, "About");
     let size = SIZES[0];

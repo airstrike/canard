@@ -7,7 +7,7 @@ use ui::runtime::Task;
 use ui::{Action, Element};
 
 use super::Conversation;
-use crate::app::direct::portrait;
+use crate::app::direct::avatar;
 use crate::org::{self, Org};
 
 /// A message of the dialog.
@@ -147,7 +147,7 @@ pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
         let detail: Vec<String> = you.into_iter().chain(distinction).collect();
         let is_known = org.avatar_cache.contains_key(&user.id);
         Choice {
-            portrait: portrait(org, &people),
+            avatar: avatar(org, &people),
             name: &user.full_name,
             detail: (!detail.is_empty()).then(|| detail.join(" \u{b7} ").into()),
             is_chosen: state.org == Some(org.id) && state.chosen.contains(&user.id),

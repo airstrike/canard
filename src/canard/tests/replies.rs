@@ -2,7 +2,7 @@
 
 use canard_client::api;
 
-use super::harbor::{harbor, look, settle, signed_in, visit};
+use super::harness::{draw, finish, session, signed_in, visit};
 use super::*;
 use crate::app::chat::composer;
 
@@ -10,8 +10,8 @@ const GENERAL: i64 = 2;
 const DESIGN: i64 = 3;
 
 #[tokio::test]
-async fn a_press_on_a_reply_leads_to_what_it_answers() {
-    let (_server, mut canard) = harbor().await;
+async fn a_press_on_a_reply_goes_to_the_message_it_answers() {
+    let (_server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let words = "Where did [the *ladder*](https://a.example/ladder) go?";
     let sent = api::message::send(&client, DESIGN, "", words).await;
@@ -33,7 +33,7 @@ async fn a_press_on_a_reply_leads_to_what_it_answers() {
         let sent = api::message::send(&client, DESIGN, "", &content).await;
         sent.unwrap();
         visit(&mut canard, DESIGN).await;
-        look(&mut canard, WINDOW).await;
+        draw(&mut canard, WINDOW).await;
         let pressed: Vec<_> = {
             let mut ui = testing::view(canard.view(), WINDOW);
             testing::click_last(&mut ui, "Where did the ladder go?");
@@ -67,7 +67,7 @@ async fn answer(canard: &mut Canard, words: &str) -> i64 {
     let message = messages.iter().find(|it| it.content.contains(words));
     let reply = composer::Reply::to(message.unwrap(), org);
     let id = reply.message_id;
-    settle(canard, chat(chat::Message::StartReply(reply))).await;
+    finish(canard, chat(chat::Message::StartReply(reply))).await;
     id
 }
 
@@ -92,12 +92,12 @@ fn compose(canard: &Canard, message: composer::Message) -> Message {
 }
 
 #[tokio::test]
-async fn the_message_that_is_answered_stands_out_for_as_long_as_that_goes_on() {
+async fn the_message_that_is_answered_stands_out_during_the_reply() {
     const WORDS: &str = "The sandwich did not make it.";
 
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let answers = |canard: &Canard| answers(canard, WORDS);
     assert_eq!(answers(&canard), []);
     let is_one = |canard: &Canard| matches!(answers(canard)[..], [(true, _)]);
@@ -106,14 +106,14 @@ async fn the_message_that_is_answered_stands_out_for_as_long_as_that_goes_on() {
 
     // The reply belongs to the draft in the other channel.
     visit(&mut canard, DESIGN).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(answers(&canard), []);
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(is_one(&canard));
 
     let cancel = compose(&canard, composer::Message::CancelReply);
-    settle(&mut canard, cancel).await;
+    finish(&mut canard, cancel).await;
     assert_eq!(answers(&canard), []);
 
     answer(&mut canard, WORDS).await;
@@ -122,18 +122,18 @@ async fn the_message_that_is_answered_stands_out_for_as_long_as_that_goes_on() {
     let place = chat::Place::topic(GENERAL, "");
     for message in [typed, composer::Message::Submit(place)] {
         let message = compose(&canard, message);
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert_eq!(answers(&canard), []);
 }
 
 #[tokio::test]
-async fn a_press_on_the_bar_leads_to_the_message_that_is_answered() {
+async fn a_press_on_the_reply_bar_goes_to_the_message_that_is_answered() {
     const WORDS: &str = "The sandwich did not make it.";
 
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let id = answer(&mut canard, WORDS).await;
     let _ = press(&mut canard, "Replying to");
     assert_eq!(marked(&canard), Some(id));
@@ -143,14 +143,14 @@ async fn a_press_on_the_bar_leads_to_the_message_that_is_answered() {
 async fn beside_its_channel_only_the_thread_with_the_reply_shows_what_it_answers() {
     const FIRST: &str = "Who has oars?";
 
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let sent = api::message::send(&client, GENERAL, "boats", FIRST).await;
     let id = sent.unwrap();
     visit(&mut canard, GENERAL).await;
     let open = chat::Message::SelectTopic("boats".into());
-    settle(&mut canard, chat(open)).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, chat(open)).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(answers(&canard, FIRST), []);
     let org = &canard.orgs[0];
     let app = org.app.as_ref().unwrap();
@@ -158,7 +158,7 @@ async fn beside_its_channel_only_the_thread_with_the_reply_shows_what_it_answers
     let reply = composer::Reply::to(app.chat.message(id).unwrap(), org);
     let start = chat::Message::StartReply(reply);
     let message = crate::canard::tests::app(app::route(chat::Pane::Beside)(start));
-    settle(&mut canard, message).await;
+    finish(&mut canard, message).await;
     let bars = answers(&canard, FIRST);
     assert!(
         matches!(bars[..], [(_, x)] if x as f32 > WINDOW.0 / 2.0),
@@ -214,15 +214,15 @@ async fn answered(others: usize) -> (fake::Server, Canard, i64) {
     send(format!("{}\n\nBehind the van", draft.content())).await;
     let mut canard = signed_in(&client).await;
     visit(&mut canard, DESIGN).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let _ = server.requests();
     (server, canard, id)
 }
 
 fn asks_for_messages(server: &fake::Server) -> bool {
-    let asked = server.requests();
-    let mut asked = asked.iter();
-    asked.any(|it| it.starts_with("GET") && it.ends_with("/messages"))
+    let requests = server.requests();
+    let mut requests = requests.iter();
+    requests.any(|it| it.starts_with("GET") && it.ends_with("/messages"))
 }
 
 #[tokio::test]
@@ -248,7 +248,7 @@ async fn a_reply_to_a_message_that_is_here_leads_there_without_the_server() {
 }
 
 #[tokio::test]
-async fn the_conversation_stays_up_to_the_answer_about_an_older_message() {
+async fn the_conversation_stays_until_an_older_message_is_loaded() {
     let (server, mut canard, id) = answered(70).await;
     let link = {
         let org = &canard.orgs[0];
@@ -271,7 +271,7 @@ async fn the_conversation_stays_up_to_the_answer_about_an_older_message() {
 
     // If the request fails, the loaded messages stay.
     let place = chat::Place::topic(DESIGN, "");
-    settle(&mut canard, chat(chat::Message::ScrollToEnd)).await;
+    finish(&mut canard, chat(chat::Message::ScrollToEnd)).await;
     assert_eq!(
         canard.orgs[0]
             .app
@@ -294,7 +294,7 @@ async fn the_conversation_stays_up_to_the_answer_about_an_older_message() {
 }
 
 #[tokio::test]
-async fn one_who_goes_elsewhere_is_not_brought_back_by_a_late_answer() {
+async fn a_late_response_does_not_reopen_a_conversation_that_was_left() {
     let (_server, mut canard, id) = answered(70).await;
     let client = canard.orgs[0].client.clone();
     let place = chat::Place::topic(DESIGN, "");
@@ -331,12 +331,12 @@ async fn previews() {
     const SIZE: (f32, f32) = (1200.0, 860.0);
 
     let folder = std::path::PathBuf::from(std::env::var_os("PREVIEW").unwrap());
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     let mut org = canard.orgs.remove(0);
     org.emoji = fixture::emoji();
     canard.orgs.push(org);
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, SIZE).await;
+    draw(&mut canard, SIZE).await;
     let save = |name: &str, canard: &Canard, pointer| {
         let picture = testing::picture(canard.view(), SIZE, pointer, &canard.theme(), 2.0);
         let (width, height) = (picture.width, picture.height);

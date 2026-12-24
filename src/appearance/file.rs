@@ -414,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn a_theme_with_a_new_name_or_none_gives_way_to_what_is_there() {
+    fn an_unknown_or_missing_theme_is_replaced_by_the_default() {
         let saved = read(r#"{"theme": "deep-water", "dark": "kelp"}"#);
         assert_eq!(saved.choice, Choice::Fixed(Pick::BuiltIn("canard".into())));
         assert_eq!(word(saved.pair.get(Mode::Dark)), "juniper");
@@ -468,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn what_a_file_leaves_out_gets_its_default() {
+    fn missing_fields_get_their_default() {
         let saved = read(r#"{"theme": "ash", "custom": {"light": true}, "new": 1}"#);
         assert_eq!(saved.choice, Choice::Fixed(Pick::BuiltIn("ash".into())));
         let light = saved.custom.get(Mode::Light);

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use canard_client::api;
 use canard_client::event_queue::{Event, Signal};
 
-use super::harbor::{harbor, hear, look, settle, visit};
+use super::harness::{draw, finish, receive, session, visit};
 use super::*;
 use crate::app::context::{self, Target};
 use crate::app::stream::layouts::Layout;
@@ -22,7 +22,7 @@ async fn read_on(canard: &mut Canard) {
         stream_id: READING,
         topic: PAPER.into(),
     };
-    settle(canard, app(app::Message::Stream(thread))).await;
+    finish(canard, app(app::Message::Stream(thread))).await;
 }
 
 fn layout(canard: &Canard, stream_id: i64) -> Layout {
@@ -38,12 +38,12 @@ fn kept_layout(canard: &Canard, stream_id: i64) -> Layout {
 
 #[tokio::test]
 async fn a_forum_of_pictures_is_a_gallery_and_one_of_questions_a_list() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, HELP).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(layout(&canard, HELP), Layout::List);
     visit(&mut canard, PROJECTS).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(layout(&canard, PROJECTS), Layout::Gallery);
     assert_eq!(kept_layout(&canard, PROJECTS), Layout::Gallery);
     // One of the posts has six images.
@@ -53,9 +53,9 @@ async fn a_forum_of_pictures_is_a_gallery_and_one_of_questions_a_list() {
 
 #[tokio::test]
 async fn the_layout_that_was_chosen_stays() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, PROJECTS).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let open = context::Message::Open(Target::Channel(PROJECTS));
     let _ = canard.update(app(app::Message::Context(open)));
     let messages: Vec<_> = {
@@ -68,24 +68,24 @@ async fn the_layout_that_was_chosen_stays() {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert_eq!(layout(&canard, PROJECTS), Layout::List);
     visit(&mut canard, HELP).await;
     visit(&mut canard, PROJECTS).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(layout(&canard, PROJECTS), Layout::List);
     assert_eq!(kept_layout(&canard, PROJECTS), Layout::List);
 }
 
 #[tokio::test]
-async fn a_message_shows_where_its_link_leads() {
+async fn a_preview_that_arrives_later_is_shown() {
     const LINK: &str = "Later: https://example.com/x";
     const TITLE: &str = "A page about x";
 
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     read_on(&mut canard).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let about = "A century of tide tables, retyped by volunteers.";
     assert!(shows(&canard, about));
 
@@ -96,7 +96,7 @@ async fn a_message_shows_where_its_link_leads() {
     let id = sent.unwrap();
     let mut message = fixture::message(id, 8, PAPER, canard.now, LINK);
     message.stream_id = Some(READING);
-    hear(&mut canard, Signal::Dispatch(Event::Message(message))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Message(message))).await;
     assert!(!shows(&canard, TITLE));
     let html = format!(
         r#"<div class="message_embed"><div class="data-container"><div class="message_embed_title"><a href="https://example.com/x">{TITLE}</a></div></div></div>"#
@@ -112,7 +112,7 @@ async fn a_message_shows_where_its_link_leads() {
         old_topic: None,
         is_whole_topic: false,
     };
-    hear(&mut canard, Signal::Dispatch(event)).await;
+    receive(&mut canard, Signal::Dispatch(event)).await;
     assert!(shows(&canard, TITLE));
 }
 
@@ -122,7 +122,7 @@ async fn a_message_shows_where_its_link_leads() {
 async fn previews() {
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let theme = std::env::var("THEME").unwrap_or_else(|_| "dark".into());
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(theme));
     let choose = appearance::Message::Choose(choice);
     canard.appearance.update(choose);
@@ -138,14 +138,14 @@ async fn previews() {
     };
     let wide = (1720.0, 1150.0);
     visit(&mut canard, PROJECTS).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("gallery-wide", &canard, wide);
     save("gallery", &canard, WINDOW);
     save("gallery-narrow", &canard, (760.0, 900.0));
     read_on(&mut canard).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     save("links", &canard, WINDOW);
     visit(&mut canard, HELP).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     save("list", &canard, WINDOW);
 }

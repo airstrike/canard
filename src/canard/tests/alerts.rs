@@ -139,7 +139,7 @@ fn the_bell_offers_what_can_be_chosen_for_the_open_channel_or_topic() {
 }
 
 #[test]
-fn a_channel_says_what_goes_for_it_now() {
+fn a_channel_shows_its_current_notification_level() {
     let mut canard = harbor();
     let org = &canard.orgs[0];
     let open = context::Message::Open(Target::Channel(fixture::OPEN));

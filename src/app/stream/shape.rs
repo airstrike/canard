@@ -185,7 +185,7 @@ mod tests {
     }
 
     /// An announcements channel where messages need a topic.
-    fn news(it: &mut Stream) {
+    fn announcements(it: &mut Stream) {
         it.is_announcements = true;
         it.topics_policy = Some(topics::Policy::DisableEmptyTopic);
     }
@@ -205,14 +205,14 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_that_allows_none_opens_to_its_posts_whatever_its_mark() {
+    fn a_channel_without_a_chat_opens_to_its_posts() {
         for names in [&[][..], &[""], &["iced", "rust"], &["", "iced"]] {
-            assert_eq!(shape(Some(names), news), "Posts", "{names:?}");
+            assert_eq!(shape(Some(names), announcements), "Posts", "{names:?}");
         }
-        assert_eq!(shape(Some(&["iced"]), news), chat("iced"));
+        assert_eq!(shape(Some(&["iced"]), announcements), chat("iced"));
         let forum = |it: &mut Stream| it.topics_policy = Some(topics::Policy::DisableEmptyTopic);
         assert_eq!(shape(Some(&["iced"]), forum), "Posts");
-        assert_eq!(shape(None, news), "Unknown");
+        assert_eq!(shape(None, announcements), "Unknown");
     }
 
     const POSTS: View = View::Posts(Layout::List);
@@ -232,11 +232,11 @@ mod tests {
         assert_eq!(shown(names, allows, as_posts), "Posts");
         assert_eq!(shown(None, allows, all_posts), "Posts");
         assert_eq!(shown(names, allows, as_chat), chat(""));
-        assert_eq!(shown(Some(&["iced"]), news, as_posts), "Posts");
+        assert_eq!(shown(Some(&["iced"]), announcements, as_posts), "Posts");
     }
 
     #[test]
-    fn no_choice_gives_a_channel_what_it_can_not_have() {
+    fn a_layout_that_the_channel_does_not_allow_is_ignored() {
         let named = |it: &mut Stream| it.topics_policy = Some(topics::Policy::DisableEmptyTopic);
         let unnamed = |it: &mut Stream| it.topics_policy = Some(topics::Policy::EmptyTopicOnly);
         let as_chat = |it: &mut Layouts| it.choose(9, Some(View::Chat));
@@ -259,13 +259,16 @@ mod tests {
                 shown(names, allows, chose),
                 "Unrolled { unnamed: Some(\"\") }"
             );
-            assert_eq!(shown(names, news, chose), "Unrolled { unnamed: None }");
+            assert_eq!(
+                shown(names, announcements, chose),
+                "Unrolled { unnamed: None }"
+            );
             assert!(shown(names, unnamed, chose).starts_with("Chat"));
         }
     }
 
     #[test]
-    fn a_chat_on_an_older_server_is_the_topic_that_has_words_for_no_name() {
+    fn the_chat_of_an_older_server_is_the_topic_no_topic() {
         let as_chat = |it: &mut Layouts| it.choose(9, Some(View::Chat));
         let names = Some(&["iced", "(no topic)"][..]);
         assert_eq!(shown(names, |_| {}, as_chat), chat("(no topic)"));

@@ -338,7 +338,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_is_found_where_it_moved_and_hears_nothing_of_the_person() {
+    async fn a_visit_follows_a_redirect_and_sends_no_personal_data() {
         let (there, second) = site(vec![page("<title>Tides</title></head>")]).await;
         let moved =
             format!("302 Found\r\nSet-Cookie: a=b\r\nLocation: http://other.example:{there}/b");
@@ -348,8 +348,8 @@ mod tests {
         let requests = [first.await.unwrap(), second.await.unwrap()].concat();
         assert!(requests[0].starts_with("get /a?b=1 "));
         for request in requests {
-            for told in ["authorization", "cookie", "referer"] {
-                assert!(!request.contains(told), "{request}");
+            for header in ["authorization", "cookie", "referer"] {
+                assert!(!request.contains(header), "{request}");
             }
             assert!(request.contains("user-agent: mozilla/5.0 (compatible; canard)\r\n"));
         }
@@ -375,7 +375,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_redirect_does_not_lead_there_either() {
+    async fn a_redirect_to_a_private_address_is_refused() {
         let (secret, _served) = site(vec![page("<title>Secret</title>")]).await;
         for next in [
             format!("http://127.0.0.1:{secret}/"),
@@ -409,7 +409,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_that_sends_its_visitors_on_is_not_what_they_see() {
+    async fn a_page_with_a_refresh_shows_the_page_it_points_to() {
         let (there, _served) = site(vec![page("<title>Tides</title>")]).await;
         let answers = vec![
             onward("/b"),
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_does_not_send_a_visit_to_this_computer_either() {
+    async fn a_refresh_to_a_private_address_is_refused() {
         let (secret, _served) = site(vec![page("<title>Secret</title>")]).await;
         for next in [
             format!("http://127.0.0.1:{secret}/"),
@@ -472,7 +472,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_can_have_long_scripts_before_what_it_says() {
+    async fn a_title_after_long_scripts_is_found() {
         let script = "x".repeat(900 * 1024);
         let html = format!(
             r#"<head><script>{script}</script><meta property="og:title" content="Tides"></head>"#
@@ -483,7 +483,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn what_is_no_page_shows_nothing() {
+    async fn other_files_than_pages_have_no_preview() {
         let body = b"<title>A</title>";
         let answers = vec![
             answer("200 OK\r\nContent-Type: application/json", body),
@@ -509,7 +509,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_site_that_says_nothing_is_given_up() {
+    async fn a_site_that_does_not_respond_times_out() {
         let listener = TcpListener::bind((HOME, 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let url = url(port, "/");
@@ -551,12 +551,12 @@ mod tests {
         let third = visitor().page(&page, &known).await.unwrap();
         assert_eq!(third.content.unwrap().unwrap().title, "Moon");
         // The known version is only sent to `/b`, where it came from.
-        let asked = served.await.unwrap();
-        let asked: Vec<bool> = asked
+        let requests = served.await.unwrap();
+        let requests: Vec<bool> = requests
             .iter()
             .map(|request| request.contains("if-none-match: \"one\""))
             .collect();
-        assert_eq!(asked, [false, false, false, true, false, false]);
+        assert_eq!(requests, [false, false, false, true, false, false]);
     }
 
     #[tokio::test]
@@ -581,7 +581,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_site_in_trouble_says_when_to_come_back() {
+    async fn a_failing_site_can_set_the_time_of_the_next_visit() {
         let answers = vec![
             answer("503 Service Unavailable\r\nRetry-After: 90", b""),
             answer("404 Not Found", b""),
@@ -591,12 +591,12 @@ mod tests {
         let busy = visitor.page(&page, &new).await.unwrap_err();
         assert_eq!(busy.delay, Some(Duration::from_secs(90)));
         assert!(busy.is_passing());
-        let gone = visitor.page(&page, &new).await.unwrap_err();
-        assert!(gone.delay.is_none() && !gone.is_passing());
+        let failure = visitor.page(&page, &new).await.unwrap_err();
+        assert!(failure.delay.is_none() && !failure.is_passing());
     }
 
     #[test]
-    fn a_kept_picture_has_an_address_of_the_web() {
+    fn a_saved_picture_has_a_public_address() {
         let kept = |url: &str| serde_json::from_value::<Picture>(url.into());
         let link = "https://a.example/b.png?c=1";
         let picture = kept(link).unwrap();

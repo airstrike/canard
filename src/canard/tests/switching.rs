@@ -8,7 +8,7 @@ use ui::component::switcher::Step;
 use ui::runtime::keyboard::Modifiers;
 use ui::runtime::keyboard::key::Named;
 
-use super::harbor::*;
+use super::harness::*;
 use super::*;
 use crate::switcher::Target;
 
@@ -57,9 +57,9 @@ fn direct(org: u64, other: i64) -> Target {
 
 /// Open the quick switcher, type this text, and go to the first result.
 async fn go(canard: &mut Canard, words: &str) {
-    settle(canard, open()).await;
-    settle(canard, find(words)).await;
-    settle(canard, enter()).await;
+    finish(canard, open()).await;
+    finish(canard, find(words)).await;
+    finish(canard, enter()).await;
     assert!(canard.switcher.is_none(), "{words}");
 }
 
@@ -76,13 +76,13 @@ async fn send(
     events: impl IntoIterator<Item = ui::runtime::event::Event>,
 ) {
     for message in frames.send(canard.view(), events) {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
 #[tokio::test]
-async fn a_name_leads_to_a_place_in_any_organization() {
-    let (_servers, mut canard) = neighbours().await;
+async fn a_name_finds_a_place_in_any_organization() {
+    let (_servers, mut canard) = pair().await;
     visit(&mut canard, GENERAL).await;
     go(&mut canard, "maud").await;
     assert_eq!(chosen(&canard), Some(direct(1, MAUD)));
@@ -107,7 +107,7 @@ async fn a_name_leads_to_a_place_in_any_organization() {
 
 #[tokio::test]
 async fn opening_a_person_sends_nothing() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     let client = canard.orgs[0].client.clone();
     let narrow = api::message::direct_narrow(&client, &People::new([WREN, INES]));
     let count = async || {
@@ -126,13 +126,13 @@ async fn opening_a_person_sends_nothing() {
 
 #[tokio::test]
 async fn those_who_wrote_come_before_what_is_only_unread() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     for name in ["announcements", "rules"] {
         let channels = canard.orgs[0].streams.iter();
         let id = channels.filter(|it| it.name == name).map(|it| it.id).next();
         visit(&mut canard, id.unwrap()).await;
     }
-    settle(&mut canard, open()).await;
+    finish(&mut canard, open()).await;
     let words = listed(&canard);
     let at = |name: &str| words.iter().position(|it| it == name).unwrap();
     assert!(at("Ines Corvalho") < at("Forecast API"), "{words:?}");
@@ -140,13 +140,13 @@ async fn those_who_wrote_come_before_what_is_only_unread() {
     // The recent conversations follow, without the one that is open.
     assert!(at("showcase") < at("announcements"), "{words:?}");
     assert!(!words.contains(&"rules".to_owned()));
-    settle(&mut canard, open()).await;
+    finish(&mut canard, open()).await;
     assert!(canard.switcher.is_none());
 }
 
 #[tokio::test]
 async fn what_is_typed_never_reaches_the_message_below() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     visit(&mut canard, GENERAL).await;
     let name = chat::Pane::Main.text();
     let none = Modifiers::empty();
@@ -160,7 +160,7 @@ async fn what_is_typed_never_reaches_the_message_below() {
     send(&mut canard, &mut frames, [testing::press(none, 'h')]).await;
     assert_eq!(draft(&canard, 0), "h");
 
-    settle(&mut canard, open()).await;
+    finish(&mut canard, open()).await;
     send(&mut canard, &mut frames, []).await;
     assert!(!frames.is_focused(canard.view(), name));
     let typed = [testing::press(none, 'm'), testing::press(none, 'a')];
@@ -183,32 +183,32 @@ async fn what_is_typed_never_reaches_the_message_below() {
 }
 
 #[tokio::test]
-async fn it_opens_above_the_settings_and_leaves_them_when_going_away() {
-    let (_servers, mut canard) = neighbours().await;
-    settle(&mut canard, Message::Menu(menubar::Message::Settings)).await;
+async fn it_opens_above_the_settings_and_a_choice_closes_them() {
+    let (_servers, mut canard) = pair().await;
+    finish(&mut canard, Message::Menu(menubar::Message::Settings)).await;
     let is_open = |canard: &Canard| {
         let app = canard.orgs[0].app.as_ref().unwrap();
         app.settings.is_open()
     };
     assert!(is_open(&canard));
-    settle(&mut canard, open()).await;
+    finish(&mut canard, open()).await;
     assert!(canard.switcher.is_some() && is_open(&canard));
-    settle(&mut canard, find("#general")).await;
-    settle(&mut canard, enter()).await;
+    finish(&mut canard, find("#general")).await;
+    finish(&mut canard, enter()).await;
     assert!(!is_open(&canard));
 }
 
 #[tokio::test]
 async fn it_does_not_open_on_the_login_screen() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     canard.screen = Screen::Auth(auth::Auth::new());
-    settle(&mut canard, open()).await;
+    finish(&mut canard, open()).await;
     assert!(canard.switcher.is_none());
 }
 
 #[tokio::test]
 async fn namesakes_are_told_apart() {
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     let ines = canard.orgs[0].person(INES).unwrap().clone();
     canard.orgs[0].users.push(canard_model::user::User {
         id: 1_000_000,
@@ -216,8 +216,8 @@ async fn namesakes_are_told_apart() {
         delivery_email: None,
         ..ines
     });
-    settle(&mut canard, open()).await;
-    settle(&mut canard, find("@ines corvalho")).await;
+    finish(&mut canard, open()).await;
+    finish(&mut canard, find("@ines corvalho")).await;
     let words = listed(&canard);
     let same = words.iter().filter(|it| *it == "Ines Corvalho");
     assert_eq!(same.count(), 2, "{words:?}");
@@ -225,19 +225,19 @@ async fn namesakes_are_told_apart() {
 }
 
 #[tokio::test]
-async fn the_choice_goes_round_and_survives_what_arrives_later() {
-    let (_servers, mut canard) = neighbours().await;
-    settle(&mut canard, open()).await;
-    settle(&mut canard, find("*")).await;
-    settle(&mut canard, step(Step::Up)).await;
+async fn the_selection_wraps_around_and_survives_new_messages() {
+    let (_servers, mut canard) = pair().await;
+    finish(&mut canard, open()).await;
+    finish(&mut canard, find("*")).await;
+    finish(&mut canard, step(Step::Up)).await;
     // A new user causes the entries to be created again.
     let maud = canard.orgs[1].person(MAUD).unwrap().clone();
     canard.orgs[1].users.push(canard_model::user::User {
         id: 1_000_001,
         ..maud
     });
-    settle(&mut canard, Message::Focused(true)).await;
-    settle(&mut canard, enter()).await;
+    finish(&mut canard, Message::Focused(true)).await;
+    finish(&mut canard, enter()).await;
     assert_eq!(canard.active_org, 0);
 }
 
@@ -248,14 +248,14 @@ async fn the_choice_goes_round_and_survives_what_arrives_later() {
 async fn previews() {
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let theme = std::env::var("THEME").unwrap_or_else(|_| "dark".into());
-    let (_servers, mut canard) = neighbours().await;
+    let (_servers, mut canard) = pair().await;
     let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(theme.clone()));
     canard
         .appearance
         .update(appearance::Message::Choose(choice));
     let save = |name: &str, canard: &Canard, size: (f32, f32), scale: u8| {
-        let (view, look) = (canard.view(), canard.theme());
-        let picture = testing::picture(view, size, None, &look, f32::from(scale));
+        let (view, active) = (canard.view(), canard.theme());
+        let picture = testing::picture(view, size, None, &active, f32::from(scale));
         let path = folder.join(format!("{name}-{theme}@{scale}x.png"));
         let (width, height) = (picture.width, picture.height);
         let format = image::ColorType::Rgba8;
@@ -265,9 +265,9 @@ async fn previews() {
     for id in channels.into_iter().take(4) {
         visit(&mut canard, id).await;
     }
-    look(&mut canard, TALL).await;
-    settle(&mut canard, open()).await;
-    look(&mut canard, TALL).await;
+    draw(&mut canard, TALL).await;
+    finish(&mut canard, open()).await;
+    draw(&mut canard, TALL).await;
     save("empty", &canard, TALL, 1);
     save("empty", &canard, TALL, 2);
     save("empty-narrow", &canard, (720.0, 480.0), 1);
@@ -279,42 +279,42 @@ async fn previews() {
         ("organizations", "*"),
         ("nothing", "xyzzy"),
     ] {
-        settle(&mut canard, find(words)).await;
-        look(&mut canard, TALL).await;
+        finish(&mut canard, find(words)).await;
+        draw(&mut canard, TALL).await;
         save(name, &canard, TALL, 1);
     }
-    settle(&mut canard, Message::Shortcut(shortcut::Action::List)).await;
-    look(&mut canard, TALL).await;
+    finish(&mut canard, Message::Shortcut(shortcut::Action::List)).await;
+    draw(&mut canard, TALL).await;
     save("shortcuts", &canard, TALL, 1);
     save("shortcuts-narrow", &canard, (720.0, 480.0), 1);
-    settle(&mut canard, open()).await;
-    settle(&mut canard, find("a")).await;
+    finish(&mut canard, open()).await;
+    finish(&mut canard, find("a")).await;
     for _ in 0..3 {
-        settle(&mut canard, step(Step::Down)).await;
+        finish(&mut canard, step(Step::Down)).await;
     }
     save("letters-narrow", &canard, (720.0, 480.0), 1);
 }
 
 #[tokio::test]
 async fn the_shortcuts_are_listed_in_place_of_the_other_dialog() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let list = || Message::Shortcut(shortcut::Action::List);
-    settle(&mut canard, open()).await;
-    settle(&mut canard, list()).await;
+    finish(&mut canard, open()).await;
+    finish(&mut canard, list()).await;
     assert!(canard.switcher.is_none() && shows(&canard, "Keyboard Shortcuts"));
-    settle(&mut canard, open()).await;
+    finish(&mut canard, open()).await;
     assert!(canard.switcher.is_some() && !shows(&canard, "Keyboard Shortcuts"));
     let chosen = Message::Menu(menubar::Message::Shortcuts);
-    settle(&mut canard, chosen.clone()).await;
+    finish(&mut canard, chosen.clone()).await;
     assert!(shows(&canard, "Keyboard Shortcuts"));
-    settle(&mut canard, chosen).await;
+    finish(&mut canard, chosen).await;
     assert!(!shows(&canard, "Keyboard Shortcuts"));
 }
 
 #[tokio::test]
 async fn the_direct_messages_open_it_as_well() {
-    let (_server, mut canard) = harbor().await;
-    settle(&mut canard, Message::Home(home::Message::Enter)).await;
+    let (_server, mut canard) = session().await;
+    finish(&mut canard, Message::Home(home::Message::Enter)).await;
     press(&mut canard, "Find or start a conversation");
     assert!(canard.switcher.is_some());
     assert!(canard.home.picker().is_none());

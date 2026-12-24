@@ -48,7 +48,7 @@ mod tests {
     use crate::{layout, testing};
 
     #[test]
-    fn the_arrow_has_the_ground_of_its_bubble() {
+    fn the_arrow_has_the_background_of_its_bubble() {
         let spot = layout::space().width(100).height(40);
         let named = tooltip(Element::from(spot.boxed()), Side::Bottom, "Name");
         let theme = testing::theme();
@@ -87,7 +87,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hint_leaves_escape_to_the_window() {
+    fn a_tooltip_does_not_capture_escape() {
         use super::super::column;
         use super::super::listener::{is_escape, listener};
         use iced::keyboard::key::Named;

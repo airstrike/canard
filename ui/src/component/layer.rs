@@ -584,7 +584,7 @@ mod tests {
     }
 
     #[test]
-    fn a_focus_that_went_on_meanwhile_stays() {
+    fn a_focus_that_moved_meanwhile_stays() {
         let mut frames = testing::Frames::new(SIZE);
         frames.focus(fields(false), 1);
         frames.send(fields(true), []);

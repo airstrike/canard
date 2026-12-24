@@ -2,7 +2,7 @@
 
 use canard_client::event_queue::{Event, Signal, channel};
 
-use super::harbor::{harbor, hear, patch, settle, visit};
+use super::harness::{finish, patch, receive, session, visit};
 use super::*;
 use crate::app::context::{self, Target};
 
@@ -22,7 +22,7 @@ async fn press_last(canard: &mut Canard, words: &str) {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
@@ -53,12 +53,12 @@ fn renamed(stream_id: i64, name: &str) -> Signal {
 
 #[tokio::test]
 async fn a_new_name_of_a_channel_shows_everywhere() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     let target = context::Message::Open(Target::Channel(GENERAL));
-    settle(&mut canard, context(target)).await;
+    finish(&mut canard, context(target)).await;
     press_last(&mut canard, "Leave Channel").await;
-    hear(&mut canard, renamed(GENERAL, "aardvarks")).await;
+    receive(&mut canard, renamed(GENERAL, "aardvarks")).await;
     assert!(shows(&canard, "aardvarks"));
     assert!(shows(&canard, "Are you sure you want to leave aardvarks?"));
     let streams = &canard.orgs[0].streams;
@@ -70,11 +70,11 @@ async fn a_new_name_of_a_channel_shows_everywhere() {
 
 #[tokio::test]
 async fn a_channel_is_left_that_has_another_name_by_now() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     let old = name(&canard, GENERAL);
     let target = context::Message::Open(Target::Channel(GENERAL));
-    settle(&mut canard, context(target)).await;
+    finish(&mut canard, context(target)).await;
     press_last(&mut canard, "Leave Channel").await;
     // Now another channel has the name that is shown in the dialog.
     rename(&canard, GENERAL, "aardvarks").await;

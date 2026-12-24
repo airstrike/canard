@@ -249,7 +249,7 @@ fn each_custom_theme_has_its_own_colors_and_warning() {
 }
 
 #[test]
-fn code_gets_a_theme_of_its_own_from_a_menu() {
+fn a_menu_sets_a_separate_theme_for_code() {
     use appearance::code::Choice;
 
     let mut canard = wearing("light");
@@ -297,7 +297,7 @@ fn previews() {
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let only = std::env::var("ONLY").unwrap_or_default();
     let save = |name: &str, canard: &Canard, scale: u8| {
-        let (view, look) = (canard.view(), canard.theme());
+        let (view, active) = (canard.view(), canard.theme());
         let width = std::env::var("WIDTH").map_or(1200.0, |it| it.parse().unwrap());
         let height = std::env::var("HEIGHT").map_or(860.0, |it| it.parse().unwrap());
         let size = (width, height);
@@ -306,7 +306,7 @@ fn previews() {
             let center = found.map(|it| it.bounds().center());
             center.map_or((0.0, 0.0), |it| (it.x, it.y))
         });
-        let picture = testing::picture(view, size, pointer, &look, f32::from(scale));
+        let picture = testing::picture(view, size, pointer, &active, f32::from(scale));
         let path = folder.join(format!("{name}.png"));
         let (width, height) = (picture.width, picture.height);
         let format = image::ColorType::Rgba8;

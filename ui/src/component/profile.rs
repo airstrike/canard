@@ -21,7 +21,7 @@ const BAND: f32 = 104.0;
 /// The height of that band on the card.
 const LOW_BAND: f32 = 72.0;
 /// The width and height of the picture.
-const PORTRAIT: f32 = 80.0;
+const AVATAR: f32 = 80.0;
 /// The width of the ring around the picture, in the color of the card.
 const RING: f32 = 6.0;
 /// The space to the left and the right of the text.
@@ -41,7 +41,7 @@ struct Field<'a, Message> {
 /// The profile of a person.
 pub struct Profile<'a, Message> {
     id: i64,
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     name: Cow<'a, str>,
     is_app: bool,
     rank: Option<Rank>,
@@ -57,12 +57,12 @@ pub struct Profile<'a, Message> {
 /// The profile of the person with this id and name.
 pub fn profile<'a, Message>(
     id: i64,
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
 ) -> Profile<'a, Message> {
     Profile {
         id,
-        portrait,
+        avatar,
         name: name.into(),
         is_app: false,
         rank: None,
@@ -160,7 +160,7 @@ impl<'a, Message> Profile<'a, Message> {
 impl<'a, Message: Clone + 'static> Profile<'a, Message> {
     /// The version beside the conversation, which fills its pane.
     fn element(self) -> Element<'a, Message> {
-        let head = head((self.id, self.rank), self.portrait, BAND, None);
+        let head = head((self.id, self.rank), self.avatar, BAND, None);
         let name = name(self.name, None, self.is_app);
         let status = self.status.map(|(symbol, words)| status(symbol, words));
         let facts = self.facts.into_iter().map(|it| fact(it, 4.0));
@@ -185,7 +185,7 @@ impl<'a, Message: Clone + 'static> Profile<'a, Message> {
             };
             menu::menu(trigger, self.menu)
         });
-        let head = head((self.id, self.rank), self.portrait, LOW_BAND, menu);
+        let head = head((self.id, self.rank), self.avatar, LOW_BAND, menu);
         let line = (!self.line.is_empty()).then(|| text::caption(self.line).into());
         let name = name(self.name, self.rank, self.is_app);
         let name = column([name].into_iter().chain(line)).spacing(2);
@@ -223,7 +223,7 @@ impl<'a, Message: Clone + 'static> Profile<'a, Message> {
 /// corner of the band.
 fn head<'a, Message: 'a>(
     (id, rank): (i64, Option<Rank>),
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     band: f32,
     menu: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
@@ -231,11 +231,11 @@ fn head<'a, Message: 'a>(
         .width(Fill)
         .height(band)
         .style(theme::container::band(id, rank));
-    let portrait = container(portrait.size(PORTRAIT).on_card())
+    let avatar = container(avatar.size(AVATAR).on_card())
         .padding(RING)
         .style(theme::container::cutout(theme::container::Ground::Card));
-    let top = band - PORTRAIT / 2.0 - RING;
-    let portrait = container(portrait).padding(padding::left(INSET - RING).top(top));
+    let top = band - AVATAR / 2.0 - RING;
+    let avatar = container(avatar).padding(padding::left(INSET - RING).top(top));
     let menu = menu.unwrap_or_else(|| layout::space().boxed());
     let menu = container(menu)
         .width(Fill)
@@ -243,11 +243,11 @@ fn head<'a, Message: 'a>(
         .padding(theme::MARGIN);
     layout::stack![
         Element::from(column![back].width(Fill)),
-        Element::from(portrait),
+        Element::from(avatar),
         Element::from(menu),
     ]
     .width(Fill)
-    .height(top + PORTRAIT + 2.0 * RING)
+    .height(top + AVATAR + 2.0 * RING)
     .boxed()
 }
 
@@ -322,7 +322,7 @@ mod tests {
     use iced_test::simulator;
 
     #[test]
-    fn only_what_is_known_is_told() {
+    fn only_known_fields_are_shown() {
         let card = profile(7, avatar(7, "Ada"), "Ada Lovelace")
             .fact("Role", Some("Owner"))
             .fact("Email", None::<String>);
@@ -333,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn a_card_is_only_as_high_as_what_it_tells() {
+    fn a_card_is_only_as_high_as_its_content() {
         let ada = || profile::<String>(7, avatar(7, "Ada"), "Ada Lovelace");
         let height = |profile: Profile<'static, String>| {
             let mut frames = crate::testing::Frames::new((400.0, 800.0));
@@ -343,12 +343,12 @@ mod tests {
         };
         let short = height(ada());
         assert!(short < 200.0, "{short}");
-        let told = ada()
+        let full = ada()
             .line("ada@harbor.example")
             .status(None, "At the pier")
             .groups(["Owner"])
             .field("Message @Ada", "", |words| words, "sent".into());
-        assert!(height(told) > short + 100.0);
+        assert!(height(full) > short + 100.0);
     }
 
     #[test]

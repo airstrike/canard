@@ -5,7 +5,7 @@ use ui::content::markdown;
 use ui::{Element, Widget, icon};
 
 use super::chat::content;
-use super::direct::portrait;
+use super::direct::avatar;
 use super::stream;
 use super::{App, alerts, chat, context, search, thread};
 use crate::org::Org;
@@ -117,7 +117,7 @@ fn direct<'a>(
     several: bool,
 ) -> Element<'a, Message> {
     let chat::open::Direct { people, org } = open;
-    let header = component::header::direct(portrait(org, people), org.title(people))
+    let header = component::header::direct(avatar(org, people), org.title(people))
         .detail(org.distinction(people, several));
     let header = if people.is_group() {
         with_members(header, app, room)

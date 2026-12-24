@@ -474,7 +474,7 @@ mod tests {
     }
 
     /// The setting of the channel is changed in another client.
-    fn elsewhere(org: &mut Org, value: Option<bool>) {
+    fn change_remotely(org: &mut Org, value: Option<bool>) {
         let change = channel::Change::AllMessages(value);
         let stream_id = OPEN;
         let _ = org.handle_event(Event::Channel { stream_id, change });
@@ -503,7 +503,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_stays_here_and_holds_until_the_server_has_another_value() {
+    fn a_local_choice_of_nothing_holds_until_the_server_has_another_value() {
         let mut org = org();
         let _ = org.apply(Change::Level(Level::Nothing));
         let _ = org.apply(Change::LevelOf(OPEN, Some(Level::Nothing)));
@@ -524,11 +524,11 @@ mod tests {
         };
         let _ = org.handle_event(event);
         assert_eq!(org.alerts.level(), Some(Level::All));
-        elsewhere(&mut org, Some(false));
+        change_remotely(&mut org, Some(false));
         assert_eq!(level(&org), Some(Level::Mentions));
         // The local choice doesn't return when the server gets back to the
         // earlier value.
-        elsewhere(&mut org, None);
+        change_remotely(&mut org, None);
         assert_eq!(level(&org), None);
 
         disk::forget(&org.account);
@@ -549,7 +549,7 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_goes_back_to_what_goes_for_the_organization() {
+    fn a_channel_can_return_to_the_setting_of_the_organization() {
         let mut org = org();
         let _ = org.apply(Change::LevelOf(OPEN, Some(Level::All)));
         answer(&mut org, CHANNEL, true);
@@ -564,9 +564,9 @@ mod tests {
         let _ = org.apply(Change::Level(Level::All));
         assert_eq!(level(&org), None, "it follows the organization");
 
-        elsewhere(&mut org, Some(true));
+        change_remotely(&mut org, Some(true));
         assert_eq!(level(&org), Some(Level::All));
-        elsewhere(&mut org, None);
+        change_remotely(&mut org, None);
         assert_eq!(level(&org), None);
     }
 
@@ -593,7 +593,7 @@ mod tests {
         let _ = org.apply(Change::LevelOf(OPEN, Some(Level::All)));
         let _ = org.apply(Change::LevelOf(OPEN, Some(Level::Mentions)));
         assert!(org.alerts.pending[&CHANNEL].sent);
-        elsewhere(&mut org, None);
+        change_remotely(&mut org, None);
         assert_eq!(level(&org), Some(Level::Mentions), "the last choice counts");
         answer(&mut org, CHANNEL, true);
         assert!(!org.alerts.pending[&CHANNEL].sent);

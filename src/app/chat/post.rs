@@ -127,12 +127,12 @@ impl<'a> Post<'a> {
         let post = if continues && quoted.is_none() {
             component::message::post(body)
         } else {
-            let portrait = avatar(message.sender_id, name)
+            let avatar = avatar(message.sender_id, name)
                 .picture(app::avatar::picture(&org.avatar_cache, message.sender_id));
-            let portrait = requested(message.sender_id, portrait.into());
+            let avatar = requested(message.sender_id, avatar.into());
             let author = component::message::author(
                 name,
-                portrait,
+                avatar,
                 time::moment(message.timestamp, settings.now),
             )
             .tone(settings.names.tone(message.sender_id, sender))
@@ -283,9 +283,9 @@ fn with_menu<'a>(
         .into()
 }
 
-/// Request the avatar of this user when `portrait` becomes visible.
-fn requested<'a>(user_id: i64, portrait: Element<'a, Message>) -> Element<'a, Message> {
-    sensor(portrait)
+/// Request the avatar of this user when `avatar` becomes visible.
+fn requested<'a>(user_id: i64, avatar: Element<'a, Message>) -> Element<'a, Message> {
+    sensor(avatar)
         .key(user_id)
         .on_show(move |_| Message::Seen(user_id))
         .boxed()

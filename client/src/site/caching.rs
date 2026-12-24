@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn a_site_says_for_how_long_its_answer_counts() {
+    fn the_site_sets_how_long_its_response_is_valid() {
         let date = ("date", "Tue, 22 Dec 2026 08:00:00 GMT");
         let later = ("expires", "Tue, 22 Dec 2026 09:00:00 GMT");
         let order = |value| ("cache-control", value);
@@ -169,20 +169,20 @@ mod tests {
     }
 
     #[test]
-    fn a_version_is_only_asked_about_where_it_was() {
+    fn a_validator_is_only_sent_to_the_address_it_came_from() {
         let tag = ("etag", "W/\"one\"");
         let date = ("last-modified", "Mon, 01 Dec 2025 08:00:00 GMT");
         let ask = |lines: &[(&str, &str)], path| read(lines).validator.condition(&url(path));
-        let asked = ask(&[tag, date], "/");
-        assert_eq!(asked, headers(&[("if-none-match", tag.1)]));
-        let asked = ask(&[date], "/");
-        assert_eq!(asked, headers(&[("if-modified-since", date.1)]));
+        let request = ask(&[tag, date], "/");
+        assert_eq!(request, headers(&[("if-none-match", tag.1)]));
+        let request = ask(&[date], "/");
+        assert_eq!(request, headers(&[("if-modified-since", date.1)]));
         assert!(ask(&[tag, date], "/b").is_empty());
         assert!(ask(&[], "/").is_empty());
     }
 
     #[test]
-    fn a_site_says_when_to_come_back() {
+    fn the_site_sets_the_time_of_the_next_visit() {
         let date = ("date", "Tue, 22 Dec 2026 08:00:00 GMT");
         let later = ("retry-after", "Tue, 22 Dec 2026 09:00:00 GMT");
         assert_eq!(delay(&headers(&[("retry-after", "3600")])), Some(HOUR));

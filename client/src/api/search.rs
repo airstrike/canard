@@ -247,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_are_told_from_the_words_around_them() {
+    fn matches_are_separated_from_the_text_around_them() {
         let html = r#"<p>Set the <span class="highlight">trim</span> &amp; hold</p>
 <p>it &lt;b&gt;, <strong>then <span class="highlight">register</span></strong>.</p>"#;
         assert_eq!(
@@ -280,7 +280,7 @@ goes</p><div class="message_embed"><div>A page</div></div>"#;
     }
 
     #[test]
-    fn broken_html_is_no_reason_to_stop() {
+    fn broken_html_is_still_read() {
         for html in [
             "",
             "<",

@@ -272,7 +272,7 @@ and more</div></div></div><p>after</p>"#;
     }
 
     #[test]
-    fn nobody_goes_to_the_linked_site_for_a_picture() {
+    fn preview_pictures_come_only_from_the_server() {
         let picture = |link| Picture::parse(SERVER, link).is_some();
         assert!(picture("/external_content/ab/cd"));
         assert!(picture("https://uploads.zulipusercontent.net/ab/cd"));

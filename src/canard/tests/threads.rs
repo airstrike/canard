@@ -9,7 +9,7 @@ use canard_model::stream::topics;
 use canard_model::topic::Visibility;
 use ui::runtime::keyboard::key::Named;
 
-use super::harbor::{harbor, hear, look, settle, visit};
+use super::harness::{draw, finish, receive, session, visit};
 use super::*;
 use crate::app::chat::{Pane, Place, composer};
 use crate::app::{forum, thread};
@@ -35,13 +35,13 @@ async fn say(canard: &mut Canard, by: &Client, stream_id: i64, topic: &str, word
     let sent = api::message::newest_of_topic(client, stream_id, topic).await;
     let sent = sent.unwrap().unwrap();
     assert_eq!(sent.id, id);
-    hear(canard, Signal::Dispatch(Event::Message(sent))).await;
+    receive(canard, Signal::Dispatch(Event::Message(sent))).await;
     id
 }
 
 /// Handle a message for the list of threads or for a new thread.
 async fn threads(canard: &mut Canard, message: thread::Message) {
-    settle(canard, app(app::Message::Threads(message))).await;
+    finish(canard, app(app::Message::Threads(message))).await;
 }
 
 fn state(canard: &Canard) -> &app::App {
@@ -89,11 +89,11 @@ fn in_pane(pane: Pane, message: chat::Message) -> Message {
 async fn write(canard: &mut Canard, pane: Pane, words: &str, is_sent: bool) {
     let paste = text_editor::Edit::Paste(words.to_owned().into());
     let typed = composer::Message::Typed(text_editor::Action::Edit(paste));
-    settle(canard, in_pane(pane, chat::Message::Composer(typed))).await;
+    finish(canard, in_pane(pane, chat::Message::Composer(typed))).await;
     if is_sent {
         let place = state(canard).conversation_in(pane).unwrap();
         let submit = composer::Message::Submit(place);
-        settle(canard, in_pane(pane, chat::Message::Composer(submit))).await;
+        finish(canard, in_pane(pane, chat::Message::Composer(submit))).await;
     }
 }
 
@@ -108,7 +108,7 @@ async fn newest(canard: &Canard, topic: &str) -> Option<String> {
 /// An app with the chat of a channel open, where another user started the
 /// thread "boats". Returns the ids of its two messages.
 async fn boats() -> (fake::Server, Canard, Client, Vec<i64>) {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     let other = neighbour(&canard, 11, "odalys");
     visit(&mut canard, GENERAL).await;
     let mut ids = Vec::new();
@@ -131,7 +131,7 @@ async fn press_on(canard: &mut Canard, words: &'static str, above: bool) {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
@@ -159,7 +159,7 @@ async fn a_thread_that_loses_messages_shows_what_is_left() {
         api::message::delete(&wren, id).await.unwrap();
         let message_ids = vec![id];
         let deleted = Event::DeleteMessage { message_ids };
-        hear(&mut canard, Signal::Dispatch(deleted)).await;
+        receive(&mut canard, Signal::Dispatch(deleted)).await;
         assert_eq!(times(&canard, "I need two."), 0);
         assert_eq!(times(&canard, "1 Message"), count);
         assert_eq!(times(&canard, "Who has oars?"), count);
@@ -172,7 +172,7 @@ async fn a_thread_that_loses_messages_shows_what_is_left() {
     api::message::delete(&wren, ids[0]).await.unwrap();
     let message_ids = vec![ids[0]];
     let deleted = Event::DeleteMessage { message_ids };
-    hear(&mut canard, Signal::Dispatch(deleted)).await;
+    receive(&mut canard, Signal::Dispatch(deleted)).await;
     assert_eq!(times(&canard, "1 Message"), 1);
     assert_eq!(times(&canard, "I need two."), 1);
 }
@@ -185,7 +185,7 @@ async fn a_thread_that_is_resolved_or_joins_another_is_still_there_once() {
         .await
         .unwrap();
     let signal = moved(&ids, "boats", (GENERAL, resolved), true);
-    hear(&mut canard, signal).await;
+    receive(&mut canard, signal).await;
     assert_eq!(times(&canard, "started a thread:"), 1);
     assert_eq!(times(&canard, "2 Messages"), 1);
     assert_eq!(times(&canard, "boats"), 0);
@@ -196,7 +196,7 @@ async fn a_thread_that_is_resolved_or_joins_another_is_still_there_once() {
         .await
         .unwrap();
     let signal = moved(&[ship], "ships", (GENERAL, resolved), true);
-    hear(&mut canard, signal).await;
+    receive(&mut canard, signal).await;
     assert_eq!(times(&canard, "started a thread:"), 1);
     assert_eq!(times(&canard, "3 Messages"), 1);
     assert_eq!(times(&canard, "A big one"), 1);
@@ -211,7 +211,7 @@ async fn a_thread_that_gets_an_older_start_moves_there() {
     api::message::rename_topic(&other, ids[1], "ships")
         .await
         .unwrap();
-    hear(&mut canard, moved(&ids, "boats", (GENERAL, "ships"), true)).await;
+    receive(&mut canard, moved(&ids, "boats", (GENERAL, "ships"), true)).await;
     assert_eq!(times(&canard, "started a thread:"), 1);
     assert!(height(&canard, "A big one") < height(&canard, "Lunch is ready."));
     assert!(ship > ids[1]);
@@ -219,19 +219,19 @@ async fn a_thread_that_gets_an_older_start_moves_there() {
 
 #[tokio::test]
 async fn opening_a_channel_asks_for_no_more_than_what_is_in_view() {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     let other = neighbour(&canard, 11, "odalys");
     let _ = server.requests();
     visit(&mut canard, ENGINEERING).await;
-    let asked = server.requests();
-    let count = |asked: &[String], path: &str| {
+    let requests = server.requests();
+    let count = |requests: &[String], path: &str| {
         let is_it = |it: &&String| it.starts_with("GET") && it.ends_with(path);
-        asked.iter().filter(is_it).count()
+        requests.iter().filter(is_it).count()
     };
     // One request for the chat, which is empty, and one for the start of each
     // of the three threads.
-    assert_eq!(count(&asked, "/messages"), 1 + 3, "{asked:?}");
-    assert!(count(&asked, "/topics") <= 1);
+    assert_eq!(count(&requests, "/messages"), 1 + 3, "{requests:?}");
+    assert!(count(&requests, "/topics") <= 1);
     assert_eq!(times(&canard, "started a thread:"), 3);
 
     // Opening a channel again doesn't send any requests.
@@ -255,30 +255,30 @@ async fn opening_a_channel_asks_for_no_more_than_what_is_in_view() {
             .unwrap();
     }
     let client = canard.orgs[0].client.clone();
-    let mut canard = harbor::signed_in(&client).await;
+    let mut canard = harness::signed_in(&client).await;
     let _ = server.requests();
     visit(&mut canard, RANDOM).await;
-    let asked = count(&server.requests(), "/messages");
-    assert_eq!(asked, 1, "the chat alone");
+    let number = count(&server.requests(), "/messages");
+    assert_eq!(number, 1, "the chat alone");
     let older = chat::Message::Near(chat::Part::Older);
-    settle(&mut canard, chat(older)).await;
-    let asked = count(&server.requests(), "/messages");
-    assert_eq!(asked, 1, "what came before in the chat");
+    finish(&mut canard, chat(older)).await;
+    let number = count(&server.requests(), "/messages");
+    assert_eq!(number, 1, "what came before in the chat");
     let viewport = ui::component::conversation::Viewport {
         is_at_end: false,
         rows: vec![crate::app::chat::START],
     };
     let page = state(&canard).chat.extent(&Place::topic(RANDOM, ""));
     let last = page.last;
-    settle(
+    finish(
         &mut canard,
         chat(chat::Message::Scrolled { viewport, last }),
     )
     .await;
-    let asked = count(&server.requests(), "/messages");
+    let number = count(&server.requests(), "/messages");
     // One of the messages contains a link, so there is one more request for the
     // rendered message.
-    assert_eq!(asked, 33 + 1, "one for each");
+    assert_eq!(number, 33 + 1, "one for each");
     assert_eq!(thread::started(state(&canard), RANDOM, "").len(), 33);
 }
 
@@ -287,7 +287,7 @@ async fn a_message_goes_where_its_composer_says_whatever_happens_to_the_thread()
     let (_server, mut canard, other, ids) = boats().await;
     write(&mut canard, Pane::Main, "to the chat", true).await;
     assert_eq!(newest(&canard, "").await.as_deref(), Some("to the chat"));
-    settle(
+    finish(
         &mut canard,
         chat(chat::Message::SelectTopic("boats".into())),
     )
@@ -306,7 +306,7 @@ async fn a_message_goes_where_its_composer_says_whatever_happens_to_the_thread()
     api::message::rename_topic(&other, ids[1], "ships")
         .await
         .unwrap();
-    hear(&mut canard, moved(&ids, "boats", (GENERAL, "ships"), true)).await;
+    receive(&mut canard, moved(&ids, "boats", (GENERAL, "ships"), true)).await;
     visit(&mut canard, ENGINEERING).await;
     write(&mut canard, Pane::Main, "for engineering", false).await;
     visit(&mut canard, GENERAL).await;
@@ -335,12 +335,12 @@ async fn after_a_restart_each_pane_writes_where_it_says() {
     let client = canard.orgs[0].client.clone();
     drop(canard);
     for pane in [Pane::Main, Pane::Beside] {
-        let mut canard = harbor::signed_in(&client).await;
+        let mut canard = harness::signed_in(&client).await;
         let place = Place::topic(GENERAL, "boats");
         let spot = chat::Spot { place, pane };
         let restored = canard.orgs[0].app.as_mut().unwrap().restore(spot, &client);
         for message in testing::finish(restored).await {
-            settle(&mut canard, app(message)).await;
+            finish(&mut canard, app(message)).await;
         }
         let words = format!("again, {pane:?}");
         write(&mut canard, pane, &words, true).await;
@@ -368,7 +368,7 @@ async fn start(canard: &mut Canard, name: &str, words: &str) {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
@@ -440,12 +440,12 @@ async fn where_a_thread_opens_depends_on_where_it_was_chosen() {
     ];
     for message in from_elsewhere {
         visit(&mut canard, ENGINEERING).await;
-        settle(&mut canard, app(message.clone())).await;
+        finish(&mut canard, app(message.clone())).await;
         assert_eq!(pane(&canard), Pane::Main, "from another channel");
         visit(&mut canard, GENERAL).await;
-        settle(&mut canard, app(message)).await;
+        finish(&mut canard, app(message)).await;
         assert_eq!(pane(&canard), Pane::Beside, "with its chat open");
-        settle(&mut canard, app(app::Message::Escape)).await;
+        finish(&mut canard, app(app::Message::Escape)).await;
         assert_eq!(state(&canard).chat.selected_topic, None);
     }
 }
@@ -455,7 +455,7 @@ async fn the_list_groups_threads_and_finds_them_by_name() {
     let (_server, mut canard, other, _) = boats().await;
     say(&mut canard, &other, GENERAL, "Friday soup", "Leek?").await;
     threads(&mut canard, thread::Message::List(true)).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "2 active threads"));
     write(&mut canard, Pane::Main, "", false).await;
     threads(&mut canard, thread::Message::Find("SOUP".into())).await;
@@ -468,7 +468,7 @@ async fn the_list_groups_threads_and_finds_them_by_name() {
     write(&mut canard, Pane::Main, "Me too", true).await;
     let own = api::message::newest_of_topic(&canard.orgs[0].client, GENERAL, "boats").await;
     let own = own.unwrap().unwrap();
-    hear(&mut canard, Signal::Dispatch(Event::Message(own))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Message(own))).await;
     threads(&mut canard, thread::Message::List(true)).await;
     let joined = height(&canard, "1 joined thread");
     assert!(joined < height(&canard, "1 other active thread"));
@@ -495,7 +495,7 @@ async fn the_list_is_closed_with_escape_and_a_press_outside() {
             ui.into_messages().collect()
         };
         for message in messages {
-            settle(&mut canard, message).await;
+            finish(&mut canard, message).await;
         }
         assert!(!is_listed(&canard), "{is_key}");
         assert_eq!(state(&canard).chat.selected_topic, None);
@@ -512,14 +512,14 @@ async fn the_list_is_closed_with_escape_and_a_press_outside() {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert_eq!(state(&canard).chat.topic(Pane::Main), Some("boats"));
 }
 
 #[tokio::test]
 async fn a_channel_with_posts_has_no_list_of_threads() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let policy = topics::Policy::DisableEmptyTopic;
     canard.orgs[0].streams[0].topics_policy = Some(policy);
     let id = canard.orgs[0].streams[0].id;
@@ -536,8 +536,8 @@ async fn a_channel_with_posts_has_no_list_of_threads() {
 #[tokio::test]
 async fn reading_the_chat_leaves_its_threads_unread() {
     let (_server, mut canard, _, _) = boats().await;
-    settle(&mut canard, Message::Focused(true)).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, Message::Focused(true)).await;
+    draw(&mut canard, WINDOW).await;
     let org = &canard.orgs[0];
     assert!(!org.tally(&Place::topic(GENERAL, "")).is_unread);
     assert!(org.tally(&Place::topic(GENERAL, "boats")).is_unread);
@@ -548,8 +548,8 @@ async fn reading_a_thread_leaves_the_chat_and_other_threads_unread() {
     let (_server, mut canard, other, _) = boats().await;
     say(&mut canard, &other, GENERAL, "Friday soup", "Leek?").await;
     threads(&mut canard, thread::Message::Open("boats".into())).await;
-    settle(&mut canard, Message::Focused(true)).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, Message::Focused(true)).await;
+    draw(&mut canard, WINDOW).await;
     let is_unread = |name: &str| {
         let place = Place::topic(GENERAL, name);
         canard.orgs[0].tally(&place).is_unread
@@ -566,7 +566,7 @@ async fn marking_a_channel_as_read_covers_its_threads() {
     let _ = server.requests();
     let target = app::context::Target::Channel(GENERAL);
     let open = app::context::Message::Open(target);
-    settle(&mut canard, app(app::Message::Context(open))).await;
+    finish(&mut canard, app(app::Message::Context(open))).await;
     press_on(&mut canard, "Mark as Read", false).await;
     for topic in ["", "boats"] {
         let newest = api::message::newest_of_topic(&client, GENERAL, topic).await;
@@ -582,7 +582,7 @@ async fn a_mention_in_a_thread_shows_below_its_channel() {
     let mut mention = fixture::message(900_000, 11, "old barge", 1_000, "You there?");
     mention.stream_id = Some(GENERAL);
     mention.flags = vec!["mentioned".into()];
-    hear(&mut canard, Signal::Dispatch(Event::Message(mention))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Message(mention))).await;
     let barge = Place::topic(GENERAL, "old barge");
     assert_eq!(canard.orgs[0].tally(&barge).mentions, 1);
     assert_eq!(times(&canard, "old barge"), 1, "in the sidebar");
@@ -598,7 +598,7 @@ async fn a_muted_thread_keeps_its_card_without_a_mark() {
         topic: "boats".into(),
         visibility: Visibility::Muted,
     };
-    hear(&mut canard, Signal::Dispatch(Event::Topic(mute))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Topic(mute))).await;
     assert!(!canard.orgs[0].tally(&place).is_unread);
     assert_eq!(times(&canard, "started a thread:"), 1);
     assert_eq!(times(&canard, "2 Messages"), 1);
@@ -608,7 +608,7 @@ async fn a_muted_thread_keeps_its_card_without_a_mark() {
 async fn an_older_server_has_a_chat_or_posts_by_what_is_there() {
     let (server, client) = fixture::server().await;
     server.set("old", "true").unwrap();
-    let mut canard = harbor::signed_in(&client).await;
+    let mut canard = harness::signed_in(&client).await;
     // A channel with several topics shows them as posts.
     visit(&mut canard, RANDOM).await;
     assert!(shows(&canard, "New Post"));
@@ -632,7 +632,7 @@ async fn an_older_server_has_a_chat_or_posts_by_what_is_there() {
 async fn the_menu_of_a_thread_moves_it_beside_the_chat_and_in_its_place() {
     let (_server, mut canard, _, _) = boats().await;
     let open = chat::Message::SelectTopic("boats".into());
-    settle(&mut canard, chat(open)).await;
+    finish(&mut canard, chat(open)).await;
     for (item, other, pane) in [
         ("Open in Full View", "Open in Split View", Pane::Main),
         ("Open in Split View", "Open in Full View", Pane::Beside),
@@ -649,7 +649,7 @@ async fn the_menu_of_a_thread_moves_it_beside_the_chat_and_in_its_place() {
             ui.into_messages().collect()
         };
         for message in messages {
-            settle(&mut canard, message).await;
+            finish(&mut canard, message).await;
         }
         assert_eq!(state(&canard).chat.topic(pane), Some("boats"));
     }
@@ -661,7 +661,7 @@ async fn the_menu_of_a_thread_moves_it_beside_the_chat_and_in_its_place() {
 async fn previews() {
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let theme = std::env::var("THEME").unwrap_or_else(|_| "dark".into());
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(theme.clone()));
     let choose = appearance::Message::Choose(choice);
     canard.appearance.update(choose);
@@ -683,7 +683,7 @@ async fn previews() {
     };
     let odalys = neighbour(&canard, 11, "odalys");
     let bram = neighbour(&canard, 12, "bram");
-    let said = [
+    let messages = [
         (
             &odalys,
             "timer plug",
@@ -696,52 +696,52 @@ async fn previews() {
     ];
     visit(&mut canard, GENERAL).await;
     threads(&mut canard, thread::Message::List(true)).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("list-empty", &canard, wide);
     threads(&mut canard, thread::Message::List(false)).await;
-    for (client, topic, words) in said {
+    for (client, topic, words) in messages {
         say(&mut canard, client, GENERAL, topic, words).await;
     }
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("chat", &canard, wide);
     save("chat-narrow", &canard, (760.0, 900.0));
     let open = chat::Message::SelectTopic("timer plug".into());
-    settle(&mut canard, chat(open)).await;
-    look(&mut canard, wide).await;
+    finish(&mut canard, chat(open)).await;
+    draw(&mut canard, wide).await;
     save("beside", &canard, wide);
     save("beside-narrow", &canard, (760.0, 900.0));
     menu("menu-beside", &canard);
     visit(&mut canard, GENERAL).await;
     threads(&mut canard, thread::Message::List(true)).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("list", &canard, wide);
     threads(&mut canard, thread::Message::Open("timer plug".into())).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("full", &canard, wide);
     menu("menu-full", &canard);
     threads(&mut canard, thread::Message::Compose).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("new", &canard, wide);
     save("new-narrow", &canard, (760.0, 900.0));
     visit(&mut canard, ENGINEERING).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("threads-only", &canard, wide);
     threads(&mut canard, thread::Message::List(true)).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("list-many", &canard, wide);
     visit(&mut canard, ANNOUNCEMENTS).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("announcements-chat", &canard, wide);
     let mut streams = canard.orgs[0].streams.iter_mut();
-    let news = streams.find(|it| it.id == ANNOUNCEMENTS).unwrap();
-    news.topics_policy = Some(topics::Policy::DisableEmptyTopic);
+    let announcements = streams.find(|it| it.id == ANNOUNCEMENTS).unwrap();
+    announcements.topics_policy = Some(topics::Policy::DisableEmptyTopic);
     visit(&mut canard, ANNOUNCEMENTS).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     save("announcements-posts", &canard, wide);
     visit(&mut canard, RANDOM).await;
     threads(&mut canard, thread::Message::List(true)).await;
-    look(&mut canard, wide).await;
+    draw(&mut canard, wide).await;
     canard.now += 40 * 24 * 60 * 60;
     save("list-old", &canard, wide);
 }

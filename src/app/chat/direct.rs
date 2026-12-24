@@ -4,7 +4,7 @@ use ui::Element;
 use ui::component::direct;
 
 use super::open::Direct;
-use crate::app::direct::portrait;
+use crate::app::direct::avatar;
 
 /// The heading above the first message of a direct conversation.
 pub fn welcome<'a, Message: 'a>(open: Direct<'a>) -> Element<'a, Message> {
@@ -17,5 +17,5 @@ pub fn welcome<'a, Message: 'a>(open: Direct<'a>) -> Element<'a, Message> {
     } else {
         format!("This is the beginning of your direct message history with {title}.")
     };
-    direct::welcome(portrait(org, people), title, words)
+    direct::welcome(avatar(org, people), title, words)
 }

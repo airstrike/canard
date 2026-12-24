@@ -52,7 +52,7 @@ pub struct Row<'a, Message> {
 enum Mark<'a> {
     Channel(Channel),
     Topic,
-    Portrait(Avatar<'a>),
+    Avatar(Avatar<'a>),
     Organization(Option<&'a Handle>),
 }
 
@@ -124,11 +124,11 @@ pub fn topic<'a, Message>(name: impl Into<Cow<'a, str>>, on_press: Message) -> R
 
 /// The row of a direct conversation, with one person or a group.
 pub fn conversation<'a, Message>(
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
     on_press: Message,
 ) -> Row<'a, Message> {
-    Row::new(Mark::Portrait(portrait), name.into(), on_press)
+    Row::new(Mark::Avatar(avatar), name.into(), on_press)
 }
 
 /// The row of an organization, with its icon or, without one, its initials.
@@ -158,7 +158,7 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
         let mark: View<'a, Message> = match self.mark {
             Mark::Channel(kind) => kind.glyph().size(20.0).tone(quiet).into(),
             Mark::Topic => glyph(icon::message_square()).size(18.0).tone(quiet).into(),
-            Mark::Portrait(portrait) => portrait.size(MARK).on_card().into(),
+            Mark::Avatar(avatar) => avatar.size(MARK).on_card().into(),
             Mark::Organization(Some(picture)) => image(picture.clone())
                 .width(MARK)
                 .height(MARK)

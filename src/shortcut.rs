@@ -77,7 +77,7 @@ impl Keys {
     }
 
     /// A combination that is only listed here and handled somewhere else.
-    const fn elsewhere(modifiers: Modifiers, key: Key) -> Self {
+    const fn listed_only(modifiers: Modifiers, key: Key) -> Self {
         Self {
             modifiers,
             key,
@@ -155,15 +155,15 @@ const ALL: &[(&str, &[Shortcut])] = &[
         &[
             Shortcut {
                 words: "Send",
-                keys: &[Keys::elsewhere(NONE, Key::Enter)],
+                keys: &[Keys::listed_only(NONE, Key::Enter)],
             },
             Shortcut {
                 words: "Start a new line",
-                keys: &[Keys::elsewhere(Modifiers::SHIFT, Key::Enter)],
+                keys: &[Keys::listed_only(Modifiers::SHIFT, Key::Enter)],
             },
             Shortcut {
                 words: "Edit your last message",
-                keys: &[Keys::elsewhere(NONE, Key::Up)],
+                keys: &[Keys::listed_only(NONE, Key::Up)],
             },
             Shortcut {
                 words: "Mark as read",
@@ -184,7 +184,7 @@ const ALL: &[(&str, &[Shortcut])] = &[
             },
             Shortcut {
                 words: "Open the settings",
-                keys: &[Keys::elsewhere(Modifiers::COMMAND, Key::Character(','))],
+                keys: &[Keys::listed_only(Modifiers::COMMAND, Key::Character(','))],
             },
             // The Control key on macOS too, as for the tabs of a browser. The
             // dialog has no room for all four combinations.
@@ -419,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn the_next_place_goes_round_and_skips_what_is_not_wanted() {
+    fn the_next_place_wraps_around_and_skips_filtered_ones() {
         let all = [true; 3];
         assert_eq!(next(&all, Some(2), Step::Down), Some(0));
         assert_eq!(next(&all, Some(0), Step::Up), Some(2));
@@ -441,7 +441,7 @@ mod tests {
     }
 
     #[test]
-    fn no_keys_are_there_twice() {
+    fn no_keys_are_used_twice() {
         let names: Vec<_> = all().map(names).collect();
         for (index, keys) in names.iter().enumerate() {
             assert!(!names[..index].contains(keys), "{keys:?}");

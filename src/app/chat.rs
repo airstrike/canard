@@ -1649,8 +1649,8 @@ fn transcript<'a>(
         let is_new_day = previous.map_or(is_thread && has_oldest, |last| {
             time::day(last.timestamp) != time::day(message.timestamp)
         });
-        let news = start.filter(|(_, start)| *start == message.id);
-        if let Some((line, _)) = news {
+        let divider = start.filter(|(_, start)| *start == message.id);
+        if let Some((line, _)) = divider {
             let date = is_new_day.then(|| time::date(message.timestamp, settings.now));
             items.push(conversation::item(
                 key(Row::New, line),
@@ -1682,7 +1682,7 @@ fn transcript<'a>(
             };
             items.push(conversation::item(key, heading(topic)));
         }
-        let continues = news.is_none()
+        let continues = divider.is_none()
             && !is_other
             && last_thread != previous.map(|last| last.id)
             && previous.is_some_and(|last| {
@@ -2216,7 +2216,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_words_for_a_message_that_is_deleted_do_not_become_another() {
+    async fn an_edit_of_a_deleted_message_is_not_sent_as_a_new_one() {
         let (_server, client) = fixture::server().await;
         let (mut chat, id) = editing(&client).await;
         finish(&mut chat, &client, typed(", all")).await;
@@ -2253,7 +2253,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_answer_about_an_edit_that_was_left_does_not_end_the_next() {
+    async fn the_response_to_a_cancelled_edit_does_not_end_the_next_edit() {
         let (_server, client) = fixture::server().await;
         let (mut chat, id) = editing(&client).await;
         finish(&mut chat, &client, typed("!")).await;
@@ -2398,7 +2398,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn two_messages_with_the_same_words_do_not_stand_for_each_other() {
+    async fn two_messages_with_the_same_text_are_not_mixed_up() {
         // The last message did not arrive, or both did.
         for (topics, is_whole) in [
             (["boats", "lunch"], false),
@@ -2438,7 +2438,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_same_words_from_before_do_not_stand_for_a_message_that_was_lost() {
+    async fn an_older_message_with_the_same_text_is_not_taken_for_a_lost_one() {
         const HELP: i64 = 6;
 
         let (server, client) = fixture::server().await;
@@ -2461,7 +2461,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_answer_about_an_earlier_absence_does_not_stand_for_the_next() {
+    async fn a_response_about_an_earlier_disconnect_is_not_used_for_the_next() {
         let (_server, client) = fixture::server().await;
         let mut chat = chat();
         let id = api::message::send(&client, GENERAL, "boats", "ahoy").await;
@@ -2551,7 +2551,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_message_follows_its_topic_while_it_is_on_its_way() {
+    async fn a_message_that_is_being_sent_follows_its_renamed_topic() {
         const HELP: i64 = 6;
 
         for (to, channel) in [("ships", GENERAL), ("ships", HELP)] {
@@ -2747,7 +2747,7 @@ mod tests {
     }
 
     #[test]
-    fn two_conversations_are_written_in_and_answered_apart() {
+    fn each_of_two_conversations_has_its_own_draft_and_reply() {
         let mut chat = with_thread();
         update(&mut chat, Message::SelectTopic("boats".into()));
         let main = |chat: &mut State, message| {
@@ -2792,7 +2792,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_message_to_a_thread_beside_the_chat_is_seen_there_alone() {
+    async fn a_message_to_a_thread_beside_the_chat_shows_only_there() {
         let (server, client) = fixture::server().await;
         server.set("sends", "fail").unwrap();
         let mut chat = with_thread();
@@ -2987,7 +2987,7 @@ mod tests {
     }
 
     #[test]
-    fn messages_that_went_while_the_connection_was_gone_leave() {
+    fn messages_that_were_deleted_during_a_disconnect_disappear() {
         let mut chat = chat();
         let place = current(&chat);
         let message = |id| message::Message {
@@ -3059,7 +3059,7 @@ mod tests {
     }
 
     #[test]
-    fn what_failed_to_load_is_asked_for_again() {
+    fn a_failed_request_for_messages_is_repeated() {
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut chat = State::new("https://harbor.example");
         let _ = chat.set_home(&Base::Channel(GENERAL), Some(""), Some(&client));

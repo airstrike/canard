@@ -133,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn the_end_of_a_quack_leaves_a_later_one() {
+    fn the_timer_of_an_earlier_quack_does_not_end_a_later_one() {
         let (mut state, start) = (State::default(), Instant::now());
         press(&mut state, start, [0, 1, 2, 3, 4]);
         let first = state.quack.unwrap();

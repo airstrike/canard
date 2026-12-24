@@ -132,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn a_row_comes_into_view_by_the_shortest_way() {
+    fn a_row_scrolls_into_view_by_the_shortest_distance() {
         let row = |index: usize| {
             let words = text::body(format!("row {index}"));
             container(words).height(50).into()

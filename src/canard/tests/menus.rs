@@ -384,7 +384,7 @@ fn an_open_menu_and_a_question_follow_their_topic() {
     open(&mut canard, topic);
     let _ = canard.orgs[0].handle_event(relocation("night shift", "late shift"));
     choose_last(&mut canard, "Edit Thread");
-    let asked = |canard: &Canard| {
+    let confirmed = |canard: &Canard| {
         let app = canard.orgs[0].app.as_ref().unwrap();
         let mut dialog = app.context.dialog().unwrap().clone();
         // Without a change, the dialog can't be confirmed.
@@ -397,9 +397,9 @@ fn an_open_menu_and_a_question_follow_their_topic() {
         name: "early shift".into(),
         is_post: false,
     };
-    assert_eq!(asked(&canard), expected("late shift"));
+    assert_eq!(confirmed(&canard), expected("late shift"));
     let _ = canard.orgs[0].handle_event(relocation("late shift", "dog watch"));
-    assert_eq!(asked(&canard), expected("dog watch"));
+    assert_eq!(confirmed(&canard), expected("dog watch"));
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn a_topic_is_followed_and_opened_in_full() {
 }
 
 #[test]
-fn a_channel_that_was_left_makes_way_for_another() {
+fn another_channel_opens_after_the_open_one_was_left() {
     let mut canard = harbor();
     open(&mut canard, Target::Channel(fixture::OPEN));
     choose_last(&mut canard, "Leave Channel");

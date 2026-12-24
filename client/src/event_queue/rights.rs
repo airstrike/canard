@@ -239,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn older_servers_say_it_in_numbers() {
+    fn the_rights_of_older_servers_are_read_from_numbers() {
         let settings = json!({
             "allow_message_editing": false,
             "delete_own_message_policy": 4,

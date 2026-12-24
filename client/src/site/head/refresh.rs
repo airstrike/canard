@@ -93,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn what_only_starts_like_the_name_is_an_address() {
+    fn an_address_without_the_prefix_url_is_read() {
         for (content, path) in [
             ("0;url", "b/url"),
             ("0;up", "b/up"),
@@ -107,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn what_leads_nowhere_is_none() {
+    fn an_invalid_refresh_is_none() {
         for content in [
             "",
             " ",

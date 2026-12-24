@@ -485,7 +485,7 @@ mod tests {
     use iced_test::simulator;
 
     #[test]
-    fn a_topic_leads_to_its_thread_and_has_a_button_to_write_there() {
+    fn a_topic_opens_its_thread_and_has_a_button_to_write_there() {
         use crate::testing;
 
         let line = topic("lunch", "open", Some("write"));
@@ -575,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_stays_where_it_is_while_something_is_said_over_it() {
+    fn a_list_does_not_move_when_a_notice_shows_over_it() {
         let mut frames = crate::testing::Frames::new((400.0, 300.0));
         let mut show = |over: u8, scroll| {
             let list = list(
@@ -611,7 +611,7 @@ mod tests {
     }
 
     #[test]
-    fn older_messages_have_a_way_to_the_latest() {
+    fn older_messages_have_a_button_to_the_latest() {
         for width in [240.0, 700.0] {
             let end = End {
                 is_followed: false,
@@ -632,7 +632,7 @@ mod tests {
     #[test]
     fn the_end_is_far_when_it_is_more_than_a_view_away() {
         // The view is ten lines high, and the wheel scrolls by four lines.
-        for (scrolled, told) in [
+        for (scrolled, expected) in [
             (0.0, vec![false]),
             (2.0, vec![false]),
             (3.0, vec![false, true]),
@@ -653,7 +653,7 @@ mod tests {
             crate::testing::scroll(&mut ui, scrolled);
             crate::testing::wait(&mut ui);
             let far: Vec<bool> = ui.into_messages().flatten().collect();
-            assert_eq!(far, told, "{scrolled} turns");
+            assert_eq!(far, expected, "{scrolled} turns");
         }
     }
 
@@ -677,7 +677,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_part_that_marks_as_read_lights_up() {
+    fn only_the_button_that_marks_as_read_is_highlighted_under_the_pointer() {
         let size = (600.0, 60.0);
         let picture = |pointer: Option<(f32, f32)>| {
             let messages = layout::space().width(Fill).height(Fill).boxed();

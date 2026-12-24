@@ -74,7 +74,7 @@ pub fn details<'a, Message: Clone + 'static>(
 
 /// A person who reacted.
 pub fn person<'a, Message: 'a>(
-    portrait: Element<'a, Message>,
+    avatar: Element<'a, Message>,
     name: &'a str,
 ) -> Element<'a, Message> {
     let name = text::line(text::role(
@@ -83,7 +83,7 @@ pub fn person<'a, Message: 'a>(
         Weight::Medium,
         Tone::Title,
     ));
-    container(row![portrait, name].spacing(12).align_y(Center).width(Fill))
+    container(row![avatar, name].spacing(12).align_y(Center).width(Fill))
         .padding(padding::horizontal(2.0 * theme::MARGIN))
         .width(Fill)
         .center_y(46)

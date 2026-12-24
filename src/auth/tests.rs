@@ -28,7 +28,7 @@ fn shows(auth: &Auth, text: &str) -> bool {
 
 /// Handle messages and everything that follows from them. Returns the account
 /// if that signs in.
-async fn settle(auth: &mut Auth, messages: Vec<Message>) -> Option<session::Account> {
+async fn finish(auth: &mut Auth, messages: Vec<Message>) -> Option<session::Account> {
     let mut account = None;
     let mut waiting = std::collections::VecDeque::from(messages);
     while let Some(message) = waiting.pop_front() {
@@ -52,7 +52,7 @@ async fn act(
         act(&mut ui);
         ui.into_messages().collect()
     };
-    settle(auth, messages).await
+    finish(auth, messages).await
 }
 
 async fn press(auth: &mut Auth, label: &str) -> Option<session::Account> {
@@ -73,11 +73,11 @@ async fn tap(auth: &mut Auth, field: &str, key: Named) -> Option<session::Accoun
 
 async fn find(auth: &mut Auth, typed: &str) {
     let typed = server::Message::Typed(typed.into());
-    settle(auth, vec![Message::Server(typed)]).await;
+    finish(auth, vec![Message::Server(typed)]).await;
 }
 
 async fn fill(auth: &mut Auth, message: login::Message) {
-    settle(auth, vec![Message::Login(message)]).await;
+    finish(auth, vec![Message::Login(message)]).await;
 }
 
 /// The login screen after this server was chosen.
@@ -89,7 +89,7 @@ async fn entered(server: &fake::Server) -> Auth {
 }
 
 #[tokio::test]
-async fn the_server_comes_first_and_then_what_it_offers() {
+async fn the_server_is_chosen_before_its_login_methods_show() {
     let server = tidepool().await;
     let mut auth = Auth::beside(&server);
     assert!(!shows(&auth, "Email") && !shows(&auth, "GitHub"));
@@ -128,7 +128,7 @@ async fn communities_are_loaded_once_someone_searches() {
         &messages[..],
         [Message::Server(server::Message::Listed(Ok(known)))] if known.len() == 6
     ));
-    settle(&mut auth, messages).await;
+    finish(&mut auth, messages).await;
     let next = auth.update(Message::Server(server::Message::Typed("ke".into())));
     assert!(testing::finish(next.task).await.is_empty(), "it asks once");
     assert!(shows(&auth, "Kelp Institute"));
@@ -161,7 +161,7 @@ async fn only_the_logos_of_communities_that_match_are_loaded_and_only_once() {
     // The initials are shown while the logo is loading.
     assert!(shows(&auth, "Kelp Institute") && shows(&auth, "KI"));
     let arrived = testing::finish(logo).await;
-    settle(&mut auth, arrived).await;
+    finish(&mut auth, arrived).await;
     assert!(shows(&auth, "Kelp Institute") && !shows(&auth, "KI"));
     assert_eq!(logos(&server), ["3.png"]);
 
@@ -215,7 +215,7 @@ async fn few_logos_are_downloaded_at_once_and_none_after_the_screen_is_left() {
     let next = testing::finish(next).await;
     assert_eq!(next.len(), 1);
     assert_eq!(logos(&server).len(), 7);
-    settle(&mut auth, arrived.into_iter().chain(next).collect()).await;
+    finish(&mut auth, arrived.into_iter().chain(next).collect()).await;
     assert_eq!(logos(&server).len(), 13);
     assert!(has_logo(&auth, "c19.example"));
 
@@ -235,7 +235,7 @@ async fn a_logo_that_is_known_is_there_at_once_after_the_choice() {
     let address = canard_client::address::Server::parse(server.url()).unwrap();
     let logo = Some(Handle::from_rgba(1, 1, vec![255; 4]));
     let loaded = server::Message::Logo { address, logo };
-    settle(&mut auth, vec![Message::Server(loaded)]).await;
+    finish(&mut auth, vec![Message::Server(loaded)]).await;
     let ask = auth.update(Message::Server(server::Message::Submit)).task;
     for answer in testing::finish(ask).await {
         drop(auth.update(answer));
@@ -261,25 +261,25 @@ async fn an_address_can_be_typed_while_the_communities_are_missing() {
 }
 
 #[tokio::test]
-async fn the_arrows_move_through_the_places() {
+async fn the_arrow_keys_move_through_the_servers() {
     let server = tidepool().await;
     let mut auth = Auth::beside(&server);
     find(&mut auth, "i").await;
-    let taken = |auth: &mut Auth| {
+    let selected = |auth: &mut Auth| {
         let submit = Message::Server(server::Message::Submit);
         drop(auth.update(submit));
         let address = auth.server.requested().unwrap();
         let _ = auth.update(Message::Server(server::Message::Back));
         address
     };
-    let first = taken(&mut auth);
+    let first = selected(&mut auth);
     tap(&mut auth, "Server", Named::ArrowDown).await;
-    let second = taken(&mut auth);
+    let second = selected(&mut auth);
     assert_ne!(first, second);
     for _ in 0..3 {
         tap(&mut auth, "Server", Named::ArrowUp).await;
     }
-    assert_eq!(taken(&mut auth), first);
+    assert_eq!(selected(&mut auth), first);
 }
 
 #[tokio::test]
@@ -295,7 +295,7 @@ async fn a_server_is_asked_only_once_it_was_chosen() {
 }
 
 #[tokio::test]
-async fn a_server_that_does_not_answer_is_named_and_can_be_changed() {
+async fn a_server_that_does_not_respond_is_named_and_can_be_changed() {
     let server = tidepool().await;
     let mut auth = Auth::beside(&server);
     find(&mut auth, "http://127.0.0.1:1").await;
@@ -310,10 +310,10 @@ async fn a_server_that_does_not_answer_is_named_and_can_be_changed() {
         address,
         answer: Err(canard_client::Error::Missing("name")),
     });
-    settle(&mut auth, vec![other.clone()]).await;
+    finish(&mut auth, vec![other.clone()]).await;
     assert!(shows(&auth, "There is no Zulip server at boats.example."));
     find(&mut auth, "ship").await;
-    settle(&mut auth, vec![other]).await;
+    finish(&mut auth, vec![other]).await;
     assert!(!shows(&auth, "There is no"), "a late answer says nothing");
 }
 
@@ -350,7 +350,7 @@ async fn the_server_decides_whether_a_password_is_right() {
 }
 
 #[tokio::test]
-async fn where_the_browser_cannot_come_back_a_key_signs_in() {
+async fn an_api_key_signs_in_if_the_browser_cannot_return_to_the_app() {
     let server = tidepool().await;
     server.set("entrance", "browser").unwrap();
     let mut auth = entered(&server).await;
@@ -371,7 +371,7 @@ async fn where_the_browser_cannot_come_back_a_key_signs_in() {
 }
 
 #[tokio::test]
-async fn the_browser_signs_in_where_it_can_come_back() {
+async fn the_browser_signs_in_if_it_can_return_to_the_app() {
     let server = tidepool().await;
     let mut auth = entered(&server).await;
     auth.login.as_mut().unwrap().take_links();
@@ -379,7 +379,7 @@ async fn the_browser_signs_in_where_it_can_come_back() {
     assert!(shows(&auth, "Sign in with GitHub in your browser."));
     assert!(!shows(&auth, "Your browser can't bring you back"));
     let bad = Message::Returned("zulip://login?email=a".into());
-    assert!(settle(&mut auth, vec![bad]).await.is_none());
+    assert!(finish(&mut auth, vec![bad]).await.is_none());
     assert!(shows(&auth, "Sign-in failed. Try again."));
     press(&mut auth, "Back").await;
     assert!(shows(&auth, "Continue with GitHub"));
@@ -399,8 +399,8 @@ fn the_browser_signs_in_only_to_the_server_that_was_asked() {
     let refused = auth.update(callback("https://harbor.example"));
     assert!(refused.instruction.is_none());
     assert!(shows(&auth, "You signed in to a different server."));
-    let taken = auth.update(callback("https://iced.zulipchat.com"));
-    let Some(Instruction::Authenticated(account)) = taken.instruction else {
+    let accepted = auth.update(callback("https://iced.zulipchat.com"));
+    let Some(Instruction::Authenticated(account)) = accepted.instruction else {
         panic!("it is the right one");
     };
     assert_eq!(account.api_key.reveal(), "k".repeat(32));
@@ -410,7 +410,7 @@ fn the_browser_signs_in_only_to_the_server_that_was_asked() {
 }
 
 #[tokio::test]
-async fn a_password_that_was_given_up_does_not_sign_in_later() {
+async fn a_cancelled_login_does_not_sign_in_later() {
     let server = tidepool().await;
     let mut auth = entered(&server).await;
     fill(&mut auth, login::Message::Login(EMAIL.into())).await;

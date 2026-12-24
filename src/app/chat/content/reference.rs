@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_known_leads_there_by_its_name_of_now() {
+    fn a_link_to_a_known_place_shows_its_current_name() {
         let org = fixture::org();
         for (written, words, link) in [
             ("@**Imke Brandt**", "@Imke Brandt", "#user/2"),
@@ -241,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_not_known_is_only_a_name() {
+    fn a_link_to_an_unknown_place_is_plain_text() {
         let mut org = fixture::org();
         org.groups.push(Group {
             id: 3,

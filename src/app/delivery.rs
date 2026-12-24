@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_letter_whose_answer_was_lost_is_not_sent_twice() {
+    async fn a_message_whose_response_was_lost_is_not_sent_twice() {
         let (server, client) = fixture::server().await;
         server.set("sends", "lost").unwrap();
         let request = Message::new(boats(), "ahoy".into());
@@ -196,7 +196,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_letter_to_the_general_chat_of_an_older_server_is_not_sent_twice() {
+    async fn a_message_to_the_general_chat_of_an_older_server_is_not_sent_twice() {
         let (server, client) = fixture::server().await;
         server.set("old", "true").unwrap();
         server.set("sends", "lost").unwrap();
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_letter_without_a_connection_was_certainly_not_sent() {
+    async fn a_message_without_a_connection_was_certainly_not_sent() {
         let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut request = Message::new(boats(), "ahoy".into());
         request.after = Some(0);
@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_same_words_in_another_topic_do_not_stand_for_a_letter() {
+    async fn the_same_text_in_another_topic_is_not_taken_for_the_message() {
         let (server, client) = fixture::server().await;
         server.set("sends", "lost").unwrap();
         let request = Message::new(boats(), "ahoy".into());
@@ -260,7 +260,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_letter_is_found_first_in_its_own_topic() {
+    async fn a_message_is_found_first_in_its_own_topic() {
         let (server, client) = fixture::server().await;
         let after = api::message::newest_sent(&client).await.unwrap();
         // This older message was in the topic, and was moved to another one.
@@ -284,7 +284,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_letter_that_was_refused_is_sent_again() {
+    async fn a_message_that_was_refused_is_sent_again() {
         let (server, client) = fixture::server().await;
         server.set("sends", "once").unwrap();
         let request = Message::new(boats(), "ahoy".into());

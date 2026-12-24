@@ -220,7 +220,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_move_is_saved_only_where_it_is_news() {
+    async fn a_move_is_saved_only_if_the_position_changed() {
         let mut state = State::default();
         assert!(state.record(Some(WINDOW)));
         assert!(!state.record(Some(WINDOW)));

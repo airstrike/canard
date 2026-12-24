@@ -116,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn what_was_heard_since_the_question_outlives_the_answer() {
+    fn an_event_is_not_overwritten_by_an_older_response() {
         let mut links = Links::default();
         let _ = links.ask([1, 2, 3], &client());
         assert!(links.is_loading(1));
@@ -132,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn a_question_that_failed_can_be_asked_again() {
+    fn a_failed_request_can_be_repeated() {
         let mut links = Links::default();
         assert_eq!(links.ask([1], &client()).units(), 1);
         assert_eq!(links.ask([1], &client()).units(), 0);

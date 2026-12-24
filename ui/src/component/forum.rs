@@ -545,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn a_card_lights_its_edge_under_the_pointer_in_every_theme() {
+    fn the_edge_of_a_card_is_highlighted_under_the_pointer_in_every_theme() {
         use iced::widget::button::Status;
         use theme::scheme::{CANARD, COLORFUL, DEFAULTS};
 

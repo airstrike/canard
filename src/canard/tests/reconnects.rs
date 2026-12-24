@@ -5,7 +5,7 @@ use canard_client::event_queue::{Event, Signal};
 use canard_client::{Client, api};
 use ui::content::text_editor;
 
-use super::harbor::{harbor, hear, patch, settle, visit};
+use super::harness::{finish, patch, receive, session, visit};
 use super::*;
 use crate::app::relocation::Topic;
 use crate::app::search;
@@ -16,7 +16,7 @@ const HELP: i64 = 6;
 /// An app with a topic open in a pane. The topic has one message, and a draft
 /// of an answer.
 async fn reading(pane: chat::Pane) -> (fake::Server, Canard, Client, i64) {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let id = api::message::send(&client, GENERAL, "boats", "ahoy").await;
     let id = id.unwrap();
@@ -28,8 +28,8 @@ async fn reading(pane: chat::Pane) -> (fake::Server, Canard, Client, i64) {
         }),
         chat::Pane::Beside => app::Message::Chat(chat::Message::SelectTopic("boats".into())),
     };
-    settle(&mut canard, app(open)).await;
-    settle(&mut canard, write(pane, typed("an answer"))).await;
+    finish(&mut canard, app(open)).await;
+    finish(&mut canard, write(pane, typed("an answer"))).await;
     (server, canard, client, id)
 }
 
@@ -50,7 +50,7 @@ fn typed(words: &str) -> chat::composer::Message {
 async fn reconnect(canard: &mut Canard) {
     let org = &canard.orgs[0];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
-    settle(canard, connected.unwrap()).await;
+    finish(canard, connected.unwrap()).await;
 }
 
 fn state(canard: &Canard) -> &app::App {
@@ -98,7 +98,7 @@ async fn a_topic_that_was_renamed_meanwhile_is_still_open_with_its_draft() {
         assert_eq!(app.chat.message(id).unwrap().topic, "ships");
 
         let submit = chat::composer::Message::Submit(ships);
-        settle(&mut canard, write(pane, submit)).await;
+        finish(&mut canard, write(pane, submit)).await;
         assert_eq!(newest(&client, GENERAL, "boats").await, None);
         assert_eq!(
             newest(&client, GENERAL, "ships").await.unwrap(),
@@ -144,11 +144,11 @@ async fn a_topic_that_only_lost_a_message_meanwhile_stays_open() {
 }
 
 #[tokio::test]
-async fn what_was_found_is_looked_for_again() {
+async fn search_results_are_loaded_again_after_a_reconnect() {
     let (_server, mut canard, client, id) = reading(chat::Pane::Main).await;
     let say = |message| app(app::Message::Search(message));
-    settle(&mut canard, say(search::Message::Type("ahoy".into()))).await;
-    settle(&mut canard, say(search::Message::Submit)).await;
+    finish(&mut canard, say(search::Message::Type("ahoy".into()))).await;
+    finish(&mut canard, say(search::Message::Submit)).await;
     let topics = |canard: &Canard| -> Vec<String> {
         let found = state(canard).search.found();
         found.map(|it| it.topic.clone()).collect()
@@ -179,13 +179,13 @@ async fn a_draft_follows_a_topic_that_is_not_open() {
 /// Open a topic of the channel, and type a draft there.
 async fn write_in(canard: &mut Canard, topic: &str, words: &str) {
     let select = chat::Message::SelectTopic(topic.into());
-    settle(canard, app(app::Message::Chat(select))).await;
-    settle(canard, write(chat::Pane::Beside, typed(words))).await;
+    finish(canard, app(app::Message::Chat(select))).await;
+    finish(canard, write(chat::Pane::Beside, typed(words))).await;
 }
 
 /// An app with a draft in each of these topics, which have one message each.
 async fn writing(topics: &[&str]) -> (fake::Server, Canard, Client, Vec<i64>) {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let mut ids = Vec::new();
     for topic in topics {
@@ -287,8 +287,8 @@ async fn a_message_that_failed_stays_when_its_topic_goes_out_of_reach() {
     let (server, mut canard, client, id) = reading(chat::Pane::Main).await;
     server.set("sends", "once").unwrap();
     let submit = chat::composer::Message::Submit(chat::Place::topic(GENERAL, "boats"));
-    settle(&mut canard, write(chat::Pane::Main, submit)).await;
-    settle(&mut canard, write(chat::Pane::Main, typed("a draft"))).await;
+    finish(&mut canard, write(chat::Pane::Main, submit)).await;
+    finish(&mut canard, write(chat::Pane::Main, typed("a draft"))).await;
     assert!(shows(&canard, "Retry"));
     api::stream::leave(&client, HELP).await.unwrap();
     canard.orgs[0].streams.retain(|stream| stream.id != HELP);
@@ -303,7 +303,7 @@ async fn a_message_that_failed_stays_when_its_topic_goes_out_of_reach() {
         old_topic: Some("boats".into()),
         is_whole_topic: true,
     };
-    hear(&mut canard, Signal::Dispatch(moved)).await;
+    receive(&mut canard, Signal::Dispatch(moved)).await;
     assert!(shows(&canard, "an answer"), "the failed one is in sight");
     let boats = chat::Place::topic(GENERAL, "boats");
     assert_eq!(state(&canard).place(), Some(boats));
@@ -325,7 +325,7 @@ async fn push(canard: &mut Canard, words: &'static str) {
         ui.into_messages().collect()
     };
     for message in messages {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
@@ -334,7 +334,7 @@ async fn a_retry_finds_what_arrived_before_its_topic_was_renamed() {
     let (server, mut canard, client, id) = reading(chat::Pane::Main).await;
     server.set("sends", "lost").unwrap();
     let submit = chat::composer::Message::Submit(chat::Place::topic(GENERAL, "boats"));
-    settle(&mut canard, write(chat::Pane::Main, submit)).await;
+    finish(&mut canard, write(chat::Pane::Main, submit)).await;
     api::message::rename_topic(&client, id, "ships")
         .await
         .unwrap();
@@ -367,13 +367,13 @@ async fn move_live(canard: &mut Canard, client: &Client, id: i64, to: Topic, is_
         old_topic: Some("boats".into()),
         is_whole_topic: true,
     };
-    hear(canard, Signal::Dispatch(moved)).await;
+    receive(canard, Signal::Dispatch(moved)).await;
 }
 
 /// An app with a post of a forum open in a pane, with a message that failed to
 /// send and a draft.
 async fn in_a_post(pane: chat::Pane) -> (fake::Server, Canard, Client, i64) {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let id = api::message::send(&client, HELP, "boats", "ahoy").await;
     visit(&mut canard, HELP).await;
@@ -385,12 +385,12 @@ async fn in_a_post(pane: chat::Pane) -> (fake::Server, Canard, Client, i64) {
         }),
         chat::Pane::Beside => app::Message::Chat(chat::Message::SelectTopic(topic)),
     };
-    settle(&mut canard, app(open)).await;
+    finish(&mut canard, app(open)).await;
     server.set("sends", "once").unwrap();
     let submit = chat::composer::Message::Submit(chat::Place::topic(HELP, "boats"));
-    settle(&mut canard, write(pane, typed("an answer"))).await;
-    settle(&mut canard, write(pane, submit)).await;
-    settle(&mut canard, write(pane, typed("a draft"))).await;
+    finish(&mut canard, write(pane, typed("an answer"))).await;
+    finish(&mut canard, write(pane, submit)).await;
+    finish(&mut canard, write(pane, typed("a draft"))).await;
     (server, canard, client, id.unwrap())
 }
 
@@ -444,7 +444,7 @@ async fn what_was_written_for_a_post_that_went_out_of_reach_stays_with_it() {
                 stream_id: HELP,
                 topic: "boats".into(),
             };
-            settle(&mut canard, app(app::Message::Stream(select))).await;
+            finish(&mut canard, app(app::Message::Stream(select))).await;
         }
         let draft = state(&canard).chat.composer.text(&boats).text();
         assert_eq!(draft.trim(), "a draft");

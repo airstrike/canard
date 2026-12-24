@@ -683,7 +683,7 @@ mod tests {
     }
 
     #[test]
-    fn what_does_not_match_entirely_is_no_card() {
+    fn text_that_does_not_match_entirely_gets_no_card() {
         for content in [
             "GitHub webhook has been successfully configured by ada.",
             "[ada](https://github.com/ada) starred the repository [tidepool/gauge](@).",

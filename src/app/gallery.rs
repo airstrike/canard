@@ -270,9 +270,9 @@ impl Gallery {
             }
             Message::Open(path) => {
                 let picture = original(client.clone(), path.clone());
-                let asked = path.clone();
+                let key = path.clone();
                 let (task, load) = Task::perform(picture, move |result| Message::OriginalLoaded {
-                    path: asked.clone(),
+                    path: key.clone(),
                     result,
                 })
                 .abortable();
@@ -782,7 +782,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_preview_leaves_its_words_and_tells_only_its_host() {
+    async fn a_failed_preview_keeps_its_text_and_logs_only_the_host() {
         let (server, client) = fixture::server().await;
         server.set("pictures", "fail").unwrap();
         let html = r#"<div class="message_embed"><a class="message_embed_image" href="https://a.example/x" style='background-image: url("/external_content/f00d/harbour.png?a=1")'></a><div class="data-container"><div class="message_embed_title"><a href="https://a.example/x">A page</a></div></div></div>"#;
@@ -791,9 +791,9 @@ mod tests {
         let failure = small(client.clone(), embeds::Cache::shared(), source.clone())
             .await
             .unwrap_err();
-        let told = format!("{}: {failure}", source.origin(&client));
+        let text = format!("{}: {failure}", source.origin(&client));
         assert_eq!(
-            told,
+            text,
             "a preview on 127.0.0.1: it could not be downloaded: \
              the server answered 400 Bad Request"
         );
@@ -857,7 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn only_so_many_load_at_once_and_the_oldest_out_of_sight_make_room() {
+    fn few_pictures_load_at_once_and_the_oldest_out_of_view_are_dropped() {
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut gallery = Gallery::default();
         for number in 0..10 {

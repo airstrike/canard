@@ -145,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_was_in_each_topic_that_it_was_moved_from() {
+    fn the_earlier_topics_of_a_moved_message_are_known() {
         let sent = read(&json!({"last_moved_timestamp": 30, "edit_history": [
             {"timestamp": 30, "prev_topic": "rafts", "topic": "ships"},
             {"timestamp": 20, "prev_content": "ahoi"},
@@ -158,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_whose_past_is_hidden_can_have_been_anywhere() {
+    fn a_message_without_a_visible_history_can_be_from_any_topic() {
         for time in ["last_moved_timestamp", "last_edit_timestamp"] {
             assert!(read(&json!({time: 30})).was_in(6, "boats"));
         }

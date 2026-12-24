@@ -523,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn a_part_takes_its_finer_kinds_along() {
+    fn a_color_also_applies_to_the_finer_kinds() {
         let dracula = scheme::find("classic-dracula").unwrap();
         let (_, before) = dracula.build();
         let tint = Tint::new(200.0, 0.7, 0.8);
@@ -543,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_that_changed_all_over_is_none_anymore() {
+    fn a_copy_without_any_original_color_has_no_base() {
         let mut custom = Custom::from(&PUBLISHED[0]);
         for part in Part::ALL {
             assert!(custom.base().is_some());
@@ -553,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn code_on_paper_has_the_colors_of_paper() {
+    fn code_in_a_light_theme_has_light_theme_colors() {
         let paper = scheme::find("paper-light").unwrap();
         for has_gradient in [false, true] {
             let palette = Palette::from(&paper.clone().with_gradient(has_gradient));

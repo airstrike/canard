@@ -21,7 +21,7 @@ pub const HEIGHT: f32 = 44.0;
 
 /// A direct conversation in the sidebar.
 pub struct Row<'a, Message> {
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     name: Cow<'a, str>,
     detail: Option<Cow<'a, str>>,
     active: bool,
@@ -37,12 +37,12 @@ pub fn reveal<Message: Send + 'static>(position: usize) -> Task<Message> {
 
 /// The conversation with this name. Pressing it publishes `on_press`.
 pub fn conversation<'a, Message>(
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
     on_press: Message,
 ) -> Row<'a, Message> {
     Row {
-        portrait,
+        avatar,
         name: name.into(),
         detail: None,
         active: false,
@@ -82,11 +82,8 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
         let name = text::mixed(self.name, theme::TEXT_BODY, weight, tone);
         let detail = self.detail.map(|words| text::line(text::caption(words)));
         let words = iter::once(name).chain(detail.map(View::from));
-        let portrait = self
-            .portrait
-            .size(theme::AVATAR_ROW)
-            .in_sidebar(self.active);
-        let content = [View::from(portrait), column(words).width(Fill).into()];
+        let avatar = self.avatar.size(theme::AVATAR_ROW).in_sidebar(self.active);
+        let content = [View::from(avatar), column(words).width(Fill).into()];
         let content = row(content.into_iter().chain(unread::badge(self.count)))
             .spacing(12)
             .align_y(Center)
@@ -182,16 +179,16 @@ const ADD: f32 = 24.0;
 
 /// The start of a conversation, above its first message.
 pub fn welcome<'a, Message: 'a>(
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
     words: impl Into<Cow<'a, str>>,
 ) -> Element<'a, Message> {
-    const PORTRAIT: f32 = 80.0;
+    const AVATAR: f32 = 80.0;
 
     let (name, words): (Cow<'a, str>, Cow<'a, str>) = (name.into(), words.into());
     container(
         column![
-            portrait.size(PORTRAIT).alone(),
+            avatar.size(AVATAR).alone(),
             text::display(name),
             text::body(words).style(Tone::Muted)
         ]

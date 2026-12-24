@@ -122,7 +122,7 @@ mod tests {
     use crate::testing;
 
     #[test]
-    fn only_what_can_be_had_takes_a_press() {
+    fn only_an_available_update_can_be_pressed() {
         let size = (SIZE, SIZE);
         let mut ui = testing::view(button("New", ()), size);
         testing::click(&mut ui, SIZE / 2.0, SIZE / 2.0);

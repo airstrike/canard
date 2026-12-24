@@ -220,10 +220,10 @@ impl State {
             }
             Message::Send(request) => Action::task(send(request, client)),
             Message::Done { request, result } => {
-                let asked = self.dialog.as_ref().is_some_and(|it| it.is_for(&request));
+                let is_open = self.dialog.as_ref().is_some_and(|it| it.is_for(&request));
                 match result {
                     Ok(picture) => {
-                        if asked {
+                        if is_open {
                             self.dialog = None;
                         }
                         Action::task(match picture {
@@ -235,7 +235,7 @@ impl State {
                         tracing::warn!("{}: {failure}", request.failure());
                         // Don't replace a dialog that was opened in the
                         // meantime.
-                        if asked || self.dialog.is_none() {
+                        if is_open || self.dialog.is_none() {
                             self.dialog = Some(Dialog::failed(request, failure.reason()));
                         }
                         Action::none()

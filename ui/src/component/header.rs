@@ -45,7 +45,7 @@ struct Topic<'a, Message> {
 /// What shows before the name.
 enum Mark<'a> {
     Channel(Channel),
-    Portrait(Avatar<'a>),
+    Avatar(Avatar<'a>),
     Beside { is_thread: bool },
 }
 
@@ -63,10 +63,10 @@ pub fn header<'a, Message>(channel: Channel, name: impl Into<Cow<'a, str>>) -> H
 /// The header of a direct conversation, with the avatar and the name of the
 /// other person or the group.
 pub fn direct<'a, Message>(
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
 ) -> Header<'a, Message> {
-    Header::new(Mark::Portrait(portrait), name.into())
+    Header::new(Mark::Avatar(avatar), name.into())
 }
 
 /// The header of a pane that is open beside a channel: a thread, or else a
@@ -257,7 +257,7 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
     }
 
     fn element(self) -> Element<'a, Message> {
-        const PORTRAIT: f32 = 24.0;
+        const AVATAR: f32 = 24.0;
 
         // The name of a person can need several fonts, so it uses `mixed`. It
         // also gets the whole width of the bar.
@@ -274,13 +274,13 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
                     Shrink,
                 )
             }
-            Mark::Portrait(portrait) => {
+            Mark::Avatar(avatar) => {
                 let (size, weight) = (theme::TEXT_LARGE, Weight::Semibold);
                 let name = text::mixed(self.name, size, weight, Tone::Title);
                 let detail = self.detail.map(|words| text::line(text::caption(words)));
                 let words = [name].into_iter().chain(detail.map(View::from));
                 let words = column(words).width(Fill);
-                (portrait.size(PORTRAIT).into(), words.into(), Fill)
+                (avatar.size(AVATAR).into(), words.into(), Fill)
             }
             Mark::Beside { is_thread } => {
                 let (size, weight) = (theme::TEXT_LARGE, Weight::Semibold);
@@ -417,7 +417,7 @@ mod tests {
     use iced_test::simulator;
 
     #[test]
-    fn a_narrowed_header_leads_back_to_the_channel() {
+    fn the_header_of_a_topic_opens_its_channel() {
         for target in ["general", crate::testing::symbol("arrow_left")] {
             let header = header(Channel::Public, "general").topic("lunch", ());
             let mut ui = simulator(Element::from(header));
@@ -452,7 +452,7 @@ mod tests {
     }
 
     #[test]
-    fn the_hint_of_the_threads_leaves_the_focus_where_it_is() {
+    fn the_tooltip_of_the_threads_does_not_change_the_focus() {
         use crate::component::{entry, layer};
         use crate::testing;
         use iced::keyboard::Modifiers;

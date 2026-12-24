@@ -138,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drawn_emoji_has_no_characters() {
+    fn a_custom_emoji_has_no_characters() {
         // The code "31" is an id here. As a Unicode code point it would be "1".
         let duck = Emoji {
             name: "duck".into(),

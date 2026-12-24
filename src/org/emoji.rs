@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_that_did_not_come_is_asked_for_again() {
+    fn a_picture_that_failed_to_load_is_requested_again() {
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut state = State::new(vec![custom("7", "duck", false)]);
         // The custom emoji and the one that comes with Zulip.
@@ -258,7 +258,7 @@ mod tests {
     }
 
     /// Run a task, and handle its messages.
-    async fn settle(state: &mut State, task: Task<Message>) {
+    async fn finish(state: &mut State, task: Task<Message>) {
         for message in ui::testing::finish(task).await {
             state.update(message);
         }
@@ -281,7 +281,7 @@ mod tests {
         let names = Some("/static/emoji.json".to_owned());
         let mut state = State::default();
         let task = state.connect(names.clone(), vec![tide.clone()], &client);
-        settle(&mut state, task).await;
+        finish(&mut state, task).await;
         assert!(state.can_show(&emoji));
         let count = state.catalog.standard().count();
         assert!(count > 1_500, "{count}");
@@ -291,7 +291,7 @@ mod tests {
         drop(server);
         let mut state = State::new(vec![tide]);
         let task = state.restore(&client);
-        settle(&mut state, task).await;
+        finish(&mut state, task).await;
         assert!(state.can_show(&emoji));
         assert_eq!(state.catalog.standard().count(), count);
     }

@@ -12,7 +12,7 @@ use ui::content::image::Handle;
 use ui::runtime::keyboard::Modifiers;
 use ui::runtime::keyboard::key::Named;
 
-use super::harbor::{harbor, look, settle, visit};
+use super::harness::{draw, finish, session, visit};
 use super::*;
 
 const DESIGN: i64 = 3;
@@ -73,7 +73,7 @@ fn people(canard: &Canard) -> Vec<(i64, String)> {
 /// A message with a tada reaction from five users and an unknown one, and a
 /// lantern reaction from two users.
 async fn celebrated() -> (fake::Server, Canard, i64) {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     let client = canard.orgs[0].client.clone();
     let sent = api::message::send(&client, DESIGN, "", "The lamp is lit").await;
     let id = sent.unwrap();
@@ -118,13 +118,13 @@ async fn the_dialog_lists_who_chose_each_emoji_and_follows_what_changes() {
     let ids = |range: std::ops::Range<usize>| -> Vec<i64> {
         names[range].iter().map(|(id, _)| *id).collect()
     };
-    settle(&mut canard, show(id, tada())).await;
+    finish(&mut canard, show(id, tada())).await;
     assert_eq!(listed(&canard, &names[..7]), ids(0..5));
     let unknown = (0, "Unknown User".to_owned());
     assert_eq!(listed(&canard, &[unknown]), [0]);
 
     let select = |emoji| app(app::Message::Reacted(app::reacted::Message::Select(emoji)));
-    settle(&mut canard, select(lantern())).await;
+    finish(&mut canard, select(lantern())).await;
     assert_eq!(listed(&canard, &names[..7]), ids(5..7));
     react(&mut canard, id, &lantern(), names[2].0, Op::Add);
     assert_eq!(listed(&canard, &names[..7]).len(), 3);
@@ -147,7 +147,7 @@ async fn the_dialog_lists_who_chose_each_emoji_and_follows_what_changes() {
 async fn the_dialog_goes_with_the_last_reaction() {
     let (_server, mut canard, id) = celebrated().await;
     let people = people(&canard);
-    settle(&mut canard, show(id, tada())).await;
+    finish(&mut canard, show(id, tada())).await;
     let known = people[..7].iter().map(|(user, _)| *user);
     for user in known.chain([999_999]) {
         for emoji in [tada(), lantern()] {
@@ -168,7 +168,7 @@ async fn the_dialog_goes_with_the_last_reaction() {
 async fn someone_in_the_dialog_opens_their_card_and_escape_closes_one_at_a_time() {
     let (_server, mut canard, id) = celebrated().await;
     let (user, name) = people(&canard)[0].clone();
-    settle(&mut canard, show(id, tada())).await;
+    finish(&mut canard, show(id, tada())).await;
     let mut frames = testing::Frames::new(WINDOW);
     let row = frames.find(canard.view(), &name).unwrap();
     let click = testing::left_click();
@@ -209,7 +209,7 @@ async fn previews_of_who_reacted() {
         .update(appearance::Message::Choose(choice));
     canard.orgs[0].emoji.draw("1", drawing(96, 60));
     let size = (1000.0, 700.0);
-    look(&mut canard, size).await;
+    draw(&mut canard, size).await;
     let format = image::ColorType::Rgba8;
     let save = |name: &str, shown: testing::Picture| {
         let path = folder.join(format!("{name}-{theme}.png"));
@@ -223,8 +223,8 @@ async fn previews_of_who_reacted() {
         let shown = testing::picture_rested(canard.view(), size, at, &canard.theme(), 2.0);
         save(name, shown);
     }
-    settle(&mut canard, show(id, tada())).await;
-    look(&mut canard, size).await;
+    finish(&mut canard, show(id, tada())).await;
+    draw(&mut canard, size).await;
     let shown = testing::picture(canard.view(), size, None, &canard.theme(), 2.0);
     save("dialog", shown);
     let low = (600.0, 360.0);
@@ -239,7 +239,7 @@ async fn previews_of_who_reacted() {
 async fn previews() {
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let theme = std::env::var("THEME").unwrap_or_else(|_| "dark".into());
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(theme.clone()));
     canard
         .appearance
@@ -267,7 +267,7 @@ async fn previews() {
         canard.orgs[0].emoji.draw(code, drawing(width, height));
     }
     let size = (1000.0, 700.0);
-    look(&mut canard, size).await;
+    draw(&mut canard, size).await;
     let picture = testing::picture(canard.view(), size, None, &canard.theme(), 2.0);
     let path = folder.join(format!("chips-{theme}.png"));
     let format = image::ColorType::Rgba8;

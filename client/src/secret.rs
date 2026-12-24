@@ -64,7 +64,7 @@ mod tests {
     }
 
     #[test]
-    fn a_key_that_is_no_text_does_not_show_in_the_error() {
+    fn a_key_that_is_not_a_string_does_not_show_in_the_error() {
         // The pad is all zeros, so the bytes decrypt to themselves: the letter
         // "h", and then a byte that isn't valid UTF-8.
         let key = format!("{}ff", "68".repeat(31));

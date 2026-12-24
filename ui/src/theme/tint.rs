@@ -206,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn numbers_beyond_a_color_become_the_closest_that_are_one() {
+    fn numbers_out_of_range_are_clamped() {
         assert_eq!(Tint::new(-90.0, 1.5, -1.0), Tint::new(270.0, 1.0, 0.0));
         assert_eq!(ANY.with_hue(360.0).hue(), 360.0);
         assert_eq!(ANY.with_hue(765.0).hue(), 45.0);

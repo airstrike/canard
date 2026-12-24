@@ -33,7 +33,7 @@ enum Mark<'a> {
     Picture(&'a Handle),
     Icon(Text<'a, Theme>),
     /// The avatar of a person or a group.
-    Portrait(Avatar<'a>),
+    Avatar(Avatar<'a>),
 }
 
 /// The tile of the organization with this name.
@@ -48,10 +48,10 @@ pub fn icon<'a, Message>(icon: Text<'a, Theme>, name: &'a str) -> Tile<'a, Messa
 
 /// The tile of a direct conversation with unread messages.
 pub fn conversation<'a, Message>(
-    portrait: Avatar<'a>,
+    avatar: Avatar<'a>,
     name: impl Into<Cow<'a, str>>,
 ) -> Tile<'a, Message> {
-    Tile::new(Mark::Portrait(portrait), name.into())
+    Tile::new(Mark::Avatar(avatar), name.into())
 }
 
 /// The icon of a tile. It inherits the color of the tile's button.
@@ -177,7 +177,7 @@ impl<'a, Message: Clone + 'static> Tile<'a, Message> {
                 (picture.boxed().into(), true)
             }
             Mark::Icon(icon) => (tile_icon(icon).into(), false),
-            Mark::Portrait(portrait) => (portrait.size(theme::TILE).into(), true),
+            Mark::Avatar(avatar) => (avatar.size(theme::TILE).into(), true),
             Mark::Initials => {
                 let initials = text::initials(&self.name, 3);
                 let text = text::role(initials, theme::TEXT_BODY, Weight::Medium, Tone::Inherit);
@@ -293,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn the_plus_takes_the_ink_of_its_tile() {
+    fn the_plus_has_the_text_color_of_its_tile() {
         const SIZE: (f32, f32) = (theme::RAIL, theme::TILE);
 
         let theme = crate::testing::theme();

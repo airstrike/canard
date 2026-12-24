@@ -428,8 +428,8 @@ impl App {
                 menu::Message::OpenInBrowser => Action::instruction(Instruction::OpenInBrowser),
                 menu::Message::ReadAll => {
                     let read = context::Request::Read(None);
-                    let asked = self.context(context::Message::Ask(read), client);
-                    asked.with_instruction(Instruction::Switch)
+                    let action = self.context(context::Message::Ask(read), client);
+                    action.with_instruction(Instruction::Switch)
                 }
                 menu::Message::Settings => {
                     self.settings.open();
@@ -1516,7 +1516,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_post_leaves_someone_alone_who_went_elsewhere() {
+    fn a_new_post_does_not_open_after_a_switch_to_another_place() {
         let mut app = publishing();
         let open = stream::Message::SelectTopic {
             stream_id: FORUM,
@@ -1564,7 +1564,7 @@ mod tests {
     }
 
     #[test]
-    fn the_members_take_their_place_back_from_a_topic() {
+    fn opening_the_members_closes_the_topic_beside_the_chat() {
         let mut app = fixture::org().app.unwrap();
         app.members.is_hidden = true;
         let beside = Message::Chat(chat::Message::SelectTopic("night shift".into()));

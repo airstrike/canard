@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn a_gradient_is_made_the_way_of_the_theme_of_the_app() {
+    fn a_gradient_is_computed_as_in_the_theme_of_the_app() {
         let canard = scheme::find("canard").unwrap();
         for id in ["dark", "midnight", "paper-dark", "classic-dracula"] {
             let scheme = scheme::find(id).unwrap().with_gradient(true);

@@ -14,7 +14,7 @@ use ui::{Action, Element, Widget};
 
 use crate::app::chat::{Base, Place};
 use crate::app::context::RESOLVED;
-use crate::app::direct::portrait;
+use crate::app::direct::avatar;
 use crate::app::stream::{self, Listing, Shape};
 use crate::org::{self, Org};
 use crate::visit::Visits;
@@ -464,7 +464,7 @@ fn row<'a>(state: &'a State, orgs: &'a [Org], index: usize) -> Element<'a, Messa
             let row = match place {
                 Place::Direct(people) => {
                     unknown = org.partner(people);
-                    switcher::conversation(portrait(org, people), title, go)
+                    switcher::conversation(avatar(org, people), title, go)
                 }
                 Place::Topic(_) => switcher::topic(title, go),
                 Place::Channel(id) => {

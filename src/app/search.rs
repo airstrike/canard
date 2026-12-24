@@ -441,7 +441,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_answer_to_the_newest_question_counts() {
+    fn only_the_response_to_the_newest_search_is_used() {
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut state = State::default();
         let submit = |words: &str, state: &mut State| {

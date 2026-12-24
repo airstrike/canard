@@ -236,15 +236,18 @@ impl History {
     /// Apply the server's answer for a place. Messages can have moved since the
     /// request.
     pub fn finish(&mut self, mut place: Place, page: Result<Page, Error>) {
-        let position = self.requests.iter().position(|asked| asked.place == place);
+        let position = self
+            .requests
+            .iter()
+            .position(|request| request.place == place);
         let mut moves = Vec::new();
         let mut is_renamed = false;
         if let Some(index) = position {
-            let asked = self.requests.remove(index);
-            let current = asked.current();
+            let request = self.requests.remove(index);
+            let current = request.current();
             is_renamed = current != place;
             place = current;
-            moves = asked.moves;
+            moves = request.moves;
         }
         // The place was requested again under its new name. That answer is
         // complete, so this one must not set the load state.
@@ -546,8 +549,8 @@ impl History {
 
     /// Apply a move of messages that the server sent as an event.
     pub fn relocate(&mut self, relocation: &Relocation) {
-        for asked in &mut self.requests {
-            asked.moves.push(relocation.clone());
+        for request in &mut self.requests {
+            request.moves.push(relocation.clone());
         }
         for passage in self.passage.iter_mut().chain(&mut self.pending) {
             passage.relocate(relocation);

@@ -10,7 +10,7 @@ use ui::runtime::event;
 use ui::runtime::keyboard::Modifiers;
 use ui::runtime::keyboard::key::Named;
 
-use super::harbor::{harbor, hear, look, settle, visit};
+use super::harness::{draw, finish, receive, session, visit};
 use super::views::{choose, open_menu, press_on, say, state, write};
 use super::*;
 use crate::app::chat::{Base, Pane, Place, composer};
@@ -25,7 +25,7 @@ const HELP: i64 = 6;
 /// An app with a channel in this view. The newest message is in the topic
 /// "boats", and the one before it in the chat.
 async fn unrolled() -> (fake::Server, Canard) {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     say(&mut canard, GENERAL, "", "Lunch is ready.").await;
     say(&mut canard, GENERAL, "boats", "Who has oars?").await;
@@ -38,7 +38,7 @@ fn topic(name: &str) -> Place {
 }
 
 /// The topic that the next message will be sent to.
-fn goal(canard: &Canard) -> Place {
+fn target(canard: &Canard) -> Place {
     let base = Base::Channel(GENERAL);
     state(canard).chat.destination(Pane::Main, &base)
 }
@@ -49,7 +49,7 @@ fn draft(canard: &Canard, name: &str) -> String {
 }
 
 async fn chat(canard: &mut Canard, message: chat::Message) {
-    settle(canard, app(app::Message::Chat(message))).await;
+    finish(canard, app(app::Message::Chat(message))).await;
 }
 
 async fn compose(canard: &mut Canard, message: composer::Message) {
@@ -66,7 +66,7 @@ async fn newest(canard: &Canard, name: &str) -> Option<canard_model::message::Me
 /// sends one.
 async fn hear_of(canard: &mut Canard, name: &str) {
     let sent = newest(canard, name).await.unwrap();
-    hear(canard, Signal::Dispatch(Event::Message(sent))).await;
+    receive(canard, Signal::Dispatch(Event::Message(sent))).await;
 }
 
 /// Press a key in the search field for topics, which has the focus.
@@ -77,7 +77,7 @@ async fn type_in(canard: &mut Canard, key: event::Event) {
         .run(|| canard.view(), destination::focus("message topic"))
         .await;
     for message in frames.send(canard.view(), [key]) {
-        settle(canard, message).await;
+        finish(canard, message).await;
     }
 }
 
@@ -102,7 +102,7 @@ async fn all_topics_of_a_channel_are_one_conversation_with_their_names() {
     let (_server, mut canard) = unrolled().await;
     say(&mut canard, GENERAL, "boats", "Or a paddle?").await;
     let words = words(&canard);
-    let at = |sought: &str| words.iter().rposition(|it| it == sought).unwrap();
+    let at = |text: &str| words.iter().rposition(|it| it == text).unwrap();
     assert!(at("Lunch is ready.") < at("Who has oars?"));
     assert!(at("Who has oars?") < at("Or a paddle?"));
     let between = &words[at("Lunch is ready.")..at("Or a paddle?")];
@@ -121,7 +121,7 @@ async fn all_topics_of_a_channel_are_one_conversation_with_their_names() {
 
 #[tokio::test]
 async fn the_menus_unroll_a_channel_and_open_the_thread_of_a_message() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     say(&mut canard, GENERAL, "boats", "Who has oars?").await;
     open_menu(&mut canard, GENERAL).await;
@@ -132,14 +132,14 @@ async fn the_menus_unroll_a_channel_and_open_the_thread_of_a_message() {
     let part = context::Part::Whole;
     let pane = Pane::Main;
     let open = context::Message::Open(Target::Post { id, pane, part });
-    settle(&mut canard, app(app::Message::Context(open))).await;
+    finish(&mut canard, app(app::Message::Context(open))).await;
     press_on(&mut canard, &["Open Thread"]).await;
     assert_eq!(state(&canard).chat.topic(Pane::Beside), Some("boats"));
 
     choose(&mut canard, GENERAL, None).await;
     assert!(!shows(&canard, "Posting in"));
     let common = menu::Message::ShowAs(Fallback::Unrolled);
-    settle(&mut canard, app(app::Message::Menu(common))).await;
+    finish(&mut canard, app(app::Message::Menu(common))).await;
     assert!(shows(&canard, "Posting in"), "at once");
     visit(&mut canard, HELP).await;
     assert!(shows(&canard, "Posting in"), "also where topics are needed");
@@ -148,13 +148,13 @@ async fn the_menus_unroll_a_channel_and_open_the_thread_of_a_message() {
 #[tokio::test]
 async fn a_message_goes_to_the_topic_that_is_shown_whatever_arrives() {
     let (_server, mut canard) = unrolled().await;
-    assert_eq!(goal(&canard), topic("boats"), "the newest");
+    assert_eq!(target(&canard), topic("boats"), "the newest");
     say(&mut canard, GENERAL, "", "Soup!").await;
-    assert_eq!(goal(&canard), topic(""));
+    assert_eq!(target(&canard), topic(""));
 
     write(&mut canard, Pane::Main, "Save me some").await;
     say(&mut canard, GENERAL, "boats", "Found some.").await;
-    assert_eq!(goal(&canard), topic(""));
+    assert_eq!(target(&canard), topic(""));
     // An Enter that was pressed before the topic changed doesn't send the
     // draft.
     compose(&mut canard, composer::Message::Submit(topic("boats"))).await;
@@ -168,13 +168,13 @@ async fn a_message_goes_to_the_topic_that_is_shown_whatever_arrives() {
     // The message is shown before the server confirms it, below the name of its
     // topic.
     let before = words(&canard);
-    let at = |sought: &str| before.iter().rposition(|it| it == sought).unwrap();
+    let at = |text: &str| before.iter().rposition(|it| it == text).unwrap();
     let between = &before[at("Found some.")..at("Save me some")];
     assert!(between.contains(&"general chat".to_owned()), "{before:?}");
     hear_of(&mut canard, "").await;
     let after = words(&canard);
     assert_eq!(after.iter().filter(|it| *it == "Save me some").count(), 1);
-    assert_eq!(goal(&canard), topic(""), "one goes on there");
+    assert_eq!(target(&canard), topic(""), "one goes on there");
 }
 
 #[tokio::test]
@@ -184,7 +184,7 @@ async fn another_topic_is_found_by_its_name_or_made() {
     compose(&mut canard, composer::Message::ChooseTopic).await;
     compose(&mut canard, composer::Message::FindTopic("General".into())).await;
     press_on(&mut canard, &["general chat"]).await;
-    assert_eq!(goal(&canard), topic(""));
+    assert_eq!(target(&canard), topic(""));
     assert_eq!(draft(&canard, ""), "ahoy");
     assert_eq!(draft(&canard, "boats"), "", "it is written once");
 
@@ -213,7 +213,7 @@ async fn another_topic_is_found_by_its_name_or_made() {
         for name in std::iter::repeat_n(Named::ArrowDown, downs).chain([Named::Enter]) {
             type_in(&mut canard, press(name)).await;
         }
-        assert_eq!(goal(&canard), topic(chosen), "{query}");
+        assert_eq!(target(&canard), topic(chosen), "{query}");
         assert_eq!(draft(&canard, chosen), "again");
     }
     compose(&mut canard, composer::Message::Submit(topic(""))).await;
@@ -222,14 +222,14 @@ async fn another_topic_is_found_by_its_name_or_made() {
     // Escape only closes the topic list.
     write(&mut canard, Pane::Main, "more").await;
     compose(&mut canard, composer::Message::ChooseTopic).await;
-    settle(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, app(app::Message::Escape)).await;
     assert!(shows(&canard, "Posting in"));
-    assert_eq!(goal(&canard), topic("ferries"));
+    assert_eq!(target(&canard), topic("ferries"));
     assert_eq!(draft(&canard, "ferries"), "more");
 }
 
 #[tokio::test]
-async fn the_field_has_the_keys_while_it_is_open_and_the_composer_afterwards() {
+async fn the_topic_field_has_the_focus_while_it_is_open_and_then_the_composer() {
     let (_server, mut canard) = unrolled().await;
     let composer = Pane::Main.text();
     let mut frames = testing::Frames::new(WINDOW);
@@ -245,7 +245,7 @@ async fn the_field_has_the_keys_while_it_is_open_and_the_composer_afterwards() {
     let none = Modifiers::empty();
     for letter in "tea".chars() {
         for message in frames.send(canard.view(), [testing::press(none, letter)]) {
-            settle(&mut canard, message).await;
+            finish(&mut canard, message).await;
         }
     }
     assert!(shows(&canard, "Create \"tea\""));
@@ -253,10 +253,10 @@ async fn the_field_has_the_keys_while_it_is_open_and_the_composer_afterwards() {
 
     let escape = testing::press_named(none, Named::Escape);
     for message in frames.send(canard.view(), [escape]) {
-        settle(&mut canard, message).await;
+        finish(&mut canard, message).await;
     }
     assert!(!shows(&canard, "Create \"tea\""));
-    assert_eq!(goal(&canard), topic("boats"));
+    assert_eq!(target(&canard), topic("boats"));
     frames.send(canard.view(), []);
     assert!(frames.is_focused(canard.view(), composer));
 }
@@ -267,7 +267,7 @@ async fn an_answer_goes_to_the_topic_of_its_message() {
     write(&mut canard, Pane::Main, "Coming").await;
     let lunch = newest(&canard, "").await.unwrap();
     chat(&mut canard, reply(&lunch)).await;
-    assert_eq!(goal(&canard), topic(""));
+    assert_eq!(target(&canard), topic(""));
     assert_eq!(draft(&canard, ""), "Coming");
     compose(&mut canard, composer::Message::Submit(topic(""))).await;
     let sent = newest(&canard, "").await.unwrap().content;
@@ -276,17 +276,17 @@ async fn an_answer_goes_to_the_topic_of_its_message() {
         "{sent}"
     );
     chat(&mut canard, chat::Message::WriteTo("boats".into())).await;
-    assert_eq!(goal(&canard), topic("boats"));
+    assert_eq!(target(&canard), topic("boats"));
 }
 
 #[tokio::test]
 async fn a_channel_that_needs_topics_offers_no_general_chat() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, HELP).await;
     choose(&mut canard, HELP, Some(View::Unrolled)).await;
     let base = Base::Channel(HELP);
-    let goal = state(&canard).chat.destination(Pane::Main, &base);
-    assert!(goal.name().is_some_and(|name| !name.is_empty()));
+    let target = state(&canard).chat.destination(Pane::Main, &base);
+    assert!(target.name().is_some_and(|name| !name.is_empty()));
     for query in ["", "general chat"] {
         compose(&mut canard, composer::Message::ChooseTopic).await;
         compose(&mut canard, composer::Message::FindTopic(query.into())).await;
@@ -303,22 +303,22 @@ async fn drafts_stay_with_their_topics_in_every_view() {
     write(&mut canard, Pane::Main, "I have oars").await;
     chat(&mut canard, chat::Message::SelectTopic("boats".into())).await;
     assert_eq!(draft(&canard, "boats"), "I have oars");
-    settle(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, app(app::Message::Escape)).await;
     choose(&mut canard, GENERAL, None).await;
     assert_eq!(draft(&canard, "boats"), "I have oars");
-    assert_eq!(goal(&canard), topic(""));
+    assert_eq!(target(&canard), topic(""));
     choose(&mut canard, GENERAL, Some(View::Unrolled)).await;
     say(&mut canard, GENERAL, "", "Soup!").await;
 
     // When the user returns, the draft is still shown.
     visit(&mut canard, ENGINEERING).await;
     visit(&mut canard, GENERAL).await;
-    assert_eq!(goal(&canard), topic("boats"));
+    assert_eq!(target(&canard), topic("boats"));
     assert!(shows(&canard, "I have oars"));
 }
 
 #[tokio::test]
-async fn an_edit_has_the_composer_until_it_is_done() {
+async fn an_edit_uses_the_composer_until_it_is_done() {
     let (_server, mut canard) = unrolled().await;
     compose(&mut canard, composer::Message::Submit(topic("boats"))).await;
     chat(&mut canard, chat::Message::WriteTo("tea".into())).await;
@@ -333,19 +333,19 @@ async fn an_edit_has_the_composer_until_it_is_done() {
         id,
         pane: Pane::Main,
     };
-    settle(&mut canard, app(app::Message::Context(edit))).await;
+    finish(&mut canard, app(app::Message::Context(edit))).await;
     write(&mut canard, Pane::Main, ", or black").await;
-    assert_eq!(goal(&canard), topic("tea"));
+    assert_eq!(target(&canard), topic("tea"));
     // A reply to another message doesn't replace the edit.
     let boats = newest(&canard, "boats").await.unwrap();
     chat(&mut canard, reply(&boats)).await;
-    assert_eq!(goal(&canard), topic("tea"));
+    assert_eq!(target(&canard), topic("tea"));
     compose(&mut canard, composer::Message::SaveEdit).await;
     assert_eq!(
         newest(&canard, "tea").await.unwrap().content,
         "Green, or black"
     );
-    assert_eq!(goal(&canard), topic("boats"));
+    assert_eq!(target(&canard), topic("boats"));
     assert_eq!(draft(&canard, "boats"), "I have oars");
 }
 
@@ -366,7 +366,7 @@ async fn a_message_that_was_not_sent_comes_back_with_its_topic() {
     server.set("sends", "ok").unwrap();
     compose(&mut canard, composer::Message::Submit(topic(""))).await;
     chat(&mut canard, edit).await;
-    assert_eq!(goal(&canard), topic("boats"));
+    assert_eq!(target(&canard), topic("boats"));
     assert_eq!(draft(&canard, "boats"), "I have oars");
 }
 
@@ -397,7 +397,7 @@ async fn a_message_on_its_way_is_below_the_name_that_its_topic_has_now() {
     chat(&mut canard, chat::Message::WriteTo(String::new())).await;
     let names = |canard: &Canard, name: &str| {
         let words = words(canard);
-        let at = |sought: &str| words.iter().rposition(|it| it == sought).unwrap();
+        let at = |text: &str| words.iter().rposition(|it| it == text).unwrap();
         let first = &words[at("Lunch is ready.")..at("I have oars")];
         let second = &words[at("I have oars")..at("Any soup?")];
         let count = first.iter().filter(|it| *it == name).count();
@@ -407,13 +407,13 @@ async fn a_message_on_its_way_is_below_the_name_that_its_topic_has_now() {
     let id = newest(&canard, "boats").await.unwrap().id;
     let client = canard.orgs[0].client.clone();
     message::rename_topic(&client, id, "ships").await.unwrap();
-    hear(&mut canard, Signal::Dispatch(renamed(id))).await;
+    receive(&mut canard, Signal::Dispatch(renamed(id))).await;
     assert_eq!(names(&canard, "boats"), (0, true));
     assert_eq!(names(&canard, "ships"), (1, true));
 }
 
 #[tokio::test]
-async fn names_in_messages_lead_to_a_thread_and_to_a_card() {
+async fn names_in_messages_open_a_thread_or_a_card() {
     let (_server, mut canard) = unrolled().await;
     write(&mut canard, Pane::Main, "Me").await;
     let link = format!("/#narrow/channel/{GENERAL}-general/topic/boats");
@@ -421,13 +421,13 @@ async fn names_in_messages_lead_to_a_thread_and_to_a_card() {
     assert_eq!(state(&canard).chat.topic(Pane::Beside), Some("boats"));
     let main = state(&canard).conversation_in(Pane::Main);
     assert_eq!(main, Some(Place::channel(GENERAL)));
-    settle(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, app(app::Message::Escape)).await;
 
     let edges = component::anchor::Edges::WORD;
     let id = newest(&canard, "boats").await.unwrap().sender_id;
     chat(&mut canard, chat::Message::Profile { id, edges }).await;
     assert!(state(&canard).card.is_some());
-    settle(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, app(app::Message::Escape)).await;
     assert_eq!(draft(&canard, "boats"), "Me");
 }
 
@@ -438,8 +438,8 @@ async fn a_topic_with_another_name_keeps_its_messages_and_what_is_written() {
     let id = newest(&canard, "boats").await.unwrap().id;
     let client = canard.orgs[0].client.clone();
     message::rename_topic(&client, id, "ships").await.unwrap();
-    hear(&mut canard, Signal::Dispatch(renamed(id))).await;
-    assert_eq!(goal(&canard), topic("ships"));
+    receive(&mut canard, Signal::Dispatch(renamed(id))).await;
+    assert_eq!(target(&canard), topic("ships"));
     assert_eq!(draft(&canard, "ships"), "I have oars");
     assert!(shows(&canard, "ships"));
     assert!(!shows(&canard, "boats"));
@@ -449,17 +449,17 @@ async fn a_topic_with_another_name_keeps_its_messages_and_what_is_written() {
 #[tokio::test]
 async fn only_what_was_seen_is_read_in_every_topic() {
     let (_server, mut canard) = unrolled().await;
-    settle(&mut canard, Message::Focused(false)).await;
+    finish(&mut canard, Message::Focused(false)).await;
     let words = "One line\n\n".repeat(12);
     for index in 0..12 {
         let name = ["", "boats"][index % 2];
         say(&mut canard, GENERAL, name, &format!("{words}{index}")).await;
     }
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let unread = |canard: &Canard, name| canard.orgs[0].unread.after(&topic(name), 0).len();
     let before = [unread(&canard, ""), unread(&canard, "boats")];
-    settle(&mut canard, Message::Focused(true)).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, Message::Focused(true)).await;
+    draw(&mut canard, WINDOW).await;
     for (name, before) in ["", "boats"].into_iter().zip(before) {
         let after = unread(&canard, name);
         assert!(0 < after && after < before, "{name}: {after} of {before}");
@@ -495,7 +495,7 @@ async fn previews() {
     };
     say(&mut canard, GENERAL, "boats", "The red ones are too short.").await;
     say(&mut canard, GENERAL, "", "There is soup left.").await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let mut ui = testing::view(canard.view(), WINDOW);
     testing::wait(&mut ui);
     let line = ui.find("Who has oars?").unwrap().visible_bounds().unwrap();
@@ -512,7 +512,7 @@ async fn previews() {
     ] {
         say(&mut canard, GENERAL, name, words).await;
     }
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     compose(&mut canard, composer::Message::ChooseTopic).await;
     let picture = testing::picture(canard.view(), WINDOW, None, &theme, 1.0);
     save("unrolled-topics", picture);

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use canard_client::api;
 use canard_client::event_queue::{Event, Signal, unread};
 
-use super::harbor::{harbor, hear, look, settle, signed_in, visit};
+use super::harness::{draw, finish, receive, session, signed_in, visit};
 use super::*;
 use crate::app::context;
 
@@ -41,7 +41,7 @@ async fn arrive(canard: &mut Canard, id: i64, stream_id: i64, topic: &str, words
     if words.contains(ME) {
         message.flags = vec!["mentioned".into()];
     }
-    hear(canard, Signal::Dispatch(Event::Message(message))).await;
+    receive(canard, Signal::Dispatch(Event::Message(message))).await;
 }
 
 /// A message id that is higher than any on the server.
@@ -49,55 +49,55 @@ const LATER: i64 = 1_000_000;
 
 #[tokio::test]
 async fn a_channel_is_read_once_someone_looks_at_its_end() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     assert_eq!(channel(&canard, GENERAL), (true, 1));
     // The window has no focus, so nothing is marked as read.
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(channel(&canard, GENERAL), (true, 1));
     assert!(!is_read(&canard, GENERAL, "").await);
 
-    settle(&mut canard, Message::Focused(true)).await;
+    finish(&mut canard, Message::Focused(true)).await;
     assert_eq!(channel(&canard, GENERAL), (false, 0));
     assert!(is_read(&canard, GENERAL, "").await);
     // The other channels are still unread, and the line above the new messages
     // is still shown.
     assert_eq!(channel(&canard, ENGINEERING), (true, 1));
     assert!(shows(&canard, "NEW"));
-    settle(&mut canard, app(app::Message::Escape)).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, app(app::Message::Escape)).await;
+    draw(&mut canard, WINDOW).await;
     assert!(!shows(&canard, "NEW"));
 
     // A new message stays unread while the settings cover the channel.
     let open = settings::Message::Open;
-    settle(&mut canard, app(app::Message::Settings(open))).await;
+    finish(&mut canard, app(app::Message::Settings(open))).await;
     arrive(&mut canard, LATER, GENERAL, "", "ahoy").await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(channel(&canard, GENERAL), (true, 0));
 }
 
 #[tokio::test]
-async fn a_message_of_ones_own_takes_the_line_away() {
-    let (_server, mut canard) = harbor().await;
-    settle(&mut canard, Message::Focused(true)).await;
+async fn sending_a_message_removes_the_divider() {
+    let (_server, mut canard) = session().await;
+    finish(&mut canard, Message::Focused(true)).await;
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "NEW"));
     let words = text_editor::Edit::Paste(std::sync::Arc::new("On my way".into()));
     let typed = chat::composer::Message::Typed(text_editor::Action::Edit(words));
     let sent = chat::composer::Message::Submit(chat::Place::topic(GENERAL, ""));
     for message in [typed, sent] {
-        settle(&mut canard, chat(chat::Message::Composer(message))).await;
+        finish(&mut canard, chat(chat::Message::Composer(message))).await;
     }
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "On my way") && !shows(&canard, "NEW"));
 }
 
 #[tokio::test]
-async fn nothing_moves_when_the_line_goes_from_above_what_is_in_view() {
+async fn nothing_moves_when_a_divider_above_the_view_disappears() {
     const LOW: (f32, f32) = (1280.0, 520.0);
 
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     for number in 0..20 {
         let words = format!("wave {number}");
@@ -113,7 +113,7 @@ async fn nothing_moves_when_the_line_goes_from_above_what_is_in_view() {
         app.chat.reading.line(chat::Pane::Main)
     };
     assert!(line(&canard).is_some());
-    settle(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, app(app::Message::Escape)).await;
     assert_eq!(line(&canard), None);
     let _ = frames.show(canard.view(), 0.0, "wave 8");
     let after = frames.show(canard.view(), 0.0, "wave 8").unwrap();
@@ -125,25 +125,25 @@ async fn nothing_moves_when_the_line_goes_from_above_what_is_in_view() {
 async fn the_posts_of_a_forum_are_read_one_by_one() {
     const POST: &str = "Gauge reads 4 cm high after the battery swap, only at spring tide";
 
-    let (_server, mut canard) = harbor().await;
-    settle(&mut canard, Message::Focused(true)).await;
+    let (_server, mut canard) = session().await;
+    finish(&mut canard, Message::Focused(true)).await;
     visit(&mut canard, HELP).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let post = chat::Place::topic(HELP, POST);
     assert!(tally(&canard, &post).0);
     let open = forum::Message::Open(POST.into());
-    settle(&mut canard, app(app::Message::Forum(open))).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, app(app::Message::Forum(open))).await;
+    draw(&mut canard, WINDOW).await;
     assert!(!tally(&canard, &post).0);
     assert!(is_read(&canard, HELP, POST).await);
 }
 
 #[tokio::test]
 async fn a_message_marked_as_unread_stays_so_until_one_comes_back() {
-    let (_server, mut canard) = harbor().await;
-    settle(&mut canard, Message::Focused(true)).await;
+    let (_server, mut canard) = session().await;
+    finish(&mut canard, Message::Focused(true)).await;
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(channel(&canard, GENERAL), (false, 0));
 
     let client = canard.orgs[0].client.clone();
@@ -161,31 +161,31 @@ async fn a_message_marked_as_unread_stays_so_until_one_comes_back() {
         is_mention: true,
     };
     let change = unread::Change::Unread(vec![again]);
-    hear(&mut canard, Signal::Dispatch(Event::Unread(change))).await;
-    look(&mut canard, WINDOW).await;
-    settle(&mut canard, Message::Focused(false)).await;
-    settle(&mut canard, Message::Focused(true)).await;
+    receive(&mut canard, Signal::Dispatch(Event::Unread(change))).await;
+    draw(&mut canard, WINDOW).await;
+    finish(&mut canard, Message::Focused(false)).await;
+    finish(&mut canard, Message::Focused(true)).await;
     assert_eq!(channel(&canard, GENERAL), (true, 1));
     assert!(!is_read(&canard, GENERAL, "").await);
 
     visit(&mut canard, DESIGN).await;
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert_eq!(channel(&canard, GENERAL), (false, 0));
     assert!(is_read(&canard, GENERAL, "").await);
 }
 
 #[tokio::test]
-async fn new_messages_out_of_view_have_a_way_there() {
-    let (_server, mut canard) = harbor().await;
+async fn new_messages_out_of_view_have_a_button_to_go_there() {
+    let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     // More messages than the window can show.
     let first = canard.orgs[0].unread.first(&chat::Place::channel(GENERAL));
     for number in 0..60 {
         arrive(&mut canard, LATER + number, GENERAL, "", "ahoy").await;
     }
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let app = canard.orgs[0].app.as_ref().unwrap();
     let line = app.chat.reading.line(chat::Pane::Main).unwrap();
     assert_eq!(Some(line.id), first);
@@ -196,10 +196,10 @@ async fn new_messages_out_of_view_have_a_way_there() {
 
     visit(&mut canard, DESIGN).await;
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     let words = testing::words(&mut testing::view(canard.view(), WINDOW));
-    let told = format!("{} new messages since", line.count);
-    assert!(words.iter().any(|it| it.starts_with(&told)), "{words:?}");
+    let text = format!("{} new messages since", line.count);
+    assert!(words.iter().any(|it| it.starts_with(&text)), "{words:?}");
     press(&mut canard, "Mark as Read");
     assert_eq!(channel(&canard, GENERAL), (false, 0));
     assert!(!shows(&canard, "Mark as Read"));
@@ -219,38 +219,38 @@ async fn new_messages_that_are_not_loaded_can_be_gone_to() {
         sent.unwrap();
     }
     let mut canard = signed_in(&client).await;
-    settle(&mut canard, Message::Focused(true)).await;
+    finish(&mut canard, Message::Focused(true)).await;
     let open = stream::Message::SelectTopic {
         stream_id: GENERAL,
         topic: "waves".into(),
     };
-    settle(&mut canard, app(app::Message::Stream(open))).await;
-    look(&mut canard, WINDOW).await;
+    finish(&mut canard, app(app::Message::Stream(open))).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "70 new messages") && !shows(&canard, "NEW"));
     let jump = canard.update(chat(chat::Message::JumpToNew));
     for message in testing::finish(jump).await {
         let _ = canard.update(message);
     }
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "NEW") && shows(&canard, "wave 0"));
     assert!(!shows(&canard, "70 new messages"));
     drop(server);
 }
 
 #[tokio::test]
-async fn what_was_read_is_told_again_after_a_failure() {
-    let (server, mut canard) = harbor().await;
+async fn read_messages_are_reported_again_after_a_failure() {
+    let (server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     server.set("changes", "once").unwrap();
-    settle(&mut canard, Message::Focused(true)).await;
+    finish(&mut canard, Message::Focused(true)).await;
     assert_eq!(channel(&canard, GENERAL), (false, 0));
     assert!(is_read(&canard, GENERAL, "").await);
 }
 
 #[tokio::test]
 async fn everything_is_marked_as_read_after_a_question() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     choose(&mut canard, "Mark All as Read");
     let question = "Are you sure you want to mark everything as read? \
                     That includes your direct messages.";
@@ -262,13 +262,13 @@ async fn everything_is_marked_as_read_after_a_question() {
     choose(&mut canard, "Mark All as Read");
     let confirm = context::dialog::Message::Confirm;
     let confirm = context::Message::Dialog(confirm);
-    settle(&mut canard, app(app::Message::Context(confirm))).await;
+    finish(&mut canard, app(app::Message::Context(confirm))).await;
     assert!(!shows(&canard, question));
     assert!(is_read(&canard, ENGINEERING, "Forecast API").await);
     // The response doesn't contain the messages that were marked as read. They
     // are reported in an event.
     let read = Signal::Dispatch(Event::Unread(unread::Change::AllRead));
-    hear(&mut canard, read).await;
+    receive(&mut canard, read).await;
     assert_eq!(canard.orgs[0].total(), org::unread::Tally::default());
 }
 
@@ -299,7 +299,7 @@ fn a_collapsed_group_shows_what_is_unread_in_it() {
 async fn previews() {
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let theme = std::env::var("THEME").unwrap_or_else(|_| "dark".into());
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let mut other = fixture::org();
     other.id = org::Id(1);
     other.info.name = "Quarry Lane".into();
@@ -316,39 +316,39 @@ async fn previews() {
     canard
         .appearance
         .update(appearance::Message::Choose(choice));
-    let draw = |name: &str, canard: &Canard, size, pointer| {
+    let picture = |name: &str, canard: &Canard, size, pointer| {
         for scale in [1_u8, 2] {
-            let (view, look) = (canard.view(), canard.theme());
-            let picture = testing::picture(view, size, pointer, &look, f32::from(scale));
+            let (view, active) = (canard.view(), canard.theme());
+            let picture = testing::picture(view, size, pointer, &active, f32::from(scale));
             let path = folder.join(format!("{name}-{theme}@{scale}x.png"));
             let (width, height) = (picture.width, picture.height);
             let format = image::ColorType::Rgba8;
             image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
         }
     };
-    let save = |name: &str, canard: &Canard, size| draw(name, canard, size, None);
+    let save = |name: &str, canard: &Canard, size| picture(name, canard, size, None);
     let size = (1280.0, 900.0);
     let low = (1280.0, 520.0);
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, size).await;
+    draw(&mut canard, size).await;
     save("line", &canard, size);
     visit(&mut canard, HELP).await;
-    look(&mut canard, size).await;
+    draw(&mut canard, size).await;
     save("forum", &canard, size);
     for (id, words) in [(LATER - 2, "Lovely."), (LATER - 1, ME)] {
         arrive(&mut canard, id, PROJECTS, "Bay in four seasons", words).await;
     }
     visit(&mut canard, PROJECTS).await;
-    look(&mut canard, size).await;
+    draw(&mut canard, size).await;
     save("gallery", &canard, size);
     for number in 0..12 {
         arrive(&mut canard, LATER + number, GENERAL, "", "Tide is turning.").await;
     }
     visit(&mut canard, GENERAL).await;
-    look(&mut canard, low).await;
+    draw(&mut canard, low).await;
     save("bar", &canard, low);
-    draw("bar-hover", &canard, low, Some((640.0, 96.0)));
-    draw("read-hover", &canard, low, Some((960.0, 96.0)));
+    picture("bar-hover", &canard, low, Some((640.0, 96.0)));
+    picture("read-hover", &canard, low, Some((960.0, 96.0)));
     let _ = canard.update(chat(chat::Message::Detached(true)));
     save("pill", &canard, low);
     save("pill-narrow", &canard, (720.0, 520.0));
@@ -358,7 +358,7 @@ async fn previews() {
 
 #[tokio::test]
 async fn a_muted_organization_has_counts_and_no_other_marks() {
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let everyone = canard.orgs[0].personal();
     assert_eq!(channel(&canard, GENERAL), (true, 1));
     canard.orgs[0].alerts.local.is_muted = true;
@@ -372,6 +372,6 @@ async fn a_muted_organization_has_counts_and_no_other_marks() {
     let mut message = fixture::message(LATER + 1, 9, "colors", canard.now, "@**all**");
     message.stream_id = Some(DESIGN);
     message.flags = vec!["stream_wildcard_mentioned".into()];
-    hear(&mut canard, Signal::Dispatch(Event::Message(message))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Message(message))).await;
     assert_eq!(canard.orgs[0].personal(), everyone + 1);
 }

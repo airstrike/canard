@@ -551,10 +551,10 @@ impl State {
 
     /// These messages were deleted, so they can't be replied to or edited.
     pub fn forget(&mut self, ids: &[i64]) {
-        let gone = self.edits.iter_mut();
-        let gone = gone.filter(|(_, edit)| ids.contains(&edit.id));
+        let deleted = self.edits.iter_mut();
+        let deleted = deleted.filter(|(_, edit)| ids.contains(&edit.id));
         let mut unchanged = Vec::new();
-        for (_, edit) in gone {
+        for (_, edit) in deleted {
             if edit.is_unchanged() {
                 unchanged.push(edit.number);
             } else {

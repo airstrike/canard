@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use canard_client::event_queue::{Event, Signal};
 
-use super::harbor::{harbor, hear, look, settle, visit};
+use super::harness::{draw, finish, receive, session, visit};
 use super::views::{choose, state};
 use super::*;
 use crate::app::stream::layouts::{Layout, View};
@@ -23,15 +23,15 @@ async fn select(canard: &mut Canard, topic: &str) {
         stream_id: REPOSITORIES,
         topic: topic.into(),
     };
-    settle(canard, app(app::Message::Stream(thread))).await;
+    finish(canard, app(app::Message::Stream(thread))).await;
 }
 
 /// An app with the topic open that contains every type of event.
 async fn start() -> (fake::Server, Canard) {
-    let (server, mut canard) = harbor().await;
+    let (server, mut canard) = session().await;
     visit(&mut canard, REPOSITORIES).await;
     select(&mut canard, EVERYTHING).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     (server, canard)
 }
 
@@ -69,7 +69,7 @@ async fn a_card_does_not_depend_on_link_previews_and_has_none() {
     let (server, mut canard) = start().await;
     let previews = appearance::Message::Previews(false);
     let previews = settings::Message::Appearance(previews);
-    settle(&mut canard, app(app::Message::Settings(previews))).await;
+    finish(&mut canard, app(app::Message::Settings(previews))).await;
     assert!(shows(&canard, CLOSED));
 
     // The same text from a user is shown as a normal message, and its links
@@ -89,10 +89,10 @@ async fn a_card_does_not_depend_on_link_previews_and_has_none() {
     let title = CLOSED.replace("#38", "#39");
     server.requests();
     let own = copy("website", closed.id + 1);
-    hear(&mut canard, Signal::Dispatch(Event::Message(own))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Message(own))).await;
     assert!(!has(&canard, &title) && asks(&server) > 0);
     let event = copy("ZulipGitHubWebhook", closed.id + 2);
-    hear(&mut canard, Signal::Dispatch(Event::Message(event))).await;
+    receive(&mut canard, Signal::Dispatch(Event::Message(event))).await;
     assert!(has(&canard, &title));
     assert_eq!(asks(&server), 0);
 }
@@ -121,7 +121,7 @@ async fn a_card_changes_with_its_message() {
             old_topic: None,
             is_whole_topic: false,
         };
-        hear(&mut canard, Signal::Dispatch(event)).await;
+        receive(&mut canard, Signal::Dispatch(event)).await;
         assert!(!shows(&canard, CLOSED));
         assert_eq!(has(&canard, "Issue reopened: #38"), is_card);
         assert_eq!(has(&canard, "Never mind."), !is_card);
@@ -133,11 +133,11 @@ async fn cards_are_in_an_unrolled_channel_and_text_is_in_a_list() {
     let (_server, mut canard) = start().await;
     visit(&mut canard, REPOSITORIES).await;
     choose(&mut canard, REPOSITORIES, Some(View::Unrolled)).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(has(&canard, "Created tag v2.3.0"));
     let list = View::Posts(Layout::List);
     choose(&mut canard, REPOSITORIES, Some(list)).await;
-    look(&mut canard, WINDOW).await;
+    draw(&mut canard, WINDOW).await;
     assert!(has(&canard, "priyasun pushed 1 commit to branch main."));
 }
 
@@ -149,7 +149,7 @@ async fn previews() {
     const SIZE: (f32, f32) = (1200.0, 1440.0);
 
     let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
-    let (_server, mut canard) = harbor().await;
+    let (_server, mut canard) = session().await;
     let save = |name: &str, canard: &Canard| {
         let picture = testing::picture(canard.view(), SIZE, None, &canard.theme(), 2.0);
         let (width, height) = (picture.width, picture.height);
@@ -160,7 +160,7 @@ async fn previews() {
     visit(&mut canard, REPOSITORIES).await;
     for (name, topic) in [("request", REQUEST), ("everything", EVERYTHING)] {
         select(&mut canard, topic).await;
-        look(&mut canard, SIZE).await;
+        draw(&mut canard, SIZE).await;
         save(name, &canard);
     }
     for (name, view) in [
@@ -169,12 +169,12 @@ async fn previews() {
     ] {
         visit(&mut canard, REPOSITORIES).await;
         choose(&mut canard, REPOSITORIES, Some(view)).await;
-        look(&mut canard, SIZE).await;
+        draw(&mut canard, SIZE).await;
         save(name, &canard);
     }
     choose(&mut canard, REPOSITORIES, None).await;
     select(&mut canard, EVERYTHING).await;
-    look(&mut canard, SIZE).await;
+    draw(&mut canard, SIZE).await;
     for id in [
         "dark",
         "light",
