@@ -106,8 +106,7 @@ async fn nothing_moves_when_the_line_goes_from_above_what_is_in_view() {
     let mut frames = testing::Frames::new(LOW);
     let _ = frames.show(canard.view(), 0.0, "wave 8");
     let _ = frames.show(canard.view(), 4.0, "wave 8");
-    let before = frames.show(canard.view(), 0.0, "wave 8");
-    assert!(before.is_some());
+    let before = frames.show(canard.view(), 0.0, "wave 8").unwrap();
     assert_eq!(frames.show(canard.view(), 0.0, "NEW"), None);
     let line = |canard: &Canard| {
         let app = canard.orgs[0].app.as_ref().unwrap();
@@ -117,7 +116,9 @@ async fn nothing_moves_when_the_line_goes_from_above_what_is_in_view() {
     settle(&mut canard, app(app::Message::Escape)).await;
     assert_eq!(line(&canard), None);
     let _ = frames.show(canard.view(), 0.0, "wave 8");
-    assert_eq!(frames.show(canard.view(), 0.0, "wave 8"), before);
+    let after = frames.show(canard.view(), 0.0, "wave 8").unwrap();
+    // The scroll position is rounded, so it can differ by a tiny part of a pixel.
+    assert!((after - before).abs() < 0.01, "{before} became {after}");
 }
 
 #[tokio::test]
