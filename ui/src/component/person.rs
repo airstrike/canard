@@ -38,7 +38,7 @@ pub fn bar<'a, Message: 'a>(
         .presence(presence)
         .on_card();
     let bar = container(
-        row![avatar, who, row(controls)]
+        row![avatar, who, row(controls).spacing(4)]
             .spacing(theme::MARGIN)
             .align_y(Center)
             .width(Fill),

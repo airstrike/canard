@@ -52,6 +52,14 @@ pub fn icon<'a, Message: 'a>(icon: Text<'a, Theme>) -> Button<'a, Message> {
     square(glyph(icon).size(18.0).tone(Tone::Muted), ICON)
 }
 
+/// The width and height of a round button.
+pub(super) const ROUND: f32 = 28.0;
+
+/// A round button around a muted icon, for the bar with the signed-in user.
+pub fn round<'a, Message: 'a>(icon: Text<'a, Theme>) -> Button<'a, Message> {
+    square(glyph(icon).size(18.0).tone(Tone::Muted), ROUND).style(theme::button::disc)
+}
+
 /// A button without a background or padding, such as a link.
 pub(super) fn bare<'a, Message: 'a>(content: impl Into<View<'a, Message>>) -> Button<'a, Message> {
     button(content.into())

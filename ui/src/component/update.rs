@@ -12,7 +12,7 @@ use super::{Tone, button, container, glyph};
 use crate::{Element, Fill, Renderer, Theme, icon, layout, padding, theme};
 
 /// The width and height of the button and of the ring.
-const SIZE: f32 = 28.0;
+const SIZE: f32 = button::ROUND;
 const ICON: f32 = 16.0;
 /// The thickness of the ring.
 const THICKNESS: f32 = 2.0;

@@ -312,7 +312,7 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     let gear = modal(
         modal::Size::Large,
-        || button::icon(icon::settings()),
+        || button::round(icon::settings()),
         state.is_open,
         |open| if open { Message::Open } else { Message::Close },
         move || window(state, org, user, theme, notification, update),

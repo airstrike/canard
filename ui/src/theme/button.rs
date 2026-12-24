@@ -102,6 +102,15 @@ pub fn quiet(theme: &Theme, status: Status) -> Style {
     )
 }
 
+/// A round button that only has a background on hover and press.
+pub fn disc(theme: &Theme, status: Status) -> Style {
+    let style = quiet(theme, status);
+    Style {
+        border: style.border.rounded(100.0),
+        ..style
+    }
+}
+
 /// A button without a background, which only shows its content.
 pub fn bare(theme: &Theme, _status: Status) -> Style {
     surface(Color::TRANSPARENT, theme.neutral.foreground, theme::RADIUS)
