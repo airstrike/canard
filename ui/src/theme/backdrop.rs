@@ -115,21 +115,19 @@ pub(crate) fn paint(colors: &[Color], angle: f32) -> Background {
     gradient.into()
 }
 
-/// The background of a theme's tile: a gradient from `from` to `to`, with the
-/// lower right corner in `accent` beyond a thin `line`. The corner is part of
-/// the gradient, so the tile's round corners clip it.
-pub(crate) fn corner([from, to]: [Color; 2], line: Color, accent: Color) -> Background {
-    /// Where the line starts on the diagonal from the upper left corner (0) to
-    /// the lower right one (1), and how wide it is.
-    const START: f32 = 0.6;
-    const WIDTH: f32 = 0.04;
+/// A square whose lower right half is in the `accent` color, beyond a thin
+/// `line`. The other half is transparent.
+pub(crate) fn corner(line: Color, accent: Color) -> Background {
+    /// Where the line starts along the gradient, and how wide it is.
+    const START: f32 = 0.5;
+    const WIDTH: f32 = 0.08;
     /// Half the width over which two colors blend, for a smooth edge.
-    const BLEND: f32 = 0.011;
+    const BLEND: f32 = 0.025;
 
     let end = START + WIDTH;
     [
-        (0.0, from),
-        (START - BLEND, to),
+        (0.0, line.alpha(0.0)),
+        (START - BLEND, line.alpha(0.0)),
         (START + BLEND, line),
         (end - BLEND, line),
         (end + BLEND, accent),

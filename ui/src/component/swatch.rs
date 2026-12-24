@@ -6,10 +6,12 @@ use icedcn::{Bottom, Right};
 use super::tooltip::{Side, tooltip};
 use super::{Tone, View, button, column, container, glyph, row};
 use crate::theme::scheme::Scheme;
-use crate::{Element, Widget, icon, layout, padding, theme};
+use crate::{Element, Fill, Widget, icon, layout, theme};
 
 /// The width and height of a tile.
 const TILE: f32 = 44.0;
+/// The width and height of the corner in the accent color.
+const CORNER: f32 = 20.0;
 /// The space around a tile, for the ring around the theme in use. The gap
 /// between two tiles is twice this.
 const MARGIN: f32 = 4.0;
@@ -30,13 +32,20 @@ pub fn swatch<'a, Message: Clone + 'static>(
     } else {
         layout::space().into()
     };
-    // Put the check mark in the corner that shows the accent color.
-    let colors = container(mark)
-        .padding(padding::right(4).bottom(4))
+    let accent = container(layout::space())
+        .width(CORNER)
+        .height(CORNER)
+        .style(theme::container::accent(scheme));
+    let accent = container(accent)
+        .width(Fill)
+        .height(Fill)
+        .align_x(Right)
+        .align_y(Bottom);
+    let mark = container(mark).center(Fill);
+    let colors = container(layout::stack![Element::from(accent), Element::from(mark)].boxed())
+        .padding(1)
         .width(TILE)
         .height(TILE)
-        .align_x(Right)
-        .align_y(Bottom)
         .style(theme::container::swatch(scheme));
     let tile = button::square(colors, TILE + 2.0 * MARGIN)
         // The focus ring isn't in the accent color, since that marks the theme
@@ -64,12 +73,13 @@ pub fn swatches<'a, Message: 'a>(tiles: Vec<Element<'a, Message>>) -> Element<'a
 mod tests {
     use super::*;
     use crate::testing;
+    use crate::theme::scheme::Family;
     use std::time::Duration;
+
+    const SIZE: (f32, f32) = (52.0, 52.0);
 
     #[test]
     fn a_tile_keeps_its_colors_while_the_pointer_enters() {
-        const SIZE: (f32, f32) = (52.0, 52.0);
-
         let lilac = crate::theme::scheme::find("lilac").unwrap();
         // A pixel away from the check mark of the theme in use.
         let color = |active, pointer, after| {
@@ -89,6 +99,24 @@ mod tests {
                     "{after} ms"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn every_tile_shows_the_accent_in_its_corner_only() {
+        let schemes = Family::ALL.into_iter().flat_map(Family::schemes);
+        for (scheme, has_gradient) in schemes.flat_map(|it| [(it, false), (it, true)]) {
+            let scheme = scheme.clone().with_gradient(has_gradient);
+            let theme = testing::theme();
+            let shown = testing::picture(swatch(&scheme, false, ()), SIZE, None, &theme, 1.0);
+            let accent = iced::Color::from(scheme.primary().0).into_rgba8();
+            let is_accent = |x: usize, y: usize| {
+                let start = (y * shown.width as usize + x) * 4;
+                let found = &shown.pixels[start..start + 3];
+                (0..3).all(|part| found[part].abs_diff(accent[part]) <= 3)
+            };
+            assert!(is_accent(43, 43), "{}", scheme.name);
+            assert!(!is_accent(35, 35), "{}", scheme.name);
         }
     }
 

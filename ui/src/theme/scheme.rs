@@ -57,8 +57,6 @@ pub struct Scheme {
     window: Cow<'static, [Color]>,
     direction: Direction,
     overlays: Overlays,
-    /// Whether the gradient was generated from a single color.
-    is_blended: bool,
     accent: Color,
     marks: Marks,
     code: code::Colors,
@@ -143,7 +141,6 @@ impl Entry {
                 sidebar: Color::TRANSPARENT,
                 page: colors.page,
             },
-            is_blended: false,
             accent: colors.accent,
             marks: Marks::NONE,
             code: code::Colors::NONE,
@@ -584,7 +581,6 @@ const fn scheme(
             sidebar: Color::TRANSPARENT,
             page,
         },
-        is_blended: false,
         accent,
         marks: Marks::NONE,
         code: code::Colors::NONE,
@@ -652,7 +648,6 @@ impl From<Custom> for Scheme {
             window: legible(window, custom.mode).into(),
             direction: Direction::Diagonal,
             overlays: overlays(custom.mode),
-            is_blended: false,
             accent: custom.tint(Part::Accent).color(),
             marks: Marks {
                 text: custom.text.map(Tint::color),
@@ -797,11 +792,6 @@ impl Scheme {
         self.window.len() > 1
     }
 
-    /// Whether the gradient was generated from a single color.
-    pub(crate) fn is_blended(&self) -> bool {
-        self.is_blended
-    }
-
     /// The background of a conversation. For a gradient, where it starts.
     pub(crate) fn page(&self) -> Color {
         self.overlays.page.over(self.window[0])
@@ -836,7 +826,6 @@ impl Scheme {
         self.window = window.into();
         self.direction = CANARD.direction;
         self.overlays = overlays;
-        self.is_blended = true;
         // Semi-transparent, so that the gradient shows through cards.
         if let Some(colors) = &mut self.colors {
             colors.card = match self.mode {
@@ -856,7 +845,6 @@ impl Scheme {
                 page: self.overlays.page.over(ground),
             };
             self.window = vec![ground].into();
-            self.is_blended = false;
         }
         self
     }

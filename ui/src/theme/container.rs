@@ -1,11 +1,12 @@
 //! Container styles.
 
+use iced::border;
 use icedcn::core::{Border, Shadow};
 use icedcn::theme::container::Style;
 use icedcn::{Color, Palette};
 
 use crate::component::{Presence, Rank, Tone};
-use crate::theme::scheme::{Mode, Scheme, Tint};
+use crate::theme::scheme::{Scheme, Tint};
 use crate::theme::{backdrop, contrast, palette};
 use crate::{Theme, theme};
 
@@ -148,31 +149,15 @@ fn colored(color: Color, theme: &Theme) -> Style {
     style
 }
 
-/// The tile of a theme in the settings: its background, with its accent in the
-/// lower right corner. Themes with their own gradient are recognizable without
-/// the accent, so they are shown without it.
+/// The tile of a theme in the settings: its background, and its text color for
+/// the check mark. [`accent`] goes on top.
 pub(crate) fn swatch(scheme: &Scheme) -> impl Fn(&Theme) -> Style + 'static {
-    /// The minimum contrast between the accent and the background. Below it the
-    /// accent is hard to see.
-    const APART: f32 = 1.8;
-
-    let (fill, text) = if scheme.is_gradient() && !scheme.is_blended() {
-        let text = match scheme.mode {
-            Mode::Light => Color::BLACK,
-            Mode::Dark => Color::WHITE,
-        };
-        (backdrop::paint(scheme.window(), scheme.angle()), text)
+    let fill = if scheme.is_gradient() {
+        backdrop::paint(scheme.window(), scheme.angle())
     } else {
-        let ground = match scheme.window() {
-            [first, last] => [*first, *last],
-            _ => [scheme.page(); 2],
-        };
-        let (accent, text) = scheme.primary();
-        let is_apart = contrast::worst(accent, &ground) >= APART;
-        // Where the two are too close, a line in the text color separates them.
-        let line = if is_apart { accent } else { scheme.text() };
-        (backdrop::corner(ground, line, accent), text)
+        scheme.page().into()
     };
+    let text = scheme.text();
     move |theme| Style {
         background: Some(fill.clone()),
         text_color: Some(text),
@@ -181,6 +166,32 @@ pub(crate) fn swatch(scheme: &Scheme) -> impl Fn(&Theme) -> Style + 'static {
             width: 1.0,
             // Opaque, or the background behind the tile would shine through.
             color: (theme.neutral.foreground.alpha(0.16)).over(theme.popover.base),
+        },
+        ..Style::default()
+    }
+}
+
+/// The accent color of a theme, for the lower right corner of its [`swatch`].
+pub(crate) fn accent(scheme: &Scheme) -> impl Fn(&Theme) -> Style + 'static {
+    /// The minimum contrast between the accent and the background. Below it the
+    /// accent is hard to see.
+    const APART: f32 = 1.8;
+
+    let ground = match scheme.window() {
+        [.., last] if scheme.is_gradient() => *last,
+        _ => scheme.page(),
+    };
+    let (accent, _) = scheme.primary();
+    let is_apart = contrast::ratio(accent, ground) >= APART;
+    // Where the two are too close, a line in the text color separates them.
+    let line = if is_apart { accent } else { scheme.text() };
+    let fill = backdrop::corner(line, accent);
+    move |_| Style {
+        background: Some(fill.clone()),
+        border: Border {
+            // The tile's border is 1 pixel wide.
+            radius: border::bottom_right(theme::RADIUS - 1.0).into(),
+            ..Border::default()
         },
         ..Style::default()
     }

@@ -316,7 +316,6 @@ mod tests {
         let theme = Theme::from(&scheme);
         assert_eq!(theme.info.tint_text, overlay(0.13));
         assert_eq!(theme.info.ring, overlay(0.235));
-        assert!(!scheme.is_blended());
     }
 
     #[test]
@@ -324,7 +323,7 @@ mod tests {
         let canard = scheme::find("canard").unwrap();
         for id in ["dark", "midnight", "paper-dark", "classic-dracula"] {
             let scheme = scheme::find(id).unwrap().with_gradient(true);
-            assert!(scheme.is_blended());
+            assert!(scheme.is_gradient());
             assert_eq!(scheme.angle(), canard.angle());
             let step = |scheme: &Scheme| scheme.window()[0].l - scheme.window()[1].l;
             assert!((step(&scheme) - step(&canard)).abs() < 0.001, "{id}");
@@ -333,6 +332,7 @@ mod tests {
             assert_eq!(theme.info.ring, model.info.ring);
         }
         for scheme in Family::ALL.into_iter().flat_map(Family::schemes) {
+            let is_blended = !scheme.is_gradient();
             let scheme = scheme.clone().with_gradient(true);
             let grounds = scheme.grounds();
             let middle = |colors: &[Color]| colors[colors.len() / 2].l;
@@ -341,7 +341,7 @@ mod tests {
                 middle(&grounds.sidebar),
                 middle(&grounds.page),
             ];
-            if scheme.is_blended() {
+            if is_blended {
                 let is_stepped = match scheme.mode {
                     Mode::Dark => panes.is_sorted_by(|a, b| a > b),
                     Mode::Light => panes.is_sorted(),
