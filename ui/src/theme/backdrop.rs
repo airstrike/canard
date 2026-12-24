@@ -56,7 +56,7 @@ pub(super) fn set(design: &mut Design, window: &[Color], direction: Direction, o
 }
 
 /// The color in the middle of the window's gradient.
-pub(super) fn middle(window: &[Color]) -> Color {
+pub(crate) fn middle(window: &[Color]) -> Color {
     match window {
         [first, last] => mix(*first, *last, 0.5),
         _ => window[window.len() / 2],

@@ -6,7 +6,7 @@ use icedcn::theme::container::Style;
 use icedcn::{Color, Palette};
 
 use crate::component::{Presence, Rank, Tone};
-use crate::theme::scheme::{Scheme, Tint};
+use crate::theme::scheme::{Mode, Scheme, Tint};
 use crate::theme::{backdrop, contrast, palette};
 use crate::{Theme, theme};
 
@@ -150,22 +150,39 @@ fn colored(color: Color, theme: &Theme) -> Style {
 }
 
 /// The tile of a theme in the settings: its background, and its text color for
-/// the check mark. [`accent`] goes on top.
+/// the check mark. The border has the hue of the background, but is lighter in a
+/// dark theme and darker in a light one. [`accent`] goes on top.
 pub(crate) fn swatch(scheme: &Scheme) -> impl Fn(&Theme) -> Style + 'static {
+    /// How much lighter or darker the border is, and how much more colorful.
+    const STEP: f32 = 0.16;
+    const VIVID: f32 = 1.5;
+
     let fill = if scheme.is_gradient() {
         backdrop::paint(scheme.window(), scheme.angle())
     } else {
         scheme.page().into()
     };
     let text = scheme.text();
-    move |theme| Style {
+    let ground = if scheme.is_gradient() {
+        backdrop::middle(scheme.window())
+    } else {
+        scheme.page()
+    };
+    let edge = Color {
+        l: match scheme.mode {
+            Mode::Dark => ground.l + STEP,
+            Mode::Light => ground.l - STEP,
+        },
+        c: ground.c * VIVID,
+        ..ground
+    };
+    move |_| Style {
         background: Some(fill.clone()),
         text_color: Some(text),
         border: Border {
             radius: theme::RADIUS.into(),
             width: 1.0,
-            // Opaque, or the background behind the tile would shine through.
-            color: (theme.neutral.foreground.alpha(0.16)).over(theme.popover.base),
+            color: edge,
         },
         ..Style::default()
     }
