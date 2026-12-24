@@ -228,7 +228,7 @@ fn own<'a>(
                 color::Event::To(tint) => appearance::Message::Tint(mode, part, tint),
                 color::Event::Done => appearance::Message::Settled,
                 color::Event::Typed(text) => appearance::Message::Hex(mode, part, text),
-                color::Event::Acted => appearance::Message::Reset(mode, part),
+                color::Event::Pressed => appearance::Message::Reset(mode, part),
             })
         })
         .boxed()
@@ -333,7 +333,7 @@ fn code_theme<'a>(
                     }
                     color::Event::To(tint) => appearance::code::Message::Tint(part, tint),
                     color::Event::Typed(text) => appearance::code::Message::Hex(part, tint, text),
-                    color::Event::Acted => appearance::code::Message::Reset(part),
+                    color::Event::Pressed => appearance::code::Message::Reset(part),
                 })
             })
             .boxed()

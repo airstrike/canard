@@ -37,7 +37,7 @@ async fn start() -> (fake::Server, Canard) {
 
 fn has(canard: &Canard, words: &str) -> bool {
     let mut ui = testing::view(canard.view(), WINDOW);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     testing::words(&mut ui).iter().any(|it| it.contains(words))
 }
 

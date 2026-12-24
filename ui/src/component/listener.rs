@@ -8,13 +8,13 @@ use iced::{Event, Length, Rectangle, Size, Vector, mouse};
 use crate::{Element, Renderer, Theme};
 
 type Skip<'a> = Box<dyn Fn(&Event) -> bool + 'a>;
-type Hear<'a, Message> = Box<dyn Fn(&Event, Reception) -> Option<Message> + 'a>;
+type Handler<'a, Message> = Box<dyn Fn(&Event, Outcome) -> Option<Message> + 'a>;
 
 /// What happened to an event in the content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Reception {
+pub(super) enum Outcome {
     /// The content captured it, such as a key press in the focused text field.
-    Taken,
+    Captured,
     Ignored,
     /// The content didn't capture it, and the pointer is outside the content.
     Outside,
@@ -24,9 +24,9 @@ pub(super) enum Reception {
 /// them.
 pub(super) struct Listener<'a, Message> {
     content: Element<'a, Message>,
-    hear: Hear<'a, Message>,
+    handle: Handler<'a, Message>,
     skips: Option<Skip<'a>>,
-    leaves: Option<Skip<'a>>,
+    releases: Option<Skip<'a>>,
 }
 
 impl<'a, Message> Listener<'a, Message> {
@@ -36,25 +36,25 @@ impl<'a, Message> Listener<'a, Message> {
         self
     }
 
-    /// Don't capture the events that `leaves` returns `true` for, even if they
+    /// Don't capture the events that `releases` returns `true` for, even if they
     /// published a message, so that other widgets get them too.
-    pub(super) fn leave(mut self, leaves: impl Fn(&Event) -> bool + 'a) -> Self {
-        self.leaves = Some(Box::new(leaves));
+    pub(super) fn release(mut self, releases: impl Fn(&Event) -> bool + 'a) -> Self {
+        self.releases = Some(Box::new(releases));
         self
     }
 }
 
-/// Publish the message that `hear` returns for an event, and capture the event
-/// then. Events that another widget captured before are not passed to `hear`.
+/// Publish the message that `handle` returns for an event, and capture the event
+/// then. Events that another widget captured before are not passed to `handle`.
 pub(super) fn listener<'a, Message>(
     content: Element<'a, Message>,
-    hear: impl Fn(&Event, Reception) -> Option<Message> + 'a,
+    handle: impl Fn(&Event, Outcome) -> Option<Message> + 'a,
 ) -> Listener<'a, Message> {
     Listener {
         content,
-        hear: Box::new(hear),
+        handle: Box::new(handle),
         skips: None,
-        leaves: None,
+        releases: None,
     }
 }
 
@@ -174,16 +174,20 @@ impl<Message> Widget<Message, Theme, Renderer> for Listener<'_, Message> {
         if is_over {
             return;
         }
-        let reception = if shell.is_event_captured() {
-            Reception::Taken
+        let outcome = if shell.is_event_captured() {
+            Outcome::Captured
         } else if cursor.is_over(layout.bounds()) {
-            Reception::Ignored
+            Outcome::Ignored
         } else {
-            Reception::Outside
+            Outcome::Outside
         };
-        if let Some(message) = (self.hear)(event, reception) {
+        if let Some(message) = (self.handle)(event, outcome) {
             shell.publish(message);
-            if !self.leaves.as_ref().is_some_and(|leaves| leaves(event)) {
+            if !self
+                .releases
+                .as_ref()
+                .is_some_and(|releases| releases(event))
+            {
                 shell.capture_event();
             }
         }

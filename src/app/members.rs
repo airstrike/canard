@@ -6,7 +6,7 @@ use canard_client::presence::Status;
 use canard_model::people::People;
 use canard_model::user::User;
 use ui::Element;
-use ui::component::anchor::{self, Reach};
+use ui::component::anchor::{self, Edges};
 use ui::component::window::Room;
 use ui::component::{Presence, Rank, context, person, section};
 
@@ -71,7 +71,7 @@ impl State {
 pub fn view<'a, Message: Clone + 'static>(
     org: &'a org::Org,
     names: name::Style,
-    on_press: impl Fn(i64, Reach) -> Message + Clone + 'a,
+    on_press: impl Fn(i64, Edges) -> Message + Clone + 'a,
     on_menu: impl Fn(i64) -> Message,
 ) -> Element<'a, Message> {
     let mut ranked = Rank::ALL.map(|rank| (rank, Vec::new()));
@@ -115,7 +115,7 @@ pub fn group<'a, Message: Clone + 'static>(
     org: &'a org::Org,
     people: &People,
     names: name::Style,
-    on_press: impl Fn(i64, Reach) -> Message + Clone + 'a,
+    on_press: impl Fn(i64, Edges) -> Message + Clone + 'a,
     on_menu: impl Fn(i64) -> Message,
 ) -> Element<'a, Message> {
     let known = people.ids().iter().filter_map(|id| org.person(*id));
@@ -138,9 +138,9 @@ pub fn group<'a, Message: Clone + 'static>(
 fn pressable<'a, Message: 'a>(
     member: person::Member<'a>,
     id: i64,
-    on_press: impl Fn(i64, Reach) -> Message + 'a,
+    on_press: impl Fn(i64, Edges) -> Message + 'a,
 ) -> Element<'a, Message> {
-    let row = anchor::pressable(member, move |reach| on_press(id, reach));
+    let row = anchor::pressable(member, move |edges| on_press(id, edges));
     row.row().into()
 }
 

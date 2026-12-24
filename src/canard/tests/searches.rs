@@ -37,7 +37,7 @@ fn state(canard: &Canard) -> &app::App {
 async fn press_in(canard: &mut Canard, target: &'static str, size: (f32, f32)) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), size);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         ui.click(target).unwrap();
         ui.into_messages().collect()
     };
@@ -51,7 +51,7 @@ async fn press_in(canard: &mut Canard, target: &'static str, size: (f32, f32)) {
 async fn press_members(canard: &mut Canard) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         testing::click(&mut ui, WINDOW.0 - 258.0, IN_HEADER.1);
         ui.into_messages().collect()
     };
@@ -64,14 +64,14 @@ async fn press_members(canard: &mut Canard) {
 /// All texts in a window of this size.
 fn words(canard: &Canard, size: (f32, f32)) -> Vec<String> {
     let mut ui = testing::view(canard.view(), size);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     testing::words(&mut ui)
 }
 
 /// Whether there is an empty search field at this position.
 fn has_field(canard: &Canard, size: (f32, f32), (x, y): (f32, f32)) -> bool {
     let mut ui = testing::view(canard.view(), size);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     testing::click(&mut ui, x, y);
     ui.typewrite("s");
     let mut messages = ui.into_messages();

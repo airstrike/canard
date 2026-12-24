@@ -10,7 +10,7 @@ use iced::widget::Id;
 use icedcn::widget::scroller::{self, Animation, Position, Target};
 use icedcn::{Top, Weight};
 
-use super::anchor::{self, Reach};
+use super::anchor::{self, Edges};
 use super::{
     Tone, View, button, column, container, distance::distance, divider, glyph, message, notice,
     row, skeleton, text, thread, toolbar, tooltip, typing,
@@ -67,7 +67,7 @@ pub struct End {
 
 /// Which part of a list is visible.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Sight {
+pub struct Viewport {
     /// Whether the end of the list is visible.
     pub is_at_end: bool,
     /// The keys of the visible rows. Rows at the very top are left out, since
@@ -96,7 +96,7 @@ pub fn list<'a, Message: Clone + 'static>(
     items: impl IntoIterator<Item = Item<'a, Message>>,
     opening: Opening,
     end: End,
-    on_scroll: impl Fn(Sight) -> Message + 'a,
+    on_scroll: impl Fn(Viewport) -> Message + 'a,
     on_far: impl Fn(bool) -> Message + 'a,
     on_end: Message,
 ) -> Element<'a, Message> {
@@ -117,7 +117,7 @@ pub fn list<'a, Message: Clone + 'static>(
             }
             _ => reader.visible,
         };
-        on_scroll(Sight {
+        on_scroll(Viewport {
             is_at_end: !reader.can_scroll_down,
             rows,
         })
@@ -221,7 +221,7 @@ pub fn scroll_to_end<Message: Send + 'static>(id: impl Into<Id>) -> Task<Message
 
 /// Scroll the list with this id to the row with this key, unless the row is
 /// fully visible. Some of the earlier messages stay visible above it. Set
-/// `has_bar` while the bar of [`unseen`] covers the top of the list.
+/// `has_bar` while the bar of [`unread`] covers the top of the list.
 pub fn scroll_to_row<Message: Send + 'static>(
     id: impl Into<Id>,
     key: u64,
@@ -229,23 +229,23 @@ pub fn scroll_to_row<Message: Send + 'static>(
 ) -> Task<Message> {
     let list = id.into();
     let covered = if has_bar { BAR } else { 0.0 };
-    jump::way(list.clone(), key, covered)
+    jump::target(list.clone(), key, covered)
         .then(move |target| scroller::scroll_to(list.clone(), target, Animation::Instant))
 }
 
 /// Show a bar over `messages`, if there is one. The messages don't move when it
 /// appears or disappears.
-pub fn under<'a, Message: 'a>(
+pub fn overlay<'a, Message: 'a>(
     messages: Element<'a, Message>,
-    said: Option<Element<'a, Message>>,
+    bar: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let said = said.unwrap_or_else(|| layout::space().boxed());
-    layout::stack![messages, said].boxed()
+    let bar = bar.unwrap_or_else(|| layout::space().boxed());
+    layout::stack![messages, bar].boxed()
 }
 
 /// The bar that says that a message to jump to couldn't be loaded, over the
 /// messages that are shown instead. Its button retries.
-pub fn unreached<'a, Message: Clone + 'static>(
+pub fn failed<'a, Message: Clone + 'static>(
     words: impl Into<Cow<'a, str>>,
     on_retry: Message,
 ) -> Element<'a, Message> {
@@ -255,13 +255,13 @@ pub fn unreached<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// The height of the bar of [`unseen`].
+/// The height of the bar of [`unread`].
 const BAR: f32 = 32.0;
 
 /// The bar over the messages that says that there are new ones out of view.
 /// Pressing it publishes `on_jump`, to go to them. Its button publishes
 /// `on_read`, to mark them as read.
-pub fn unseen<'a, Message: Clone + 'static>(
+pub fn unread<'a, Message: Clone + 'static>(
     words: impl Into<Cow<'a, str>>,
     on_jump: Message,
     on_read: Message,
@@ -294,8 +294,8 @@ pub fn unseen<'a, Message: Clone + 'static>(
 
 /// The "NEW" line above the first new message. If a new day starts at that
 /// message too, pass the `date`: this line then replaces the one of [`day`].
-pub fn news<'a, Message: 'a>(date: Option<String>) -> Element<'a, Message> {
-    let line = || container(divider::news()).width(Fill);
+pub fn divider<'a, Message: 'a>(date: Option<String>) -> Element<'a, Message> {
+    let line = || container(divider::unread()).width(Fill);
     let date = date.map(|date| {
         text::caption(date)
             .weight(Weight::Semibold)
@@ -355,7 +355,7 @@ pub fn welcome<'a, Message: 'a>(
 pub fn beginning<'a, Message: 'a>(
     title: impl Into<Cow<'a, str>>,
     author: Option<(Cow<'a, str>, Tone)>,
-    on_press: impl Fn(Reach) -> Message + 'a,
+    on_press: impl Fn(Edges) -> Message + 'a,
 ) -> Element<'a, Message> {
     let title: Cow<'a, str> = title.into();
     let title = text::mixed(title, theme::TEXT_DISPLAY, Weight::Bold, Tone::Title);
@@ -494,7 +494,7 @@ mod tests {
         assert!(ui.find(testing::symbol("reply")).is_err());
         ui.click("lunch").unwrap();
         testing::hover(&mut ui, 300.0, 92.0);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         ui.click(testing::symbol("reply")).unwrap();
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["open", "write"]);
     }
@@ -587,13 +587,13 @@ mod tests {
                 Some,
                 None,
             );
-            let said = match over {
-                1 => Some(unreached("Lost", None)),
-                2 => Some(unseen("New", None, None)),
+            let bar = match over {
+                1 => Some(failed("Lost", None)),
+                2 => Some(unread("New", None, None)),
                 _ => None,
             };
             frames
-                .show(under(list, said), scroll, "line 48")
+                .show(overlay(list, bar), scroll, "line 48")
                 .map(f32::round)
         };
         show(0, 5.0);
@@ -619,7 +619,7 @@ mod tests {
             };
             let list = list("list", lines(60), Opening::End, end, |_| None, Some, None);
             let mut ui = crate::testing::view(list, (width, 300.0));
-            crate::testing::settle(&mut ui);
+            crate::testing::wait(&mut ui);
             let button = ui.find("Jump to Present").unwrap().bounds();
             let words = ui.find("You're Viewing Older Messages").unwrap().bounds();
             assert!(words.x >= 0.0 && words.x + words.width <= button.x);
@@ -651,7 +651,7 @@ mod tests {
             crate::testing::redraw(&mut ui);
             crate::testing::hover(&mut ui, 200.0, 150.0);
             crate::testing::scroll(&mut ui, scrolled);
-            crate::testing::settle(&mut ui);
+            crate::testing::wait(&mut ui);
             let far: Vec<bool> = ui.into_messages().flatten().collect();
             assert_eq!(far, told, "{scrolled} turns");
         }
@@ -660,7 +660,7 @@ mod tests {
     #[test]
     fn new_messages_can_be_gone_to_and_marked_as_read() {
         let messages = || Element::from(container(text::body("Now")).width(Fill).height(Fill));
-        let bar = || under(messages(), Some(unseen("3 new messages", "jump", "read")));
+        let bar = || overlay(messages(), Some(unread("3 new messages", "jump", "read")));
         let mut ui = simulator(bar());
         ui.click("3 new messages").unwrap();
         ui.click("Mark as Read").unwrap();
@@ -681,22 +681,22 @@ mod tests {
         let size = (600.0, 60.0);
         let picture = |pointer: Option<(f32, f32)>| {
             let messages = layout::space().width(Fill).height(Fill).boxed();
-            let bar = under(messages, Some(unseen("3 new messages", (), ())));
+            let bar = overlay(messages, Some(unread("3 new messages", (), ())));
             crate::testing::picture(bar, size, pointer, &crate::testing::theme(), 1.0).pixels
         };
         let plain = picture(None);
         assert!(picture(Some((300.0, 16.0))) == plain);
-        let lit = picture(Some((540.0, 16.0)));
+        let hovered = picture(Some((540.0, 16.0)));
         let changed = |x: usize, y: usize| {
             let at = (y * 600 + x) * 4;
-            lit[at..at + 4] != plain[at..at + 4]
+            hovered[at..at + 4] != plain[at..at + 4]
         };
         assert!(changed(540, 6) && !changed(540, 1) && !changed(300, 16));
     }
 
     #[test]
     fn a_list_tells_which_rows_are_in_view() {
-        let sights = |count: u64| {
+        let viewports = |count: u64| {
             let items = (0..count).map(|key| {
                 let line = container(text::body(format!("line {key}"))).height(30);
                 item(key, Element::from(line))
@@ -706,12 +706,12 @@ mod tests {
             crate::testing::redraw(&mut ui);
             ui.into_messages().flatten().last().unwrap()
         };
-        let long = sights(100);
+        let long = viewports(100);
         assert!(long.is_at_end && long.rows.contains(&99) && !long.rows.contains(&50));
         // If everything fits, the first rows count too.
         let rows = vec![0, 1, 2];
         let is_at_end = true;
-        assert_eq!(sights(3), Sight { is_at_end, rows });
+        assert_eq!(viewports(3), Viewport { is_at_end, rows });
     }
 
     #[test]

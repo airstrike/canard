@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use ui::component;
-use ui::component::anchor::Reach;
+use ui::component::anchor::Edges;
 use ui::{Element, Widget};
 
 use super::App;
@@ -25,16 +25,16 @@ pub struct Card {
     id: i64,
     /// How far the pressed element extends around the pointer. The card opens
     /// next to it.
-    reach: Reach,
+    edges: Edges,
     words: String,
 }
 
 impl Card {
     /// A card for the user with this id.
-    pub fn new(id: i64, reach: Reach) -> Self {
+    pub fn new(id: i64, edges: Edges) -> Self {
         Self {
             id,
-            reach,
+            edges,
             words: String::new(),
         }
     }
@@ -62,7 +62,7 @@ pub enum Message {
     /// A user was pressed, so open their card.
     Open {
         id: i64,
-        reach: Reach,
+        edges: Edges,
     },
     Close,
     /// Close the card and focus the text field of the conversation.
@@ -103,12 +103,12 @@ pub fn card<'a>(
     org: &'a Org,
     other: &[&str],
     now: i64,
-) -> Option<(Reach, Element<'a, Message>)> {
+) -> Option<(Edges, Element<'a, Message>)> {
     let card = app.card.as_ref()?;
     let id = card.id;
     let (profile, user) = start(org, id);
     let Some(user) = user else {
-        return Some((card.reach, profile.card()));
+        return Some((card.edges, profile.card()));
     };
     let (pronouns, fields): (Vec<_>, Vec<_>) =
         fields(org, user).partition(|(field, _)| field.kind == Kind::Pronouns);
@@ -149,7 +149,7 @@ pub fn card<'a>(
     } else {
         profile
     };
-    Some((card.reach, profile.card().boxed()))
+    Some((card.edges, profile.card().boxed()))
 }
 
 /// The parts that the profile and the card share, and the user if they are

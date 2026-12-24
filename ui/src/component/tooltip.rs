@@ -7,7 +7,7 @@ use icedcn::widget;
 use icedcn::widget::text::Wrapping;
 pub use icedcn::widget::tooltip::Side;
 
-use super::layer::passing;
+use super::layer::hover;
 use super::{Tone, View, text};
 use crate::{Element, Widget, theme};
 
@@ -39,7 +39,7 @@ pub(super) fn tooltip<'a, Message: 'a>(
         .side_offset(GAP)
         .padding([6, 10])
         .style(theme::container::hint);
-    passing(hint).boxed()
+    hover(hint).boxed()
 }
 
 #[cfg(test)]
@@ -71,7 +71,7 @@ mod tests {
             let named = tooltip(Element::from(spot.boxed()), Side::Right, words);
             let mut ui = testing::view::<()>(named, (600.0, 200.0));
             testing::hover(&mut ui, 24.0, 24.0);
-            testing::settle(&mut ui);
+            testing::wait(&mut ui);
             ui.find(words).unwrap().bounds().height
         };
         let line = height("Name");
@@ -98,7 +98,7 @@ mod tests {
         let window = listener(window.into(), |event, _| is_escape(event).then_some("left"));
         let mut ui = testing::view(window.boxed(), (200.0, 200.0));
         testing::hover(&mut ui, 50.0, 20.0);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         assert!(ui.find("Name").is_ok());
         let _ = ui.tap_key(Named::Escape);
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["left"]);

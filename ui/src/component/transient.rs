@@ -8,29 +8,29 @@ use super::listener::is_focus_change;
 use crate::{Element, Renderer, Theme};
 
 /// Content that keeps its open state in the widget tree, such as a menu.
-pub(super) struct Fleeting<'a, Message> {
+pub(super) struct Transient<'a, Message> {
     content: Element<'a, Message>,
     build: Box<dyn Fn() -> Element<'a, Message> + 'a>,
 }
 
 /// Close the content that `build` returns when the window gains or loses focus.
-pub(super) fn fleeting<'a, Message>(
+pub(super) fn transient<'a, Message>(
     build: impl Fn() -> Element<'a, Message> + 'a,
-) -> Fleeting<'a, Message> {
-    Fleeting {
+) -> Transient<'a, Message> {
+    Transient {
         content: build(),
         build: Box::new(build),
     }
 }
 
-impl<Message> Meta for Fleeting<'_, Message> {
+impl<Message> Meta for Transient<'_, Message> {
     fn is_void(&self) -> bool {
         self.content.is_void()
     }
 }
 
 /// Wraps its content without a node of its own in the widget tree.
-impl<Message> Widget<Message, Theme, Renderer> for Fleeting<'_, Message> {
+impl<Message> Widget<Message, Theme, Renderer> for Transient<'_, Message> {
     fn size(&self) -> Size<Length> {
         self.content.size()
     }

@@ -21,7 +21,7 @@ const RATIO: f32 = 1.5;
 /// The gap between two pictures.
 const GAP: f32 = 2.0;
 /// The maximum number of pictures that are shown.
-pub const MOST: usize = 4;
+pub const MAX: usize = 4;
 
 /// What shows below the title.
 enum Face<'a, Message> {
@@ -337,7 +337,7 @@ mod tests {
             pixels.iter().filter(|it| it[0] > 250 && it[1] < 5).count() as f32
         };
         let (width, height) = (376.0, 376.0 / RATIO);
-        for count in 1..=MOST {
+        for count in 1..=MAX {
             let tiles = (0..count).map(|index| thumbnail::tile(Some(&red), corners(index, count)));
             let cover = cover("Rust", ()).pictures(tiles.collect(), 0);
             let share = reds(cover.into()) / (width * height);
@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn the_pictures_of_a_cover_share_its_round_corners() {
-        for count in 1..=MOST {
+        for count in 1..=MAX {
             let all = (0..count).map(|index| corners(index, count).0);
             let mut sums = [0.0; 4];
             for radius in all {

@@ -8,7 +8,7 @@ use icedcn::Right;
 use icedcn::widget::popover::{self, Align, popover};
 use icedcn::widget::slider::slider;
 
-use super::layer::above;
+use super::layer::top;
 use super::listener::{is_escape, listener};
 use super::tooltip::{Side, tooltip};
 use super::{Tone, View, button, column, container, entry, glyph, row, text};
@@ -36,7 +36,7 @@ pub enum Event {
     /// The text of the hex code field changed.
     Typed(String),
     /// The action button of the panel was pressed.
-    Acted,
+    Pressed,
 }
 
 /// A color, and what its panel shows.
@@ -73,7 +73,7 @@ pub fn chip<'a>(color: Color<'a>) -> Element<'a, Event> {
     .align(Align::Start)
     .width(PANEL);
     if color.is_open {
-        above(panel).boxed()
+        top(panel).boxed()
     } else {
         panel.into()
     }
@@ -143,7 +143,7 @@ fn panel(color: Color<'_>) -> Element<'_, Event> {
     let action: View<'_, Event> = match color.action {
         Some(label) => {
             let label = text::label(label).style(Tone::Muted);
-            button::chip(label).on_press(Event::Acted).into()
+            button::chip(label).on_press(Event::Pressed).into()
         }
         None => layout::space().into(),
     };
@@ -222,7 +222,7 @@ mod tests {
         ui.click(BLUE.hex().as_str()).unwrap();
         let _ = ui.typewrite("f");
         let typed = Event::Typed(format!("{}f", BLUE.hex()));
-        assert_eq!(published(ui), [Event::Acted, typed]);
+        assert_eq!(published(ui), [Event::Pressed, typed]);
     }
 
     #[test]

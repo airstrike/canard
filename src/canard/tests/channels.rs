@@ -17,7 +17,7 @@ fn context(message: context::Message) -> Message {
 async fn press_last(canard: &mut Canard, words: &str) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         testing::click_last(&mut ui, words);
         ui.into_messages().collect()
     };

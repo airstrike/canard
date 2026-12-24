@@ -324,7 +324,7 @@ async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
     let sidebar = {
         let view = home::sidebar(&canard.home, &canard.orgs);
         let mut ui = testing::view(view, (264.0, 9000.0));
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         testing::words(&mut ui).join("\n")
     };
     assert!(!sidebar.contains("Wren Halloway"), "{sidebar}");
@@ -542,14 +542,14 @@ async fn everything_goes_through_the_account_of_the_conversation() {
 
     let typed = text_editor::Edit::Paste(Arc::new("Buy beans.".to_owned()));
     let mut ui = testing::view(canard.view(), WINDOW);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     let _ = ui.click("Message @Wren Halloway");
     drop(ui);
     let typed = chat::composer::Message::Typed(text_editor::Action::Edit(typed));
     let typed = app::Message::Chat(chat::Message::Composer(typed));
     settle(&mut canard, within(1, typed)).await;
     let mut ui = testing::view(canard.view(), WINDOW);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     ui.click("Buy beans.").unwrap();
     let _ = ui.tap_key(Named::Enter);
     let messages: Vec<_> = ui.into_messages().collect();
@@ -636,7 +636,7 @@ async fn the_list_has_the_conversations_of_all_organizations() {
     settle(&mut canard, Message::Home(home::Message::People)).await;
     let names = |canard: &Canard| {
         let mut ui = testing::view(home::sidebar(&canard.home, &canard.orgs), (264.0, 9000.0));
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         testing::words(&mut ui)
     };
     let list = names(&canard);
@@ -706,7 +706,7 @@ async fn message_in_a_menu_goes_to_the_conversation_and_a_channel_leaves_it() {
     settle(&mut canard, app(app::Message::Context(menu))).await;
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         ui.click("Message").unwrap();
         ui.into_messages().collect()
     };
@@ -770,7 +770,7 @@ fn a_page_of_thousands_of_people_builds_only_those_in_view() {
     };
     let _ = canard.update(find("person"));
     let mut ui = testing::view(canard.view(), WINDOW);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     let words = testing::words(&mut ui);
     drop(ui);
     let rows = words.iter().filter(|it| it.starts_with("Person ")).count();
@@ -931,7 +931,7 @@ async fn two_people_with_one_name_are_told_apart_wherever_one_is_named() {
         .map(|email| format!("{email} \u{b7} Tidepool Workshop"));
     let words = |canard: &Canard| {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         testing::words(&mut ui)
     };
     for (id, detail) in [INES, LATER].into_iter().zip(&details) {

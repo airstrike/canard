@@ -64,10 +64,10 @@ async fn boats() -> (fake::Server, Canard) {
 pub async fn press_on(canard: &mut Canard, items: &[&'static str]) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         for item in items {
             testing::click_last(&mut ui, item);
-            testing::settle(&mut ui);
+            testing::wait(&mut ui);
         }
         ui.into_messages().collect()
     };
@@ -89,7 +89,7 @@ fn items(canard: &Canard) -> Vec<String> {
         return Vec::new();
     }
     testing::click_last(&mut ui, "View As");
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     let all = testing::words(&mut ui);
     let start = all.iter().rposition(|it| it == "Use Organization Default");
     all[start.unwrap()..].to_vec()
@@ -424,7 +424,7 @@ async fn previews() {
     let organization = [(150.0, 52.0)];
     let mut ui = testing::view(canard.view(), WINDOW);
     testing::click(&mut ui, organization[0].0, organization[0].1);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     let item = ui
         .find("View Channels As")
         .unwrap()

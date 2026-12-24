@@ -423,9 +423,9 @@ async fn names_in_messages_lead_to_a_thread_and_to_a_card() {
     assert_eq!(main, Some(Place::channel(GENERAL)));
     settle(&mut canard, app(app::Message::Escape)).await;
 
-    let reach = component::anchor::Reach::WORD;
+    let edges = component::anchor::Edges::WORD;
     let id = newest(&canard, "boats").await.unwrap().sender_id;
-    chat(&mut canard, chat::Message::Profile { id, reach }).await;
+    chat(&mut canard, chat::Message::Profile { id, edges }).await;
     assert!(state(&canard).card.is_some());
     settle(&mut canard, app(app::Message::Escape)).await;
     assert_eq!(draft(&canard, "boats"), "Me");
@@ -497,7 +497,7 @@ async fn previews() {
     say(&mut canard, GENERAL, "", "There is soup left.").await;
     look(&mut canard, WINDOW).await;
     let mut ui = testing::view(canard.view(), WINDOW);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     let line = ui.find("Who has oars?").unwrap().visible_bounds().unwrap();
     drop(ui);
     let at = Some((line.x + 300.0, line.y - 62.0));

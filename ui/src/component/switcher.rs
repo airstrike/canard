@@ -13,7 +13,7 @@ use icedcn::widget::kbd::kbd;
 
 use super::community::monogram;
 use super::conversation::Channel;
-use super::layer::above;
+use super::layer::top;
 use super::listener::listener;
 use super::reveal;
 use super::{
@@ -327,7 +327,7 @@ pub fn over<'a, Message: Clone + 'static>(
         .max_width(600.0)
         .top(0.14)
         .padding(0);
-    layout::stack![base, above(dialog).boxed()].boxed()
+    layout::stack![base, top(dialog).boxed()].boxed()
 }
 
 /// Scroll the list to the row at this position.

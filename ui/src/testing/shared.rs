@@ -23,13 +23,13 @@ thread_local! {
 /// leaves layers and image atlases in it, where the next picture could end up
 /// at another position than in a new renderer. So a renderer that has drawn is
 /// dropped with its view.
-pub struct Loan {
+pub struct Shared {
     /// `Some` until the drop.
     renderer: Option<Renderer>,
     has_drawn: bool,
 }
 
-impl Loan {
+impl Shared {
     /// Take an idle renderer with this default font, or create one.
     pub fn new(font: Font) -> Self {
         let idle = IDLE.with_borrow_mut(|idle| {
@@ -58,7 +58,7 @@ impl Loan {
     }
 }
 
-impl Deref for Loan {
+impl Deref for Shared {
     type Target = Renderer;
 
     fn deref(&self) -> &Renderer {
@@ -66,13 +66,13 @@ impl Deref for Loan {
     }
 }
 
-impl DerefMut for Loan {
+impl DerefMut for Shared {
     fn deref_mut(&mut self) -> &mut Renderer {
         self.renderer.as_mut().expect("only the drop takes it out")
     }
 }
 
-impl Drop for Loan {
+impl Drop for Shared {
     fn drop(&mut self) {
         let renderer = self.renderer.take().filter(|_| !self.has_drawn);
         if let Some(renderer) = renderer {
@@ -92,28 +92,28 @@ mod tests {
 
     #[test]
     fn a_renderer_goes_to_the_next_view_with_the_same_font() {
-        drop(Loan::new(font::BODY));
+        drop(Shared::new(font::BODY));
         assert_eq!(idle(), 1);
-        let body = Loan::new(font::BODY);
+        let body = Shared::new(font::BODY);
         assert_eq!(idle(), 0);
         drop(body);
-        let default = Loan::new(Font::DEFAULT);
+        let default = Shared::new(Font::DEFAULT);
         assert_eq!(default.settings().font, Font::DEFAULT);
         assert_eq!(idle(), 1);
     }
 
     #[test]
     fn views_at_the_same_time_have_a_renderer_each() {
-        let both = [Loan::new(font::BODY), Loan::new(font::BODY)];
+        let both = [Shared::new(font::BODY), Shared::new(font::BODY)];
         drop(both);
         assert_eq!(idle(), 2);
     }
 
     #[test]
     fn a_renderer_that_has_drawn_does_not_come_back() {
-        let mut loan = Loan::new(font::BODY);
-        loan.draw();
-        drop(loan);
+        let mut shared = Shared::new(font::BODY);
+        shared.draw();
+        drop(shared);
         assert_eq!(idle(), 0);
     }
 }

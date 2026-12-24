@@ -3,7 +3,7 @@
 use canard_client::link::Goal;
 use canard_model::message;
 use canard_model::user::User;
-use ui::component::anchor::Reach;
+use ui::component::anchor::Edges;
 use ui::component::message::{Failure, Stage};
 use ui::component::{self, avatar, context, embed, reply, text};
 use ui::content::markdown;
@@ -39,7 +39,7 @@ pub enum Message {
     /// at this distance from the pointer.
     Profile {
         id: i64,
-        reach: Reach,
+        edges: Edges,
     },
     /// Remove the link previews from a message. Asks first, unless `is_sure`.
     Strip {
@@ -135,9 +135,9 @@ impl<'a> Post<'a> {
             )
             .tone(look.names.tone(message.sender_id, sender))
             .app(sender.is_some_and(|sender| sender.is_bot))
-            .on_press(|reach| Message::Profile {
+            .on_press(|edges| Message::Profile {
                 id: message.sender_id,
-                reach,
+                edges,
             })
             .on_menu(Message::Context(Target::Person(message.sender_id)));
             component::message::post(body).author(author)
@@ -202,7 +202,7 @@ impl<'a> Post<'a> {
         });
         let can_go = !open.is_archived() && app::context::can_edit(org, message, look.now);
         let links = links(previews.unwrap_or_default(), message.id, can_go);
-        let post = post.found(is_marked).answered(is_answered).links(links);
+        let post = post.target(is_marked).replying(is_answered).links(links);
         if open.is_archived() {
             let show = |message_id, emoji| {
                 Message::Reactions(reactions::Message::Show { message_id, emoji })

@@ -132,12 +132,12 @@ pub(crate) fn selection(theme: &Theme) -> Color {
 /// room for one.
 pub(crate) fn bar(theme: &Theme) -> Color {
     /// The maximum opacity.
-    const MOST: f32 = 0.1;
+    const MAX: f32 = 0.1;
     /// Black dims a color by about as much as the color is light.
     const STEP: f32 = 0.0248;
 
     let lightness = theme.neutral.base.l.max(STEP);
-    Color::BLACK.alpha((STEP / lightness).min(MOST))
+    Color::BLACK.alpha((STEP / lightness).min(MAX))
 }
 
 /// The opacity of colored parts, such as links and code, in a message that is

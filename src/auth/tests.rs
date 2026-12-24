@@ -18,7 +18,7 @@ async fn tidepool() -> fake::Server {
 
 fn words(auth: &Auth) -> Vec<String> {
     let mut ui = testing::view(auth.view(), WINDOW);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     testing::words(&mut ui)
 }
 
@@ -48,7 +48,7 @@ async fn act(
 ) -> Option<session::Account> {
     let messages = {
         let mut ui = testing::view(auth.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         act(&mut ui);
         ui.into_messages().collect()
     };

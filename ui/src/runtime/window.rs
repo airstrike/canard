@@ -19,9 +19,9 @@ const ICON: &[u8] = include_bytes!("../../assets/logo/window.png");
 /// The size of the window when no earlier size was saved.
 const SIZE: Size = Size::new(1280.0, 860.0);
 /// The minimum size of the window.
-const LEAST: Size = Size::new(720.0, 480.0);
+const MIN: Size = Size::new(720.0, 480.0);
 
-/// How long a window must stop moving and resizing before [`settled`] reports
+/// How long a window must stop moving and resizing before [`moved`] reports
 /// it.
 const STILL: Duration = Duration::from_millis(150);
 
@@ -30,7 +30,7 @@ const STILL: Duration = Duration::from_millis(150);
 /// when [`closing`] reports that the user wants to close it. On macOS the
 /// content extends under the title bar, below the window's own buttons.
 pub fn settings(last: Option<Placement>) -> Settings {
-    let last = last.map(|it| it.fitted(LEAST));
+    let last = last.map(|it| it.fitted(MIN));
     let position = last.and_then(|it| it.point(it.scale));
     let is_maximized = last.is_some_and(|it| it.mode == Mode::Maximized);
     let settings = Settings {
@@ -40,7 +40,7 @@ pub fn settings(last: Option<Placement>) -> Settings {
         // window starts hidden, and `arrange` shows it.
         visible: !(cfg!(target_os = "macos") && is_maximized),
         exit_on_close_request: false,
-        min_size: Some(LEAST),
+        min_size: Some(MIN),
         icon: icon(),
         ..Settings::default()
     };
@@ -80,7 +80,7 @@ pub fn arrange<Message: Send + 'static>(
     Opened { id, scale }: Opened,
     last: Option<Placement>,
 ) -> Task<Message> {
-    let Some(last) = last.map(|it| it.fitted(LEAST)) else {
+    let Some(last) = last.map(|it| it.fitted(MIN)) else {
         return Task::none();
     };
     // The window opened with the scale of another screen, so its position is
@@ -170,13 +170,13 @@ pub fn closing() -> Subscription<Id> {
 }
 
 /// Sends once a window was moved or resized and then stayed still for `STILL`.
-pub fn settled() -> Subscription<()> {
-    subscription::from_recipe(Settled)
+pub fn moved() -> Subscription<()> {
+    subscription::from_recipe(Moved)
 }
 
-struct Settled;
+struct Moved;
 
-impl Recipe for Settled {
+impl Recipe for Moved {
     type Output = ();
 
     fn hash(&self, state: &mut Hasher) {
@@ -191,12 +191,12 @@ impl Recipe for Settled {
             } => Some(()),
             _ => None,
         });
-        let settled = stream::unfold(Box::pin(changes), async |mut changes| {
+        let moved = stream::unfold(Box::pin(changes), async |mut changes| {
             changes.next().await?;
             while let Ok(Some(())) = tokio::time::timeout(STILL, changes.next()).await {}
             Some(((), changes))
         });
-        settled.boxed()
+        moved.boxed()
     }
 }
 
@@ -250,9 +250,9 @@ mod tests {
             }
         });
         let moves = moves.chain(stream::pending()).boxed();
-        let mut settled = Box::new(Settled).stream(moves);
-        assert_eq!(settled.next().await, Some(()));
-        let more = tokio::time::timeout(STILL * 10, settled.next()).await;
+        let mut moved = Box::new(Moved).stream(moves);
+        assert_eq!(moved.next().await, Some(()));
+        let more = tokio::time::timeout(STILL * 10, moved.next()).await;
         assert!(more.is_err());
     }
 

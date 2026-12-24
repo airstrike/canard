@@ -31,8 +31,8 @@ use canard_model::emoji::Emoji;
 use canard_model::message;
 use canard_model::people::People;
 use canard_model::reaction::Reaction;
-use ui::component::anchor::Reach;
-use ui::component::conversation::{self, Item, Sight};
+use ui::component::anchor::Edges;
+use ui::component::conversation::{self, Item, Viewport};
 use ui::component::{self, context, notice};
 use ui::content::{markdown, text_editor};
 use ui::interaction::sensor;
@@ -130,7 +130,7 @@ pub enum Message {
     },
     /// The message list was scrolled, or its content changed.
     Scrolled {
-        sight: Sight,
+        viewport: Viewport,
         /// The newest message in the list.
         last: Option<i64>,
     },
@@ -151,7 +151,7 @@ pub enum Message {
     /// at this distance from the pointer.
     Profile {
         id: i64,
-        reach: Reach,
+        edges: Edges,
     },
     /// Request loading an avatar (triggered by sensor visibility).
     RequestAvatar(i64),
@@ -173,7 +173,7 @@ impl From<post::Message> for Message {
             post::Message::Reactions(message) => Self::Reactions(message),
             post::Message::Pictures(message) => Self::Pictures(message),
             post::Message::Context(target) => Self::Context(target),
-            post::Message::Profile { id, reach } => Self::Profile { id, reach },
+            post::Message::Profile { id, edges } => Self::Profile { id, edges },
             post::Message::Strip { id, is_sure } => Self::Strip { id, is_sure },
             post::Message::Retry(id) => Self::Retry(id),
             post::Message::Edit(id) => Self::Edit(id),
@@ -211,7 +211,7 @@ pub enum Instruction {
     /// Show all threads of the channel.
     ShowThreads,
     /// Open the profile of a user next to the avatar or name that was clicked.
-    Profile { id: i64, reach: Reach },
+    Profile { id: i64, edges: Edges },
     /// Show everyone who reacted to a message, with this emoji selected.
     Reactions { message_id: i64, emoji: Emoji },
     /// Open a link.
@@ -600,7 +600,7 @@ impl State {
                     self.outbox.receive(&page.messages, false);
                 }
                 let is_open = self.history.settle_passage(id, part, page);
-                if self.unreached(None).is_some_and(|it| it.id == id) {
+                if self.missing(None).is_some_and(|it| it.id == id) {
                     return Action::task(give_up(id));
                 }
                 let passage = self.history.passage.as_ref().filter(|_| is_open);
@@ -743,8 +743,8 @@ impl State {
             }
             Message::Pictures(msg) => return Action::instruction(Instruction::Pictures(msg)),
             Message::Context(target) => return Action::instruction(Instruction::Context(target)),
-            Message::Profile { id, reach } => {
-                return Action::instruction(Instruction::Profile { id, reach });
+            Message::Profile { id, edges } => {
+                return Action::instruction(Instruction::Profile { id, edges });
             }
             Message::Strip { id, is_sure } => {
                 return Action::instruction(Instruction::Strip { id, is_sure });
@@ -815,14 +815,14 @@ impl State {
                 Action::task(component::composer::focus(pane.text()))
             }
             Message::ShowThreads => Action::instruction(Instruction::ShowThreads),
-            Message::Scrolled { sight, last } => {
-                if sight.is_at_end {
+            Message::Scrolled { viewport, last } => {
+                if viewport.is_at_end {
                     // The newest message is visible, so the list shows and
                     // follows the regular history.
                     let is_over = |it: &mut Passage| it.place == place && it.is_complete();
                     self.history.passage.take_if(is_over);
                 }
-                self.reading.see(pane, sight, last);
+                self.reading.see(pane, viewport, last);
                 Action::none()
             }
             Message::Detached(is_far) => {
@@ -1047,7 +1047,7 @@ impl State {
 
     /// The passage around a message that could not be loaded, while the notice
     /// about it shows. Only for this place, or for any with `None`.
-    fn unreached(&self, place: Option<&Place>) -> Option<&Passage> {
+    fn missing(&self, place: Option<&Place>) -> Option<&Passage> {
         let sought = self.history.sought.as_ref();
         let sought = sought.filter(|it| it.load(Part::Around) == passage::Load::Failed);
         sought.filter(|it| place.is_none_or(|place| it.place == *place))
@@ -1452,11 +1452,11 @@ pub fn view<'a>(
             _ => transcript(state, pane, open, known, org, look, gallery),
         }
     };
-    let unreached = state.unreached(Some(&place)).map(|_| {
+    let failed = state.missing(Some(&place)).map(|_| {
         let words = "Couldn't load the message";
-        conversation::unreached(words, Message::SeekAgain)
+        conversation::failed(words, Message::SeekAgain)
     });
-    let messages = conversation::under(messages, unreached);
+    let messages = conversation::overlay(messages, failed);
     // Users who may not post here can still edit their earlier messages.
     let written = state.written_in(pane, &base);
     let is_editing = state.composer.is_editing(&written);
@@ -1653,7 +1653,7 @@ fn transcript<'a>(
             let date = is_new_day.then(|| time::date(message.timestamp, look.now));
             items.push(conversation::item(
                 key(Row::New, line),
-                conversation::news(date),
+                conversation::divider(date),
             ));
         } else if is_new_day {
             items.push(conversation::item(
@@ -1738,15 +1738,15 @@ fn transcript<'a>(
             is_followed: passage.is_none(),
             has_button: apart.is_some() || state.reading.is_far(pane),
         },
-        move |sight| Message::Scrolled {
-            sight,
+        move |viewport| Message::Scrolled {
+            viewport,
             last: newest,
         },
         Message::Detached,
         Message::ScrollToEnd,
     );
     let Some(line) = state.reading.unseen(pane) else {
-        return conversation::under(list, None);
+        return conversation::overlay(list, None);
     };
     let count = match line.count {
         1 => "1 new message".to_owned(),
@@ -1757,8 +1757,8 @@ fn transcript<'a>(
         Some(since) => format!("{count} since {since}"),
         None => count,
     };
-    let bar = conversation::unseen(words, Message::JumpToNew, Message::MarkAsRead);
-    conversation::under(list, Some(bar))
+    let bar = conversation::unread(words, Message::JumpToNew, Message::MarkAsRead);
+    conversation::overlay(list, Some(bar))
 }
 
 /// The card of a thread in the message list, with its latest message.
@@ -1821,7 +1821,7 @@ fn welcome<'a>(
             (name.into(), look.names.tone(first.sender_id, person))
         });
         let id = first.map(|first| first.sender_id).unwrap_or_default();
-        let on_press = move |reach| Message::Profile { id, reach };
+        let on_press = move |edges| Message::Profile { id, edges };
         return conversation::beginning(title.to_owned(), author, on_press);
     }
     let name = &open.stream.name;
@@ -3212,7 +3212,7 @@ mod tests {
         let mut ui = shown(&org);
         let place = ui.find("The north light is out again.").unwrap().bounds();
         testing::hover(&mut ui, place.x + 4.0, place.y + 4.0);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         ui.click("\u{1F44D}").unwrap();
         assert!(matches!(
             &published(ui)[..],
@@ -3228,7 +3228,7 @@ mod tests {
         let name = ui.find("Imke Brandt").unwrap().bounds();
         // Where a role badge with a tooltip would be.
         testing::hover(&mut ui, name.x + name.width + 12.0, name.center_y());
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         assert!(ui.find("Owner").is_err());
     }
 

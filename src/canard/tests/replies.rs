@@ -79,7 +79,7 @@ fn answers(canard: &Canard, words: &'static str) -> Vec<(bool, u32)> {
     let mut ui = testing::view(canard.view(), WINDOW);
     let line = ui.find(words).ok().and_then(|it| it.visible_bounds());
     let line = line.map(|it| it.center_y());
-    let bars = picture.answered(&theme).into_iter();
+    let bars = picture.replies(&theme).into_iter();
     let has_words = |bar: &std::ops::Range<u32>| {
         line.is_some_and(|line| (bar.start as f32..bar.end as f32).contains(&line))
     };

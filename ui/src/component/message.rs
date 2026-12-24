@@ -15,8 +15,8 @@ use icedcn::widget::text::Wrapping;
 use icedcn::widget::{popover, reveal};
 use icedcn::{Top, Weight};
 
-use super::anchor::{self, Reach};
-use super::layer::{above, passing};
+use super::anchor::{self, Edges};
+use super::layer::{hover, top};
 use super::listener::{is_escape, is_focus_change, listener};
 use super::{
     Tone, Toolbar, View, column, connector, container, context, emoji, reply, row, tag, text,
@@ -33,7 +33,7 @@ pub struct Author<'a, Message> {
     tone: Tone,
     is_app: bool,
     on_menu: Option<Message>,
-    on_press: Option<Rc<dyn Fn(Reach) -> Message + 'a>>,
+    on_press: Option<Rc<dyn Fn(Edges) -> Message + 'a>>,
 }
 
 /// The heading of a group of messages, with the author's name and avatar and
@@ -68,7 +68,7 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
     }
 
     /// Set the message published for a press on the name or the avatar.
-    pub fn on_press(mut self, on_press: impl Fn(Reach) -> Message + 'a) -> Self {
+    pub fn on_press(mut self, on_press: impl Fn(Edges) -> Message + 'a) -> Self {
         self.on_press = Some(Rc::new(on_press));
         self
     }
@@ -86,7 +86,7 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
             let part = match &on_press {
                 Some(on_press) => {
                     let on_press = Rc::clone(on_press);
-                    anchor::pressable(part, move |reach| on_press(reach)).into()
+                    anchor::pressable(part, move |edges| on_press(edges)).into()
                 }
                 None => part,
             };
@@ -129,8 +129,8 @@ pub struct Post<'a, Message> {
     actions: Option<Toolbar<'a, Message>>,
     picker: Option<(emoji::Picker<'a, Message>, Message)>,
     mention: bool,
-    is_answered: bool,
-    is_found: bool,
+    is_replying: bool,
+    is_target: bool,
     stage: Stage<'a, Message>,
 }
 
@@ -147,8 +147,8 @@ pub fn post<'a, Message>(body: Element<'a, Message>) -> Post<'a, Message> {
         actions: None,
         picker: None,
         mention: false,
-        is_answered: false,
-        is_found: false,
+        is_replying: false,
+        is_target: false,
         stage: Stage::Arrived,
     }
 }
@@ -200,14 +200,14 @@ impl<'a, Message> Post<'a, Message> {
     }
 
     /// Highlight the message, since the user just jumped to it.
-    pub fn found(mut self, is_found: bool) -> Self {
-        self.is_found = is_found;
+    pub fn target(mut self, is_target: bool) -> Self {
+        self.is_target = is_target;
         self
     }
 
     /// Highlight the message, since the user is writing a reply to it.
-    pub fn answered(mut self, is_answered: bool) -> Self {
-        self.is_answered = is_answered;
+    pub fn replying(mut self, is_replying: bool) -> Self {
+        self.is_replying = is_replying;
         self
     }
 
@@ -258,10 +258,10 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
             .padding(padding::vertical(2).right(48));
         // Highlights for what the user is doing go before the one for a
         // mention.
-        let mut post: Element<'a, Message> = if self.is_found {
+        let mut post: Element<'a, Message> = if self.is_target {
             use theme::container::{target, target_edge};
             highlighted(post.into(), target, target_edge)
-        } else if self.is_answered {
+        } else if self.is_replying {
             use theme::container::{reply, reply_edge};
             highlighted(post.into(), reply, reply_edge)
         } else if self.mention {
@@ -294,7 +294,7 @@ pub(super) fn with_actions<'a, Message: Clone + 'static>(
     actions: Toolbar<'a, Message>,
 ) -> Element<'a, Message> {
     let actions = reveal(row, actions).side_offset(-20.0).align_offset(INSET);
-    passing(actions).boxed()
+    hover(actions).boxed()
 }
 
 /// The quote above a reply, with a line that connects it to the avatar below.
@@ -341,25 +341,23 @@ fn floating<'a, Message: Clone + 'static>(
     on_close: Message,
 ) -> Element<'a, Message> {
     let on_leave = on_close.clone();
-    let popover = above(
-        popover(
-            |_| layout::space().width(1).height(1),
-            move |_| {
-                let on_close = on_leave.clone();
-                // This includes Escape in the search field, although the field
-                // captures it.
-                listener(picker.clone().into(), move |event, _| {
-                    (is_escape(event) || is_focus_change(event)).then(|| on_close.clone())
-                })
-                .boxed()
-            },
-        )
-        .open(true)
-        .on_open_change(move |_| on_close.clone())
-        .side(Side::Bottom)
-        .align(Align::End)
-        .width(emoji::WIDTH),
-    );
+    let popover = top(popover(
+        |_| layout::space().width(1).height(1),
+        move |_| {
+            let on_close = on_leave.clone();
+            // This includes Escape in the search field, although the field
+            // captures it.
+            listener(picker.clone().into(), move |event, _| {
+                (is_escape(event) || is_focus_change(event)).then(|| on_close.clone())
+            })
+            .boxed()
+        },
+    )
+    .open(true)
+    .on_open_change(move |_| on_close.clone())
+    .side(Side::Bottom)
+    .align(Align::End)
+    .width(emoji::WIDTH));
     layout::right(popover.boxed())
         .padding(padding::right(INSET).top(18))
         .into()
@@ -401,7 +399,7 @@ mod tests {
         let window = listener(window.into(), |event, _| is_escape(event).then_some("left"));
         let mut ui = testing::view(window.boxed(), (600.0, 200.0));
         testing::hover(&mut ui, 300.0, 70.0);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         assert!(ui.find(testing::symbol("reply")).is_ok());
         let _ = ui.tap_key(Named::Escape);
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["left"]);
@@ -484,7 +482,7 @@ mod tests {
             first,
             left(post(body()).mention(true).reply(said("Hi"), None))
         );
-        assert_eq!(first, left(post(body()).answered(true)));
+        assert_eq!(first, left(post(body()).replying(true)));
     }
 
     #[test]
@@ -498,8 +496,8 @@ mod tests {
         for is_mention in [false, true] {
             let row = || post(body()).mention(is_mention);
             let first = || row().author(author("Ada", avatar(), "9:41 AM"));
-            assert_eq!(place(row()), place(row().answered(true)));
-            assert_eq!(place(first()), place(first().answered(true)));
+            assert_eq!(place(row()), place(row().replying(true)));
+            assert_eq!(place(first()), place(first().replying(true)));
         }
     }
 
@@ -509,10 +507,10 @@ mod tests {
         let draw = |post: Post<'static, &'static str>| {
             crate::testing::picture(post.into(), (300.0, 40.0), None, &theme, 1.0).pixels
         };
-        let answered = draw(post(body()).answered(true));
-        assert!(answered == draw(post(body()).answered(true).mention(true)));
-        assert!(answered != draw(post(body()).mention(true)));
-        assert!(answered != draw(post(body())));
+        let replying = draw(post(body()).replying(true));
+        assert!(replying == draw(post(body()).replying(true).mention(true)));
+        assert!(replying != draw(post(body()).mention(true)));
+        assert!(replying != draw(post(body())));
     }
 
     #[test]

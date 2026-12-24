@@ -144,7 +144,7 @@ pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
         list.id(LIST).into()
     };
     let page = people::page(&state.query, Message::Find, label, list);
-    ui::component::window::below(heading, page)
+    ui::component::window::with_header(heading, page)
 }
 
 fn row<'a>(org: &'a Org, user: &'a User, several: bool) -> Element<'a, Message> {

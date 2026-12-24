@@ -55,7 +55,7 @@ pub const PROFILE: f32 = 300.0;
 /// it.
 pub const MEMBERS_BREAKPOINT: f32 = 860.0;
 /// The minimum width of each of two conversations side by side.
-pub const CONVERSATION_LEAST: f32 = 370.0;
+pub const CONVERSATION_MIN: f32 = 370.0;
 /// The height of the headers of the sidebar and the conversation.
 pub const HEADER: f32 = 48.0;
 /// The height of the user bar, and of the composer with one line of text.

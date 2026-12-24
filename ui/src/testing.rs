@@ -1,6 +1,6 @@
 //! Rendering without a window, for tests.
 
-mod loan;
+mod shared;
 mod view;
 
 use std::time::{Duration, Instant};
@@ -19,7 +19,7 @@ use iced_test::{Selector, core};
 use crate::component::window::HAS_TITLE_BAR;
 use crate::{Element, Renderer, Theme, font, icon, theme};
 
-use loan::Loan;
+use shared::Shared;
 pub use view::View;
 
 /// The height of the title bar that only macOS has, for tests that click at a
@@ -177,7 +177,7 @@ impl Operation for Words {
 }
 
 /// Let the animations of opening and closing finish.
-pub fn settle<'a, Message: 'a>(view: &mut View<'a, Message>) {
+pub fn wait<'a, Message: 'a>(view: &mut View<'a, Message>) {
     let start = Instant::now();
     for after in [0, 1, 2] {
         let frame = window::Event::RedrawRequested(start + Duration::from_secs(after));
@@ -193,7 +193,7 @@ const REST: Duration = Duration::from_millis(300);
 pub fn rest<'a, Message: 'a>(view: &mut View<'a, Message>, x: f32, y: f32) {
     hover(view, x, y);
     std::thread::sleep(REST);
-    settle(view);
+    wait(view);
 }
 
 /// Click a point of the view.
@@ -243,7 +243,7 @@ pub fn drag<'a, Message: 'a, const N: usize>(
 /// One window that shows several states of the app in a row. As in the app,
 /// widgets keep their state from one view to the next.
 pub struct Frames {
-    renderer: Loan,
+    renderer: Shared,
     cache: Cache,
     size: Size,
 }
@@ -252,7 +252,7 @@ impl Frames {
     /// Start with an empty window of this size.
     pub fn new(size: (f32, f32)) -> Self {
         Self {
-            renderer: Loan::new(Font::DEFAULT),
+            renderer: Shared::new(Font::DEFAULT),
             cache: Cache::default(),
             size: size.into(),
         }
@@ -310,7 +310,7 @@ impl Frames {
         view: Element<'_, Message>,
         events: impl IntoIterator<Item = Event>,
     ) -> Vec<Message> {
-        self.look(view, events, Point::ORIGIN, |_, _| ()).0
+        self.update(view, events, Point::ORIGIN, |_, _| ()).0
     }
 
     /// Like [`Self::send`], with the pointer at a point of the view.
@@ -320,7 +320,7 @@ impl Frames {
         events: impl IntoIterator<Item = Event>,
         pointer: Point,
     ) -> Vec<Message> {
-        self.look(view, events, pointer, |_, _| ()).0
+        self.update(view, events, pointer, |_, _| ()).0
     }
 
     /// Show a view, and focus one of its widgets. `position` counts only the
@@ -332,7 +332,7 @@ impl Frames {
                 advance(|operation| ui.operate(renderer, operation));
             }
         };
-        self.look(view, [], Point::ORIGIN, focus);
+        self.update(view, [], Point::ORIGIN, focus);
     }
 
     /// Run a task to its end, and apply its operations to the widgets of a
@@ -351,7 +351,7 @@ impl Frames {
                 iced_test::runtime::Action::Output(message) => messages.push(message),
                 // The task waits for the result of each operation.
                 iced_test::runtime::Action::Widget(operation) => {
-                    self.look(view(), [], Point::ORIGIN, |ui, renderer| {
+                    self.update(view(), [], Point::ORIGIN, |ui, renderer| {
                         chain(operation, |operation| ui.operate(renderer, operation));
                     });
                 }
@@ -372,7 +372,7 @@ impl Frames {
             ui.operate(renderer, &mut operation::black_box(&mut find));
             matches!(find.finish(), Outcome::Some(true))
         };
-        self.look(view, [], Point::ORIGIN, find).1
+        self.update(view, [], Point::ORIGIN, find).1
     }
 
     fn frame<Message: 'static>(
@@ -390,12 +390,12 @@ impl Frames {
                 _ => Vec::new(),
             }
         };
-        let (_, found) = self.look(view, event, pointer, find);
+        let (_, found) = self.update(view, event, pointer, find);
         found.last()?.visible_bounds()
     }
 
     /// Show a view, send it these events, and then run `find` on it.
-    fn look<Message: 'static, T>(
+    fn update<Message: 'static, T>(
         &mut self,
         view: Element<'_, Message>,
         events: impl IntoIterator<Item = Event>,
@@ -478,8 +478,8 @@ impl Picture {
     /// Find the bars at the left edge of messages that are being replied to, in
     /// a picture with a scale of 1. Returns the x position and the vertical
     /// range of each.
-    pub fn answered(&self, theme: &Theme) -> Vec<(u32, std::ops::Range<u32>)> {
-        const LEAST: u32 = 20;
+    pub fn replies(&self, theme: &Theme) -> Vec<(u32, std::ops::Range<u32>)> {
+        const MIN: u32 = 20;
 
         let accent = iced::Color::from(theme::mark(theme)).into_rgba8();
         let is_accent = |x: u32, y: u32| {
@@ -498,7 +498,7 @@ impl Picture {
                 match start {
                     None if y < self.height && is_edge(x, y) => start = Some(y),
                     Some(first) if y == self.height || !is_edge(x, y) => {
-                        if y - first >= LEAST {
+                        if y - first >= MIN {
                             bars.push((x, first..y));
                         }
                         start = None;
@@ -653,7 +653,7 @@ pub fn picture_focused<'a, Message: 'a>(
 }
 
 /// Draw a view when the pointer has been at a point of it for the time `after`.
-pub fn moment<'a, Message: 'a>(
+pub fn snapshot<'a, Message: 'a>(
     element: Element<'a, Message>,
     size: (f32, f32),
     pointer: Option<(f32, f32)>,
@@ -683,7 +683,7 @@ pub fn interaction<'a, Message: 'a>(
 /// A view after some time has passed, with its renderer.
 struct Stage<'a, Message> {
     interface: UserInterface<'a, Message, Theme, Renderer>,
-    renderer: Loan,
+    renderer: Shared,
     cursor: mouse::Cursor,
     state: State,
 }
@@ -752,7 +752,7 @@ impl<'a, Message: 'a> Stage<'a, Message> {
         cache: Cache,
     ) -> Self {
         load_fonts();
-        let mut renderer = Loan::new(font::BODY);
+        let mut renderer = Shared::new(font::BODY);
         let mut interface = UserInterface::build(element, Size::from(size), cache, &mut renderer);
         let position = pointer.map(Point::from);
         let cursor = position.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available);

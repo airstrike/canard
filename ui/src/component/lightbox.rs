@@ -5,7 +5,7 @@ use iced::widget::image::Handle;
 use iced::widget::{mouse_area, opaque};
 use icedcn::widget::dialog;
 
-use super::layer::above;
+use super::layer::top;
 use super::thumbnail::{Pixels, fit};
 use super::{View, button, column, container};
 use crate::{Center, Element, Fill, Widget, layout, theme};
@@ -77,7 +77,7 @@ pub fn lightbox<'a, Message: Clone + 'static>(
         .margin(0.0)
         .padding(0)
         .style(theme::container::clear);
-    layout::stack![base, above(dialog).boxed()]
+    layout::stack![base, top(dialog).boxed()]
         .width(Fill)
         .height(Fill)
         .boxed()

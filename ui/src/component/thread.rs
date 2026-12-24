@@ -112,7 +112,7 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
         /// The height of the card.
         const CARD: f32 = 56.0;
         /// The maximum width of the card.
-        const MOST: f32 = 560.0;
+        const MAX: f32 = 560.0;
         /// The horizontal center of the avatars of the messages above and
         /// below.
         const MIDDLE: f32 = theme::GUTTER_INSET + theme::AVATAR / 2.0;
@@ -197,7 +197,7 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
             .padding(padding::horizontal(10))
             .style(theme::button::post(self.is_open))
             .on_press(self.on_open);
-        let card = container(card).width(Fill.max(MOST));
+        let card = container(card).width(Fill.max(MAX));
         let card = row![
             connector::below(MIDDLE - 1.0, (theme::GUTTER - 4.0, CARD), false).boxed(),
             layout::space().width(4),

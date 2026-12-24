@@ -288,7 +288,7 @@ pub fn tiles<'a>(state: &State, orgs: &'a [Org]) -> Vec<Element<'a, Message>> {
     const MOST: usize = 8;
 
     let count = orgs.iter().map(|org| org.unread.direct()).sum::<usize>();
-    let place = organization::place(icon::messages_square(), NAME)
+    let place = organization::icon(icon::messages_square(), NAME)
         .active(state.is_shown)
         .unread(count > 0)
         .mentions(count)
@@ -351,7 +351,7 @@ pub fn sidebar<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
         ])
     });
     let find = direct::finder("Find or start a conversation", Message::Find);
-    window::listed(find, list.into())
+    window::directory(find, list.into())
 }
 
 /// A row in the list of conversations. It shows the organization if there are

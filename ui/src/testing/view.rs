@@ -13,7 +13,7 @@ use iced_test::runtime::user_interface::{Cache, UserInterface};
 use iced_test::selector::Bounded;
 use iced_test::{Error, Selector, simulator};
 
-use super::{Loan, Picture};
+use super::{Picture, Shared};
 use crate::{Element, Renderer, Theme};
 
 /// A view under test.
@@ -22,7 +22,7 @@ use crate::{Element, Renderer, Theme};
 /// renderer, and this one can reuse one.
 pub struct View<'a, Message> {
     interface: UserInterface<'a, Message, Theme, Renderer>,
-    renderer: Loan,
+    renderer: Shared,
     size: Size,
     cursor: mouse::Cursor,
     messages: shell::Bus<Message>,
@@ -30,7 +30,7 @@ pub struct View<'a, Message> {
 
 impl<'a, Message: 'a> View<'a, Message> {
     pub(super) fn new(element: Element<'a, Message>, size: Size, font: Font) -> Self {
-        let mut renderer = Loan::new(font);
+        let mut renderer = Shared::new(font);
         Self {
             interface: UserInterface::build(element, size, Cache::default(), &mut renderer),
             renderer,

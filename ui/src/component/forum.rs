@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{Center, Element, Fill, Shrink, Widget, icon, layout, padding, theme};
 
-pub use cover::{Corners, Cover, MOST, corners, cover};
+pub use cover::{Corners, Cover, MAX, corners, cover};
 
 /// The space around the posts.
 const INSET: f32 = 16.0;
@@ -559,14 +559,14 @@ mod tests {
         for scheme in std::iter::once(&CANARD).chain(&DEFAULTS).chain(&COLORFUL) {
             let theme = Theme::from(scheme);
             let rest = theme::button::closed_post(&theme, Status::Active);
-            let lit = theme::button::closed_post(&theme, Status::Hovered);
-            assert_eq!(rest.background, lit.background);
-            assert_eq!(rest.border.width, lit.border.width);
+            let hovered = theme::button::closed_post(&theme, Status::Hovered);
+            assert_eq!(rest.background, hovered.background);
+            assert_eq!(rest.border.width, hovered.border.width);
             let on_page = |color: iced::Color| {
                 let edge = icedcn::Color::from(color).over(theme.neutral.base);
                 theme::contrast::ratio(edge, theme.neutral.base)
             };
-            let step = on_page(lit.border.color) / on_page(rest.border.color);
+            let step = on_page(hovered.border.color) / on_page(rest.border.color);
             assert!(step > 1.3, "{} steps by {step}", scheme.id);
         }
     }

@@ -7,7 +7,7 @@ use iced::advanced::{Layout, Shell, Widget, layout, overlay, renderer};
 use iced::mouse::{self, Button, Interaction};
 use iced::{Event, Length, Point, Rectangle, Size, Vector};
 
-use super::anchor::Reach;
+use super::anchor::Edges;
 use super::menu::{self, Item};
 use crate::{Element, Renderer, Theme};
 
@@ -238,22 +238,22 @@ pub(super) struct Area<'a, Message> {
     children: [Element<'a, Message>; 2],
     button: Button,
     /// The size of what was pressed, as distances from the pointer.
-    reach: Reach,
+    edges: Edges,
 }
 
 impl<'a, Message> Area<'a, Message> {
     /// Show what `opens` where `button` was last pressed on `content`. The
-    /// `reach` moves it to the top left corner of what was pressed.
+    /// `edges` moves it to the top left corner of what was pressed.
     pub(super) fn new(
         content: Element<'a, Message>,
         opens: Element<'a, Message>,
         button: Button,
-        reach: Reach,
+        edges: Edges,
     ) -> Self {
         Self {
             children: [content, opens],
             button,
-            reach,
+            edges,
         }
     }
 }
@@ -270,7 +270,7 @@ pub fn area<'a, Message: Clone + 'static>(
         Some(groups) => menu::floating(groups, on_close),
         None => crate::Widget::boxed(crate::layout::space()),
     };
-    crate::Widget::boxed(Area::new(content, menu, Button::Right, Reach::default()))
+    crate::Widget::boxed(Area::new(content, menu, Button::Right, Edges::default()))
 }
 
 /// Where the button was last pressed.
@@ -305,7 +305,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Area<'_, Message> {
         }
         tree.size = tree.children[0].size;
         tree.children[1].translation =
-            Vector::new(point.x - self.reach.left, point.y - self.reach.above);
+            Vector::new(point.x - self.edges.left, point.y - self.edges.above);
     }
 
     fn draw(

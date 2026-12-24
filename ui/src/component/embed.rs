@@ -151,7 +151,7 @@ super::element!(Embed);
 /// An empty element among the previews. The app wraps it in a sensor, which
 /// tells when the message comes near the visible area, so that its previews can
 /// be loaded.
-pub fn scout<'a, Message: 'a>() -> Element<'a, Message> {
+pub fn sensor<'a, Message: 'a>() -> Element<'a, Message> {
     layout::space().boxed()
 }
 
@@ -171,18 +171,18 @@ pub fn with_remove<'a, Message: Clone + 'static>(
     removable(shown.into(), on_remove).boxed()
 }
 
-/// Lay out the previews of a message in a column. Pass the [`scout`] while more
-/// previews can still be loaded. On its own the scout takes no space.
+/// Lay out the previews of a message in a column. Pass the [`sensor`] while more
+/// previews can still be loaded. On its own the sensor takes no space.
 pub fn list<'a, Message: 'a>(
     previews: Vec<Element<'a, Message>>,
-    scout: Option<Element<'a, Message>>,
+    sensor: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let has_some = !previews.is_empty();
     let previews = column(previews).spacing(theme::MARGIN).width(Fill);
     let previews = has_some.then(|| container(previews).padding([4, 0]).width(Fill).into());
-    // The scout is always the first child, so that the widget tree keeps its
+    // The sensor is always the first child, so that the widget tree keeps its
     // state when previews are added.
-    let parts = scout.map(View::from).into_iter().chain(previews);
+    let parts = sensor.map(View::from).into_iter().chain(previews);
     column(parts).width(Fill).into()
 }
 

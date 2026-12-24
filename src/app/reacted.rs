@@ -2,7 +2,7 @@
 
 use canard_model::emoji::Emoji;
 use canard_model::message;
-use ui::component::anchor::{self, Reach};
+use ui::component::anchor::{self, Edges};
 use ui::component::{avatar, reaction};
 use ui::interaction::sensor;
 use ui::{Element, Widget};
@@ -19,11 +19,11 @@ pub enum Message {
     Select(Emoji),
     /// The row of a user became visible.
     Seen(i64),
-    /// A user was pressed, so open their card. `reach` is how far the row
+    /// A user was pressed, so open their card. `edges` is how far the row
     /// extends around the pointer.
     Profile {
         id: i64,
-        reach: Reach,
+        edges: Edges,
     },
     Close,
 }
@@ -76,7 +76,7 @@ pub fn view<'a>(
         if user.is_none() {
             return person;
         }
-        let person = anchor::pressable(person, move |reach| Message::Profile { id, reach });
+        let person = anchor::pressable(person, move |edges| Message::Profile { id, edges });
         person.row().into()
     });
     reaction::details(tabs.collect(), people.collect(), Message::Close)

@@ -320,7 +320,7 @@ async fn a_message_that_failed_stays_when_its_topic_goes_out_of_reach() {
 async fn push(canard: &mut Canard, words: &'static str) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         testing::click_last(&mut ui, words);
         ui.into_messages().collect()
     };

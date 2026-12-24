@@ -10,7 +10,7 @@ use icedcn::Weight;
 use icedcn::widget::spinner::spinner;
 use icedcn::widget::text::Wrapping;
 
-use super::listener::{Reception, is_escape, listener};
+use super::listener::{Outcome, is_escape, listener};
 use super::tooltip::{Side, tooltip};
 use super::{
     Tone, View, button, column, container, divider, entry, glyph, notice, row, scroll_area, text,
@@ -62,10 +62,10 @@ impl<'a, Message: Clone + 'static> Field<'a, Message> {
     fn element(self) -> Element<'a, Message> {
         /// Roughly how many letters of the placeholder fit. The field would cut
         /// a longer one in the middle of a letter.
-        const MOST: usize = 25;
+        const MAX: usize = 25;
 
-        let hint = if self.hint.chars().count() > MOST {
-            let start: String = self.hint.chars().take(MOST - 1).collect();
+        let hint = if self.hint.chars().count() > MAX {
+            let start: String = self.hint.chars().take(MAX - 1).collect();
             let start = start.trim_end_matches([' ', ',']);
             Cow::Owned(format!("{start}\u{2026}"))
         } else {
@@ -112,8 +112,8 @@ pub fn closing<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
     on_close: Option<Message>,
 ) -> Element<'a, Message> {
-    listener(content, move |event, reception| {
-        let is_free = reception != Reception::Taken && is_escape(event);
+    listener(content, move |event, outcome| {
+        let is_free = outcome != Outcome::Captured && is_escape(event);
         on_close.clone().filter(|_| is_free)
     })
     .boxed()

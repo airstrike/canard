@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use canard_client::event_queue::unread::Change;
-use ui::component::conversation::Sight;
+use ui::component::conversation::Viewport;
 
 use super::place::{Pane, Place};
 use super::{Row, key};
@@ -60,7 +60,7 @@ pub struct State {
     readings: HashMap<Pane, Reading>,
     /// What each pane's list last reported as visible, with the last message it
     /// had then.
-    sights: HashMap<Pane, (Sight, Option<i64>)>,
+    viewports: HashMap<Pane, (Viewport, Option<i64>)>,
     /// The panes that are scrolled far up from the end of their list.
     far: HashSet<Pane>,
 }
@@ -68,19 +68,22 @@ pub struct State {
 impl State {
     /// Store which rows of its list a pane shows. `last` is the newest message
     /// in the list.
-    pub fn see(&mut self, pane: Pane, sight: Sight, last: Option<i64>) {
-        self.sights.insert(pane, (sight, last));
+    pub fn see(&mut self, pane: Pane, viewport: Viewport, last: Option<i64>) {
+        self.viewports.insert(pane, (viewport, last));
     }
 
     /// The first visible message or thread in a list that ends at the message
     /// `last`, or 0 if the start of the conversation is visible.
     pub fn top(&self, pane: Pane, last: Option<i64>) -> Option<i64> {
-        let (sight, _) = self.sights.get(&pane).filter(|(_, it)| *it == last)?;
-        let tops = sight.rows.iter().filter_map(|key| match super::row(*key) {
-            (Some(Row::Welcome), _) => Some(0),
-            (Some(Row::Message | Row::Thread), id) => Some(id),
-            _ => None,
-        });
+        let (viewport, _) = self.viewports.get(&pane).filter(|(_, it)| *it == last)?;
+        let tops = viewport
+            .rows
+            .iter()
+            .filter_map(|key| match super::row(*key) {
+                (Some(Row::Welcome), _) => Some(0),
+                (Some(Row::Message | Row::Thread), id) => Some(id),
+                _ => None,
+            });
         tops.min()
     }
 
@@ -100,7 +103,7 @@ impl State {
 
     /// Forget the state of a pane that was closed.
     pub fn close(&mut self, pane: Pane) {
-        self.sights.remove(&pane);
+        self.viewports.remove(&pane);
         self.far.remove(&pane);
         self.readings.remove(&pane);
     }
@@ -141,13 +144,13 @@ impl State {
         }
         reading.count(unread);
 
-        let sight = self.sights.get(&pane);
-        let sight = sight.filter(|(_, last)| *last == shown.last && last.is_some());
-        reading.is_placed |= sight.is_some();
-        if let (Some(line), Some((sight, _))) = (reading.line, sight) {
-            reading.is_done |= sight.rows.contains(&key(Row::New, line.id));
+        let viewport = self.viewports.get(&pane);
+        let viewport = viewport.filter(|(_, last)| *last == shown.last && last.is_some());
+        reading.is_placed |= viewport.is_some();
+        if let (Some(line), Some((viewport, _))) = (reading.line, viewport) {
+            reading.is_done |= viewport.rows.contains(&key(Row::New, line.id));
         }
-        let is_at_end = shown.is_latest && sight.is_some_and(|(sight, _)| sight.is_at_end);
+        let is_at_end = shown.is_latest && viewport.is_some_and(|(viewport, _)| viewport.is_at_end);
         let read = shown
             .last
             .filter(|_| is_at_end && watching && !reading.is_held);
@@ -167,16 +170,16 @@ impl State {
     /// marked as unread.
     pub fn seen(&self, pane: Pane, last: Option<i64>, watching: bool) -> Vec<i64> {
         let is_held = |it: &Reading| it.is_held;
-        let sight = self.sights.get(&pane).filter(|(_, it)| *it == last);
-        let Some((sight, _)) = sight.filter(|_| watching) else {
+        let viewport = self.viewports.get(&pane).filter(|(_, it)| *it == last);
+        let Some((viewport, _)) = viewport.filter(|_| watching) else {
             return Vec::new();
         };
         if self.readings.get(&pane).is_none_or(is_held) {
             return Vec::new();
         }
-        let rows = match sight.rows.as_slice() {
+        let rows = match viewport.rows.as_slice() {
             // The last row can continue below the visible part.
-            [rows @ .., _] if !sight.is_at_end => rows,
+            [rows @ .., _] if !viewport.is_at_end => rows,
             rows => rows,
         };
         let messages = rows.iter().filter_map(|key| match super::row(*key) {
@@ -350,8 +353,8 @@ mod tests {
 
         /// Scroll to the end of the messages, or to an earlier part.
         fn look(&mut self, is_at_end: bool, rows: Vec<u64>) -> Option<i64> {
-            let sight = Sight { is_at_end, rows };
-            self.state.see(PANE, sight, Some(self.last));
+            let viewport = Viewport { is_at_end, rows };
+            self.state.see(PANE, viewport, Some(self.last));
             self.go_on()
         }
 

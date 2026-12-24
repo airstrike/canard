@@ -92,7 +92,7 @@ async fn remove(canard: &mut Canard, modifiers: keyboard::Modifiers) {
 async fn press(canard: &mut Canard, label: &str) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         ui.click(label).unwrap();
         ui.into_messages().collect()
     };
@@ -107,7 +107,7 @@ async fn escape(canard: &mut Canard) {
     let messages: Vec<_> = {
         let mut window = testing::view(canard.view(), WINDOW);
         testing::hover(&mut window, x, y);
-        testing::settle(&mut window);
+        testing::wait(&mut window);
         let status = window.tap_key(keyboard::key::Named::Escape);
         // If no widget handles the key, it is a shortcut of the window.
         let left = Message::Shortcut(shortcut::Action::Read);
@@ -188,7 +188,7 @@ async fn open_settings(canard: &mut Canard) {
 
 fn says(canard: &Canard, words: &str) -> bool {
     let mut ui = testing::view(canard.view(), WINDOW);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     testing::words(&mut ui).iter().any(|it| it.contains(words))
 }
 

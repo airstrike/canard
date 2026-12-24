@@ -55,7 +55,7 @@ mod tests {
             let mut ui = testing::view(mark::<()>(rank), (200.0, 200.0));
             assert!(ui.find(rank.label()).is_err());
             testing::hover(&mut ui, 5.0, 5.0);
-            testing::settle(&mut ui);
+            testing::wait(&mut ui);
             assert!(ui.find(rank.label()).is_ok(), "{rank:?}");
         }
     }

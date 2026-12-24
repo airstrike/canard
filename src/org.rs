@@ -29,7 +29,7 @@ use canard_model::stream;
 use canard_model::topic::Visibility;
 use canard_model::user;
 use ui::Element;
-use ui::component::anchor::Reach;
+use ui::component::anchor::Edges;
 use ui::component::{context, organization};
 use ui::content::image;
 use ui::runtime::{Task, task};
@@ -936,8 +936,8 @@ impl Org {
             }
             Goal::Person(id) => {
                 self.person(id)?;
-                let reach = Reach::WORD;
-                let open = app::profile::Message::Open { id, reach };
+                let edges = Edges::WORD;
+                let open = app::profile::Message::Open { id, edges };
                 Some(app::Message::Profile(open))
             }
             _ => None,

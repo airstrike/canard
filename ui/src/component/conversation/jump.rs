@@ -19,8 +19,8 @@ pub(super) fn row(key: u64) -> Id {
 /// Find where the list with this id has to scroll to show the row with this
 /// key. Yields nothing if the row is already visible. The top `covered` pixels
 /// of the list are behind a bar.
-pub(super) fn way(list: Id, key: u64, covered: f32) -> Task<Target> {
-    operate(Way::new(list, key, covered))
+pub(super) fn target(list: Id, key: u64, covered: f32) -> Task<Target> {
+    operate(Finder::new(list, key, covered))
 }
 
 /// The visible part of a list.
@@ -34,7 +34,7 @@ struct View {
     whole: f32,
 }
 
-struct Way {
+struct Finder {
     list: Id,
     key: u64,
     row: Id,
@@ -44,7 +44,7 @@ struct Way {
     target: Option<Target>,
 }
 
-impl Way {
+impl Finder {
     fn new(list: Id, key: u64, covered: f32) -> Self {
         Self {
             list,
@@ -58,7 +58,7 @@ impl Way {
     }
 }
 
-impl Operation<Target> for Way {
+impl Operation<Target> for Finder {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Target>)) {
         operate(self);
     }
@@ -133,19 +133,19 @@ mod tests {
         // The visible part is from 1404 to 1704.
         let mut ui = testing::view(list.boxed(), (400.0, 300.0));
         testing::redraw(&mut ui);
-        let mut way = |key, covered| {
-            let mut way = Way::new("list".into(), key, covered);
-            ui.operate(&mut operation::black_box(&mut way));
-            way.target
+        let mut target = |key, covered| {
+            let mut finder = Finder::new("list".into(), key, covered);
+            ui.operate(&mut operation::black_box(&mut finder));
+            finder.target
         };
-        assert_eq!(way(50, 0.0), None);
-        assert_eq!(way(47, 0.0), None);
-        assert_eq!(way(47, 32.0), Some(Target::Item(47)), "behind the bar");
-        assert_eq!(way(46, 0.0), Some(Target::Item(46)), "cut off");
-        assert_eq!(way(55, 0.0), None);
-        assert_eq!(way(56, 0.0), Some(Target::Item(56)));
-        assert_eq!(way(0, 32.0), Some(Target::Item(0)));
-        assert_eq!(way(95, 0.0), Some(Target::End));
-        assert_eq!(way(200, 0.0), None);
+        assert_eq!(target(50, 0.0), None);
+        assert_eq!(target(47, 0.0), None);
+        assert_eq!(target(47, 32.0), Some(Target::Item(47)), "behind the bar");
+        assert_eq!(target(46, 0.0), Some(Target::Item(46)), "cut off");
+        assert_eq!(target(55, 0.0), None);
+        assert_eq!(target(56, 0.0), Some(Target::Item(56)));
+        assert_eq!(target(0, 32.0), Some(Target::Item(0)));
+        assert_eq!(target(95, 0.0), Some(Target::End));
+        assert_eq!(target(200, 0.0), None);
     }
 }

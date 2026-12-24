@@ -11,10 +11,10 @@ use icedcn::widget::popover::{self, Align, popover};
 
 use super::button::Button;
 use super::conversation::Channel;
-use super::fleeting::fleeting;
-use super::layer::above;
+use super::layer::top;
 use super::mixed::Mixed;
 use super::tooltip::{Side, tooltip};
+use super::transient::transient;
 use super::{
     Avatar, Tone, View, button, column, container, divider, glyph, menu, row, text, thread, toolbar,
 };
@@ -231,11 +231,11 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
             .align_offset(-theme::MARGIN)
             .side_offset(theme::MARGIN + 1.0)
             .width(thread::list::WIDTH);
-        // Only use `above` while the list is open. It also applies to the
+        // Only use `top` while the list is open. It also applies to the
         // tooltip of the button, which must not hide other overlays as the list
         // does.
         self.actions.push(if is_open {
-            above(list).boxed()
+            top(list).boxed()
         } else {
             list.into()
         });
@@ -397,7 +397,7 @@ impl<'a, Message: 'static> Description<'a, Message> {
             View::from(words.boxed())
         };
         let (line, whole) = (Rc::new(line), Rc::new(whole));
-        fleeting(move || {
+        transient(move || {
             let (line, whole) = (Rc::clone(&line), Rc::clone(&whole));
             popover(move |handle| handle.trigger(line()), move |_| whole())
                 .align(Align::Start)
@@ -464,12 +464,12 @@ mod tests {
         );
         let field = entry::field("Message").value("").on_input(|_| "typed");
         let content = column([View::from(Element::from(header)), field.into()]);
-        let window = layer::floor(content.width(Fill).height(Fill)).boxed();
+        let window = layer::root(content.width(Fill).height(Fill)).boxed();
         let mut ui = testing::view(window, (600.0, 300.0));
         ui.click("Message").unwrap();
         let mark = ui.find(testing::symbol("spool")).unwrap().bounds().center();
         testing::hover(&mut ui, mark.x, mark.y);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         assert!(ui.find("Threads").is_ok(), "the hint is there");
         let _ = ui.simulate([testing::press(Modifiers::empty(), 'a')]);
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["typed"]);
@@ -507,10 +507,10 @@ mod tests {
             let header = header::<()>(Channel::Public, "general");
             let header = header.description(LONG, &theme, |_| ());
             let mut ui = crate::testing::view(Element::from(header), (width, 300.0));
-            crate::testing::settle(&mut ui);
+            crate::testing::wait(&mut ui);
             let before = crate::testing::words(&mut ui).len();
             crate::testing::click(&mut ui, 140.0, 24.0);
-            crate::testing::settle(&mut ui);
+            crate::testing::wait(&mut ui);
             crate::testing::words(&mut ui).len() > before
         };
         assert!(opens(300.0));

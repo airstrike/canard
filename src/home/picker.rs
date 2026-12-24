@@ -167,13 +167,13 @@ pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
     });
     Picker {
         title: "New Message",
-        words: "Choose one or more people to write to.".into(),
+        subtitle: "Choose one or more people to write to.".into(),
         query: &state.query,
         on_query: Message::Find,
         on_enter,
         chosen: names.collect(),
         choices: choices.collect(),
-        wrong: refusal.map(Into::into),
+        error: refusal.map(Into::into),
         action: if state.chosen.len() > 1 {
             "Create Group DM"
         } else {

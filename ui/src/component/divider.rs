@@ -11,7 +11,7 @@ pub fn page<'a, Message: 'a>() -> Element<'a, Message> {
 }
 
 /// The divider above the first new message.
-pub fn news<'a, Message: 'a>() -> Element<'a, Message> {
+pub fn unread<'a, Message: 'a>() -> Element<'a, Message> {
     rule::horizontal(1).style(theme::rule::unread).boxed()
 }
 

@@ -10,7 +10,7 @@ use iced::{Event, edit};
 
 pub use text_editor::{Action, Binding, Content, KeyPress};
 
-use super::listener::{Reception, is_held_enter, listener};
+use super::listener::{Outcome, is_held_enter, listener};
 use super::{Destination, View, column, container, divider, notice, reply, row};
 use crate::runtime::Task;
 use crate::{Element, Fill, Shrink, Theme, Widget, font, padding, theme};
@@ -167,11 +167,11 @@ impl<'a, Message: Clone + 'static> Composer<'a, Message> {
         // event instead of a key press, which the editor handles without asking
         // `key_binding`.
         let on_paste = self.on_paste;
-        let editor = listener(editor.boxed(), move |event, reception| {
+        let editor = listener(editor.boxed(), move |event, outcome| {
             let is_paste = matches!(event, Event::Edit(edit::Command::Paste));
             on_paste
                 .clone()
-                .filter(|_| is_paste && reception == Reception::Taken)
+                .filter(|_| is_paste && outcome == Outcome::Captured)
         });
         // Ignore the repeats of a held Enter key, so that it sends only one
         // message.

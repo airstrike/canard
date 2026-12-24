@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use icedcn::widget::dialog;
 
-use super::layer::above;
+use super::layer::top;
 use super::{Container, View, column, container, notice, row, text};
 use crate::{Element, Fill, Widget, layout, padding, theme};
 
@@ -45,7 +45,7 @@ pub fn modal<'a, Message: Clone + 'static, T: Into<View<'a, Message>>>(
     .max_width(width)
     .padding(padding)
     .margin(margin);
-    above(dialog).boxed()
+    top(dialog).boxed()
 }
 
 /// A dialog without a button, which something else opens. `on_close` is
@@ -90,39 +90,39 @@ pub fn over<'a, Message: Clone + 'static>(
 }
 
 /// The content of a small dialog that asks for confirmation: a title, what will
-/// happen, the error in `wrong` if it failed, and the buttons.
+/// happen, the `error` if it failed, and the buttons.
 pub fn question<'a, Message: 'a>(
     title: impl Into<Cow<'a, str>>,
     words: impl Into<Cow<'a, str>>,
-    wrong: Option<&'a str>,
+    error: Option<&'a str>,
     actions: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let words: Cow<'a, str> = words.into();
-    form(title, text::body(words), wrong, actions)
+    form(title, text::body(words), error, actions)
 }
 
 /// The content of a small dialog with a form or a longer text, the error in
-/// `wrong` if it failed, and the buttons. A long title wraps.
+/// `error` if it failed, and the buttons. A long title wraps.
 pub fn form<'a, Message: 'a>(
     title: impl Into<Cow<'a, str>>,
     content: impl Into<Element<'a, Message>>,
-    wrong: Option<&'a str>,
+    error: Option<&'a str>,
     actions: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let title: Cow<'a, str> = title.into();
     let title = text::broken(text::title(title).width(Fill));
     let title = container(title).padding(padding::right(32));
-    let actions = ways_out(actions.into_iter().map(View::from).collect());
+    let actions = buttons(actions.into_iter().map(View::from).collect());
     let parts = [View::from(title), content.into().into()]
         .into_iter()
-        .chain(wrong.map(|words| notice::error(words).into()))
+        .chain(error.map(|words| notice::error(words).into()))
         .chain([actions.padding(padding::top(theme::MARGIN)).into()]);
     column(parts).spacing(12).width(Fill).into()
 }
 
 /// The buttons at the end of a dialog, aligned to the right. The main one comes
 /// last.
-pub(super) fn ways_out<'a, Message: 'a>(
+pub(super) fn buttons<'a, Message: 'a>(
     actions: Vec<View<'a, Message>>,
 ) -> Container<View<'a, Message>> {
     layout::right(row(actions).spacing(12).into())

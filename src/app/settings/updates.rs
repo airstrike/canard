@@ -28,17 +28,17 @@ pub fn mark(state: &update::State) -> Option<Element<'_, update::Message>> {
                 Offer::Package(package) => format!("Update to Canard {}", package.version()),
                 Offer::Page(version) => format!("Download Canard {version} from the website"),
             };
-            component::update::offer(words, update::Message::Get)
+            component::update::button(words, update::Message::Get)
         }
         Progress::Downloading { package, percent } => {
             let words = format!("Downloading Canard {}", package.version());
-            component::update::arrival(words, *percent)
+            component::update::progress(words, *percent)
         }
         Progress::Ready { refusal, .. } => {
             let words = refusal.map_or("Restart Canard to update", refused);
-            component::update::offer(words, update::Message::Restart)
+            component::update::button(words, update::Message::Restart)
         }
-        Progress::Leaving(_) => component::update::arrival(LEAVING, 100),
+        Progress::Leaving(_) => component::update::progress(LEAVING, 100),
         Progress::Unknown
         | Progress::Looking(_)
         | Progress::Failed

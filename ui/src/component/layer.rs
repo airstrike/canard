@@ -32,13 +32,11 @@ enum Kind {
     /// It goes above all other overlays.
     Top,
     /// It opens on hover, and doesn't capture the Escape key.
-    Passing,
+    Hover,
 }
 
 /// Show the overlays of `content` above everything else in the window.
-pub(super) fn above<'a, Message>(
-    content: impl Into<Element<'a, Message>>,
-) -> Floating<'a, Message> {
+pub(super) fn top<'a, Message>(content: impl Into<Element<'a, Message>>) -> Floating<'a, Message> {
     Floating {
         content: content.into(),
         kind: Kind::Top,
@@ -49,25 +47,25 @@ pub(super) fn above<'a, Message>(
 /// Escape key. The key still closes them, but it also reaches the window.
 /// Otherwise a tooltip would capture a key that is meant for something else,
 /// even while it fades out.
-pub(super) fn passing<'a, Message>(
+pub(super) fn hover<'a, Message>(
     content: impl Into<Element<'a, Message>>,
 ) -> Floating<'a, Message> {
     Floating {
         content: content.into(),
-        kind: Kind::Passing,
+        kind: Kind::Hover,
     }
 }
 
 /// The content of the window.
-pub(super) struct Floor<'a, Message> {
+pub(super) struct Root<'a, Message> {
     content: Element<'a, Message>,
 }
 
-/// Wrap the content of the window. While an overlay of [`above`] is open, all
+/// Wrap the content of the window. While an overlay of [`top`] is open, all
 /// other overlays in `content` are hidden, and the content loses hover and
 /// focus. The focus returns afterwards, unless something else got it by then.
-pub(super) fn floor<'a, Message>(content: impl Into<Element<'a, Message>>) -> Floor<'a, Message> {
-    Floor {
+pub(super) fn root<'a, Message>(content: impl Into<Element<'a, Message>>) -> Root<'a, Message> {
+    Root {
         content: content.into(),
     }
 }
@@ -321,7 +319,7 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Layer<'_, Message> 
             return;
         }
         let content = self.content.as_overlay_mut();
-        if self.kind != Kind::Passing || !is_escape(event) {
+        if self.kind != Kind::Hover || !is_escape(event) {
             content.update(event, cursor, renderer, shell);
             return;
         }
@@ -352,14 +350,14 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Layer<'_, Message> 
     fn index(&self) -> f32 {
         match self.kind {
             Kind::Top => TOP,
-            Kind::Passing => self.content.as_overlay().index(),
+            Kind::Hover => self.content.as_overlay().index(),
         }
     }
 }
 
-impl<Message> Meta for Floor<'_, Message> {}
+impl<Message> Meta for Root<'_, Message> {}
 
-impl<Message> Widget<Message, Theme, Renderer> for Floor<'_, Message> {
+impl<Message> Widget<Message, Theme, Renderer> for Root<'_, Message> {
     fn size(&self) -> Size<Length> {
         self.content.size()
     }
@@ -553,7 +551,7 @@ mod tests {
         let post = Element::from(message::post(named).actions(actions));
         let above = container(crate::layout::space()).height(140);
         let content = column![dialog, above, post].width(Fill).height(Fill);
-        floor(Element::from(content)).boxed()
+        root(Element::from(content)).boxed()
     }
 
     /// Two fields and a button, below a dialog with a field in it.
@@ -567,7 +565,7 @@ mod tests {
         });
         let button = button::bare(text::body("Press")).on_press("pressed".to_owned());
         let content = column![dialog, field("first"), field("second"), button];
-        floor(Element::from(content.width(Fill).height(Fill))).boxed()
+        root(Element::from(content.width(Fill).height(Fill))).boxed()
     }
 
     #[test]

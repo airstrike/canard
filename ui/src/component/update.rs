@@ -19,7 +19,7 @@ const THICKNESS: f32 = 2.0;
 
 /// The button that shows that a new version is available or ready. `words` is
 /// its tooltip.
-pub fn offer<'a, Message: Clone + 'static>(
+pub fn button<'a, Message: Clone + 'static>(
     words: impl Into<Cow<'a, str>>,
     on_press: Message,
 ) -> Element<'a, Message> {
@@ -32,7 +32,7 @@ pub fn offer<'a, Message: Clone + 'static>(
 
 /// The download icon in a ring that shows the progress in `percent`. It can't
 /// be pressed.
-pub fn arrival<'a, Message: 'a>(
+pub fn progress<'a, Message: 'a>(
     words: impl Into<Cow<'a, str>>,
     percent: u8,
 ) -> Element<'a, Message> {
@@ -124,10 +124,10 @@ mod tests {
     #[test]
     fn only_what_can_be_had_takes_a_press() {
         let size = (SIZE, SIZE);
-        let mut ui = testing::view(offer("New", ()), size);
+        let mut ui = testing::view(button("New", ()), size);
         testing::click(&mut ui, SIZE / 2.0, SIZE / 2.0);
         assert_eq!(ui.into_messages().count(), 1);
-        let mut ui = testing::view::<()>(arrival("Coming", 50), size);
+        let mut ui = testing::view::<()>(progress("Coming", 50), size);
         testing::click(&mut ui, SIZE / 2.0, SIZE / 2.0);
         assert_eq!(ui.into_messages().count(), 0);
     }
@@ -137,7 +137,7 @@ mod tests {
         let theme = testing::theme();
         // The points on the ring in the middle of each quarter.
         let along = |percent| {
-            let mark = arrival::<()>("Coming", percent);
+            let mark = progress::<()>("Coming", percent);
             let shown = testing::picture(mark, (SIZE, SIZE), None, &theme, 2.0);
             let middle = SIZE;
             let reach = (SIZE - THICKNESS) / 2.0 * 2.0 * std::f32::consts::FRAC_1_SQRT_2;

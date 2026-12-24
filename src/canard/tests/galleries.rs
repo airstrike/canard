@@ -60,10 +60,10 @@ async fn the_layout_that_was_chosen_stays() {
     let _ = canard.update(app(app::Message::Context(open)));
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         for item in ["View As", "List"] {
             testing::click_last(&mut ui, item);
-            testing::settle(&mut ui);
+            testing::wait(&mut ui);
         }
         ui.into_messages().collect()
     };

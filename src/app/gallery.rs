@@ -551,7 +551,7 @@ impl Gallery {
     /// pages is close to the visible area.
     fn scout<'a>(&self, urls: Vec<Url>) -> Element<'a, Message> {
         let near = urls.clone();
-        sensor(embed::scout())
+        sensor(embed::sensor())
             .key((self.visit, urls.clone()))
             .anticipate(AHEAD)
             .on_show(move |_| Message::Near(near.clone()))
@@ -908,7 +908,7 @@ mod tests {
         let closes = |act: fn(&mut testing::View<'_, Message>)| {
             let base = ui::component::text::body("behind").into();
             let mut ui = testing::view(gallery.over(base, |message| message), WINDOW);
-            testing::settle(&mut ui);
+            testing::wait(&mut ui);
             act(&mut ui);
             ui.into_messages().any(|it| matches!(it, Message::Close))
         };

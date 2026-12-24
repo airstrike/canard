@@ -189,7 +189,7 @@ struct Viewer<'a> {
 
 /// Whether a message is a few emoji and nothing else.
 fn is_only_emoji(content: &markdown::Content) -> bool {
-    const MOST: usize = 30;
+    const MAX: usize = 30;
 
     let [markdown::Item::Paragraph(text)] = content.items() else {
         return false;
@@ -207,7 +207,7 @@ fn is_only_emoji(content: &markdown::Content) -> bool {
             }
         }
     }
-    (1..=MOST).contains(&found)
+    (1..=MAX).contains(&found)
 }
 
 impl Viewer<'_> {

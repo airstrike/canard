@@ -349,8 +349,8 @@ impl App {
                     Action::none()
                 }
                 reacted::Message::Seen(id) => Action::instruction(Instruction::AvatarRequest(id)),
-                reacted::Message::Profile { id, reach } => {
-                    self.tell(profile::Message::Open { id, reach }, client)
+                reacted::Message::Profile { id, edges } => {
+                    self.tell(profile::Message::Open { id, edges }, client)
                 }
                 reacted::Message::Close => {
                     self.card = None;
@@ -642,8 +642,8 @@ impl App {
                 let shown = thread::Message::List(true);
                 return self.apply(Message::Threads(shown), client);
             }
-            Some(chat::Instruction::Profile { id, reach }) => {
-                let opened = self.tell(profile::Message::Open { id, reach }, client);
+            Some(chat::Instruction::Profile { id, edges }) => {
+                let opened = self.tell(profile::Message::Open { id, edges }, client);
                 out = Action::task(Task::batch([out.task, opened.task]));
             }
             Some(chat::Instruction::Reactions { message_id, emoji }) => {
@@ -670,8 +670,8 @@ impl App {
         client: Option<&Client>,
     ) -> Action<Instruction, Message> {
         match message {
-            profile::Message::Open { id, reach } => {
-                self.card = Some(profile::Card::new(id, reach));
+            profile::Message::Open { id, edges } => {
+                self.card = Some(profile::Card::new(id, edges));
                 Action::task(component::profile::focus())
             }
             profile::Message::Close => {
@@ -1399,7 +1399,7 @@ pub fn conversation<'a>(
                 &app.typing,
                 &[],
             );
-            window::below(
+            window::with_header(
                 header.map(Message::Header).boxed(),
                 messages.map(Message::Beside).boxed(),
             )
@@ -1441,7 +1441,7 @@ pub fn conversation<'a>(
                 let target = context::Target::Person(id);
                 Message::Context(context::Message::Open(target))
             };
-            let on_press = |id, reach| Message::Profile(profile::Message::Open { id, reach });
+            let on_press = |id, edges| Message::Profile(profile::Message::Open { id, edges });
             is_shown.then(|| match app.streams.people() {
                 Some(people) => match org.partner(people) {
                     Some(id) => profile::view(org, id, look.now),

@@ -7,7 +7,7 @@ use iced::widget::Id;
 use icedcn::Weight;
 use icedcn::widget::popover::{self, Align, Side, popover};
 
-use super::layer::above;
+use super::layer::top;
 use super::listener::{is_escape, listener};
 use super::switcher::{Step, step};
 use super::{Tone, View, button, column, container, entry, glyph, reveal, row, scroll_area, text};
@@ -21,7 +21,7 @@ const WIDTH: f32 = 320.0;
 /// The height of a row.
 const ROW: f32 = 34.0;
 /// How many rows show at most without scrolling.
-const MOST: usize = 8;
+const MAX: usize = 8;
 
 /// The topic that a message goes to.
 pub struct Destination<'a, Message> {
@@ -131,7 +131,7 @@ impl<'a, Message: Clone + 'static> Destination<'a, Message> {
             .width(WIDTH);
         // Keep the keyboard from the rest of the window while the list is open.
         let chip: Element<'a, Message> = if is_open {
-            above(list).boxed()
+            top(list).boxed()
         } else {
             list.into()
         };
@@ -165,7 +165,7 @@ impl<'a, Message: Clone + 'static> Choice<'a, Message> {
     fn element(self) -> Element<'a, Message> {
         let active = self.active;
         let on_enter = self.rows.get(active).map(|row| row.on_choose.clone());
-        let reach: Vec<Message> = self.rows.iter().map(|row| row.on_reach.clone()).collect();
+        let messages: Vec<Message> = self.rows.iter().map(|row| row.on_reach.clone()).collect();
         let field = entry::search(
             self.name,
             "Find or create a topic",
@@ -174,15 +174,15 @@ impl<'a, Message: Clone + 'static> Choice<'a, Message> {
             on_enter,
         );
         let field = listener(field, move |event, _| {
-            let count = reach.len().max(1);
+            let count = messages.len().max(1);
             let next = match step(event)? {
                 Step::Up => (active + count - 1) % count,
                 Step::Down => (active + 1) % count,
             };
-            reach.get(next).cloned()
+            messages.get(next).cloned()
         });
         let is_empty = self.rows.is_empty();
-        let height = self.rows.len().max(self.count).min(MOST) as f32 * ROW;
+        let height = self.rows.len().max(self.count).min(MAX) as f32 * ROW;
         let rows = self.rows.into_iter().enumerate();
         let rows = rows.map(|(index, row)| View::from(row.element(index == active)));
         let list: View<'a, Message> = if is_empty {
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn the_topics_are_listed_above_the_strip_below_the_field() {
         let mut ui = testing::view(window(ROWS, 0), SIZE);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         let mut y = |words: &str| ui.find(words).unwrap().bounds().y;
         let below = [
             y("general chat"),
@@ -324,7 +324,7 @@ mod tests {
     fn a_press_chooses_a_topic_and_one_elsewhere_leaves_it() {
         let pressed = |press: fn(&mut testing::View<'_, String>)| {
             let mut ui = testing::view(window(ROWS, 0), SIZE);
-            testing::settle(&mut ui);
+            testing::wait(&mut ui);
             press(&mut ui);
             ui.into_messages().collect::<Vec<_>>()
         };

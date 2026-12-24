@@ -4,7 +4,7 @@ use canard_client::event_queue::{Event, Signal};
 use canard_model::group::Group;
 use canard_model::people::People;
 use canard_model::user::User;
-use ui::component::anchor::Reach;
+use ui::component::anchor::Edges;
 use ui::component::window::Room;
 use ui::runtime::keyboard::Modifiers;
 use ui::runtime::keyboard::key::Named;
@@ -19,8 +19,8 @@ const GENERAL: i64 = 2;
 const INES: i64 = 9;
 
 fn open(id: i64) -> Message {
-    let reach = Reach::WORD;
-    app(app::Message::Profile(profile::Message::Open { id, reach }))
+    let edges = Edges::WORD;
+    app(app::Message::Profile(profile::Message::Open { id, edges }))
 }
 
 fn card(message: profile::Message) -> Message {
@@ -48,7 +48,7 @@ fn name_of(canard: &Canard, id: i64) -> String {
 /// Whether a text in the window contains these words.
 fn has(canard: &Canard, words: &str) -> bool {
     let mut ui = testing::view(canard.view(), WINDOW);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     testing::words(&mut ui).iter().any(|it| it.contains(words))
 }
 
@@ -67,7 +67,7 @@ async fn press(canard: &mut Canard, words: &str) {
     let at = frames.find(canard.view(), words).unwrap().center();
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         testing::click(&mut ui, at.x, at.y);
         ui.into_messages().collect()
     };
@@ -93,7 +93,7 @@ async fn a_name_in_the_chat_and_a_row_of_the_members_open_the_card() {
     let author: Vec<i64> = author.collect();
     let said = {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         testing::words(&mut ui)
     };
     let mut author = author.into_iter();
@@ -246,7 +246,7 @@ async fn previews() {
         let point = (point.x + 20.0, point.y + point.height / 2.0);
         let pressed: Vec<_> = {
             let mut ui = testing::view(before.view(), WINDOW);
-            testing::settle(&mut ui);
+            testing::wait(&mut ui);
             testing::click(&mut ui, point.0, point.1);
             ui.into_messages().collect()
         };

@@ -28,10 +28,10 @@ fn harbor() -> Canard {
 fn pick(canard: &mut Canard, first: &'static str, items: &[&'static str]) {
     let mut ui = testing::view(canard.view(), WINDOW);
     ui.click(testing::symbol(first)).unwrap();
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     for item in items {
         testing::click_last(&mut ui, item);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
     }
     let messages: Vec<_> = ui.into_messages().collect();
     for message in messages {
@@ -43,10 +43,10 @@ fn pick(canard: &mut Canard, first: &'static str, items: &[&'static str]) {
 fn listed(canard: &Canard, first: &'static str, items: &[&'static str]) -> Vec<String> {
     let mut ui = testing::view(canard.view(), WINDOW);
     ui.click(testing::symbol(first)).unwrap();
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     for item in items {
         testing::click_last(&mut ui, item);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
     }
     testing::words(&mut ui)
 }
@@ -159,7 +159,7 @@ fn a_channel_says_what_goes_for_it_now() {
     let mut ui = testing::view(canard.view(), WINDOW);
     for item in [SETTINGS, "All Messages"] {
         testing::click_last(&mut ui, item);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
     }
     let messages: Vec<_> = ui.into_messages().collect();
     for message in messages {

@@ -15,7 +15,7 @@ const TILE: f32 = 44.0;
 const MARGIN: f32 = 4.0;
 /// The maximum number of tiles in a row. This many fit when the settings are at
 /// their narrowest.
-const MOST: usize = 9;
+const MAX: usize = 9;
 
 /// The tile of a theme, with its name as the tooltip. The theme in use is
 /// `active`. The name is also the id of the tile's container, so that the tile
@@ -51,7 +51,7 @@ pub fn swatch<'a, Message: Clone + 'static>(
 /// Arrange tiles in as few rows as possible, with about the same number in
 /// each.
 pub fn swatches<'a, Message: 'a>(tiles: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    let rows = tiles.len().div_ceil(MOST).max(1);
+    let rows = tiles.len().div_ceil(MAX).max(1);
     let columns = tiles.len().div_ceil(rows);
     let mut tiles = tiles.into_iter();
     let rows = (0..rows).map(|_| row(tiles.by_ref().take(columns)).into());
@@ -75,7 +75,7 @@ mod tests {
         let color = |active, pointer, after| {
             let tile = swatch(&lilac, active, ());
             let after = Duration::from_millis(after);
-            let shown = testing::moment(tile, SIZE, pointer, &testing::theme(), after);
+            let shown = testing::snapshot(tile, SIZE, pointer, &testing::theme(), after);
             let start = (12 * shown.width as usize + 24) * 4;
             shown.pixels[start..start + 4].to_vec()
         };

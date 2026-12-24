@@ -12,7 +12,7 @@ use iced::widget::text::{LineHeight, Wrapping};
 use icedcn::Weight;
 
 use crate::component::emoji::{Size, Symbol};
-use crate::component::layer::passing;
+use crate::component::layer::hover;
 use crate::component::mixed::spans;
 use crate::component::{Tone, View, button, column, container, glyph, row, text};
 use crate::content::markdown::Uri;
@@ -65,7 +65,7 @@ impl<'a, Message: Clone + 'static> Who<'a, Message> {
             .offset(GAP)
             .padding(theme::MARGIN)
             .hover(OPENS, CLOSES);
-        passing(card.boxed()).boxed()
+        hover(card.boxed()).boxed()
     }
 
     fn card(self) -> Element<'a, Message> {

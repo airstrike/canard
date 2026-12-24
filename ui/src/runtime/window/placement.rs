@@ -159,7 +159,7 @@ fn fit(window: Rectangle, screens: &[Rectangle], screen: Rectangle, least: Size)
 mod tests {
     use super::*;
 
-    const LEAST: Size = Size::new(720.0, 480.0);
+    const MIN: Size = Size::new(720.0, 480.0);
     const MAIN: Rectangle = Rectangle {
         x: 0.0,
         y: 0.0,
@@ -193,51 +193,51 @@ mod tests {
             // Moved past the right and the bottom edge.
             at((1500.0, 1000.0), (1280.0, 860.0)),
         ] {
-            assert_eq!(window.within(&[MAIN, SECOND], LEAST), window);
+            assert_eq!(window.within(&[MAIN, SECOND], MIN), window);
         }
     }
 
     #[test]
     fn a_window_of_a_screen_that_is_gone_moves_to_one_that_is_there() {
         let window = at((-2400.0, -250.0), (1280.0, 860.0));
-        let placed = window.within(&[MAIN], LEAST);
+        let placed = window.within(&[MAIN], MIN);
         assert_eq!(placed, at((0.0, 0.0), (1280.0, 860.0)));
         let below = at((300.0, 1110.0), (1280.0, 860.0));
-        let placed = below.within(&[MAIN], LEAST);
+        let placed = below.within(&[MAIN], MIN);
         assert_eq!(placed, at((300.0, 257.0), (1280.0, 860.0)));
     }
 
     #[test]
     fn a_window_with_its_top_above_the_screen_comes_down() {
         let window = at((300.0, -200.0), (1280.0, 860.0));
-        let placed = window.within(&[MAIN], LEAST);
+        let placed = window.within(&[MAIN], MIN);
         assert_eq!(placed, at((300.0, 0.0), (1280.0, 860.0)));
     }
 
     #[test]
     fn a_window_is_no_larger_than_a_screen_that_got_smaller() {
         let window = at((0.0, 0.0), (2500.0, 1400.0));
-        let placed = window.within(&[MAIN], LEAST);
+        let placed = window.within(&[MAIN], MIN);
         assert_eq!(placed, at((0.0, 0.0), (1728.0, 1117.0)));
         let tiny = Rectangle::with_size(Size::new(640.0, 400.0));
-        let placed = window.within(&[tiny], LEAST);
+        let placed = window.within(&[tiny], MIN);
         assert_eq!(placed, at((0.0, 0.0), (720.0, 480.0)));
     }
 
     #[test]
     fn a_window_is_never_smaller_than_it_may_be() {
-        let placed = at((50.0, 50.0), (10.0, 900.0)).within(&[MAIN], LEAST);
+        let placed = at((50.0, 50.0), (10.0, 900.0)).within(&[MAIN], MIN);
         assert_eq!(placed, at((50.0, 50.0), (720.0, 900.0)));
         let anywhere = Placement {
             position: None,
             ..at((0.0, 0.0), (10.0, 10.0))
         };
-        assert_eq!(anywhere.within(&[], LEAST).size, (720.0, 480.0));
+        assert_eq!(anywhere.within(&[], MIN).size, (720.0, 480.0));
     }
 
     #[test]
     fn without_known_screens_the_system_places_the_window() {
-        let placed = at((50.0, 50.0), (900.0, 700.0)).within(&[], LEAST);
+        let placed = at((50.0, 50.0), (900.0, 700.0)).within(&[], MIN);
         assert_eq!((placed.position, placed.size), (None, (900.0, 700.0)));
     }
 
@@ -256,7 +256,7 @@ mod tests {
         // The window is 900 points wide, which only fits at one pixel per
         // point.
         let screen = Rectangle::with_size(Size::new(1500.0, 1117.0));
-        let placed = window.within(&[screen], LEAST);
+        let placed = window.within(&[screen], MIN);
         let width = if cfg!(target_os = "macos") {
             900.0
         } else {
@@ -270,7 +270,7 @@ mod tests {
         let window = at((100.0, 80.0), (1280.0, 860.0));
         assert!(window.is_sound());
         let away = Some((-32_000.0, -32_000.0));
-        for wrong in [
+        for invalid in [
             Placement {
                 position: away,
                 ..window
@@ -292,7 +292,7 @@ mod tests {
                 ..window
             },
         ] {
-            assert!(!wrong.is_sound(), "{wrong:?}");
+            assert!(!invalid.is_sound(), "{invalid:?}");
         }
     }
 }

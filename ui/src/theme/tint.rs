@@ -143,7 +143,7 @@ impl Tint {
 /// The maximum chroma that sRGB can show at a lightness and a hue.
 fn strongest(lightness: f32, hue: f32) -> f32 {
     /// More than any color in sRGB has.
-    const MOST: f32 = 0.4;
+    const MAX: f32 = 0.4;
     const STEPS: u8 = 16;
 
     let shows = |chroma: f32| {
@@ -153,7 +153,7 @@ fn strongest(lightness: f32, hue: f32) -> f32 {
         let shown = Color::from_srgb(iced::Color::from(color));
         (shown.c - chroma).abs() < 0.002 && (shown.l - lightness).abs() < 0.002
     };
-    let (mut low, mut high) = (0.0, MOST);
+    let (mut low, mut high) = (0.0, MAX);
     for _ in 0..STEPS {
         let middle = (low + high) / 2.0;
         if shows(middle) {

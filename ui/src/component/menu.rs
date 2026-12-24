@@ -13,18 +13,18 @@ use icedcn::widget::signal::{self, Press};
 
 use super::button::Button;
 use super::emoji::{self, Symbol};
-use super::fleeting::fleeting;
-use super::listener::{Reception, is_focus_change, listener};
+use super::listener::{Outcome, is_focus_change, listener};
 use super::tooltip::{Side, tooltip};
+use super::transient::transient;
 use super::{Tone, View, button, column, container, divider, glyph, row, text};
 use crate::{Center, Element, Fill, Shrink, Theme, Widget, icon, layout, padding, theme};
 
 /// The minimum width of a menu.
-const LEAST: f32 = 188.0;
+const MIN: f32 = 188.0;
 /// The space between the edge of a menu and its items.
 const INSET: f32 = 4.0;
 /// The maximum width of an item's text. Longer text is cut off.
-const LABEL_MOST: f32 = 240.0;
+const LABEL_MAX: f32 = 240.0;
 
 /// An item of a menu.
 #[derive(Clone)]
@@ -218,7 +218,7 @@ impl<'a, Message: Clone + 'static> Item<'a, Message> {
             }
             Content::Note(words) => {
                 let words = text::role(words, theme::TEXT_LABEL, Weight::Normal, Tone::Muted);
-                let words = container(words).width(Fill.max(LABEL_MOST));
+                let words = container(words).width(Fill.max(LABEL_MAX));
                 return container(words).padding([6, 8]).width(Fill).into();
             }
             Content::Emoji(choices) => return emoji_row(choices),
@@ -258,10 +258,10 @@ fn line<'a, Message: Clone + 'static>(
 
     let height = detail.as_ref().map_or(height, |_| height + DETAIL);
     let label = text::role(label, theme::TEXT_LABEL, Weight::Medium, Tone::Inherit);
-    let label = container(text::snug(label)).width(Shrink.max(LABEL_MOST));
+    let label = container(text::snug(label)).width(Shrink.max(LABEL_MAX));
     let detail = detail.map(|words| {
         let words = text::role(words, theme::TEXT_TINY, Weight::Normal, Tone::Muted);
-        View::from(container(text::snug(words)).width(Shrink.max(LABEL_MOST)))
+        View::from(container(text::snug(words)).width(Shrink.max(LABEL_MAX)))
     });
     let words = column([View::from(label)].into_iter().chain(detail));
     let icon = icon.map(|icon| glyph(icon()).size(16.0).tone(Tone::Inherit).into());
@@ -352,7 +352,7 @@ fn below<'a, Message: Clone + 'static>(
 ) -> Element<'a, Message> {
     let trigger = Rc::new(trigger);
     let groups: Rc<[Vec<Item<'a, Message>>]> = groups.into();
-    fleeting(move || {
+    transient(move || {
         let (trigger, groups) = (Rc::clone(&trigger), Rc::clone(&groups));
         dropdown_menu(
             move |handle| handle.trigger(trigger(handle.is_open())),
@@ -377,9 +377,9 @@ pub(super) fn floating<'a, Message: Clone + 'static>(
             let on_leave = on_leave.clone();
             // Close the menu when the content below it scrolls, since the item
             // it is for moves away.
-            listener(items(&groups), move |event, reception| {
+            listener(items(&groups), move |event, outcome| {
                 let is_scroll = matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. }));
-                let is_scroll = is_scroll && reception == Reception::Outside;
+                let is_scroll = is_scroll && outcome == Outcome::Outside;
                 (is_scroll || is_focus_change(event)).then(|| on_leave.clone())
             })
             .boxed()
@@ -405,7 +405,7 @@ fn items<'a, Message: Clone + 'static>(groups: &[Vec<Item<'a, Message>>]) -> Ele
         }
         parts.extend(group.iter().cloned().map(Item::view));
     }
-    let least = LEAST - 2.0 * INSET;
+    let least = MIN - 2.0 * INSET;
     column(parts).width(Fill.min(least)).into()
 }
 
@@ -458,19 +458,19 @@ mod tests {
             let theme = crate::testing::theme();
             let menu = || floating(vec![vec![item(icon::copy, label, ())]], ());
             let draw = |pointer| crate::testing::picture(menu(), SIZE, pointer, &theme, 1.0);
-            let (lit, idle) = (draw(Some((60.0, 20.0))), draw(None));
+            let (hovered, idle) = (draw(Some((60.0, 20.0))), draw(None));
             // A row of pixels below the rounded corners and above the text.
-            let start = 12 * lit.width as usize * 4;
-            let row = start..start + lit.width as usize * 4;
-            let pixels = lit.pixels[row.clone()].chunks(4);
+            let start = 12 * hovered.width as usize * 4;
+            let row = start..start + hovered.width as usize * 4;
+            let pixels = hovered.pixels[row.clone()].chunks(4);
             let pixels = pixels.zip(idle.pixels[row].chunks(4));
-            pixels.filter(|(lit, idle)| lit != idle).count() as f32
+            pixels.filter(|(hovered, idle)| hovered != idle).count() as f32
         };
-        let least = LEAST - 2.0 * INSET;
+        let least = MIN - 2.0 * INSET;
         assert!((width("Copy") - least).abs() <= 2.0, "{}", width("Copy"));
         let fitting = width("Mark as Unresolved for Everyone");
         assert!(fitting > least + 10.0, "{fitting}");
-        let most = LABEL_MOST + 40.0;
+        let most = LABEL_MAX + 40.0;
         let long = width("Remove the Reaction of Someone With a Name That Does Not End");
         // The text is cut after the last letter that fits.
         assert!(long > most - 12.0 && long <= most, "{long}");
@@ -483,7 +483,7 @@ mod tests {
         ui.click("Boats").unwrap();
         assert!(ui.find("Close").is_ok());
         ui.click("Hide").unwrap();
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Sink").is_err());
         let messages: Vec<_> = ui.into_messages().collect();
         assert_eq!(messages, ["hide"]);
@@ -494,16 +494,16 @@ mod tests {
         let mut ui = boats();
         crate::testing::focus_next(&mut ui);
         let _ = ui.tap_key(Named::ArrowDown);
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         let _ = ui.tap_key(Named::End);
         let _ = ui.tap_key(Named::Enter);
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Sink").is_err());
         let _ = ui.tap_key(Named::ArrowDown);
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Sink").is_ok());
         let _ = ui.tap_key(Named::Escape);
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Sink").is_err());
         let messages: Vec<_> = ui.into_messages().collect();
         assert_eq!(messages, ["sink"]);
@@ -541,7 +541,7 @@ mod tests {
     fn opened<'a>(is_right: bool) -> crate::testing::View<'a, &'static str> {
         let mut ui = crate::testing::view(harbor(is_right), WINDOW);
         ui.click("Harbor").unwrap();
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         ui
     }
 
@@ -556,15 +556,15 @@ mod tests {
         assert!(ui.find("Every Berth").is_err());
         let berths = middle(&mut ui, "Berths");
         crate::testing::hover(&mut ui, berths.x, berths.y);
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Every Berth").is_ok());
 
         let mut ui = opened(false);
         ui.click("Berths").unwrap();
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Every Berth").is_ok(), "a press keeps it open");
         ui.click("Every Berth").unwrap();
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Rename").is_err(), "a choice closes all of it");
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["every"]);
     }
@@ -574,7 +574,7 @@ mod tests {
         for is_right in [false, true] {
             let mut ui = opened(is_right);
             ui.click("Berths").unwrap();
-            crate::testing::settle(&mut ui);
+            crate::testing::wait(&mut ui);
             let trigger = middle(&mut ui, "Berths");
             let choice = middle(&mut ui, "Every Berth");
             assert_eq!(choice.x < trigger.x, is_right);
@@ -587,7 +587,7 @@ mod tests {
         let mut ui = opened(false);
         let from = middle(&mut ui, "Berths");
         crate::testing::hover(&mut ui, from.x, from.y);
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         let to = middle(&mut ui, "Tides");
         assert!(to.y > middle(&mut ui, "Hide").y, "the way leads across it");
         for step in 1..=20 {
@@ -606,26 +606,26 @@ mod tests {
             crate::testing::focus_next(&mut ui);
             for key in [Named::ArrowDown, Named::ArrowDown, Named::ArrowRight] {
                 let _ = ui.tap_key(key);
-                crate::testing::settle(&mut ui);
+                crate::testing::wait(&mut ui);
             }
             assert!(ui.find("Every Berth").is_ok());
             ui
         };
         let mut ui = open();
         let _ = ui.tap_key(Named::ArrowLeft);
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Every Berth").is_err() && ui.find("Rename").is_ok());
 
         let mut ui = open();
         let _ = ui.tap_key(Named::Escape);
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Every Berth").is_err());
         assert_eq!(ui.into_messages().count(), 0);
 
         let mut ui = open();
         let _ = ui.tap_key(Named::ArrowDown);
         let _ = ui.tap_key(Named::Enter);
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Rename").is_err());
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["free"]);
     }
@@ -660,7 +660,7 @@ mod tests {
         let mut ui = boats();
         ui.click("Boats").unwrap();
         crate::testing::click(&mut ui, 900.0, 700.0);
-        crate::testing::settle(&mut ui);
+        crate::testing::wait(&mut ui);
         assert!(ui.find("Sink").is_err());
         assert_eq!(ui.into_messages().count(), 0);
     }

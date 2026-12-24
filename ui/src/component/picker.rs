@@ -45,7 +45,7 @@ pub struct Chosen<'a, Message> {
 pub struct Picker<'a, Message> {
     pub title: &'a str,
     /// A line of text below the title.
-    pub words: Cow<'a, str>,
+    pub subtitle: Cow<'a, str>,
     /// The text in the search field.
     pub query: &'a str,
     pub on_query: fn(String) -> Message,
@@ -54,7 +54,7 @@ pub struct Picker<'a, Message> {
     pub chosen: Vec<Chosen<'a, Message>>,
     pub choices: Vec<Choice<'a, Message>>,
     /// Why the selected people can't be used, if they can't.
-    pub wrong: Option<Cow<'a, str>>,
+    pub error: Option<Cow<'a, str>>,
     pub action: &'a str,
     /// Published by the main button, whose label is `action`. Without this the
     /// button is disabled.
@@ -71,7 +71,7 @@ impl<'a, Message: Clone + 'static> Picker<'a, Message> {
     fn element(self) -> Element<'a, Message> {
         let title = column![
             text::title(self.title),
-            text::body(self.words).style(Tone::Muted)
+            text::body(self.subtitle).style(Tone::Muted)
         ]
         .spacing(4);
         let field = entry::field("Type the name of a person")
@@ -106,20 +106,20 @@ impl<'a, Message: Clone + 'static> Picker<'a, Message> {
             scroll_area(rows).width(Fill).height(Fill).into()
         };
         let list = container(choices).width(Fill).height(LIST);
-        let actions = modal::ways_out(vec![
+        let actions = modal::buttons(vec![
             button::cancel("Cancel").on_press(self.on_cancel).into(),
             button::primary(self.action)
                 .disabled(self.on_done.is_none())
                 .on_press_maybe(self.on_done)
                 .into(),
         ]);
-        let wrong = self.wrong.map(|words| notice::error(words).into());
+        let error = self.error.map(|words| notice::error(words).into());
         let parts = [
             Some(title.into()),
             Some(field.into()),
             chosen,
             Some(list.into()),
-            wrong,
+            error,
         ];
         let parts = parts.into_iter().flatten().chain([actions.into()]);
         column(parts).spacing(12).width(Fill).into()
@@ -167,7 +167,7 @@ mod tests {
     fn someone_is_chosen_and_taken_out_again() {
         let picker = |is_ready: bool| Picker {
             title: "New Message",
-            words: "Pick someone.".into(),
+            subtitle: "Pick someone.".into(),
             query: "",
             on_query: |_| "query",
             on_enter: "enter",
@@ -184,7 +184,7 @@ mod tests {
                 on_toggle: "in",
                 on_show: None,
             }],
-            wrong: None,
+            error: None,
             action: "Create DM",
             on_done: is_ready.then_some("done"),
             on_cancel: "cancel",

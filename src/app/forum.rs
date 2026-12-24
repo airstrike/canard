@@ -737,7 +737,7 @@ fn cover<'a>(
         let words = content::snippet(&text, &org.emoji.catalog.standard);
         return cover.words(words).into();
     }
-    let count = sources.len().min(forum::MOST);
+    let count = sources.len().min(forum::MAX);
     let tiles = sources.iter().take(count).enumerate();
     let tiles = tiles
         .map(|(index, source)| {

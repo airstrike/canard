@@ -42,7 +42,7 @@ pub fn tile<'a, Message>(name: impl Into<Cow<'a, str>>) -> Tile<'a, Message> {
 }
 
 /// A tile that belongs to no organization, such as "Direct Messages".
-pub fn place<'a, Message>(icon: Text<'a, Theme>, name: &'a str) -> Tile<'a, Message> {
+pub fn icon<'a, Message>(icon: Text<'a, Theme>, name: &'a str) -> Tile<'a, Message> {
     Tile::new(Mark::Icon(icon), name.into())
 }
 
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn a_place_and_a_conversation_are_pressed_too() {
         let ada = super::super::avatar(7, "Ada");
-        let place = place(icon::users(), "Direct Messages").on_press(1);
+        let place = icon(icon::users(), "Direct Messages").on_press(1);
         let conversation = conversation(ada, "Ada Lovelace").mentions(2).on_press(2);
         let rail = rail([place.into(), conversation.into()], [], add(3));
         let mut ui = simulator(rail);

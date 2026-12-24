@@ -8,8 +8,8 @@ use iced::widget::{Id, mouse_area, opaque};
 use super::edge::Edge;
 pub use super::grip::Drag;
 use super::grip::grip;
-use super::layer::floor;
-use super::listener::{Reception, is_escape, listener};
+use super::layer::root;
+use super::listener::{Outcome, is_escape, listener};
 use super::pane::{Pane, cornered, ground, pane};
 use super::reveal;
 use super::{Tone, View, column, container, divider, row, scroll_area, text};
@@ -44,7 +44,7 @@ pub fn frame<'a, Message: 'a>(
         .width(Fill)
         .height(Fill)
         .style(theme::container::window);
-    floor(window).boxed()
+    root(window).boxed()
 }
 
 /// A page that shows in the place of a conversation.
@@ -101,7 +101,7 @@ fn panel<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message>
 }
 
 /// The layout for a page without an organization: only the rail and `content`.
-pub fn bare<'a, Message: 'a>(
+pub fn plain<'a, Message: 'a>(
     rail: Element<'a, Message>,
     content: Element<'a, Message>,
 ) -> Element<'a, Message> {
@@ -119,7 +119,7 @@ pub fn sidebar<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     let list = column(rows).width(Fill).padding(padding::bottom(16));
     let list = scroll_area(list).id(SIDEBAR).width(Fill).height(Fill);
-    listed(heading, container(list).width(Fill).height(Fill).into())
+    directory(heading, container(list).width(Fill).height(Fill).into())
 }
 
 const SIDEBAR: Id = Id::new("sidebar");
@@ -136,7 +136,7 @@ pub fn reveal_open<Message: Send + 'static>() -> Task<Message> {
 }
 
 /// A sidebar with a `heading` above a `list` that does its own scrolling.
-pub fn listed<'a, Message: 'a>(
+pub fn directory<'a, Message: 'a>(
     heading: Element<'a, Message>,
     list: Element<'a, Message>,
 ) -> Element<'a, Message> {
@@ -157,7 +157,7 @@ pub enum Room {
 }
 
 /// Put the messages of a conversation below its header.
-pub fn below<'a, Message: 'a>(
+pub fn with_header<'a, Message: 'a>(
     header: Element<'a, Message>,
     messages: Element<'a, Message>,
 ) -> Element<'a, Message> {
@@ -225,18 +225,18 @@ pub fn conversation<'a, Message: Clone + 'static>(
         let mut panes: Vec<View<'a, Message>> = vec![main.into()];
         let mut cover = None;
         if let Some(beside) = &beside {
-            let most = size.width - 1.0 - theme::CONVERSATION_LEAST;
-            let is_alone = most < theme::CONVERSATION_LEAST;
+            let most = size.width - 1.0 - theme::CONVERSATION_MIN;
+            let is_alone = most < theme::CONVERSATION_MIN;
             let on_leave = beside.on_leave.clone();
-            let view = listener((beside.view)(is_alone), move |event, reception| {
-                let is_free = reception != Reception::Taken;
+            let view = listener((beside.view)(is_alone), move |event, outcome| {
+                let is_free = outcome != Outcome::Captured;
                 (is_free && is_escape(event)).then(|| on_leave.clone())
             });
             let view = view.boxed();
             if is_alone {
                 cover = Some(opaque(pane(Pane::Page, view)).boxed());
             } else {
-                let range = theme::CONVERSATION_LEAST..=most;
+                let range = theme::CONVERSATION_MIN..=most;
                 let width = beside.width.unwrap_or(size.width * 0.5);
                 let width = width.clamp(*range.start(), *range.end()).round();
                 let view = container(view).width(width).height(Fill);
@@ -259,11 +259,11 @@ pub fn conversation<'a, Message: Clone + 'static>(
 /// conversation without covering its composer.
 fn most_below(height: f32) -> f32 {
     /// Lower than this it would be useless, so it covers the composer instead.
-    const LEAST: f32 = 240.0;
+    const MIN: f32 = 240.0;
     /// The space around the popover.
     const AROUND: f32 = 5.0 * theme::MARGIN;
 
-    (height - theme::HEADER - theme::DOCK - AROUND).max(LEAST)
+    (height - theme::HEADER - theme::DOCK - AROUND).max(MIN)
 }
 
 /// The member list on top of the conversation. A press beside it or Escape
@@ -371,7 +371,7 @@ mod tests {
         let mut ui = testing::view(two(Some(400.0)), (1000.0, 400.0));
         assert!(ui.find("first").is_ok() && ui.find("second").is_ok());
         testing::drag(&mut ui, [(600.0, 200.0), (550.0, 220.0), (10.0, 200.0)]);
-        let least = theme::CONVERSATION_LEAST;
+        let least = theme::CONVERSATION_MIN;
         let drags = [Drag::To(450.0), Drag::To(1000.0 - 1.0 - least), Drag::Done];
         let messages: Vec<_> = ui.into_messages().collect();
         assert_eq!(messages, drags.map(Event::Drag));

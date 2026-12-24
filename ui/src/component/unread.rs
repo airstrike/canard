@@ -73,12 +73,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Edge {
 /// A badge with a number, or `None` for 0. It counts the messages that mention
 /// the signed-in user, or the unread ones of a direct conversation.
 pub(super) fn badge<'a, Message: 'a>(count: usize) -> Option<View<'a, Message>> {
-    const MOST: usize = 99;
+    const MAX: usize = 99;
 
     let words = match count {
         0 => return None,
-        1..=MOST => count.to_string(),
-        _ => format!("{MOST}+"),
+        1..=MAX => count.to_string(),
+        _ => format!("{MAX}+"),
     };
     // A single digit gets a round badge, a longer number a pill.
     let side = if count < 10 { 0.0 } else { 5.0 };

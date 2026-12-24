@@ -264,13 +264,17 @@ async fn opening_a_channel_asks_for_no_more_than_what_is_in_view() {
     settle(&mut canard, chat(older)).await;
     let asked = count(&server.requests(), "/messages");
     assert_eq!(asked, 1, "what came before in the chat");
-    let sight = ui::component::conversation::Sight {
+    let viewport = ui::component::conversation::Viewport {
         is_at_end: false,
         rows: vec![crate::app::chat::START],
     };
     let page = state(&canard).chat.extent(&Place::topic(RANDOM, ""));
     let last = page.last;
-    settle(&mut canard, chat(chat::Message::Scrolled { sight, last })).await;
+    settle(
+        &mut canard,
+        chat(chat::Message::Scrolled { viewport, last }),
+    )
+    .await;
     let asked = count(&server.requests(), "/messages");
     // One of the messages contains a link, so there is one more request for the
     // rendered message.

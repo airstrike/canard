@@ -49,7 +49,7 @@ fn find(canard: &Canard, frames: &mut testing::Frames, words: &str) -> (f32, f32
 
 fn times(canard: &Canard, words: &str) -> usize {
     let mut ui = testing::view(canard.view(), WINDOW);
-    testing::settle(&mut ui);
+    testing::wait(&mut ui);
     let shown = testing::words(&mut ui);
     shown.iter().filter(|it| it.contains(words)).count()
 }

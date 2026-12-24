@@ -1137,7 +1137,9 @@ impl Canard {
             return window::frame(
                 edition::NAME,
                 None,
-                self.with_dialogs(self.with_update(self.with_trouble(window::bare(rail(), empty)))),
+                self.with_dialogs(
+                    self.with_update(self.with_trouble(window::plain(rail(), empty))),
+                ),
             );
         };
         let content = org.app.as_ref().and_then(|app| {
@@ -1165,7 +1167,7 @@ impl Canard {
         });
         let connecting = || {
             let words = org.account.server_url.as_str();
-            self.with_update(window::bare(
+            self.with_update(window::plain(
                 rail(),
                 notice::busy("Connecting to Zulip...", words),
             ))
@@ -1286,8 +1288,8 @@ impl Canard {
         };
         let card = org.app.as_ref().filter(|_| is_here).and_then(|app| {
             let id = app.card.as_ref()?.id();
-            let (reach, card) = app::profile::card(app, org, &self.mutual(org, id), self.now)?;
-            Some((reach, card.map(route).boxed()))
+            let (edges, card) = app::profile::card(app, org, &self.mutual(org, id), self.now)?;
+            Some((edges, card.map(route).boxed()))
         });
         let (close, escape) = (app::profile::Message::Close, app::profile::Message::Escape);
         anchor::beside(frame, card, route(close), route(escape))
@@ -1372,7 +1374,7 @@ impl Canard {
             runtime::window::focus().map(Message::Focused),
             Subscription::batch([
                 runtime::window::opened().map(placement::Message::Opened),
-                runtime::window::settled().map(|()| placement::Message::Settled),
+                runtime::window::moved().map(|()| placement::Message::Settled),
                 runtime::window::closing().map(placement::Message::Closing),
             ])
             .map(Message::Placement),
@@ -1522,7 +1524,7 @@ mod tests {
     fn choose(canard: &mut Canard, item: &'static str) {
         let mut ui = testing::view(canard.view(), WINDOW);
         ui.click(testing::symbol("chevron_down")).unwrap();
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         ui.click(item).unwrap();
         let messages: Vec<_> = ui.into_messages().collect();
         for message in messages {
@@ -1905,7 +1907,7 @@ mod tests {
         // back next to the list.
         let mut ui = testing::view(canard.view(), WINDOW);
         ui.click(testing::symbol("ellipsis")).unwrap();
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         ui.click("Open in Full View").unwrap();
         let messages: Vec<_> = ui.into_messages().collect();
         for message in messages {
@@ -2238,7 +2240,7 @@ mod tests {
     /// at this position.
     fn pictures_pasted_at(canard: &Canard, x: f32, y: f32) -> usize {
         let mut ui = testing::view(canard.view(), WINDOW);
-        testing::settle(&mut ui);
+        testing::wait(&mut ui);
         testing::click(&mut ui, x, y);
         ui.drain().for_each(drop);
         let _ = ui.typewrite("a");

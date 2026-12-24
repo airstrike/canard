@@ -292,11 +292,11 @@ fn fact<'a, Message: 'a>(
 
 fn groups<'a, Message: 'a>(names: Vec<Cow<'a, str>>) -> View<'a, Message> {
     /// The maximum number of groups to show.
-    const MOST: usize = 4;
+    const MAX: usize = 4;
 
-    let rest = names.len().saturating_sub(MOST);
+    let rest = names.len().saturating_sub(MAX);
     let rest = (rest > 0).then(|| Cow::from(format!("+{rest}")));
-    let chips = names.into_iter().take(MOST).chain(rest).map(|name| {
+    let chips = names.into_iter().take(MAX).chain(rest).map(|name| {
         let name = text::role(name, theme::TEXT_SMALL, Weight::Medium, Tone::Body);
         let chip = container(text::snug(name)).padding(padding::vertical(3).horizontal(8));
         Element::from(chip.style(theme::container::chip))
