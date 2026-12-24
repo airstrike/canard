@@ -45,6 +45,10 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      # As on Linux: with many threads that draw without a GPU, the tests of `ui`
+      # have crashed twice (STATUS_ACCESS_VIOLATION).
+      RUST_TEST_THREADS: 1
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install --profile minimal
