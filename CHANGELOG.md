@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you clicked a reply, a search result or a link to a message, you saw the whole conversation load again. You now go straight to the message. If it’s an older one, you can keep reading while it loads. [`eb808bb`](https://github.com/airstrike/canard/commit/eb808bb8d7abc8c054f220c832026d29fe9ea3f8)
 - You could lose your place in a conversation when the “new messages” bar appeared or disappeared. [`eb808bb`](https://github.com/airstrike/canard/commit/eb808bb8d7abc8c054f220c832026d29fe9ea3f8)
 - In link previews, you could see codes such as `&#39;` instead of an apostrophe. [`47ed24c`](https://github.com/airstrike/canard/commit/47ed24cc09a9f085913c965c9402f96fb77346ec)
+- When you pasted a picture, you had to click the message box again before you could type. [`09f928a`](https://github.com/airstrike/canard/commit/09f928a1de833e68cdb942ebe81cdfb8010281b5)
 
 ## [0.1.1] - 2026-12-23
 
