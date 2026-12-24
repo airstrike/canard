@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you pointed at “Jump to Present”, the messages behind it reacted too. The cursor is now a hand over the button. [`f5de605`](https://github.com/airstrike/canard/commit/f5de605e756f624946a8a2798b2155d25fe11610)
 - In some themes, you couldn’t see a change when you pointed at a filled button. [`825978b`](https://github.com/airstrike/canard/commit/825978b3ec61546784fdb443cccb8a51959c8517)
 - In the settings, you could point at a button without seeing it change. [`16e53ef`](https://github.com/airstrike/canard/commit/16e53ef4791f88c5353cb238e8586e86e14fa538)
+- When you searched the settings for “preview”, you saw Notifications instead of Link Previews. You now see the best match first. A search for “gradient” no longer lists every theme. [`752d7f6`](https://github.com/airstrike/canard/commit/752d7f6e45c118025b28b30363bc57f39e0eadc1)
 
 ## [0.1.1] - 2026-12-23
 
