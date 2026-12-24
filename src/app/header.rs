@@ -1,4 +1,4 @@
-//! The bar above the conversation, with what can be done with the open place.
+//! The header above the conversation, with buttons for the open place.
 
 use ui::component::{self, Header, menu, window};
 use ui::content::markdown;
@@ -10,26 +10,26 @@ use super::stream;
 use super::{App, chat, context, hearing, search, thread};
 use crate::org::Org;
 
-/// What happens in the header.
+/// The messages of the header.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// Go from a thread or a post to the channel.
+    /// Go up from a thread or a post to its channel.
     Leave,
-    /// Close the thread beside the channel.
+    /// Close the topic beside the channel.
     LeaveBeside,
-    /// Show the members or hide them, where they have their place.
+    /// Show or hide the member list, or the user profile, in this room.
     ToggleMembers(window::Room),
     LinkClicked(markdown::Uri),
     Search(search::Message),
     Threads(thread::Message),
     /// Open the menu of a channel, a thread or a post.
     Context(context::Target),
-    /// An item was chosen in one of the menus of the bar.
+    /// An item was chosen in one of the menus of the header.
     Menu(context::Message),
 }
 
-/// The bar of what is open. The members are in this `room`, if they are
-/// shown. The list of threads that hangs from it is `most` high.
+/// The header of the open place. `room` is where the member list is shown. The
+/// thread list that opens below the header is at most `most` pixels high.
 pub fn view<'a>(
     app: &'a App,
     channel: Option<chat::Open<'a>>,
@@ -96,7 +96,7 @@ pub fn view<'a>(
     component::context::target(header, Message::Context(target)).into()
 }
 
-/// Items for a menu of the bar.
+/// Map menu items to messages of the header.
 fn in_menu<'a>(
     groups: Vec<Vec<menu::Item<'a, context::Message>>>,
 ) -> Vec<Vec<menu::Item<'a, Message>>> {
@@ -107,8 +107,9 @@ fn in_menu<'a>(
     groups.collect()
 }
 
-/// The bar of a direct conversation, which names its organization if there are
-/// `several`. Who it is with can be shown beside it.
+/// The header of a direct conversation. It includes the name of the
+/// organization if there are `several`, and has a button for the user profile
+/// or the member list.
 fn direct<'a>(
     app: &'a App,
     open: chat::open::Direct<'a>,
@@ -135,7 +136,7 @@ fn direct<'a>(
     component::context::target(header, target).into()
 }
 
-/// Add the button that shows the members.
+/// Add the button that shows or hides the member list.
 fn with_members<'a>(
     header: Header<'a, Message>,
     app: &App,
@@ -151,7 +152,7 @@ fn with_members<'a>(
     header.action(icon::users(), name, shows_members, toggle)
 }
 
-/// Add the field to search in, or a button for it where there is no room.
+/// Add the search field, or a search button if there is no room for the field.
 fn with_search<'a>(
     header: Header<'a, Message>,
     app: &'a App,
@@ -167,8 +168,8 @@ fn with_search<'a>(
     }
 }
 
-/// The bar of the thread or the post beside the channel, at the time `now`. It
-/// has a way back to the channel if it is alone in the window.
+/// The header of the topic beside the channel, at the time `now`. If the topic
+/// fills the window, `is_alone`, it has a button that goes back to the channel.
 pub fn beside<'a>(
     app: &App,
     open: chat::open::Channel<'a>,

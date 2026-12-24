@@ -1,4 +1,5 @@
-//! Threads of a chat: where they show, open, start and go, against a server.
+//! Tests of threads in a chat: where they show, and how they are opened,
+//! started and moved, against a fake server.
 
 use std::path::PathBuf;
 
@@ -18,14 +19,14 @@ const GENERAL: i64 = 2;
 const ENGINEERING: i64 = 4;
 const RANDOM: i64 = 12;
 
-/// Someone else at the same server.
+/// The client of another user on the same server.
 fn neighbour(canard: &Canard, id: i64, name: &str) -> Client {
     let url = canard.orgs[0].client.base_url();
     let key = format!("fa4e{id:028x}");
     Client::new(url, format!("{name}@tidepool.test"), key.as_str())
 }
 
-/// Have someone else write, and hear of it.
+/// Send a message as another user, and let the app handle the event.
 async fn say(canard: &mut Canard, by: &Client, stream_id: i64, topic: &str, words: &str) -> i64 {
     let id = api::message::send(by, stream_id, topic, words)
         .await
@@ -38,7 +39,7 @@ async fn say(canard: &mut Canard, by: &Client, stream_id: i64, topic: &str, word
     id
 }
 
-/// Do something with the list of threads or a new one.
+/// Handle a message for the list of threads or for a new thread.
 async fn threads(canard: &mut Canard, message: thread::Message) {
     settle(canard, app(app::Message::Threads(message))).await;
 }
@@ -47,7 +48,7 @@ fn state(canard: &Canard) -> &app::App {
     canard.orgs[0].app.as_ref().unwrap()
 }
 
-/// The messages with these ids have another place now.
+/// The event for messages that were moved to another topic.
 fn moved(ids: &[i64], from: &str, to: (i64, &str), is_whole: bool) -> Signal {
     Signal::Dispatch(Event::UpdateMessage {
         message_id: ids[0],
@@ -62,7 +63,7 @@ fn moved(ids: &[i64], from: &str, to: (i64, &str), is_whole: bool) -> Signal {
     })
 }
 
-/// The words in a window of this size.
+/// The texts in a window of this size.
 fn words(canard: &Canard, size: (f32, f32)) -> Vec<String> {
     let mut ui = testing::view(canard.view(), size);
     testing::words(&mut ui)
@@ -73,7 +74,7 @@ fn times(canard: &Canard, text: &str) -> usize {
     words.iter().filter(|it| *it == text).count()
 }
 
-/// How far down these words are.
+/// The vertical position of this text.
 fn height(canard: &Canard, text: &'static str) -> f32 {
     let mut ui = testing::view(canard.view(), WINDOW);
     ui.find(text).unwrap().bounds().y
@@ -83,7 +84,8 @@ fn in_pane(pane: Pane, message: chat::Message) -> Message {
     app(app::route(pane)(message))
 }
 
-/// Type in a pane, unless that is empty, and press Enter if it `is_sent`.
+/// Type a text in a pane, and press Enter if `is_sent`. With an empty text, the
+/// draft stays as it is.
 async fn write(canard: &mut Canard, pane: Pane, words: &str, is_sent: bool) {
     let paste = text_editor::Edit::Paste(words.to_owned().into());
     let typed = composer::Message::Typed(text_editor::Action::Edit(paste));
@@ -95,15 +97,16 @@ async fn write(canard: &mut Canard, pane: Pane, words: &str, is_sent: bool) {
     }
 }
 
-/// The last message of a topic on the server, if it has any.
+/// The content of the newest message in a topic on the server. `None` if the
+/// topic has none.
 async fn newest(canard: &Canard, topic: &str) -> Option<String> {
     let client = &canard.orgs[0].client;
     let newest = api::message::newest_of_topic(client, GENERAL, topic).await;
     newest.unwrap().map(|message| message.content)
 }
 
-/// Someone in the chat of a channel where someone else started a thread,
-/// "boats". Returns the ids of its two messages.
+/// An app with the chat of a channel open, where another user started the
+/// thread "boats". Returns the ids of its two messages.
 async fn boats() -> (fake::Server, Canard, Client, Vec<i64>) {
     let (server, mut canard) = harbor().await;
     let other = neighbour(&canard, 11, "odalys");
@@ -115,8 +118,8 @@ async fn boats() -> (fake::Server, Canard, Client, Vec<i64>) {
     (server, canard, other, ids)
 }
 
-/// Press these words, and wait for what follows. They are the last ones where
-/// they are `above` the rest.
+/// Click this text, and handle everything that follows. `above` selects the
+/// last match, which is in a layer above the rest.
 async fn press_on(canard: &mut Canard, words: &'static str, above: bool) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
@@ -163,7 +166,7 @@ async fn a_thread_that_loses_messages_shows_what_is_left() {
         assert_eq!(times(&canard, "started a thread:"), count);
     }
 
-    // The same from the start.
+    // The same with a new server.
     let (_server, mut canard, _, ids) = boats().await;
     let wren = canard.orgs[0].client.clone();
     api::message::delete(&wren, ids[0]).await.unwrap();
@@ -225,18 +228,20 @@ async fn opening_a_channel_asks_for_no_more_than_what_is_in_view() {
         let is_it = |it: &&String| it.starts_with("GET") && it.ends_with(path);
         asked.iter().filter(is_it).count()
     };
-    // The chat, which is empty, and the start of each of three threads.
+    // One request for the chat, which is empty, and one for the start of each
+    // of the three threads.
     assert_eq!(count(&asked, "/messages"), 1 + 3, "{asked:?}");
     assert!(count(&asked, "/topics") <= 1);
     assert_eq!(times(&canard, "started a thread:"), 3);
 
-    // One that is open already asks for nothing again.
+    // Opening a channel again doesn't send any requests.
     visit(&mut canard, GENERAL).await;
     let _ = server.requests();
     visit(&mut canard, ENGINEERING).await;
     assert_eq!(count(&server.requests(), "/messages"), 0);
 
-    // A thread from long before what is in view waits for that.
+    // The start of an older thread is only loaded when the user scrolls that
+    // far.
     for index in 0..30 {
         let topic = format!("idea {index}");
         api::message::send(&other, RANDOM, &topic, "First")
@@ -267,7 +272,8 @@ async fn opening_a_channel_asks_for_no_more_than_what_is_in_view() {
     let last = page.last;
     settle(&mut canard, chat(chat::Message::Scrolled { sight, last })).await;
     let asked = count(&server.requests(), "/messages");
-    // One of them has a link, and the server is asked what it made of that.
+    // One of the messages contains a link, so there is one more request for the
+    // rendered message.
     assert_eq!(asked, 33 + 1, "one for each");
     assert_eq!(thread::started(state(&canard), RANDOM, "").len(), 33);
 }
@@ -290,7 +296,8 @@ async fn a_message_goes_where_its_composer_says_whatever_happens_to_the_thread()
         Some("to the thread")
     );
 
-    // It is renamed while something is written, and someone looks elsewhere.
+    // The thread is renamed while it has a draft and another conversation is
+    // open.
     write(&mut canard, Pane::Beside, "to the ships", false).await;
     api::message::rename_topic(&other, ids[1], "ships")
         .await
@@ -341,7 +348,7 @@ async fn after_a_restart_each_pane_writes_where_it_says() {
     }
 }
 
-/// Write the name and the first message of a new thread, and press Enter.
+/// Type the name and the first message of a new thread, and press Enter.
 async fn start(canard: &mut Canard, name: &str, words: &str) {
     let forum = |message| thread::Message::Forum(message);
     threads(canard, forum(forum::Message::Title(name.into()))).await;
@@ -380,7 +387,7 @@ async fn a_new_thread_needs_a_name_of_its_own() {
         assert_eq!(newest(&canard, "boats").await, boats);
     }
 
-    // What is written stays when it is put away.
+    // The draft is kept when the new thread is closed.
     threads(&mut canard, thread::Message::Leave).await;
     assert!(!shows(&canard, "Thread Name"));
     write(&mut canard, Pane::Main, "to the chat", true).await;
@@ -391,7 +398,7 @@ async fn a_new_thread_needs_a_name_of_its_own() {
     start(&mut canard, "Oars", "Anyone?").await;
     assert_eq!(newest(&canard, "Oars").await.as_deref(), Some("Anyone?"));
     assert_eq!(newest(&canard, "").await.as_deref(), Some("to the chat"));
-    // It is the thread now.
+    // The pane shows the created thread.
     assert_eq!(state(&canard).chat.topic(Pane::Beside), Some("Oars"));
     assert!(!shows(&canard, "Thread Name"));
     write(&mut canard, Pane::Beside, "Two of them", true).await;
@@ -412,7 +419,7 @@ async fn where_a_thread_opens_depends_on_where_it_was_chosen() {
     press_on(&mut canard, "I need two.", false).await;
     assert_eq!(pane(&canard), Pane::Beside, "its card");
 
-    // Its place in the list, which hangs from the header.
+    // The row in the list of threads, which opens below the header.
     press_on(&mut canard, "threads", false).await;
     assert!(shows(&canard, "Create"));
     press_on(&mut canard, "boats", true).await;
@@ -452,7 +459,7 @@ async fn the_list_groups_threads_and_finds_them_by_name() {
     threads(&mut canard, thread::Message::Find("xyz".into())).await;
     assert!(shows(&canard, "No threads found."));
 
-    // Those one wrote in come first, and those from long ago last.
+    // Threads that the user wrote in are listed first, and old ones last.
     threads(&mut canard, thread::Message::Open("boats".into())).await;
     write(&mut canard, Pane::Main, "Me too", true).await;
     let own = api::message::newest_of_topic(&canard.orgs[0].client, GENERAL, "boats").await;
@@ -489,12 +496,12 @@ async fn the_list_is_closed_with_escape_and_a_press_outside() {
         assert!(!is_listed(&canard), "{is_key}");
         assert_eq!(state(&canard).chat.selected_topic, None);
     }
-    // Enter opens the first that is found.
+    // Enter opens the first result.
     threads(&mut canard, thread::Message::List(true)).await;
     threads(&mut canard, thread::Message::Find("boa".into())).await;
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
-        // The field is to the right of the title.
+        // The search field is to the right of the title.
         let title = ui.find("Threads").unwrap().bounds();
         testing::click(&mut ui, title.x + 160.0, title.center_y());
         let _ = ui.tap_key(Named::Enter);
@@ -598,11 +605,11 @@ async fn an_older_server_has_a_chat_or_posts_by_what_is_there() {
     let (server, client) = fixture::server().await;
     server.set("old", "true").unwrap();
     let mut canard = harbor::signed_in(&client).await;
-    // Several topics are posts.
+    // A channel with several topics shows them as posts.
     visit(&mut canard, RANDOM).await;
     assert!(shows(&canard, "New Post"));
     assert!(!shows(&canard, "Welcome to #random!"));
-    // One without a name is the chat.
+    // A channel with one unnamed topic shows it as a chat.
     visit(&mut canard, GENERAL).await;
     assert!(!shows(&canard, "New Post"));
     write(&mut canard, Pane::Main, "to the chat", true).await;
@@ -611,7 +618,7 @@ async fn an_older_server_has_a_chat_or_posts_by_what_is_there() {
     let newest = page.unwrap().messages.pop().unwrap();
     assert_eq!(newest.content, "to the chat");
     assert!(api::message::is_unnamed(&newest.topic), "in the chat");
-    // It stays that while it is open, also with a thread.
+    // The channel stays a chat while it is open, even if a thread is added.
     let other = neighbour(&canard, 11, "odalys");
     say(&mut canard, &other, GENERAL, "boats", "Who has oars?").await;
     assert_eq!(times(&canard, "started a thread:"), 1);
@@ -644,7 +651,7 @@ async fn the_menu_of_a_thread_moves_it_beside_the_chat_and_in_its_place() {
     }
 }
 
-/// Draw the views with threads.
+/// Saves pictures of the views with threads.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

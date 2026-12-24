@@ -1,4 +1,4 @@
-//! The emoji that the signed-in person reacts with the most.
+//! The emoji that the signed-in user reacts with the most.
 
 use std::array;
 use std::collections::BTreeMap;
@@ -6,13 +6,13 @@ use std::collections::BTreeMap;
 use canard_model::emoji::{Emoji, Kind};
 use serde::{Deserialize, Serialize};
 
-/// How many are offered over a message.
+/// How many quick reactions a message has.
 const COUNT: usize = 3;
 
-/// The emoji that are offered at first.
+/// The quick reactions before any emoji was used.
 const FIRST: [(&str, &str); COUNT] = [("+1", "1f44d"), ("heart", "2764"), ("joy", "1f602")];
 
-/// The codes of names that older versions saved without them.
+/// The codes of emoji that older versions saved by name only.
 const OLD: &[(&str, &str)] = &[
     ("+1", "1f44d"),
     ("heart", "2764"),
@@ -63,8 +63,8 @@ struct Use {
     count: u32,
 }
 
-/// How often each emoji was used, and the ones that are offered. Those keep
-/// their places, so that a second press undoes the first.
+/// How often each emoji was used, and the quick reactions. Those keep their
+/// positions, so that a second click undoes the first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "File")]
 pub struct Favorites {
@@ -72,20 +72,20 @@ pub struct Favorites {
     places: [Emoji; COUNT],
 }
 
-/// What is on disk.
+/// The format on disk.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct File {
     used: Vec<Use>,
     places: Vec<Emoji>,
-    /// Older versions counted by name, with the characters of some.
+    /// Older versions counted by name, and stored the characters of some emoji.
     uses: BTreeMap<String, u32>,
     offered: Vec<String>,
     characters: BTreeMap<String, String>,
 }
 
 impl File {
-    /// The emoji that an older version saved by name.
+    /// The emoji for a name that an older version saved.
     fn named(&self, name: &str) -> Option<Emoji> {
         let code = match self.characters.get(name) {
             Some(characters) => {
@@ -127,14 +127,14 @@ impl From<File> for Favorites {
     }
 }
 
-/// Put the first emoji where there is none.
+/// Fill empty positions with the default emoji.
 fn filled(mut places: [Option<Emoji>; COUNT]) -> [Emoji; COUNT] {
     array::from_fn(|index| {
         if let Some(emoji) = &places[index] {
             return emoji.clone();
         }
         let mut first = FIRST.map(|(name, code)| unicode(name, code)).into_iter();
-        // One of them is free, as this place is.
+        // There are as many defaults as positions, so one of them is unused.
         let free = first.find(|it| !places.iter().flatten().any(|other| other.is_same(it)));
         let (name, code) = FIRST[index];
         let free = free.unwrap_or_else(|| unicode(name, code));
@@ -150,7 +150,8 @@ impl Default for Favorites {
 }
 
 impl Favorites {
-    /// The emoji to offer over a message, all of which `can_show`.
+    /// The quick reactions. An emoji that fails `can_show` is replaced by a
+    /// default.
     pub fn offered(&self, can_show: impl Fn(&Emoji) -> bool) -> [Emoji; COUNT] {
         filled(self.places.clone().map(|it| Some(it).filter(&can_show)))
     }
@@ -162,8 +163,8 @@ impl Favorites {
         used.into_iter().map(|it| &it.emoji).collect()
     }
 
-    /// Count one more use of an emoji. It takes the place of the offered one
-    /// that is used the least, once it is used more.
+    /// Count a use of an emoji. Once it was used more than the least used quick
+    /// reaction, it replaces that one.
     pub fn record(&mut self, emoji: &Emoji) {
         let count = match self.used.iter_mut().find(|it| it.emoji.is_same(emoji)) {
             Some(known) => {
@@ -186,7 +187,7 @@ impl Favorites {
             let known = used.iter().find(|it| it.emoji.is_same(emoji));
             known.map_or(0, |it| it.count)
         };
-        // The last of those used equally little.
+        // If several are used equally little, the last one is replaced.
         let least = self.places.iter_mut().rev().min_by_key(|it| count_of(it));
         if let Some(least) = least
             && count_of(least) < count
@@ -242,7 +243,8 @@ mod tests {
         favorites.record(&duck());
         let all = favorites.offered(|_| true);
         assert!(all.iter().any(|emoji| *emoji == duck()));
-        // Another takes its place, and gives it back.
+        // A default takes its position while it can't be shown. The saved emoji
+        // stays.
         assert_eq!(offered(&favorites), ["+1", "heart", "joy"]);
         let file = serde_json::to_string(&favorites).unwrap();
         let read: Favorites = serde_json::from_str(&file).unwrap();
@@ -255,7 +257,7 @@ mod tests {
                       "offered": ["rofl", "duck", "+1"],
                       "characters": {"rofl": "🤣"}}"#;
         let read: Favorites = serde_json::from_str(old).unwrap();
-        // A name that says nothing makes way.
+        // A name without a known emoji is replaced by a default.
         assert_eq!(offered(&read), ["rofl", "heart", "+1"]);
         let codes: Vec<_> = read.frequent().iter().map(|it| &it.code).collect();
         assert_eq!(codes, ["1f923", "1f917"]);

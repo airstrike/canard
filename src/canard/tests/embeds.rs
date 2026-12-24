@@ -1,4 +1,5 @@
-//! What linked pages say of themselves, against a server and a site beside it.
+//! Tests of link previews, against a fake server and a website that it also
+//! serves.
 
 use std::path::PathBuf;
 
@@ -10,14 +11,14 @@ use ui::testing::Picture;
 use super::harbor::{harbor, hear, look, neighbours, settle, visit};
 use super::*;
 
-/// A channel for everyone, and a quiet topic of it.
+/// A public channel, and a topic in it without messages.
 const READING: i64 = 9;
 const TOPIC: &str = "Links";
 const SITE: &str = "The Harbour Almanac";
 const TITLE: &str = "Tide tables, retyped";
 const ASKS: &str = "Are you sure?";
 
-/// Someone who is in the topic, where nothing is said yet.
+/// An app with the topic open, which has no messages yet.
 async fn start() -> (fake::Server, Canard) {
     let (server, mut canard) = harbor().await;
     visit(&mut canard, READING).await;
@@ -29,7 +30,7 @@ async fn start() -> (fake::Server, Canard) {
     (server, canard)
 }
 
-/// Send words, which the server passes on.
+/// Send a message to the topic, and let the app handle the event for it.
 async fn say(canard: &mut Canard, words: &str) -> i64 {
     let client = canard.orgs[0].client.clone();
     let id = api::message::send(&client, READING, TOPIC, words).await;
@@ -42,7 +43,8 @@ async fn say(canard: &mut Canard, words: &str) -> i64 {
     id
 }
 
-/// Hear of the words that a message has on the server now, and return them.
+/// Load the current content of a message from the server, handle it as an
+/// update, and return it.
 async fn reread(canard: &mut Canard, id: i64) -> String {
     let client = canard.orgs[0].client.clone();
     let found = api::message::by_ids(&client, &[id]).await.unwrap();
@@ -62,14 +64,14 @@ async fn reread(canard: &mut Canard, id: i64) -> String {
     content
 }
 
-/// Where the button beside the first preview is.
+/// The position of the button next to the first preview.
 fn beside(canard: &Canard) -> (f32, f32) {
     let mut frames = testing::Frames::new(WINDOW);
     let name = frames.find(canard.view(), SITE).unwrap();
     (name.x + 430.0, name.y + 4.0)
 }
 
-/// Press the button that removes the previews.
+/// Click the button that removes the previews.
 async fn remove(canard: &mut Canard, modifiers: keyboard::Modifiers) {
     let (x, y) = beside(canard);
     let messages: Vec<_> = {
@@ -86,7 +88,7 @@ async fn remove(canard: &mut Canard, modifiers: keyboard::Modifiers) {
     }
 }
 
-/// Press a button of the dialog.
+/// Click a button of the dialog.
 async fn press(canard: &mut Canard, label: &str) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
@@ -99,7 +101,7 @@ async fn press(canard: &mut Canard, label: &str) {
     }
 }
 
-/// Press Escape with the pointer on the button that removes the previews.
+/// Press Escape while the button that removes the previews is hovered.
 async fn escape(canard: &mut Canard) {
     let (x, y) = beside(canard);
     let messages: Vec<_> = {
@@ -107,7 +109,7 @@ async fn escape(canard: &mut Canard) {
         testing::hover(&mut window, x, y);
         testing::settle(&mut window);
         let status = window.tap_key(keyboard::key::Named::Escape);
-        // A key that nothing takes is a shortcut of the window.
+        // If no widget handles the key, it is a shortcut of the window.
         let left = Message::Shortcut(shortcut::Action::Read);
         let left = (status == event::Status::Ignored).then_some(left);
         window.into_messages().chain(left).collect()
@@ -117,14 +119,14 @@ async fn escape(canard: &mut Canard) {
     }
 }
 
-/// Whether an answer is written in the open topic.
+/// Whether the draft in the open topic is a reply.
 fn is_answering(canard: &Canard) -> bool {
     let app = canard.orgs[0].app.as_ref().unwrap();
     let place = app.conversation_in(app.chat.pane()).unwrap();
     app.chat.composer.draft(&place).reply.is_some()
 }
 
-/// How often the pages of the site were visited since this was last asked.
+/// The number of requests to the website since the last call.
 fn visits(server: &fake::Server) -> usize {
     let requests = server.requests().into_iter();
     requests.filter(|it| it.contains("/pages/")).count()
@@ -147,7 +149,8 @@ async fn a_link_shows_what_its_page_says_unless_it_is_in_angle_brackets() {
     assert!(!shows(&canard, TITLE));
     say(&mut canard, &format!("[tides]({page})")).await;
     assert!(shows(&canard, TITLE) && shows(&canard, SITE));
-    // The page and its picture, once, though another message has them too.
+    // The page and its image are only requested once, although two messages
+    // link to the page.
     say(&mut canard, &format!("{page}")).await;
     assert_eq!(visits(&server), 2);
 }
@@ -171,7 +174,8 @@ async fn nobody_visits_a_site_once_previews_are_off() {
     assert!(shows(&canard, TITLE));
 }
 
-/// Open the settings where the previews are, and do what they ask for then.
+/// Open the settings at the section with the previews, and handle everything
+/// that follows.
 async fn open_settings(canard: &mut Canard) {
     for message in [
         settings::Message::Open,
@@ -203,7 +207,8 @@ async fn the_cache_is_cleared_in_the_settings_and_what_is_in_sight_stays() {
     settle(&mut canard, close).await;
     assert!(shows(&canard, TITLE));
     assert_eq!(visits(&server), 0);
-    // Whoever comes back finds nothing in memory either.
+    // The previews in memory are gone too, so they are loaded again when the
+    // topic is opened again.
     for topic in ["Elsewhere", TOPIC] {
         let thread = stream::Message::SelectTopic {
             stream_id: READING,
@@ -214,7 +219,7 @@ async fn the_cache_is_cleared_in_the_settings_and_what_is_in_sight_stays() {
     }
     assert!(shows(&canard, TITLE));
     assert_eq!(visits(&server), 2);
-    // The button can be pressed again the next time.
+    // The button is enabled again when the settings are opened again.
     open_settings(&mut canard).await;
     assert!(says(&canard, "Clear Cache") && says(&canard, " KB."));
 }
@@ -286,7 +291,7 @@ async fn escape_closes_the_question_and_then_cancels_the_answer() {
     escape(&mut canard).await;
     assert!(!shows(&canard, ASKS));
     assert!(is_answering(&canard));
-    // The button under the pointer leaves the key to the window.
+    // The hovered button doesn't handle Escape, so the window does.
     escape(&mut canard).await;
     assert!(!is_answering(&canard));
     assert_eq!(reread(&mut canard, id).await, page.as_str());
@@ -311,7 +316,7 @@ async fn previews_stay_when_the_server_does_not_let_go_of_them() {
     let id = say(&mut canard, page.as_str()).await;
     server.set("changes", "fail").unwrap();
     remove(&mut canard, keyboard::Modifiers::SHIFT).await;
-    // It says why, and that can be tried again.
+    // The dialog shows the error, so the user can try again.
     assert!(shows(&canard, ASKS));
     assert_eq!(reread(&mut canard, id).await, page.as_str());
     assert!(shows(&canard, TITLE));
@@ -345,7 +350,7 @@ async fn what_is_read_stays_in_place_while_a_preview_above_it_grows() {
         chat.insert_message(message);
     }
     let mut frames = testing::Frames::new((1300.0, 700.0));
-    // Up from the end, to where the link is just out of sight.
+    // Scroll up from the end until the link is just out of view.
     frames.show(canard.view(), 0.0, WORDS);
     frames.show(canard.view(), 12.0, WORDS);
     let mut place = |canard: &Canard| frames.show(canard.view(), 0.0, WORDS);
@@ -370,11 +375,11 @@ async fn a_page_without_a_preview_leaves_no_gap() {
         let mut at = |words| frames.find(canard.view(), words).unwrap().y;
         heights.push(at("below") - at("above"));
     }
-    // They are rounded to the pixels of the screen.
+    // The positions are rounded to whole pixels.
     assert!((heights[0] - heights[1]).abs() < 1.0, "{heights:?}");
 }
 
-/// Draw the row about the cache, before and after it is cleared.
+/// Saves pictures of the setting for the cache, before and after it is cleared.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn settings_pictures() {
@@ -397,8 +402,8 @@ async fn settings_pictures() {
     }
 }
 
-/// Draw the dialogs below each other: to remove previews, and to sign out of
-/// organizations with several names.
+/// Saves a picture of dialogs below each other: to remove previews, and to sign
+/// out of organizations with names of different lengths.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn dialog_pictures() {
@@ -430,7 +435,7 @@ async fn dialog_pictures() {
     image::save_buffer(folder.join("dialogs.png"), &pixels, width, height, format).unwrap();
 }
 
-/// Draw a preview with the button to remove it, and the question.
+/// Saves pictures of a preview with the button to remove it, and of the dialog.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn pictures() {

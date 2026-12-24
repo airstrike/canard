@@ -1,20 +1,20 @@
-//! How times are written.
+//! Formats dates and times.
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
-/// The seconds of a day.
+/// The number of seconds in a day.
 pub const DAY: i64 = 24 * 60 * 60;
 
 /// The day a message was sent, in the system's time zone. The server can send
-/// any number, and one that is no time has no day.
+/// any number, so this is `None` for one that is not a valid time.
 pub fn day(unix: i64) -> Option<Date> {
     zoned(unix).map(|time| time.date())
 }
 
-/// When a group of messages starts: the time on the day of `now`, and the day
-/// too before that.
+/// The time in the heading of a message: only the time if it is from the same
+/// day as `now`, or else the day and the time.
 pub fn moment(unix: i64, now: i64) -> String {
     match Day::of(unix, now) {
         Some(Day::Today) => clock(unix),
@@ -24,8 +24,8 @@ pub fn moment(unix: i64, now: i64) -> String {
     }
 }
 
-/// The time a sentence says something started at, with the day in words
-/// unless that is the day of `now`.
+/// The time for a sentence such as "3 new messages since …", with the day in
+/// words unless it is the same day as `now`.
 pub fn since(unix: i64, now: i64) -> String {
     match Day::of(unix, now) {
         Some(Day::Today) | None => moment(unix, now),
@@ -36,8 +36,8 @@ pub fn since(unix: i64, now: i64) -> String {
     }
 }
 
-/// When a message was sent, where there is little room: the time on the day of
-/// `now`, and only the day before that.
+/// A short time for narrow places: the time if it is from the same day as
+/// `now`, or else only the day.
 pub fn short(unix: i64, now: i64) -> String {
     match Day::of(unix, now) {
         Some(Day::Today) => clock(unix),
@@ -47,7 +47,7 @@ pub fn short(unix: i64, now: i64) -> String {
     }
 }
 
-/// The day of a divider, such as "March 1, 2026".
+/// The text of a date divider, such as "March 1, 2026".
 pub fn date(unix: i64, now: i64) -> String {
     match Day::of(unix, now) {
         Some(Day::Today) => "Today".to_owned(),
@@ -57,12 +57,12 @@ pub fn date(unix: i64, now: i64) -> String {
     }
 }
 
-/// A day with its month in words.
+/// A date with the name of the month.
 fn long(day: Date) -> String {
     day.strftime("%B %-d, %Y").to_string()
 }
 
-/// A day, as people speak of it.
+/// A day relative to the current one.
 enum Day {
     Today,
     Yesterday,
@@ -95,7 +95,8 @@ pub fn ago(unix: i64, now: i64) -> String {
     }
 }
 
-/// The time now. For `update` and subscriptions; a view is given the time.
+/// The current time, in Unix seconds. For `update` and subscriptions; a view
+/// gets the time as an argument.
 pub fn now() -> i64 {
     Timestamp::now().as_second()
 }

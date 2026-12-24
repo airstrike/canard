@@ -1,5 +1,5 @@
-//! What is being written, in each place: the text, the pictures and the message
-//! it answers. In an unrolled channel, that is one of its topics at a time.
+//! The composer of each place: its text, its pictures and the message it
+//! replies to. An unrolled channel writes to one of its topics at a time.
 
 mod attachment;
 mod choice;
@@ -37,64 +37,64 @@ use crate::app::stream;
 pub use attachment::Uploaded;
 pub use draft::{Draft, Reply};
 
-/// What happens where a message is written.
+/// The messages of the composer.
 #[derive(Debug, Clone)]
 pub enum Message {
     /// The text was edited, or its caret or selection moved.
     Typed(text_editor::Action),
-    /// Send what is written in this place to it.
+    /// Send the draft of this place.
     Submit(Place),
-    /// Choose a topic for what is written.
+    /// Open the list of topics to choose where the message goes.
     ChooseTopic,
-    /// What to find a topic by changed.
+    /// The text in the topic search field changed.
     FindTopic(String),
-    /// The keyboard went to this topic, at a position of the list.
+    /// A topic in the list was reached with the arrow keys, at this position.
     ReachTopic { topic: String, position: usize },
     /// Write to this topic.
     TopicChosen(String),
-    /// Leave the topic as it was.
+    /// Close the list of topics without a change.
     CancelChoice,
-    /// Read a picture from the clipboard. Text is pasted alongside.
+    /// Paste a picture from the clipboard. The editor pastes text itself.
     PasteImage,
     /// A picture was read from the clipboard for the draft of a place.
     ImagePasted {
         place: Place,
         image: clipboard::Image,
     },
-    /// The picture with this id was uploaded, or not.
+    /// The picture with this id was uploaded, or that failed.
     UploadCompleted {
         id: u64,
         result: Result<Uploaded, attachment::Error>,
     },
-    /// Take a picture out again.
+    /// Remove a picture from the draft.
     RemoveAttachment(u64),
-    /// Do not answer the message after all.
+    /// Remove the reply from the draft.
     CancelReply,
-    /// Follow this link to the message that is answered.
+    /// Follow this link to the message being replied to.
     ShowAnswered(String),
-    /// Leave the thread that is open beside its channel.
+    /// Close the thread that is open beside its channel.
     Leave,
-    /// Do something with the text of a place.
+    /// Run a command of the context menu on the text of a place.
     Command { place: Place, command: Command },
     /// Text was read from the clipboard for a place.
     TextPasted { place: Place, text: Arc<String> },
-    /// Give the message that is edited its new words.
+    /// Save the edit of a message.
     SaveEdit,
-    /// The message with this id has them, or not.
+    /// The edit with this number was saved, or that failed.
     EditSaved {
         number: u64,
         result: Result<(), Error>,
     },
-    /// Leave the message as it is.
+    /// Cancel the edit of a message.
     CancelEdit,
-    /// Edit the last message of one's own in this place.
+    /// Edit the signed-in user's last message in this place.
     EditLast,
-    /// Open a menu.
+    /// Open a context menu.
     Context(Target),
 }
 
 impl Message {
-    /// Whether it changes what is written.
+    /// Whether the message changes the text.
     pub fn is_edit(&self) -> bool {
         match self {
             Self::Typed(action) => action.is_edit(),
@@ -104,7 +104,7 @@ impl Message {
     }
 }
 
-/// What the menu of the text offers.
+/// The commands in the context menu of the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Cut,
@@ -115,42 +115,42 @@ pub enum Command {
 
 /// What the parent has to do.
 pub enum Instruction {
-    /// Send this. It left the composer.
+    /// Send this draft. It is no longer in the composer.
     Send { draft: Draft, to: To },
-    /// Take what is written to this topic.
+    /// Choose this topic for new messages.
     Aim(String),
     /// Close the thread beside the channel.
     Leave,
-    /// Go where this link leads.
+    /// Open this link.
     Follow(String),
     /// Show this picture without downloading it again.
     Uploaded(Uploaded),
-    /// Edit the last message of one's own in the open place.
+    /// Edit the signed-in user's last message in the open place.
     EditLast,
-    /// Open a menu.
+    /// Open a context menu.
     Context(Target),
 }
 
-/// What is being written, in every place.
+/// The drafts and edits of every place.
 #[derive(Default)]
 pub struct State {
     drafts: HashMap<Place, Draft>,
-    /// The messages that are edited. Each hides the draft of its place.
+    /// The messages being edited. An edit hides the draft of its place.
     edits: Edits,
     /// Where an edit just ended, and when Enter was last pressed there.
     ended: Option<(Place, Instant)>,
-    /// Stands in for the draft of a place where nothing was written.
+    /// The empty draft, for places without one.
     blank: Draft,
-    /// What is done to find a topic, while one is being chosen.
+    /// The topic search, while the list of topics is open.
     search: Option<choice::Search>,
-    /// How many edits were begun.
+    /// The number of the last edit.
     edits_begun: u64,
     /// The id of the next picture.
     next_id: u64,
 }
 
 impl State {
-    /// What is being written in a place.
+    /// The draft of a place.
     pub fn draft(&self, place: &Place) -> &Draft {
         self.drafts.get(place).unwrap_or(&self.blank)
     }
@@ -159,7 +159,7 @@ impl State {
         self.drafts.entry(place).or_default()
     }
 
-    /// Whether a picture or the new words of a message are on their way.
+    /// Whether a picture is uploading or an edit is being saved.
     pub fn is_sending(&self) -> bool {
         let mut attachments = self.drafts.values().flat_map(|draft| &draft.attachments);
         attachments.any(Attachment::is_uploading)
@@ -172,13 +172,13 @@ impl State {
         drafts.map(|(place, draft)| Written::new(place, draft))
     }
 
-    /// The messages that are being given new words.
+    /// The unfinished edits.
     pub fn changed(&self) -> impl Iterator<Item = Changed> {
         let edits = self.edits.iter().filter(|(_, edit)| !edit.is_settled());
         edits.map(|(place, edit)| Changed::new(place, edit))
     }
 
-    /// Go on with what was written before the app started again.
+    /// Restore the drafts and edits from before the app restarted.
     pub fn take_up(&mut self, written: Vec<Written>, changed: Vec<Changed>) {
         for written in written {
             let place = written.place.clone();
@@ -192,14 +192,14 @@ impl State {
         }
     }
 
-    /// The topics that something is being written for.
+    /// The topics that have a draft or an edit.
     pub fn topics(&self) -> impl Iterator<Item = &Topic> {
         let drafts = self.drafts.iter().filter(|(_, draft)| !draft.is_empty());
         let places = drafts.map(|(place, _)| place).chain(self.edits.places());
         places.filter_map(Place::as_topic)
     }
 
-    /// The direct conversations that something is being written in.
+    /// The direct conversations that have a draft.
     pub fn people(&self) -> impl Iterator<Item = &People> {
         let drafts = self.drafts.iter().filter(|(_, draft)| !draft.is_empty());
         drafts.filter_map(|(place, _)| match place {
@@ -208,8 +208,8 @@ impl State {
         })
     }
 
-    /// What cancels the edit, the choice of a topic or the answer in a place,
-    /// whichever is on top.
+    /// The message that Escape sends in a place: it cancels the edit, the
+    /// choice of a topic or the reply, in that order.
     pub fn cancel(&self, place: &Place) -> Option<Message> {
         if self.is_editing(place) {
             Some(Message::CancelEdit)
@@ -221,20 +221,21 @@ impl State {
         }
     }
 
-    /// Whether a message is edited in a place.
+    /// Whether a message is being edited in a place.
     pub fn is_editing(&self, place: &Place) -> bool {
         self.edits.get(place).is_some()
     }
 
-    /// The message that a reply is being written to in a place, if the box
-    /// there shows that.
+    /// The message that the draft of a place replies to, if the composer shows
+    /// that.
     pub fn answered(&self, place: &Place) -> Option<i64> {
         let reply = self.draft(place).reply.as_ref();
         let reply = reply.filter(|_| !self.is_editing(place));
         reply.map(|reply| reply.message_id)
     }
 
-    /// The text that is in sight in a place.
+    /// The text that the composer shows for a place: the edit, or else the
+    /// draft.
     pub fn text(&self, place: &Place) -> &text_editor::Content {
         match self.edits.get(place) {
             Some(edit) => &edit.text,
@@ -242,16 +243,16 @@ impl State {
         }
     }
 
-    /// Bring the draft of a place back after an edit. Another Enter right
-    /// after that was meant for the edit.
+    /// End an edit, so that the composer shows the draft again. Another Enter
+    /// right after that was meant for the edit and must not send the draft.
     fn end_edit(&mut self, number: u64) {
         let place = self.edits.end(number);
         self.ended = place.map(|place| (place, Instant::now()));
     }
 
-    /// Whether Enter was pressed as part of ending an edit.
+    /// Whether this Enter still belongs to the edit that just ended.
     fn is_ending(&mut self, place: &Place) -> bool {
-        /// The longest time between two presses that belong together.
+        /// The longest time between two presses of Enter that belong together.
         const PAUSE: Duration = Duration::from_millis(500);
 
         let ended = self.ended.as_mut().filter(|(at, _)| at == place);
@@ -262,7 +263,7 @@ impl State {
         true
     }
 
-    /// Change the text that is in sight in a place.
+    /// Apply an action to the text that the composer shows for a place.
     fn perform(&mut self, place: Place, action: text_editor::Action) {
         self.ended = None;
         match self.edits.get_mut(&place) {
@@ -271,7 +272,7 @@ impl State {
         }
     }
 
-    /// Take in a message for the draft of the place that is `open` in a pane.
+    /// Handle a message for the place that is `open` in a pane.
     pub fn update(
         &mut self,
         message: Message,
@@ -279,7 +280,8 @@ impl State {
         open: Option<Place>,
         pane: Pane,
     ) -> Action<Instruction, Message> {
-        // Pictures arrive whatever is open.
+        // These belong to a place or an edit of their own, not to the open
+        // place.
         let message = match message {
             Message::ImagePasted { place, image } => {
                 return Action::task(self.attach(place, image, client));
@@ -335,7 +337,7 @@ impl State {
         let Some(place) = open else {
             return Action::none();
         };
-        // What is open can have changed since it was drawn.
+        // The open place can have changed since the view was built.
         if let Message::Submit(meant) | Message::Command { place: meant, .. } = &message
             && *meant != place
         {
@@ -372,7 +374,8 @@ impl State {
             Message::Context(target) => Action::instruction(Instruction::Context(target)),
             Message::Submit(_) if self.is_ending(&place) => Action::none(),
             Message::Submit(_) => {
-                // It never goes anywhere but where it was written.
+                // A channel as a whole has no address, as it needs a topic
+                // first.
                 let Some(to) = place.address() else {
                     return Action::none();
                 };
@@ -417,7 +420,7 @@ impl State {
                 Action::none()
             }
             Message::ShowAnswered(link) => {
-                // The writing goes on.
+                // Keep the focus in the composer.
                 let focus = composer::focus(pane.text());
                 Action::task(focus).with_instruction(Instruction::Follow(link))
             }
@@ -430,7 +433,7 @@ impl State {
         }
     }
 
-    /// Do what the menu of the text says.
+    /// Run a command of the context menu.
     fn command(&mut self, place: Place, command: Command) -> Task<Message> {
         let selection = self.text(&place).selection();
         match command {
@@ -445,7 +448,7 @@ impl State {
                 clipboard::write(selection).discard()
             }
             Command::Paste => {
-                // An edited message has no pictures of its own.
+                // Pictures can't be pasted into an edit.
                 let image = if self.is_editing(&place) {
                     Task::none()
                 } else {
@@ -467,7 +470,7 @@ impl State {
         }
     }
 
-    /// Put words where the caret is, apart from those before it.
+    /// Insert text at the caret, with a space before it if needed.
     pub fn insert(&mut self, place: Place, words: &str, pane: Pane) -> Task<Message> {
         let content = self.text(&place);
         let caret = content.cursor().position;
@@ -480,8 +483,8 @@ impl State {
         composer::focus(pane.text())
     }
 
-    /// Whether an edit makes way for something else. One with new words does
-    /// not, and says so.
+    /// Whether the edit in a place can be replaced. If it has changed text it
+    /// can't, and shows an error that says so.
     fn makes_way(&mut self, place: &Place) -> bool {
         match self.edits.get_mut(place) {
             Some(edit) if !edit.is_settled() => {
@@ -492,8 +495,8 @@ impl State {
         }
     }
 
-    /// End the edit in a place, unless that has new words. Returns whether
-    /// there is none any more.
+    /// End the edit in a place, unless it has changed text. Returns whether the
+    /// place is free of edits.
     pub fn make_way(&mut self, place: &Place) -> bool {
         let is_free = self.makes_way(place);
         if is_free {
@@ -502,7 +505,7 @@ impl State {
         is_free
     }
 
-    /// Take the draft of a place to another one, below what is written there.
+    /// Move the draft of a place to another one, below the text there.
     pub fn carry(&mut self, from: &Place, to: Place) {
         if *from != to
             && let Some(draft) = self.drafts.remove(from)
@@ -511,13 +514,13 @@ impl State {
         }
     }
 
-    /// Leave the choice of a topic.
+    /// Close the list of topics.
     pub fn stop_choosing(&mut self) {
         self.search = None;
     }
 
-    /// Start editing a message that says `content`, unless another edit is
-    /// not finished.
+    /// Start editing a message with this `content`, unless another edit there
+    /// is not finished.
     pub fn edit(&mut self, place: Place, id: i64, content: String, pane: Pane) -> Task<Message> {
         let is_open = self.edits.get(&place).is_some_and(|edit| edit.id == id);
         if !is_open && self.makes_way(&place) {
@@ -529,8 +532,7 @@ impl State {
         composer::focus(pane.text())
     }
 
-    /// Start answering a message, in place of editing one that has no new
-    /// words.
+    /// Start a reply to a message. It replaces an edit without changes.
     pub fn answer(&mut self, place: Place, reply: Reply, pane: Pane) -> Task<Message> {
         if self.makes_way(&place) {
             self.edits.remove(&place);
@@ -539,14 +541,14 @@ impl State {
         composer::focus(pane.text())
     }
 
-    /// Put a draft back that was not sent. It takes the place of what is
-    /// there, which must be empty: two drafts can answer different messages.
+    /// Put back a draft that could not be sent. It replaces the draft there,
+    /// which must be empty: the two can reply to different messages.
     pub fn restore(&mut self, place: Place, sent: Draft, pane: Pane) -> Task<Message> {
         self.drafts.insert(place, sent);
         composer::focus(pane.text())
     }
 
-    /// These messages were deleted, and can't be answered or edited any more.
+    /// These messages were deleted, so they can't be replied to or edited.
     pub fn forget(&mut self, ids: &[i64]) {
         let gone = self.edits.iter_mut();
         let gone = gone.filter(|(_, edit)| ids.contains(&edit.id));
@@ -567,15 +569,16 @@ impl State {
         }
     }
 
-    /// Follow threads to where they are now. What is written for one that went
-    /// out of reach stays, for a thread with its old name. What is written in
-    /// a channel's own chat stays there, wherever its messages go. What was in
-    /// sight in an `open` place stays so.
+    /// Move drafts and edits along with their topics. If a topic moved out of
+    /// the user's reach, its draft stays under the old name. The draft of a
+    /// channel's own chat stays there, wherever its messages go. The edit that
+    /// shows in an `open` place keeps showing.
     pub fn relocate(&mut self, moves: &[Relocation], open: &[Place]) {
         for draft in self.drafts.values_mut() {
             draft.relocate(moves);
         }
-        // All are taken out first, as one can come to where another was.
+        // Take all of them out first, as a topic can get the old name of
+        // another.
         let whole = moves.iter().filter(|it| it.brings_along());
         let taken: Vec<_> = whole
             .map(|relocation| {
@@ -588,7 +591,8 @@ impl State {
             .collect();
         for (new, is_open, edits, draft) in taken {
             if is_open {
-                // What is typed next must not end up in another edit there.
+                // The visible edit stays on top, so that typing does not go
+                // into another edit.
                 for edit in edits.into_iter().rev() {
                     self.edits.show(new.clone(), edit);
                 }
@@ -645,10 +649,10 @@ impl State {
     }
 }
 
-/// The box to write in at a `place` of what is `open` in a pane. It says which
-/// topic that is and offers others if the channel is `unrolled`. That of a
-/// direct conversation names its organization if there are `several`. The one
-/// who is answered has a name in this `tone`.
+/// The composer for a `place` that is `open` in a pane. If the channel is
+/// `unrolled`, it shows the chosen topic and lets the user change it. In a
+/// direct conversation it names the organization if there are `several`. `tone`
+/// is the color of the name in the "Replying to" bar.
 pub fn view<'a>(
     state: &'a State,
     pane: Pane,
@@ -708,7 +712,8 @@ pub fn view<'a>(
                 return None;
             }
             let modifiers = key_press.modifiers;
-            // Every key comes by, also those that are for something else.
+            // The editor passes every key press here, also when it is not
+            // focused.
             if is_empty
                 && key_press.is_focused
                 && modifiers.is_empty()
@@ -744,7 +749,7 @@ pub fn view<'a>(
     with_menu(editor.into())
 }
 
-/// The box while a message is edited in it.
+/// The composer while a message is being edited.
 fn editing(edit: &Edit, pane: Pane) -> Element<'_, Message> {
     composer(pane.text(), &edit.text)
         .placeholder("Edit message")
@@ -767,7 +772,8 @@ fn editing(edit: &Edit, pane: Pane) -> Element<'_, Message> {
         .into()
 }
 
-/// Whether a key goes to another place, and does not move the caret.
+/// Whether a key press is Alt with Up or Down, which switches conversations and
+/// must not move the caret.
 fn leads_away(key_press: &text_editor::KeyPress) -> bool {
     let is_arrow = matches!(
         key_press.key,
@@ -776,7 +782,7 @@ fn leads_away(key_press: &text_editor::KeyPress) -> bool {
     is_arrow && key_press.modifiers - Modifiers::SHIFT == Modifiers::ALT
 }
 
-/// Read a picture from the clipboard, if one is there.
+/// Read a picture from the clipboard, if it has one.
 fn paste_image(place: Place) -> Task<Message> {
     clipboard::read_image().then(move |result| match result {
         Ok(image) => Task::done(Message::ImagePasted {

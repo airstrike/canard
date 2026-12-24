@@ -1,6 +1,7 @@
-//! Whether a channel opens to its chat, to the messages of all its topics or to
-//! posts, and whether those are a list or a gallery. Zulip has no setting for that, so it goes by what a
-//! person chose, and else by what is posted there.
+//! How each channel is shown: as a chat, as the messages of all its topics, or
+//! as posts in a list or a gallery. Zulip has no setting for that, so the
+//! user's choice is saved here. Without a choice, the layout of posts depends
+//! on whether they have pictures.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,30 +14,30 @@ pub enum Layout {
     Gallery,
 }
 
-/// What a channel can be shown as.
+/// The ways to show a channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
-    /// One chat, with the topics as its threads.
+    /// A chat, with the other topics as its threads.
     Chat,
-    /// The messages of all topics in one conversation, in order of time.
+    /// The messages of all topics in one list, in order of time.
     Unrolled,
-    /// A post for each topic.
+    /// A list or gallery with a post for each topic.
     Posts(Layout),
 }
 
-/// What the channels of an organization are shown as, where they can be and
-/// nothing else was chosen for one.
+/// The default view for the channels of an organization, for those that have no
+/// choice of their own and support it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Common {
-    /// Chats, or posts where a channel needs topics.
+    /// Chats, or posts for channels where messages need a topic.
     #[default]
     Chats,
     Unrolled,
     Posts,
 }
 
-/// What a channel has in place of posts.
+/// The choice of a view that is not posts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Conversation {
@@ -49,7 +50,7 @@ enum Conversation {
 #[serde(default)]
 pub struct Layouts {
     channels: Vec<Channel>,
-    /// What goes for those that nothing was chosen for.
+    /// The default for channels without a choice of their own.
     pub common: Common,
 }
 
@@ -57,12 +58,13 @@ pub struct Layouts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Channel {
     stream_id: i64,
-    /// How its posts are arranged, also while it has none.
+    /// The layout of its posts. It is kept while the channel is not shown as
+    /// posts.
     layout: Layout,
-    /// Whether the person chose to have posts in this layout. Otherwise it
-    /// fitted them when the channel was opened.
+    /// Whether the user chose posts in this layout. If not, the layout was
+    /// picked by the pictures in the posts.
     is_chosen: bool,
-    /// What the person chose to have instead of posts.
+    /// The view that the user chose instead of posts.
     #[serde(default)]
     conversation: Option<Conversation>,
 }
@@ -81,19 +83,20 @@ impl Layouts {
         self.channels.iter().find(|it| it.stream_id == stream_id)
     }
 
-    /// How the posts of a channel are arranged.
+    /// The layout of the posts of a channel.
     pub fn of(&self, stream_id: i64) -> Layout {
         self.find(stream_id)
             .map_or_else(Layout::default, |channel| channel.layout)
     }
 
-    /// Whether the posts still have to tell.
+    /// Whether no layout was picked for the channel yet, so that its posts can
+    /// decide.
     pub fn is_open(&self, stream_id: i64) -> bool {
         self.find(stream_id).is_none()
     }
 
-    /// What the person chose for a channel itself. `None` is what goes for the
-    /// organization.
+    /// The view that the user chose for this channel. `None` if it uses the
+    /// default of the organization.
     pub fn chosen(&self, stream_id: i64) -> Option<View> {
         let channel = self.find(stream_id)?;
         match channel.conversation {
@@ -103,8 +106,9 @@ impl Layouts {
         }
     }
 
-    /// What the person wants a channel to be, by their choice for it or else
-    /// for the organization. `None` if neither says.
+    /// The view that the user chose for this channel, or else for the
+    /// organization. `None` if there is no choice, or if the default is
+    /// [`Common::Chats`].
     pub fn wanted(&self, stream_id: i64) -> Option<View> {
         self.chosen(stream_id).or(match self.common {
             Common::Chats => None,
@@ -113,8 +117,8 @@ impl Layouts {
         })
     }
 
-    /// Keep to what a person wants for a channel. `None` goes back to what
-    /// goes for the organization, with the layout that fits.
+    /// Save the user's choice for a channel. `None` goes back to the default of
+    /// the organization, and lets the posts decide the layout again.
     pub fn choose(&mut self, stream_id: i64, view: Option<View>) {
         let layout = self.of(stream_id);
         self.channels.retain(|it| it.stream_id != stream_id);
@@ -133,8 +137,8 @@ impl Layouts {
         }));
     }
 
-    /// Note what fits the posts. Returns whether that changes the layout,
-    /// which it doesn't where a person chose one.
+    /// Save the layout that suits the posts. Returns whether the layout
+    /// changed. A layout that the user chose is not changed.
     pub fn fit(&mut self, stream_id: i64, layout: Layout) -> bool {
         let known = self
             .channels

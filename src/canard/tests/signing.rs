@@ -1,4 +1,4 @@
-//! Signing in from the window of the app.
+//! Tests of signing in and out in the window of the app.
 
 use std::path::PathBuf;
 
@@ -28,7 +28,8 @@ async fn whoever_chooses_a_server_and_has_a_password_gets_in() {
     ] {
         settle(&mut canard, entrance(message)).await;
     }
-    // Being connected has no end, so this takes only the answer.
+    // The task of the event queue never ends, so only the first message is
+    // handled.
     let submit = canard.update(entrance(auth::entrance::Message::Submit));
     let answer = testing::first(submit).await.unwrap();
     drop(canard.update(answer));
@@ -38,7 +39,7 @@ async fn whoever_chooses_a_server_and_has_a_password_gets_in() {
     assert_eq!(saved[0].api_key.reveal(), fixture::KEY);
 }
 
-/// The servers that there are pictures of on disk.
+/// The servers with images on disk.
 fn pictured() -> Vec<String> {
     let mut names = Vec::new();
     for kind in ["icons", "emoji"] {
@@ -68,7 +69,7 @@ async fn the_pictures_of_a_server_go_with_the_last_who_is_signed_in_to_it() {
     all.sort();
     assert_eq!(pictured(), all);
 
-    // Someone else at the first server still needs them.
+    // Another account on the first server still needs its images.
     let account = session::Account {
         email: "imke@tidepool.test".into(),
         ..canard.orgs[0].account.clone()
@@ -82,8 +83,8 @@ async fn the_pictures_of_a_server_go_with_the_last_who_is_signed_in_to_it() {
     assert!(pictured().is_empty());
 }
 
-/// Draw each step: `PREVIEW=/some/folder THEME=dark cargo test signing::previews
-/// -- --ignored`.
+/// Saves pictures of each step: `PREVIEW=/some/folder THEME=dark cargo test
+/// signing::previews -- --ignored`.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

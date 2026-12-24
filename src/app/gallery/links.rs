@@ -1,4 +1,4 @@
-//! What the server shows of the links in messages.
+//! The link previews that the server made for messages.
 
 use std::collections::HashMap;
 
@@ -10,22 +10,23 @@ use ui::runtime::Task;
 /// The previews of each message, by its id.
 pub type Found = Vec<(i64, Vec<Preview>)>;
 
-/// The answer about the links of some messages.
+/// The answer to a request for the link previews of some messages.
 #[derive(Debug, Clone)]
 pub struct Loaded {
     ids: Vec<i64>,
     result: Result<Found, Error>,
 }
 
-/// What the server shows of links, by message.
+/// The link previews from the server, by message.
 #[derive(Default)]
 pub struct Links {
-    /// What is known of each message with a link, or `None` while it loads.
+    /// The previews of each message, by its id. `None` while they load.
     known: HashMap<i64, Option<Vec<Preview>>>,
 }
 
 impl Links {
-    /// Ask for the previews of these messages, unless that was done.
+    /// Load the previews of these messages, skipping those that were requested
+    /// before.
     pub fn ask(&mut self, ids: impl IntoIterator<Item = i64>, client: &Client) -> Task<Loaded> {
         let mut unknown = Vec::new();
         for id in ids {
@@ -47,7 +48,8 @@ impl Links {
         })
     }
 
-    /// Take in an answer. What was heard of a message since then is newer.
+    /// Handle an answer. If an event brought the previews of a message in the
+    /// meantime, those are newer and are kept.
     pub fn settle(&mut self, Loaded { ids, result }: Loaded) {
         let found = result.unwrap_or_else(|error| {
             tracing::warn!("Failed to load the previews of links: {error}");
@@ -59,7 +61,7 @@ impl Links {
                 self.known.insert(id, Some(once(previews)));
             }
         }
-        // The rest gets another chance when it is next asked for.
+        // Messages without an answer can be requested again.
         for id in ids {
             if self.known.get(&id).is_some_and(is_answer) {
                 self.known.remove(&id);
@@ -67,25 +69,26 @@ impl Links {
         }
     }
 
-    /// The server rendered a message again.
+    /// Take the previews from the HTML of a message that the server rendered
+    /// again.
     pub fn learn(&mut self, id: i64, html: &str, server: &str) {
         let previews = once(preview::parse(server, html));
         self.known.insert(id, Some(previews));
     }
 
-    /// What there is to show below a message.
+    /// The previews to show below a message.
     pub fn of(&self, id: i64) -> &[Preview] {
         let known = self.known.get(&id).and_then(Option::as_ref);
         known.map_or(&[], Vec::as_slice)
     }
 
-    /// Whether the answer about a message is on its way.
+    /// Whether the previews of a message are loading.
     pub fn is_loading(&self, id: i64) -> bool {
         matches!(self.known.get(&id), Some(None))
     }
 }
 
-/// Each page once.
+/// Remove previews with the same URL.
 fn once(previews: Vec<Preview>) -> Vec<Preview> {
     let mut kept: Vec<Preview> = Vec::new();
     for preview in previews {

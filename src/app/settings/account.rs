@@ -1,4 +1,4 @@
-//! Who is signed in, and where.
+//! The settings page about the signed-in user and the server.
 
 use canard_model::user::User;
 use ui::component::{button, settings};
@@ -6,7 +6,7 @@ use ui::component::{button, settings};
 use super::{Row, row};
 use crate::org;
 
-/// What happens in the section about the account.
+/// The messages of the page.
 #[derive(Debug, Clone)]
 pub enum Message {
     /// Show the whole email address, or mask it again.
@@ -23,7 +23,7 @@ pub enum Instruction {
     AskSignOut,
 }
 
-/// What the section shows.
+/// The state of the page.
 #[derive(Default)]
 pub struct State {
     shows_email: bool,
@@ -86,7 +86,7 @@ pub(super) fn rows<'a>(state: &State, org: &'a org::Org, user: &'a User) -> Vec<
     ]
 }
 
-/// An email address without the part that says whose it is.
+/// An email address with the part before the @ hidden.
 fn masked(email: &str) -> String {
     let dots = "\u{2022}".repeat(8);
     match email.split_once('@') {

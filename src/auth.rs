@@ -1,4 +1,4 @@
-//! Signing in: first the server, then the person.
+//! The login screen: first choose the server, then sign in to it.
 
 pub mod entrance;
 pub mod server;
@@ -11,12 +11,14 @@ use canard_client::Secret;
 
 use crate::session;
 
-/// The screen to sign in on.
+/// The state of the login screen.
 pub struct Auth {
     server: Box<server::State>,
-    /// The server that was chosen, and the ways in to it.
+    /// The page to sign in to the chosen server. `None` while the server is
+    /// being chosen.
     entrance: Option<Box<entrance::State>>,
-    /// Whether there is something to go back to.
+    /// Whether the screen can be cancelled, because there is an organization to
+    /// return to.
     can_leave: bool,
 }
 
@@ -28,7 +30,7 @@ pub enum Instruction {
     Cancelled,
 }
 
-/// What happens on the way to being signed in.
+/// A message of the login screen.
 #[derive(Debug, Clone)]
 pub enum Message {
     Server(server::Message),
@@ -36,12 +38,13 @@ pub enum Message {
     TabPressed {
         shift: bool,
     },
-    /// The browser sent the person back to the app with this address.
+    /// The browser opened the app with this `zulip://` address after the login.
     Returned(Secret),
 }
 
 impl Auth {
-    /// Start with the choice of a server.
+    /// Create a login screen that can't be cancelled, for when there is no
+    /// account yet.
     pub fn new() -> Self {
         Self {
             server: Box::new(server::State::new()),
@@ -66,7 +69,7 @@ impl Auth {
         }
     }
 
-    /// Hear of the key that moves between the fields.
+    /// Listen to the Tab key, which moves the focus between the fields.
     pub fn subscription(&self) -> Subscription<Message> {
         keyboard::listen().filter_map(|event| {
             let keyboard::Event::KeyPressed {
@@ -84,7 +87,7 @@ impl Auth {
         })
     }
 
-    /// React to a message.
+    /// Handle a message.
     pub fn update(&mut self, message: Message) -> Action<Instruction, Message> {
         match message {
             Message::Server(message) => {
@@ -132,7 +135,7 @@ impl Auth {
         }
     }
 
-    /// Draw the card to sign in with.
+    /// Draw the login screen.
     pub fn view(&self) -> Element<'_, Message> {
         match &self.entrance {
             Some(entrance) => entrance.view().map(Message::Entrance).boxed(),
@@ -144,7 +147,7 @@ impl Auth {
         }
     }
 
-    /// The screen while the browser signs in with GitHub.
+    /// The screen while the user signs in with GitHub in the browser.
     #[cfg(test)]
     pub fn waiting() -> Self {
         let mut auth = Self::new();
@@ -152,7 +155,7 @@ impl Auth {
         auth
     }
 
-    /// The screen where communities are read from the page of a fake server.
+    /// A login screen that loads the public communities from a fake server.
     #[cfg(test)]
     pub fn beside(server: &fake::Server) -> Self {
         let mut auth = Self::with_cancel();
@@ -161,10 +164,10 @@ impl Auth {
     }
 }
 
-/// Show a page in the browser, and say whether that worked. The address can
-/// have a secret in it, so it is not logged.
+/// Open a page in the browser. Returns whether that worked. The address can
+/// contain a secret, so it is not logged.
 fn browse(page: &str) -> bool {
-    // A test opens nothing on the screen of whoever runs it.
+    // Tests don't open a real browser.
     if cfg!(test) {
         return true;
     }

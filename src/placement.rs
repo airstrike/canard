@@ -1,4 +1,5 @@
-//! Where the window was last, to open it there again at the next start.
+//! Saves the position and size of the window, to restore them at the next
+//! start.
 
 use std::path::PathBuf;
 
@@ -10,30 +11,31 @@ use crate::storage;
 
 const VERSION: u32 = 1;
 
-/// What happens to the window.
+/// A message about the window.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// It is there.
+    /// The window was opened.
     Opened(Opened),
-    /// It was moved or got another size, and is still now.
+    /// The window was moved or resized, and the user has stopped.
     Settled,
-    /// Where it is, unless it is out of view.
+    /// The current position and size. `None` if the window is not visible.
     Found(Option<Placement>),
-    /// Someone wants to close it.
+    /// The user wants to close the window.
     Closing(Id),
-    /// Where it is just before it closes.
+    /// The position and size right before the window closes.
     Left(Id, Option<Placement>),
 }
 
-/// Where the window is, and where it was when it last had a size of its own.
+/// The saved position and size of the window.
 #[derive(Debug, Default)]
 pub struct State {
-    /// While the window fills the screen, all but the mode is from before.
+    /// While the window is maximized or full screen, this keeps the size and
+    /// position from before, and only the mode changes.
     last: Option<Placement>,
 }
 
-/// Named fields that may all be missing, so that older and newer versions
-/// read each other's files.
+/// The JSON format. Every field can be missing, so that older and newer
+/// versions can read each other's files.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct File {
@@ -46,7 +48,7 @@ struct File {
 }
 
 impl State {
-    /// What was saved. Without a file, or with a damaged one, it is nothing.
+    /// Load the saved state. It is empty if the file is missing or damaged.
     pub fn load() -> Self {
         let path = path();
         let Ok(text) = std::fs::read_to_string(&path) else {
@@ -71,12 +73,12 @@ impl State {
         }
     }
 
-    /// Where the window is to open, if that is known.
+    /// The position and size to open the window with, if any are saved.
     pub fn last(&self) -> Option<Placement> {
         self.last
     }
 
-    /// React to what happens to the window.
+    /// Handle a message.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Opened(opened) => window::arrange(opened, self.last),
@@ -91,7 +93,8 @@ impl State {
             }
             Message::Closing(id) => window::placement().map(move |it| Message::Left(id, it)),
             Message::Left(id, found) => {
-                // The app ends with its window, and would not wait.
+                // Save on this thread: the app ends with its window, and
+                // doesn't wait for other threads.
                 if self.take(found) {
                     save(self.last);
                 }
@@ -100,7 +103,7 @@ impl State {
         }
     }
 
-    /// Take in where the window is. Returns whether that is news.
+    /// Record the position and size. Returns whether they changed.
     fn take(&mut self, found: Option<Placement>) -> bool {
         let Some(found) = found else {
             return false;
@@ -116,7 +119,7 @@ impl State {
     }
 }
 
-/// Write it down. It is a small file.
+/// Save the position and size. This blocks, because the file is small.
 fn save(last: Option<Placement>) {
     let Some(last) = last else {
         return;
@@ -137,7 +140,7 @@ fn save(last: Option<Placement>) {
     }
 }
 
-/// Tests run side by side, and each keeps a file of its own.
+/// Tests run in parallel, so each thread uses its own file.
 fn path() -> PathBuf {
     let folder = crate::directory::config();
     #[cfg(test)]
@@ -156,7 +159,7 @@ mod tests {
         mode: Mode::Normal,
     };
 
-    /// Close the window, and start again with what that saved.
+    /// Close the window, and load the state that this saved.
     fn reopened(state: &mut State, found: Option<Placement>) -> State {
         let _ = state.update(Message::Left(Id::unique(), found));
         State::load()

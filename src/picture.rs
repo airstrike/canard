@@ -1,5 +1,5 @@
-//! The pictures of organizations, kept on disk so that they are there at once
-//! at the next start.
+//! The icons of organizations. They are saved on disk, so they are available
+//! right after the start.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -12,10 +12,10 @@ use ui::content::image;
 
 use crate::{cache, directory, storage};
 
-/// The largest side a picture is kept in memory with. It is drawn far smaller.
+/// The largest side of an icon in memory, in pixels. It is shown much smaller.
 pub const LARGEST: u32 = 256;
 
-/// Why there is no newer picture.
+/// Why the icon couldn't be refreshed.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("it could not be downloaded: {0}")]
@@ -24,7 +24,8 @@ pub enum Error {
     Decode(#[from] ::image::ImageError),
 }
 
-/// What the server said about a picture, to ask later whether it changed.
+/// The headers of the last download. They are sent with the next request, so
+/// that the server only responds with the icon if it changed.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Validator {
@@ -33,7 +34,7 @@ struct Validator {
     last_modified: Option<String>,
 }
 
-/// The picture that was kept for a server, unless it is damaged.
+/// The saved icon of a server. `None` if it is missing or damaged.
 pub fn load(server_url: &str) -> Option<image::Handle> {
     let bytes = std::fs::read(path(server_url)).ok()?;
     decode(&bytes, LARGEST)
@@ -41,8 +42,8 @@ pub fn load(server_url: &str) -> Option<image::Handle> {
         .ok()
 }
 
-/// Ask for the picture of a server, and keep it if it is another one. `None`
-/// means that the kept one is still right.
+/// Download the icon of a server if it changed, and save it. Returns `None` if
+/// the saved one is still right.
 pub async fn refresh(server_url: String, url: String) -> Result<Option<image::Handle>, Error> {
     let kept = std::fs::read(path(&server_url))
         .ok()
@@ -74,7 +75,7 @@ pub async fn refresh(server_url: String, url: String) -> Result<Option<image::Ha
     Ok((!is_same).then_some(picture))
 }
 
-/// Delete the picture of a server that nobody is signed in to any longer.
+/// Delete the icon of a server that no account uses any more.
 pub fn forget(server_url: &str) {
     for path in [path(server_url), validator_path(server_url)] {
         match std::fs::remove_file(path) {
@@ -86,10 +87,10 @@ pub fn forget(server_url: &str) {
     }
 }
 
-/// Get the picture of a server that nobody is signed in to, no larger than
-/// this. It is not kept.
+/// Download the logo of a server without an account, and scale it down to at
+/// most `largest` pixels per side. It is not saved.
 pub async fn glimpse(client: Client, url: String, largest: u32) -> Option<image::Handle> {
-    /// The largest file that is read, in bytes.
+    /// The largest download, in bytes.
     const MOST: usize = 8 * 1024 * 1024;
 
     let request = client.get(&url).timeout(Duration::from_secs(30));
@@ -102,7 +103,7 @@ pub async fn glimpse(client: Client, url: String, largest: u32) -> Option<image:
         }
         bytes.extend_from_slice(&chunk);
     }
-    // Away from the thread that draws, and from those that download.
+    // Decoding takes long, so it runs on a thread for blocking work.
     tokio::task::spawn_blocking(move || {
         let mut picture = shrink(&bytes, largest).ok()?;
         ground(&mut picture);
@@ -112,11 +113,12 @@ pub async fn glimpse(client: Client, url: String, largest: u32) -> Option<image:
     .ok()?
 }
 
-/// Fill what is transparent in a logo, so that it can be told from whatever is
-/// behind it: with white, as on the page of communities, or with black if the
-/// logo itself is almost white.
+/// Fill the transparent parts of a logo, so that it is visible on any
+/// background. They become white, as on Zulip's page of communities, or black
+/// if the logo is almost white itself.
 fn ground(logo: &mut RgbaImage) {
-    /// How bright a logo is, up to 255, that would be lost on white.
+    /// The average brightness, up to 255, above which a logo wouldn't be
+    /// visible on white.
     const BRIGHT: u64 = 190;
 
     let (mut light, mut cover) = (0, 0);
@@ -133,23 +135,25 @@ fn ground(logo: &mut RgbaImage) {
     }
 }
 
-/// Decoded here, a picture shows in the frame it is first drawn in.
+/// Decode an image here instead of in the renderer, so that it is visible in
+/// the first frame.
 pub(crate) fn decode(bytes: &[u8], largest: u32) -> Result<image::Handle, Error> {
     shrink(bytes, largest).map(handle)
 }
 
-/// The same for a picture that a server made square, without the empty bands
-/// that it put beside a wide or a tall one.
+/// Decode an image, and remove the empty bands that the server added to make a
+/// wide or tall image square.
 pub(crate) fn decode_unpadded(bytes: &[u8], largest: u32) -> Result<image::Handle, Error> {
     let picture = ::image::load_from_memory(bytes)?;
     let picture = unpad(picture.into_rgba8());
     Ok(handle(fit(picture.into(), largest)))
 }
 
-/// Cut off the empty bands on two sides of a picture that reaches the other
-/// two. One that is empty all around was drawn so, and stays as it is.
+/// Remove the empty bands on two opposite sides of an image. If all four sides
+/// are empty, the image was made that way and doesn't change.
 fn unpad(picture: RgbaImage) -> RgbaImage {
-    /// What is fainter was left there by resizing.
+    /// Pixels with this alpha or less count as empty, because resizing leaves
+    /// faint ones.
     const FAINT: u8 = 8;
 
     let (width, height) = picture.dimensions();
@@ -189,7 +193,8 @@ fn handle(picture: RgbaImage) -> image::Handle {
 }
 
 fn keep(server_url: &str, bytes: &[u8], validator: &Validator) -> std::io::Result<()> {
-    // What was said of the old picture must not vouch for the new one.
+    // Remove the headers of the old icon first, so that they are never combined
+    // with the new one.
     match std::fs::remove_file(validator_path(server_url)) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
         _ => {}
@@ -216,7 +221,7 @@ impl Validator {
 
 fn path(server_url: &str) -> PathBuf {
     let folder = directory::cache().join("icons");
-    // Each test runs in its own thread, and must not find what another saved.
+    // Each test runs in its own thread, and must not see the files of another.
     #[cfg(test)]
     let folder = folder.join(format!("{:?}", std::thread::current().id()));
     folder.join(cache::filename_for(server_url))
@@ -242,7 +247,8 @@ mod tests {
         bytes.into_inner()
     }
 
-    /// The size of what is left of a square picture that is drawn in this part.
+    /// The size that is left after `unpad`, for a square image with a rectangle
+    /// drawn at this position.
     fn unpadded(left: u32, top: u32, width: u32, height: u32) -> (u32, u32) {
         let mut square = RgbaImage::new(64, 64);
         for (x, y) in (left..left + width).flat_map(|x| (top..top + height).map(move |y| (x, y))) {
@@ -260,8 +266,8 @@ mod tests {
         assert_eq!(unpadded(0, 0, 0, 0), (64, 64), "it is empty");
     }
 
-    /// Ask for a picture that is answered with `head` and `body`. Gives the
-    /// outcome and the request.
+    /// Refresh the icon from a server that responds with `head` and `body`.
+    /// Returns the result and the request.
     async fn ask(head: &str, body: &[u8]) -> (Result<Option<image::Handle>, Error>, String) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -275,7 +281,8 @@ mod tests {
             stream.shutdown().await.unwrap();
             String::from_utf8_lossy(&request[..length]).to_lowercase()
         };
-        // The port changes, and a validator counts only for its own address.
+        // The port is different every time, and saved headers are only used for
+        // the same address.
         let url = format!("http://{address}/icon.png");
         if let Some(mut validator) = Validator::load(SERVER) {
             validator.url.clone_from(&url);
@@ -307,7 +314,7 @@ mod tests {
         let (result, _) = ask(&ok(&second, modified), &second).await;
         assert!(result.unwrap().is_some());
         assert_eq!(std::fs::read(path(SERVER)).unwrap(), second);
-        // The same picture again is no reason to draw another.
+        // The same image again doesn't count as a change.
         let (result, request) = ask(&ok(&second, ""), &second).await;
         assert!(result.unwrap().is_none());
         assert!(request.contains("if-modified-since: mon, 01 dec 2025"));
@@ -323,7 +330,8 @@ mod tests {
             ("500 Internal Server Error".to_owned(), &second[..]),
             ("404 Not Found".to_owned(), &[]),
             (ok(b"<html>", ""), &b"<html>"[..]),
-            // It breaks off, and it is only a part.
+            // One response ends too early, and the other one contains a damaged
+            // image.
             (ok(&second, ""), half),
             (ok(half, ""), half),
         ] {
@@ -344,7 +352,7 @@ mod tests {
         };
         assert_eq!(filled(20, 255), [[20, 20, 20, 255], [255; 4]]);
         assert_eq!(filled(250, 255), [[250, 250, 250, 255], [0, 0, 0, 255]]);
-        // Nothing at all is a white tile.
+        // A fully transparent logo becomes white.
         assert_eq!(filled(0, 0), [[255; 4]; 2]);
     }
 

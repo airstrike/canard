@@ -1,4 +1,4 @@
-//! The direct conversations of every organization, in a place of their own.
+//! The Direct Messages page, with the conversations of all organizations.
 
 pub mod people;
 pub mod picker;
@@ -18,65 +18,65 @@ use crate::app::direct::portrait;
 use crate::org::{self, Org};
 use crate::shortcut;
 
-/// The name of the place.
+/// The name of the page.
 pub const NAME: &str = "Direct Messages";
 
-/// A conversation, with the organization that it is in. Someone who is in two
-/// organizations has a conversation in each.
+/// A direct conversation and its organization. The same person can be in two
+/// organizations, and has a conversation in each.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Conversation {
     pub org: org::Id,
     pub people: People,
 }
 
-/// What happens here.
+/// A message of the page.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// Come here, to what was open last.
+    /// Show the page with what was last open on it.
     Enter,
-    /// Open the page of all people.
+    /// Open the People page.
     People,
     Open(Conversation),
-    /// Find a place to go to.
+    /// Open the quick switcher.
     Find,
-    /// Choose whom to write to.
+    /// Open the dialog to start a new conversation.
     Compose,
     /// The list of conversations was scrolled.
     Scrolled(f32),
     Picker(picker::Message),
     Page(people::Message),
-    /// Open the menu of something in an organization.
+    /// Open the context menu of something in an organization.
     Menu(org::Id, Target),
-    /// This person came into view.
+    /// This user scrolled into view, so load the avatar.
     Seen(org::Id, i64),
 }
 
-/// What the parent has to do.
+/// An instruction for the parent.
 pub enum Instruction {
-    /// Ask where to go.
+    /// Open the quick switcher.
     Find,
-    /// Move the focus to where the open conversation is written.
+    /// Focus the composer of the open conversation.
     Write,
     Menu(org::Id, Target),
-    /// Load the picture of a person.
+    /// Load the avatar of a user.
     RequestAvatar(org::Id, i64),
 }
 
-/// What is open here.
+/// The state of the page.
 #[derive(Debug, Default)]
 pub struct State {
-    /// Whether this is in the window, and no organization.
+    /// Whether this page is shown instead of an organization.
     is_shown: bool,
-    /// The conversation that is open, or else it is the page of all people.
+    /// The open conversation. `None` for the People page.
     open: Option<Conversation>,
     page: people::State,
     picker: Option<picker::State>,
-    /// How far the list of conversations was scrolled.
+    /// The scroll position of the list of conversations.
     scrolled: f32,
 }
 
 impl State {
-    /// Start where the person was before a restart.
+    /// Create the state with what was open before a restart.
     pub fn new(is_shown: bool, open: Option<Conversation>) -> Self {
         Self {
             is_shown,
@@ -85,45 +85,45 @@ impl State {
         }
     }
 
-    /// Whether this is in the window, and no organization.
+    /// Whether this page is shown instead of an organization.
     pub fn is_shown(&self) -> bool {
         self.is_shown
     }
 
-    /// The conversation that is open here, whether this is in the window or
-    /// not.
+    /// The open conversation, even if an organization is shown instead of this
+    /// page.
     pub fn open(&self) -> Option<&Conversation> {
         self.open.as_ref()
     }
 
-    /// The conversation that is in the window.
+    /// The open conversation, if this page is shown.
     pub fn shown(&self) -> Option<&Conversation> {
         self.open.as_ref().filter(|_| self.is_shown)
     }
 
-    /// Where it is chosen whom to write to, while that is open.
+    /// The dialog to start a new conversation, while it is open.
     pub fn picker(&self) -> Option<&picker::State> {
         self.picker.as_ref()
     }
 
-    /// Come here, to a conversation.
+    /// Show this page with a conversation.
     pub fn go_to(&mut self, conversation: Conversation) {
         self.is_shown = true;
         self.open = Some(conversation);
     }
 
-    /// Make way for an organization.
+    /// Hide this page, because an organization is shown instead.
     pub fn leave(&mut self) {
         self.is_shown = false;
         self.picker = None;
     }
 
-    /// Stop choosing whom to write to.
+    /// Close the dialog to start a new conversation.
     pub fn close_picker(&mut self) {
         self.picker = None;
     }
 
-    /// Forget an organization that is gone.
+    /// Close what belongs to an organization that was removed.
     pub fn forget(&mut self, id: org::Id) {
         self.open.take_if(|open| open.org == id);
         if let Some(picker) = &mut self.picker {
@@ -131,8 +131,9 @@ impl State {
         }
     }
 
-    /// Close a conversation that the signed-in person turns out not to be in,
-    /// so that nothing is written to those who are.
+    /// Close the open conversation if the signed-in user turns out not to be
+    /// part of it. Otherwise, they could send a message to people they didn't
+    /// mean to write to.
     pub fn check(&mut self, orgs: &[Org]) {
         self.open.take_if(|open| {
             let org = orgs.iter().find(|org| org.id == open.org);
@@ -140,7 +141,7 @@ impl State {
         });
     }
 
-    /// React to a message.
+    /// Handle a message.
     pub fn update(&mut self, message: Message) -> Action<Instruction, Message> {
         match message {
             Message::Enter => {
@@ -229,9 +230,9 @@ impl Listed<'_> {
     }
 }
 
-/// The conversations of all organizations, the newest first. Those without a
-/// message come before them, as one is open or something is written there. None
-/// is from before the person had another id.
+/// The conversations of all organizations, sorted by newest message. Those
+/// without a message come first: they are open or have a draft. Conversations
+/// of a user id that the signed-in user no longer has are left out.
 fn conversations<'a>(state: &State, orgs: &'a [Org]) -> Vec<Listed<'a>> {
     let mut started = Vec::new();
     let mut recent = Vec::new();
@@ -252,14 +253,15 @@ fn conversations<'a>(state: &State, orgs: &'a [Org]) -> Vec<Listed<'a>> {
         let dated = dated.into_iter();
         recent.extend(dated.map(|(people, time)| (time, Listed { org, people })));
     }
-    // One organization keeps its order where times are the same.
+    // The sort is stable, so conversations of one organization with the same
+    // time keep their order.
     recent.sort_by_key(|(time, _)| Reverse(*time));
     let recent = recent.into_iter().map(|(_, listed)| listed);
     started.into_iter().chain(recent).collect()
 }
 
-/// The conversation above or below the open one in the list, or the next with
-/// something unread if `only_unread`.
+/// The conversation above or below the open one in the list. With
+/// `only_unread`, the next one with unread messages.
 pub fn next(state: &State, orgs: &[Org], step: Step, only_unread: bool) -> Option<Conversation> {
     let mut listed = conversations(state, orgs);
     let open = state.open.as_ref();
@@ -272,16 +274,17 @@ pub fn next(state: &State, orgs: &[Org], step: Step, only_unread: bool) -> Optio
     Some(listed.swap_remove(next).conversation())
 }
 
-/// Scroll the list to the open conversation, if it is out of sight.
+/// Scroll the list so that the open conversation is visible.
 pub fn reveal(state: &State, orgs: &[Org]) -> Task<Message> {
     let mut listed = conversations(state, orgs).into_iter();
     let position = listed.position(|it| Some(&it.conversation()) == state.open.as_ref());
     position.map_or_else(Task::none, direct::reveal)
 }
 
-/// The tile of this place, and the conversations with something unread.
+/// The tiles at the top of the rail: the one for this page, and one for each
+/// conversation with unread messages.
 pub fn tiles<'a>(state: &State, orgs: &'a [Org]) -> Vec<Element<'a, Message>> {
-    /// More of them would leave no room for the organizations.
+    /// The most conversations to show, to leave room for the organizations.
     const MOST: usize = 8;
 
     let count = orgs.iter().map(|org| org.unread.direct()).sum::<usize>();
@@ -315,8 +318,7 @@ pub fn tiles<'a>(state: &State, orgs: &'a [Org]) -> Vec<Element<'a, Message>> {
     tiles
 }
 
-/// Have the picture of whom a conversation is with loaded once `content` is in
-/// view.
+/// Load the avatar for a conversation as soon as `content` is visible.
 fn seen<'a>(org: &Org, people: &People, content: Element<'a, Message>) -> Element<'a, Message> {
     let unknown = org.partner(people);
     match unknown.filter(|id| !org.avatar_cache.contains_key(id)) {
@@ -331,7 +333,7 @@ fn seen<'a>(org: &Org, people: &People, content: Element<'a, Message>) -> Elemen
     }
 }
 
-/// The page of all people and the conversations.
+/// The sidebar with the People page and the conversations.
 pub fn sidebar<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
     let conversations = conversations(state, orgs);
     let list = lines(
@@ -352,8 +354,8 @@ pub fn sidebar<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
     window::listed(find, list.into())
 }
 
-/// A conversation in the list. It names its organization where there are
-/// `several`, and the email of whoever shares their name.
+/// A row in the list of conversations. It shows the organization if there are
+/// `several`, and the email address if another user has the same name.
 fn row<'a>(state: &State, listed: &Listed<'a>, several: bool) -> Element<'a, Message> {
     let Listed { org, people } = listed;
     let title = org.title(people);
@@ -380,7 +382,7 @@ fn row<'a>(state: &State, listed: &Listed<'a>, several: bool) -> Element<'a, Mes
     seen(org, people, row.into())
 }
 
-/// The page of all people.
+/// The People page.
 pub fn page<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
     window::page(people::view(&state.page, orgs).map(Message::Page).boxed())
 }

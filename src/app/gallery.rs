@@ -1,5 +1,5 @@
-//! The pictures in messages: loading them while they are in sight, keeping a
-//! limited number, and showing one of them large.
+//! The pictures in messages and the previews of links: loading them while they
+//! are visible, limiting the memory they use, and showing one picture enlarged.
 
 pub(crate) mod bitmap;
 pub mod links;
@@ -33,29 +33,31 @@ pub use bitmap::Bitmap;
 /// How many pictures load at the same time.
 const MAX_LOADING: usize = 4;
 
-/// How much memory pictures can take. Those in sight stay whatever they take.
+/// The most memory that pictures may use, in bytes. Visible pictures are kept
+/// even above the limit.
 const LIMIT: usize = 96 * 1024 * 1024;
 
-/// How far outside the window a picture starts to load.
+/// How far outside the window a picture starts to load, in pixels.
 const AHEAD: f32 = 600.0;
 
-/// The most previews to show of one message.
+/// The most link previews to show for one message.
 const MOST: usize = 5;
 
-/// Where a picture comes from.
+/// The source of a picture.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Source {
-    /// Someone uploaded it.
+    /// A file that was uploaded to the Zulip server.
     Upload(upload::Path),
-    /// It belongs to a page that a message links to.
+    /// The picture of a link preview from the Zulip server.
     Link(preview::Picture),
-    /// The same, but the page names it itself, and nobody has a copy.
+    /// The picture of a link preview that the app made itself. It is loaded
+    /// from the site, because the Zulip server has no copy.
     Site(site::Picture),
 }
 
 impl Source {
-    /// What kind of picture it is and which host has it, for the log. The rest
-    /// of its address is nobody's business.
+    /// The kind of picture and its host, for the log. The rest of the address
+    /// is left out for privacy.
     fn origin(&self, client: &Client) -> String {
         match self {
             Self::Upload(_) => {
@@ -69,58 +71,58 @@ impl Source {
     }
 }
 
-/// What happens to pictures.
+/// The messages about pictures and link previews.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// A picture came into sight, or close to it.
+    /// A picture scrolled into view, or close to it.
     Shown(Source),
-    /// A picture is far out of sight.
+    /// A picture scrolled far out of view.
     Hidden(Source),
     Loaded {
         source: Source,
         result: Result<Bitmap, Failure>,
     },
-    /// Show a picture large.
+    /// Show a picture enlarged.
     Open(upload::Path),
-    /// The open picture arrived as it was uploaded.
+    /// The original file of the enlarged picture has loaded, or failed to load.
     OriginalLoaded {
         path: upload::Path,
         result: Result<Bitmap, Failure>,
     },
     Close,
-    /// Open a file in the browser.
+    /// Open an uploaded file in the browser.
     Browse(upload::Path),
-    /// Open the page that a preview is of.
+    /// Open the page of a link preview in the browser.
     Visit(String),
-    /// What the server shows of some links arrived, or not.
+    /// The link previews from the server have loaded, or failed to load.
     Links(links::Loaded),
-    /// A message with links to these pages came into sight, or close to it.
+    /// A message with links to these pages scrolled into view, or close to it.
     Near(Vec<Url>),
-    /// It is far out of sight.
+    /// A message with links to these pages scrolled far out of view.
     Far(Vec<Url>),
-    /// One of the pages was visited.
+    /// The preview of a page has loaded, or failed to load.
     Visited(pages::Visited),
 }
 
-/// Why there is no picture.
+/// Why a picture could not be loaded.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum Failure {
     #[error("it could not be downloaded: {}", .0.reason())]
     Download(#[from] Error),
     #[error("it could not be read: {0}")]
     Decode(#[from] bitmap::Error),
-    /// Its site can be asked again at this time.
+    /// The site did not send the picture. It can be asked again at this time.
     #[error("its site did not give it")]
     Nothing { until: i64 },
 }
 
-/// How far a picture is.
+/// The loading state of a picture.
 enum State {
-    /// It was not asked for, or had to make room.
+    /// Not requested, or dropped to free memory.
     Absent,
-    /// It is in line to load.
+    /// In the queue to load.
     Waiting,
-    /// It is on its way. Dropping this cancels that.
+    /// Being loaded. Dropping the handle cancels that.
     Loading {
         _load: task::Handle,
     },
@@ -128,18 +130,21 @@ enum State {
     Failed,
 }
 
-/// What is known of a picture.
+/// The state of a picture.
 struct Entry {
     state: State,
-    /// Kept when the picture itself is not, so that its place stays as it is.
+    /// The size of the picture. It is kept when the picture is dropped, so that
+    /// the placeholder has the same size.
     pixels: Option<Pixels>,
-    /// When one that failed can be asked for again without going elsewhere.
+    /// When a failed picture may be requested again while the same place stays
+    /// open, in seconds since 1970.
     until: Option<i64>,
-    /// Whether it is dropped once it is out of sight.
+    /// Whether to remove the picture once it is out of view, because the
+    /// website previews were cleared.
     is_spent: bool,
-    /// How many places it is in sight at.
+    /// In how many places the picture is visible.
     shown: usize,
-    /// When it was last in sight, by the clock of the gallery.
+    /// When it was last visible, as a value of the gallery's `clock`.
     seen: u64,
 }
 
@@ -159,7 +164,7 @@ impl Entry {
         matches!(self.state, State::Waiting | State::Loading { .. })
     }
 
-    /// The memory it takes.
+    /// The memory it uses, in bytes.
     fn weight(&self) -> usize {
         match &self.state {
             State::Ready(bitmap) => bitmap.weight(),
@@ -168,46 +173,49 @@ impl Entry {
     }
 }
 
-/// The picture that is shown large.
+/// The enlarged picture.
 struct Open {
     path: upload::Path,
     original: Option<Bitmap>,
     _load: task::Handle,
 }
 
-/// The pictures of messages, and the one that is open.
+/// All pictures and link previews, and the enlarged picture.
 #[derive(Default)]
 pub struct Gallery {
     pictures: HashMap<Source, Entry>,
-    /// The pictures that wait, in the order they came into sight.
+    /// The pictures that are waiting to load, in the order they scrolled into
+    /// view.
     queue: VecDeque<Source>,
-    /// Counts the places that were opened. What is in sight tells so again
-    /// at each.
+    /// How many places were opened. It is part of the keys of the sensors, so
+    /// that visible pictures are reported again in each new place.
     visit: u64,
     clock: u64,
     open: Option<Open>,
-    /// Where the links in messages lead.
+    /// The link previews from the server.
     pub links: Links,
-    /// The same as the pages themselves tell it.
+    /// The link previews that the app makes from the pages themselves.
     pages: Pages,
 }
 
-/// What there is to show of the links of a message.
+/// The link previews to show below a message.
 #[derive(Default)]
 pub struct Previews<'a> {
     pub embeds: Vec<Element<'a, Message>>,
-    /// Loads the rest once the message is near. It takes no room.
+    /// An invisible element that loads the missing previews when the message is
+    /// close to the visible area. It takes up no space.
     pub scout: Option<Element<'a, Message>>,
-    /// Whether all of them go once the links are in angle brackets.
+    /// Whether all previews can be removed by putting the links in angle
+    /// brackets.
     pub can_go: bool,
 }
 
-/// What is known of a page.
+/// A link preview, by its source.
 #[derive(Clone, Copy)]
 enum Known<'a> {
-    /// What the server shows of it.
+    /// From the server.
     Server(&'a Preview),
-    /// What it says of itself.
+    /// From the page itself.
     Page(&'a Url, &'a Page),
 }
 
@@ -245,7 +253,7 @@ impl Gallery {
                         entry.pixels = Some(bitmap.pixels);
                         entry.state = State::Ready(bitmap);
                     }
-                    // One that was cancelled can still have been on its way.
+                    // The result of a cancelled load can still arrive.
                     Err(failure) if entry.is_pending() => {
                         entry.until = match failure {
                             Failure::Nothing { until } => Some(until),
@@ -319,7 +327,7 @@ impl Gallery {
         }
     }
 
-    /// Ask what the server shows of the links in these messages.
+    /// Load the link previews of these messages from the server.
     pub fn read_links(
         &mut self,
         ids: impl IntoIterator<Item = i64>,
@@ -328,7 +336,8 @@ impl Gallery {
         self.links.ask(ids, client).map(Message::Links)
     }
 
-    /// Give the pictures of these pages another chance, where it is time.
+    /// Let the failed pictures of these pages load again, if their waiting time
+    /// is over.
     fn retry(&mut self, urls: &[Url], now: i64) {
         for url in urls {
             let picture = self.pages.get(url).and_then(|page| page.picture.clone());
@@ -342,7 +351,7 @@ impl Gallery {
         }
     }
 
-    /// Stop all visits to other sites, those for pictures too.
+    /// Cancel everything that loads from other sites, including pictures.
     pub fn stay(&mut self) {
         let is_away = |source: &Source| matches!(source, Source::Site(_));
         self.pages.stop();
@@ -354,8 +363,8 @@ impl Gallery {
         }
     }
 
-    /// Forget what sites said, and their pictures. What is in sight stays there
-    /// for as long as it is.
+    /// Drop the previews of websites and their pictures. Visible ones stay
+    /// until they scroll out of view.
     pub fn forget_sites(&mut self) {
         self.pages.forget();
         self.pictures.retain(|source, entry| {
@@ -365,7 +374,8 @@ impl Gallery {
         });
     }
 
-    /// Have a picture that did not have to be loaded.
+    /// Add a picture that is in memory already, such as one the user just
+    /// uploaded.
     pub fn keep(&mut self, path: &upload::Path, bitmap: Bitmap) {
         let entry = self.entry(&Source::Upload(path.clone()));
         entry.pixels = Some(bitmap.pixels);
@@ -373,18 +383,18 @@ impl Gallery {
         self.make_room();
     }
 
-    /// Whether a picture lies over the window.
+    /// Whether a picture is shown enlarged.
     pub fn is_open(&self) -> bool {
         self.open.is_some()
     }
 
-    /// Close the picture that is open.
+    /// Close the enlarged picture.
     pub fn close(&mut self) {
         self.open = None;
     }
 
-    /// Stop what loads for the place that was open. What did not load there
-    /// gets another chance at the next.
+    /// Cancel what is loading for the place that is closed. Pictures that did
+    /// not load can load again in the next place.
     pub fn leave(&mut self) {
         self.visit += 1;
         self.queue.clear();
@@ -399,7 +409,7 @@ impl Gallery {
         }
     }
 
-    /// What is known of a picture that is in sight now.
+    /// The state of a picture that was just visible, created if needed.
     fn entry(&mut self, source: &Source) -> &mut Entry {
         self.clock += 1;
         let entry = self
@@ -410,7 +420,7 @@ impl Gallery {
         entry
     }
 
-    /// Load the pictures that wait, a few at a time.
+    /// Load the pictures that are waiting, up to [`MAX_LOADING`] at a time.
     fn load(&mut self, client: &Client) -> Task<Message> {
         let is_loading = |entry: &&Entry| matches!(entry.state, State::Loading { .. });
         let mut loading = self.pictures.values().filter(is_loading).count();
@@ -436,8 +446,8 @@ impl Gallery {
         Task::batch(tasks)
     }
 
-    /// Drop the pictures that were out of sight the longest while there are
-    /// too many.
+    /// Drop the pictures that have been out of view the longest, until the
+    /// memory limit is met.
     fn make_room(&mut self) {
         let mut weight: usize = self.pictures.values().map(Entry::weight).sum();
         while weight > LIMIT {
@@ -454,7 +464,7 @@ impl Gallery {
         }
     }
 
-    /// A picture that is here.
+    /// A picture, if it is loaded.
     fn bitmap(&self, source: &Source) -> Option<&Bitmap> {
         match &self.pictures.get(source)?.state {
             State::Ready(bitmap) => Some(bitmap),
@@ -462,18 +472,18 @@ impl Gallery {
         }
     }
 
-    /// An uploaded picture that is here.
+    /// An uploaded picture, if it is loaded.
     pub(super) fn uploaded(&self, path: &upload::Path) -> Option<&Bitmap> {
         self.bitmap(&Source::Upload(path.clone()))
     }
 
-    /// Whether a picture can't be shown.
+    /// Whether a picture failed to load.
     pub fn is_missing(&self, source: &Source) -> bool {
         let entry = self.pictures.get(source);
         entry.is_some_and(|entry| matches!(entry.state, State::Failed))
     }
 
-    /// The pictures of a message, or `None` if it has none.
+    /// The uploaded pictures of a message, or `None` if it has none.
     pub fn view<'a>(&'a self, pictures: &[content::Picture]) -> Option<Element<'a, Message>> {
         let room = match pictures {
             [] => return None,
@@ -504,8 +514,9 @@ impl Gallery {
         Some(thumbnail::gallery(pictures))
     }
 
-    /// Where the `links` of a message lead. What the server shows of them goes
-    /// before what the sites say, which are visited only if one `visits` them.
+    /// The previews of the `links` of a message. Previews from the server are
+    /// preferred. Other pages are loaded by the app itself only if `visits` is
+    /// set.
     pub fn view_links<'a>(&'a self, id: i64, links: &'a [Link], visits: bool) -> Previews<'a> {
         let server = self.links.of(id);
         let mut known = Vec::new();
@@ -519,14 +530,15 @@ impl Gallery {
                 known.extend(page.map(|page| Known::Page(&link.url, page)));
             }
         }
-        // Servers also find links that are not marked as such.
+        // The server also makes previews of links that the app does not
+        // recognize.
         let is_found = |preview: &&Preview| links.iter().any(|link| link.is_to(&preview.url));
         let mut others = server.iter().filter(|it| !is_found(it)).peekable();
         let can_go = others.peek().is_none();
         known.extend(others.map(Known::Server));
         let embeds = known.into_iter().filter_map(|it| self.view_link(it));
 
-        // While the server can still answer, nobody has to go there.
+        // While the server's previews are still loading, don't load the pages.
         let has_scout = !pages.is_empty() && !self.links.is_loading(id);
         Previews {
             embeds: embeds.take(MOST).collect(),
@@ -535,7 +547,8 @@ impl Gallery {
         }
     }
 
-    /// Tell when a message with links to these pages is near.
+    /// The invisible element that reports when a message with links to these
+    /// pages is close to the visible area.
     fn scout<'a>(&self, urls: Vec<Url>) -> Element<'a, Message> {
         let near = urls.clone();
         sensor(embed::scout())
@@ -584,7 +597,8 @@ impl Gallery {
         Some(embed.picture(picture).into())
     }
 
-    /// The picture on a card of a forum, or `None` if it can't be shown.
+    /// The square picture on a card in a list of posts. `None` if it failed to
+    /// load.
     pub fn card(&self, source: &Source, side: f32) -> Option<Element<'_, Message>> {
         if self.is_missing(source) {
             return None;
@@ -593,13 +607,13 @@ impl Gallery {
         Some(self.watched(source, thumbnail::square(picture, side)))
     }
 
-    /// A picture on a cover, cut to fill its part of it.
+    /// A picture on the cover of a post in a gallery, cropped to fill its area.
     pub fn tile(&self, source: &Source, corners: Corners) -> Element<'_, Message> {
         let picture = self.bitmap(source).map(|bitmap| &bitmap.handle);
         self.watched(source, thumbnail::tile(picture, corners))
     }
 
-    /// Load `picture` while it is in sight or close to it.
+    /// Wrap `picture` so that it loads while it is visible or close to it.
     fn watched<'a>(&self, source: &Source, picture: Element<'a, Message>) -> Element<'a, Message> {
         let shown = source.clone();
         sensor(picture)
@@ -610,7 +624,8 @@ impl Gallery {
             .boxed()
     }
 
-    /// Lay the open picture over `base`: its thumbnail, and then all of it.
+    /// Show the enlarged picture on top of `base`. Until the original has
+    /// loaded, the thumbnail is shown.
     pub fn over<'a, Parent: Clone + 'static>(
         &'a self,
         base: Element<'a, Parent>,
@@ -634,7 +649,7 @@ impl Gallery {
     }
 }
 
-/// Open a link from a message in the browser.
+/// Open a link from a message in the browser, if it is a web or email address.
 pub fn browse(client: &Client, link: &str) {
     let url = client
         .resolve(link)
@@ -649,8 +664,8 @@ pub fn browse(client: &Client, link: &str) {
     }
 }
 
-/// Load a picture for a message: the thumbnail that the server made, or else
-/// the picture itself.
+/// Load a picture at the size for a message: the thumbnail that the server
+/// made, or else the original file.
 async fn small(client: Client, cache: embeds::Cache, source: Source) -> Result<Bitmap, Failure> {
     let path = match source {
         Source::Upload(path) => path,
@@ -671,7 +686,8 @@ async fn small(client: Client, cache: embeds::Cache, source: Source) -> Result<B
     match thumbnail {
         Ok(bitmap) => Ok(bitmap),
         Err(failure) => {
-            // Older servers have none, so this is no reason to worry.
+            // Older servers have no thumbnails, so this is only logged for
+            // debugging.
             let origin = Source::Upload(path.clone()).origin(&client);
             tracing::debug!("The original stands in for a thumbnail ({origin}): {failure}");
             let bytes = api::upload::original(&client, &path).await?;
@@ -707,7 +723,7 @@ mod tests {
         Bitmap::small(::image::DynamicImage::new_rgb8(width, height))
     }
 
-    /// Apply a message, and then all that its tasks publish.
+    /// Apply a message, and then all messages that its tasks publish.
     async fn settle(gallery: &mut Gallery, client: &Client, message: Message) {
         let mut messages = vec![message];
         while let Some(message) = messages.pop() {
@@ -716,7 +732,7 @@ mod tests {
         }
     }
 
-    /// What a view of these pictures publishes when it is drawn.
+    /// The messages that a view of these pictures publishes when it is drawn.
     fn seen(gallery: &Gallery, pictures: &[content::Picture]) -> Vec<Message> {
         let mut ui = testing::view(gallery.view(pictures).unwrap(), (800.0, 600.0));
         testing::redraw(&mut ui);
@@ -824,7 +840,8 @@ mod tests {
         let task = gallery.update(Message::Shown(Source::Upload(harbour.clone())), &client);
         gallery.leave();
         assert!(testing::finish(task).await.is_empty());
-        // It asks again at the next place, and also after it was scrolled by.
+        // The picture loads again in the next place, and also after it scrolled
+        // out of view.
         for message in seen(&gallery, &[picture(&client, "harbour.png")]) {
             let task = gallery.update(message, &client);
             let _ = gallery.update(Message::Hidden(Source::Upload(harbour.clone())), &client);
@@ -860,7 +877,7 @@ mod tests {
         assert!(gallery.uploaded(&first).is_some(), "it is in sight");
         let second = path(&client, "1.png");
         assert!(gallery.uploaded(&second).is_none());
-        // Its place stays as large as it was.
+        // Its placeholder has the size of the picture.
         assert_eq!(
             gallery.pictures[&Source::Upload(second)].pixels,
             Some((800, 600))

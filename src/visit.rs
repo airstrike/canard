@@ -1,4 +1,4 @@
-//! What was open last, to open it again at the next start.
+//! Saves what is open, to open it again at the next start.
 
 use std::path::PathBuf;
 
@@ -12,38 +12,38 @@ use crate::storage;
 
 const VERSION: u32 = 1;
 
-/// How many places are kept of those that were open lately.
+/// The most recent places that are saved.
 const RECENT: usize = 50;
 
-/// What was open last, as it is on disk.
+/// What is open in the app, as it is saved.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Visits {
-    /// The section of the settings.
+    /// The open section of the settings.
     pub section: Option<Section>,
-    /// The account whose organization was in view.
+    /// The account of the organization that was last shown.
     account: Option<Key>,
-    /// The channel that was open in each organization.
+    /// The open channel of each organization.
     places: Vec<(Key, Spot)>,
-    /// Whether the direct messages were in view, and no organization.
+    /// Whether the Direct Messages page was shown instead of an organization.
     pub is_home: bool,
-    /// The direct conversation that was open, and the account it belongs to.
+    /// The open direct conversation, and its account.
     conversation: Option<(Key, People)>,
-    /// Whether it is hidden whom such a conversation is with.
+    /// Whether the profile next to a direct conversation is hidden.
     pub hides_profile: bool,
-    /// The places that were in view, the last one first.
+    /// The conversations that were open recently, the last one first.
     recent: Vec<Recent>,
 }
 
-/// A place that was in view.
+/// A conversation that was open recently.
 #[derive(Debug, Clone, PartialEq)]
 struct Recent {
     account: Key,
     place: Place,
-    /// When someone came there.
+    /// When it was opened.
     time: i64,
 }
 
-/// Tells accounts apart.
+/// Identifies an account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Key {
     server: String,
@@ -65,8 +65,8 @@ impl Key {
     }
 }
 
-/// Named fields that may all be missing, so that older and newer versions
-/// read each other's files.
+/// The JSON format. Every field can be missing, so that older and newer
+/// versions can read each other's files.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct File {
@@ -78,7 +78,7 @@ struct File {
     recent: Vec<Seen>,
 }
 
-/// What was open among the direct messages.
+/// The state of the Direct Messages page.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Direct {
@@ -95,12 +95,12 @@ struct Visit {
     channel: i64,
     #[serde(default)]
     topic: Option<String>,
-    /// Whether the topic was beside the channel.
+    /// Whether the topic was open in the pane next to the channel.
     #[serde(default)]
     beside: bool,
 }
 
-/// A place that was in view: a channel, one of its topics or some people.
+/// A recent conversation: a channel, a topic in one, or a direct conversation.
 #[derive(Debug, Serialize, Deserialize)]
 struct Seen {
     #[serde(flatten)]
@@ -116,7 +116,7 @@ struct Seen {
 }
 
 impl Visits {
-    /// What was saved. Without a file, or with a damaged one, it is nothing.
+    /// Load the saved state. It is empty if the file is missing or damaged.
     pub fn load() -> Self {
         let path = path();
         let Ok(text) = std::fs::read_to_string(&path) else {
@@ -164,7 +164,7 @@ impl Visits {
         }
     }
 
-    /// Write it down. It is a small file.
+    /// Save the state. This blocks, because the file is small.
     pub fn save(&self) {
         let file = File {
             version: VERSION,
@@ -208,24 +208,25 @@ impl Visits {
         }
     }
 
-    /// Whether the organization of this account was in view.
+    /// Whether the organization of this account was the last one that was
+    /// shown.
     pub fn is_last(&self, account: &Account) -> bool {
         self.account.as_ref().is_some_and(|last| last.is(account))
     }
 
-    /// The organization of this account is in view.
+    /// The organization of this account is shown now.
     pub fn enter(&mut self, account: &Account) {
         self.account = Some(account.into());
     }
 
-    /// What was open for an account.
+    /// The channel that was open for an account.
     pub fn place(&self, account: &Account) -> Option<&Spot> {
         self.places
             .iter()
             .find_map(|(key, spot)| key.is(account).then_some(spot))
     }
 
-    /// Someone opened a place.
+    /// The user opened a channel.
     pub fn open(&mut self, account: &Account, spot: Spot) {
         match self.places.iter_mut().find(|(key, _)| key.is(account)) {
             Some((_, last)) => *last = spot,
@@ -233,7 +234,7 @@ impl Visits {
         }
     }
 
-    /// A place came into view at this time.
+    /// A conversation is shown since `time`.
     pub fn see(&mut self, account: &Account, place: &Place, time: i64) {
         let is_same = |it: &Recent| it.account.is(account) && it.place == *place;
         if self.recent.first().is_some_and(is_same) {
@@ -249,8 +250,9 @@ impl Visits {
         self.recent.insert(0, recent);
     }
 
-    /// Where someone was with an account, and when they came there, the last
-    /// place first. The number is less where they went later.
+    /// The recent conversations of an account with the time when they were
+    /// opened, the last one first. The number is the position among the
+    /// conversations of all accounts.
     pub fn recent(&self, account: &Account) -> impl Iterator<Item = (usize, &Place, i64)> {
         let recent = self.recent.iter().enumerate();
         recent
@@ -258,18 +260,18 @@ impl Visits {
             .map(|(index, it)| (index, &it.place, it.time))
     }
 
-    /// The direct conversation that was open, if it is one of this account.
+    /// The open direct conversation, if it belongs to this account.
     pub fn conversation(&self, account: &Account) -> Option<&People> {
         let (key, people) = self.conversation.as_ref()?;
         key.is(account).then_some(people)
     }
 
-    /// This direct conversation of an account is open now, or none is.
+    /// Set the open direct conversation and its account, or none.
     pub fn converse(&mut self, open: Option<(&Account, &People)>) {
         self.conversation = open.map(|(account, people)| (account.into(), people.clone()));
     }
 
-    /// Forget an account that signed out.
+    /// Remove everything about an account that signed out.
     pub fn forget(&mut self, account: &Account) {
         self.places.retain(|(key, _)| !key.is(account));
         self.account.take_if(|last| last.is(account));
@@ -278,7 +280,7 @@ impl Visits {
     }
 }
 
-/// Tests run side by side, and each keeps a file of its own.
+/// Tests run in parallel, so each thread uses its own file.
 fn path() -> PathBuf {
     let folder = crate::directory::config();
     #[cfg(test)]
@@ -380,7 +382,8 @@ mod tests {
             visits.see(&account, place, time);
         }
         visits.see(&other, &places[0], 20);
-        // Coming back moves a place, and staying there changes nothing.
+        // Returning to a conversation moves it to the front. Staying in it
+        // changes nothing.
         visits.see(&account, &places[0], 30);
         visits.see(&account, &places[0], 40);
         visits.save();

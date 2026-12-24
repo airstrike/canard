@@ -1,5 +1,5 @@
-//! What is chosen in menus about notifications: for an organization, for a
-//! channel and for a thread or a post.
+//! The menu items for notifications of an organization, a channel, and a thread
+//! or a post.
 
 use canard_client::api;
 use canard_client::event_queue::setting::Name;
@@ -24,8 +24,8 @@ fn words(level: Level) -> &'static str {
     }
 }
 
-/// Muting an organization, and choosing what it notifies of. What its server
-/// has no setting for is left out.
+/// The items to mute an organization and to choose its notifications. Settings
+/// that the server does not have are left out.
 pub fn organization<'a>(org: &Org) -> Vec<menu::Item<'a, Wish>> {
     let is_muted = org.hearing.local.is_muted;
     let mute = if is_muted {
@@ -56,7 +56,7 @@ pub fn organization<'a>(org: &Org) -> Vec<menu::Item<'a, Wish>> {
     items
 }
 
-/// Muting a channel, and choosing what it notifies of.
+/// The items to mute a channel and to choose its notifications.
 pub fn channel<'a>(org: &Org, stream: &Stream) -> Vec<menu::Item<'a, context::Message>> {
     let mut items = vec![mute_channel(stream)];
     let shown = shown(org, stream);
@@ -64,12 +64,13 @@ pub fn channel<'a>(org: &Org, stream: &Stream) -> Vec<menu::Item<'a, context::Me
     items
 }
 
-/// The same in a menu of its own.
+/// The same items as groups of a separate menu, for the button in the header.
 pub fn channel_groups<'a>(org: &Org, stream: &Stream) -> Groups<'a, context::Message> {
     vec![vec![mute_channel(stream)], levels(org, stream)]
 }
 
-/// Muting a thread or a post of a channel with this `shape`, or following it where the server knows that.
+/// The items to mute a thread or a post of a channel with this `shape`, and to
+/// follow it if the server supports that.
 pub fn topic<'a>(
     org: &Org,
     place: &Place,
@@ -118,15 +119,15 @@ fn levels<'a>(org: &Org, stream: &Stream) -> Vec<menu::Item<'a, context::Message
     [default].into_iter().chain(own).collect()
 }
 
-/// What a channel notifies of now, by its own choice or that of the
-/// organization.
+/// The current notification level of a channel: its own, or else the level of
+/// the organization.
 fn shown(org: &Org, stream: &Stream) -> Option<&'static str> {
     let own = org.hearing.level_of(stream);
     own.or(org.hearing.level()).map(words)
 }
 
-/// The item that opens these groups, with what is chosen now. There is none
-/// without anything to choose.
+/// The "Notification Settings" item with these groups in a submenu, and the
+/// current choice beside it. `None` if all groups are empty.
 fn settings<'a, Message>(
     groups: Groups<'a, Message>,
     chosen: Option<&'static str>,

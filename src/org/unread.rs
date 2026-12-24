@@ -1,5 +1,4 @@
-//! What the signed-in person has not read, and telling the server what they
-//! did read.
+//! The unread messages, and marking messages as read on the server.
 
 pub mod fresh;
 
@@ -17,23 +16,25 @@ use super::{Org, kept};
 use crate::app::chat::Place;
 use crate::app::relocation::Relocation;
 
-/// What comes of telling the server.
+/// A message about the unread state.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// It took in what was read, or not.
+    /// The server responded to the request to mark messages as read.
     Told(Result<(), Error>),
-    /// Some time went by since it did not.
+    /// The pause after a failure is over.
     Retry,
-    /// It said which messages mention the person, or not.
+    /// The server responded with the unread messages that mention the user or
+    /// everyone.
     Mentions(Result<Vec<message::Message>, Error>),
 }
 
-/// How much of something is unread.
+/// The unread state of a conversation, a channel or an organization.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Tally {
-    /// Whether anything is that the person wants to hear of.
+    /// Whether there are unread messages that are not muted.
     pub is_unread: bool,
-    /// How many unread messages mention them, also where it is muted.
+    /// The number of unread messages that mention the user, including muted
+    /// ones.
     pub mentions: usize,
 }
 
@@ -41,32 +42,34 @@ pub struct Tally {
 #[derive(Default)]
 pub struct State {
     conversations: BTreeMap<unread::Place, Conversation>,
-    /// The conversation that each of them is in.
+    /// The conversation of each unread message.
     places: HashMap<i64, unread::Place>,
     mentions: BTreeSet<i64>,
-    /// What was read here, for as long as the server has not confirmed it.
+    /// Messages that were read in this app, until the server has confirmed it.
     unconfirmed: BTreeSet<i64>,
-    /// Those of them that it is being told of.
+    /// The ids in the running request.
     told: Option<Vec<i64>>,
-    /// How often in a row that failed.
+    /// The number of failed requests in a row.
     failures: u32,
-    /// What was unread when the account was added. It is in nothing of the
-    /// above.
+    /// The messages that were unread when the account was added. They are not
+    /// included in the fields above.
     pub fresh: fresh::State,
-    /// What of that is on disk.
+    /// The state of `fresh` as it is on disk.
     saved: Option<fresh::Start>,
 }
 
 #[derive(Default)]
 struct Conversation {
-    /// The topic as it is written, where this is one.
+    /// The topic with its original upper and lower case. Empty for direct
+    /// conversations.
     name: String,
     ids: BTreeSet<i64>,
 }
 
 impl State {
-    /// Start over with what the server says at the start of a connection. What
-    /// it was not told of yet is still read.
+    /// Replace the unread messages with those that the server sends when a
+    /// connection starts. Messages that were read in this app stay read, even
+    /// if the server doesn't know that yet.
     pub fn reset(&mut self, messages: Vec<unread::Message>) {
         self.conversations.clear();
         self.places.clear();
@@ -78,7 +81,8 @@ impl State {
         }
     }
 
-    /// Hide the mentions of everyone, now that the server told which they are.
+    /// Hide mentions of everyone, after the server has sent the flags of these
+    /// messages.
     fn hide(&mut self, mentions: &[message::Message]) {
         for id in self.fresh.settle(mentions) {
             if let Some(place) = self.places.get(&id).cloned() {
@@ -92,7 +96,7 @@ impl State {
         }
     }
 
-    /// Take in a new message. `me` is the signed-in person.
+    /// Handle a new message. `me` is the id of the signed-in user.
     pub fn receive(&mut self, message: &message::Message, me: i64, is_muted: bool) {
         let has = |name: &str| message.flags.iter().any(|flag| flag == name);
         if has("read") || message.sender_id == me {
@@ -101,8 +105,8 @@ impl State {
         let Some(place) = message.place() else {
             return;
         };
-        // Everyone is mentioned at once there, which is no more than what was
-        // muted.
+        // In a muted channel or topic, a mention of everyone doesn't count as a
+        // mention.
         let is_everyone = message
             .flags
             .iter()
@@ -114,7 +118,8 @@ impl State {
         });
     }
 
-    /// Take in what was read or marked as unread, here or elsewhere.
+    /// Handle messages that were marked as read or unread, in this app or
+    /// another one.
     pub fn apply(&mut self, change: Change) {
         match change {
             Change::Read(ids) => self.forget(&ids),
@@ -133,7 +138,7 @@ impl State {
         }
     }
 
-    /// Drop messages that are gone, or that the server knows to be read.
+    /// Remove messages that were deleted, or that the server reports as read.
     pub fn forget(&mut self, ids: &[i64]) {
         for id in ids {
             self.unconfirmed.remove(id);
@@ -142,7 +147,7 @@ impl State {
         }
     }
 
-    /// Follow messages to another topic.
+    /// Handle messages that were moved to another topic.
     pub fn relocate(&mut self, relocation: &Relocation) {
         self.fresh.relocate(relocation);
         for &id in &relocation.ids {
@@ -160,36 +165,37 @@ impl State {
         }
     }
 
-    /// Drop everything in a channel that the person left.
+    /// Remove the messages of a channel that the user unsubscribed from.
     pub fn leave(&mut self, stream_id: i64) {
         self.fresh.leave(stream_id);
         let gone = self.after(&Place::channel(stream_id), 0);
         self.forget(&gone);
     }
 
-    /// The oldest unread message of a place.
+    /// The oldest unread message of a conversation or channel.
     pub fn first(&self, place: &Place) -> Option<i64> {
         let first = self.within(place).filter_map(|it| it.ids.first());
         first.min().copied()
     }
 
-    /// Whether a message is unread, and in this place.
+    /// Whether a message is unread and in this conversation or channel.
     pub fn has(&self, place: &Place, id: i64) -> bool {
         self.within(place).any(|it| it.ids.contains(&id))
     }
 
-    /// Whether a message is unread, wherever it is.
+    /// Whether a message is unread, in any conversation.
     pub fn is_unread(&self, id: i64) -> bool {
         self.places.contains_key(&id)
     }
 
-    /// Where an unread message is, which can be another topic than it was
-    /// sent to.
+    /// The conversation of an unread message. If the message was moved, this is
+    /// the new one.
     pub fn place_of(&self, id: i64) -> Option<&unread::Place> {
         self.places.get(&id)
     }
 
-    /// The unread messages of a place that are newer than this one, in order.
+    /// The unread messages of a conversation or channel that are newer than
+    /// this one, in order.
     pub fn after(&self, place: &Place, id: i64) -> Vec<i64> {
         let newer = self.within(place);
         let newer = newer.flat_map(|it| it.ids.range(id.saturating_add(1)..));
@@ -198,14 +204,15 @@ impl State {
         newer
     }
 
-    /// The topics of a channel with unread messages, each with the newest of
-    /// them.
+    /// The topics of a channel that have unread messages, with the id of the
+    /// newest one.
     pub fn topics(&self, stream_id: i64) -> impl Iterator<Item = (&str, i64)> {
         let topics = self.of_channel(stream_id);
         topics.filter_map(|it| Some((it.name.as_str(), *it.ids.last()?)))
     }
 
-    /// How many unread messages of a place mention the person.
+    /// The number of unread messages in a conversation or channel that mention
+    /// the user.
     pub fn mentions(&self, place: &Place) -> usize {
         let topic = place.name().map(str::to_lowercase);
         let is_here = |id: &&i64| match (self.places.get(id), place) {
@@ -224,30 +231,31 @@ impl State {
         self.mentions.iter().filter(is_here).count()
     }
 
-    /// How many messages between these people are unread.
+    /// The number of unread messages in a direct conversation.
     pub fn count(&self, people: &People) -> usize {
         let direct = unread::Place::Direct(people.clone());
         let conversation = self.conversations.get(&direct);
         conversation.map_or(0, |it| it.ids.len())
     }
 
-    /// How many direct messages are unread, in all conversations.
+    /// The number of unread messages in all direct conversations.
     pub fn direct(&self) -> usize {
         let conversations = self.conversations.iter();
         let direct = conversations.filter(|(at, _)| matches!(at, unread::Place::Direct(_)));
         direct.map(|(_, it)| it.ids.len()).sum()
     }
 
-    /// The oldest message of a place that the server has as unread, whether it
-    /// shows or not.
+    /// The oldest message of a conversation or channel that is unread on the
+    /// server, including hidden ones.
     pub fn oldest(&self, place: &Place) -> Option<i64> {
         let hidden = self.fresh.within(place);
         let hidden = hidden.filter(|id| !self.unconfirmed.contains(id)).min();
         self.first(place).into_iter().chain(hidden).min()
     }
 
-    /// Mark a place as read, up to a message. What is hidden counts as
-    /// well, and stays so for as long as the server has it as unread.
+    /// Mark a conversation or channel as read, up to the message `last`. This
+    /// includes hidden messages. They stay in the hidden list until the server
+    /// has confirmed it.
     fn read(&mut self, place: &Place, last: i64) {
         let hidden = self.fresh.within(place).filter(|id| *id <= last);
         self.unconfirmed.extend(hidden);
@@ -259,9 +267,10 @@ impl State {
         }
     }
 
-    /// What to tell the server now, one request at a time.
+    /// The ids for the next request. `None` if a request is running or there is
+    /// nothing to report.
     fn tell(&mut self) -> Option<Vec<i64>> {
-        /// How many messages one request names.
+        /// The most messages in one request.
         const BATCH: usize = 1000;
 
         if self.told.is_some() || self.unconfirmed.is_empty() {
@@ -272,9 +281,10 @@ impl State {
         Some(ids)
     }
 
-    /// Take in how that went. After a failure, returns how long to wait.
+    /// Handle the result of a request. After a failure, returns the time to
+    /// wait before the next one.
     fn settle(&mut self, result: &Result<(), Error>) -> Option<Duration> {
-        /// The wait after the first failure, and the longest one, in seconds.
+        /// The wait after the first failure and the longest wait, in seconds.
         const FIRST: u64 = 2;
         const LONGEST: u64 = 300;
 
@@ -283,7 +293,8 @@ impl State {
             Ok(()) => {
                 self.failures = 0;
                 for id in told {
-                    // Unless it was marked as unread meanwhile.
+                    // If the user marked the message as unread in the meantime,
+                    // it is not in the list any more.
                     if self.unconfirmed.remove(&id) {
                         self.fresh.forget(id);
                     }
@@ -309,7 +320,7 @@ impl State {
             unread::Place::Topic { stream_id, topic } => {
                 let place = unread::Place::Topic {
                     stream_id,
-                    // It is the same topic however it is capitalized.
+                    // Zulip ignores upper and lower case in topic names.
                     topic: topic.to_lowercase(),
                 };
                 (place, topic)
@@ -325,7 +336,7 @@ impl State {
         }
     }
 
-    /// Returns whether it was unread.
+    /// Returns whether the message was unread.
     fn remove(&mut self, id: i64) -> bool {
         let Some(place) = self.places.remove(&id) else {
             return false;
@@ -368,8 +379,8 @@ impl State {
 }
 
 impl Org {
-    /// How much of a place is unread. Every direct message counts like one that
-    /// mentions the person.
+    /// The unread state of a conversation or channel. Direct messages count
+    /// like mentions.
     pub fn tally(&self, place: &Place) -> Tally {
         let is_unread = match place {
             Place::Topic(_) => self.unread.first(place).is_some() && !self.is_muted(place),
@@ -392,8 +403,7 @@ impl Org {
         }
     }
 
-    /// How many unread messages are to the person: the direct ones, and those
-    /// that mention them. What is muted counts too.
+    /// The number of unread direct messages and mentions, including muted ones.
     pub fn personal(&self) -> usize {
         let conversations = self.unread.conversations.iter();
         let counts = conversations.map(|(place, conversation)| match place {
@@ -403,7 +413,7 @@ impl Org {
         counts.sum()
     }
 
-    /// How much of the channels is unread.
+    /// The unread state of all channels together.
     pub fn total(&self) -> Tally {
         let channels = self.streams.iter();
         channels.fold(Tally::default(), |total, stream| {
@@ -415,15 +425,16 @@ impl Org {
         })
     }
 
-    /// Start over with what the server says is unread. It names only the newest
-    /// messages if it `is_cut`. At the first connection of an account, the
-    /// channels start as read.
+    /// Replace the unread messages with those that the server sends. If
+    /// `is_cut`, the list only contains the newest ones. At the first
+    /// connection of an account, all messages in channels are hidden, except
+    /// mentions of the user.
     pub(super) fn sort_unread(
         &mut self,
         unread: Vec<unread::Message>,
         is_cut: bool,
     ) -> Task<Message> {
-        /// More mentions than anyone catches up with.
+        /// The most mentions to request. Nobody catches up with more than that.
         const MOST: u32 = 1000;
 
         let shown = self.unread.fresh.sort(unread, is_cut);
@@ -432,7 +443,8 @@ impl Org {
         if !self.unread.fresh.is_unsure() {
             return Task::none();
         }
-        // The server listed mentions of everyone among the others.
+        // The server's list doesn't distinguish mentions of everyone from
+        // mentions of the user.
         let client = self.client.clone();
         let mentions = async move {
             let narrow = r#"[{"operator": "is", "operand": "unread"},
@@ -444,7 +456,7 @@ impl Org {
         Task::perform(mentions, Message::Mentions)
     }
 
-    /// Write down what is hidden, if that changed.
+    /// Save the hidden messages, if they changed.
     pub(super) fn keep_unread(&mut self) {
         if self.unread.saved.as_ref() != Some(self.unread.fresh.start()) {
             self.unread.saved = Some(self.unread.fresh.start().clone());
@@ -452,22 +464,24 @@ impl Org {
         }
     }
 
-    /// Mark a place as read, up to the message `last`. It shows at once.
+    /// Mark a conversation or channel as read, up to the message `last`. It is
+    /// shown at once, before the server responds.
     pub fn read(&mut self, place: &Place, last: i64) -> Task<Message> {
         self.unread.read(place, last);
         self.tell()
     }
 
-    /// Tell the server what was read, unless it is being told of something.
+    /// Report read messages to the server, unless a request is already running.
     pub fn tell(&mut self) -> Task<Message> {
-        // It is tried again later in any case.
+        // After a failure, the request is repeated after a pause anyway.
         if self.unread.failures > 0 {
             return Task::none();
         }
         self.tell_now()
     }
 
-    /// The same, however often it failed before.
+    /// Like [`tell`](Self::tell), but without waiting for the pause after a
+    /// failure.
     pub fn tell_now(&mut self) -> Task<Message> {
         match self.unread.tell() {
             Some(ids) => Task::perform(request(self.client.clone(), ids), Message::Told),
@@ -475,7 +489,7 @@ impl Org {
         }
     }
 
-    /// Go on once the server has answered, or it is time to try again.
+    /// Handle the response of the server, or repeat the request after a pause.
     pub fn update_unread(&mut self, message: Message) -> Task<Message> {
         let result = match message {
             Message::Told(result) => result,
@@ -615,10 +629,10 @@ mod tests {
         };
         assert_eq!(org.tally(&channel()), expected);
         assert_eq!(org.total(), expected);
-        // A topic can be heard of in a channel that is not.
+        // An unmuted topic in a muted channel shows as unread.
         let _ = org.choose(topic("lunch"), Visibility::Unmuted);
         assert!(org.tally(&channel()).is_unread);
-        // Everyone is mentioned, and not this person.
+        // A mention of everyone in a muted topic doesn't count.
         let _ = org.choose(topic("lunch"), Visibility::Inherit);
         arrive(&mut org, 52, 2, &["wildcard_mentioned"]);
         assert_eq!(org.total(), expected);
@@ -661,7 +675,7 @@ mod tests {
         hear(&mut org, left);
         assert_eq!(org.unread.after(&channel(), 0), [0_i64; 0]);
         assert_eq!(org.unread.mentions(&Place::channel(FORUM)), 1);
-        // The names of topics say nothing of other channels.
+        // A topic with the same name in another channel is a different topic.
         let elsewhere = Relocation {
             ids: vec![50],
             from: Topic::new(FORUM, "ships"),
@@ -696,13 +710,14 @@ mod tests {
         let _ = org.read(&topic("boats"), 51);
         assert_eq!(org.unread.told, Some(vec![50, 51]));
         assert_eq!(org.unread.first(&channel()), Some(52));
-        // What is read meanwhile waits for the answer.
+        // Messages that are read during a request are reported after the
+        // response.
         let _ = org.read(&topic("boats"), 52);
         assert_eq!(org.unread.told, Some(vec![50, 51]));
         let _ = org.update_unread(Message::Told(Err(refused())));
         assert_eq!(org.unread.told, None);
 
-        // The server still has them as unread when the connection is back.
+        // The server still lists them as unread after a reconnect.
         let mut initial = Initial::default();
         initial.self_user_id = 1;
         initial.unread = messages();
@@ -728,7 +743,8 @@ mod tests {
             org.unread.after(&channel(), 0)
         };
         assert_eq!(connect(&[50, 51], true), [0_i64; 0]);
-        // One of them was read, so there is room for another.
+        // Message 50 was read, so the server's list has room for the older
+        // message 49.
         assert_eq!(connect(&[49, 51, 52], true), [52]);
         assert_eq!(connect(&[48, 49, 52], false), [52]);
     }

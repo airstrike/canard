@@ -1,5 +1,5 @@
-//! The messages of all topics of a channel in one conversation, against a
-//! server.
+//! Tests of the view that shows the messages of all topics of a channel in one
+//! conversation, against a fake server.
 
 use std::path::PathBuf;
 
@@ -22,8 +22,8 @@ const GENERAL: i64 = 2;
 const ENGINEERING: i64 = 4;
 const HELP: i64 = 6;
 
-/// Someone in a channel that is unrolled, where the newest message is in the
-/// topic "boats" and the one before that in the chat.
+/// An app with a channel in this view. The newest message is in the topic
+/// "boats", and the one before it in the chat.
 async fn unrolled() -> (fake::Server, Canard) {
     let (server, mut canard) = harbor().await;
     visit(&mut canard, GENERAL).await;
@@ -37,7 +37,7 @@ fn topic(name: &str) -> Place {
     Place::topic(GENERAL, name)
 }
 
-/// Where the next message goes.
+/// The topic that the next message will be sent to.
 fn goal(canard: &Canard) -> Place {
     let base = Base::Channel(GENERAL);
     state(canard).chat.written_in(Pane::Main, &base)
@@ -62,13 +62,14 @@ async fn newest(canard: &Canard, name: &str) -> Option<canard_model::message::Me
     newest.unwrap()
 }
 
-/// Hear of the newest message of a topic, as one does of those one sent.
+/// The server reports the newest message of a topic, as it does after the user
+/// sends one.
 async fn hear_of(canard: &mut Canard, name: &str) {
     let sent = newest(canard, name).await.unwrap();
     hear(canard, Signal::Dispatch(Event::Message(sent))).await;
 }
 
-/// Press a key in the field to find a topic, which has the focus.
+/// Press a key in the search field for topics, which has the focus.
 async fn type_in(canard: &mut Canard, key: event::Event) {
     let mut frames = testing::Frames::new(WINDOW);
     frames.send(canard.view(), []);
@@ -80,7 +81,7 @@ async fn type_in(canard: &mut Canard, key: event::Event) {
     }
 }
 
-/// The words that are drawn, from the top.
+/// The texts in the window, from top to bottom.
 fn words(canard: &Canard) -> Vec<String> {
     let mut ui = testing::view(canard.view(), WINDOW);
     testing::redraw(&mut ui);
@@ -109,7 +110,7 @@ async fn all_topics_of_a_channel_are_one_conversation_with_their_names() {
     assert_eq!(names, 1, "once for both: {between:?}");
     assert!(!words.iter().any(|it| it.contains("started a thread")));
 
-    // It opens beside the channel, which stays as it is.
+    // The topic opens next to the channel, which stays open.
     let open = chat::Message::SelectTopic("boats".into());
     chat(&mut canard, open).await;
     let app = state(&canard);
@@ -154,7 +155,8 @@ async fn a_message_goes_to_the_topic_that_is_shown_whatever_arrives() {
     write(&mut canard, Pane::Main, "Save me some").await;
     say(&mut canard, GENERAL, "boats", "Found some.").await;
     assert_eq!(goal(&canard), topic(""));
-    // What was drawn before it changed is of no use.
+    // An Enter that was pressed before the topic changed doesn't send the
+    // draft.
     compose(&mut canard, composer::Message::Submit(topic("boats"))).await;
     assert_eq!(draft(&canard, ""), "Save me some");
     compose(&mut canard, composer::Message::Submit(topic(""))).await;
@@ -163,7 +165,8 @@ async fn a_message_goes_to_the_topic_that_is_shown_whatever_arrives() {
         newest(&canard, "boats").await.unwrap().content,
         "Found some."
     );
-    // It is there before the server tells, below the name of its topic.
+    // The message is shown before the server confirms it, below the name of its
+    // topic.
     let before = words(&canard);
     let at = |sought: &str| before.iter().rposition(|it| it == sought).unwrap();
     let between = &before[at("Found some.")..at("Save me some")];
@@ -191,7 +194,8 @@ async fn another_topic_is_found_by_its_name_or_made() {
     compose(&mut canard, composer::Message::Submit(topic("ferries"))).await;
     assert_eq!(newest(&canard, "ferries").await.unwrap().content, "ahoy");
 
-    // The keyboard goes through what was found, and to what is new last.
+    // The arrow keys go through the results, and then to the item that creates
+    // a new topic.
     let press = |name| testing::press_named(Modifiers::empty(), name);
     write(&mut canard, Pane::Main, "again").await;
     for (query, downs, chosen) in [
@@ -215,7 +219,7 @@ async fn another_topic_is_found_by_its_name_or_made() {
     compose(&mut canard, composer::Message::Submit(topic(""))).await;
     chat(&mut canard, chat::Message::WriteTo("ferries".into())).await;
 
-    // Escape only leaves the choice.
+    // Escape only closes the topic list.
     write(&mut canard, Pane::Main, "more").await;
     compose(&mut canard, composer::Message::ChooseTopic).await;
     settle(&mut canard, app(app::Message::Escape)).await;
@@ -287,7 +291,7 @@ async fn a_channel_that_needs_topics_offers_no_general_chat() {
         compose(&mut canard, composer::Message::ChooseTopic).await;
         compose(&mut canard, composer::Message::FindTopic(query.into())).await;
         let words = words(&canard);
-        // What was typed is no offer.
+        // The search text is not offered as the name of a new topic.
         let offered = words.iter().filter(|it| *it == "general chat").count();
         assert!(offered <= usize::from(!query.is_empty()), "{words:?}");
     }
@@ -306,7 +310,7 @@ async fn drafts_stay_with_their_topics_in_every_view() {
     choose(&mut canard, GENERAL, Some(View::Unrolled)).await;
     say(&mut canard, GENERAL, "", "Soup!").await;
 
-    // It is still in sight for someone who comes back.
+    // When the user returns, the draft is still shown.
     visit(&mut canard, ENGINEERING).await;
     visit(&mut canard, GENERAL).await;
     assert_eq!(goal(&canard), topic("boats"));
@@ -332,7 +336,7 @@ async fn an_edit_has_the_composer_until_it_is_done() {
     settle(&mut canard, app(app::Message::Context(edit))).await;
     write(&mut canard, Pane::Main, ", or black").await;
     assert_eq!(goal(&canard), topic("tea"));
-    // Its new words are not dropped for an answer.
+    // A reply to another message doesn't replace the edit.
     let boats = newest(&canard, "boats").await.unwrap();
     chat(&mut canard, reply(&boats)).await;
     assert_eq!(goal(&canard), topic("tea"));
@@ -366,7 +370,7 @@ async fn a_message_that_was_not_sent_comes_back_with_its_topic() {
     assert_eq!(draft(&canard, "boats"), "I have oars");
 }
 
-/// The topic "boats" has another name.
+/// The event that the topic "boats" was renamed.
 fn renamed(id: i64) -> Event {
     Event::UpdateMessage {
         message_id: id,
@@ -464,7 +468,7 @@ async fn only_what_was_seen_is_read_in_every_topic() {
         };
         assert!(is_read(&newest(&canard, name).await.unwrap()));
     }
-    // The server knows of no others.
+    // The app and the server agree on which messages in the channel are read.
     let narrow = message::channel_narrow(GENERAL);
     let range = message::Range::newest(&narrow, 100);
     let page = message::get(&canard.orgs[0].client, range).await.unwrap();
@@ -475,7 +479,8 @@ async fn only_what_was_seen_is_read_in_every_topic() {
     }
 }
 
-/// Draw it: `PREVIEW=/some/folder cargo test unrolled::previews -- --ignored`.
+/// Saves pictures of the view: `PREVIEW=/some/folder cargo test
+/// unrolled::previews -- --ignored`.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

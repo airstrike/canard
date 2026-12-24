@@ -1,5 +1,6 @@
-//! What linked pages say of themselves, where the server shows nothing of
-//! them. Each is looked up while a message that links to it is near.
+//! Previews of linked pages that the app makes from the pages themselves, for
+//! links that the server has no preview of. A page is loaded while a message
+//! that links to it is close to the visible area.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -9,40 +10,40 @@ use ui::runtime::{Task, task};
 
 use crate::embeds::{Cache, Hit};
 
-/// How many pages are looked up at the same time.
+/// How many pages are loaded at the same time.
 const MAX_VISITS: usize = 3;
 
-/// What was found of a page.
+/// The result of loading a page.
 #[derive(Debug, Clone)]
 pub struct Visited {
     url: Url,
-    /// In a box, as messages are to be small.
+    /// Boxed to keep the messages small.
     hit: Hit<Box<Page>>,
 }
 
-/// How far a page is.
+/// The loading state of a page.
 enum State {
     Settled,
     Waiting,
-    /// Dropping this cancels the visit.
+    /// Being loaded. Dropping the handle cancels that.
     Visiting {
         _visit: task::Handle,
     },
 }
 
-/// A page, and how many messages with it are near.
+/// The state of a page.
 struct Entry {
     state: State,
-    /// What it says. It stays while that is looked up again.
+    /// The preview. It is kept while the page is loaded again.
     page: Option<Box<Page>>,
-    /// When to look it up again, in seconds since 1970. `None` if it is dropped
-    /// once it is far away.
+    /// When to load the page again, in seconds since 1970. `None` if the
+    /// preview is to be dropped once no message with it is near.
     until: Option<i64>,
     near: usize,
 }
 
 impl Entry {
-    /// Look it up no longer. Returns whether it is still of use.
+    /// Cancel loading. Returns whether the entry is still worth keeping.
     fn stop(&mut self) -> bool {
         let is_known = matches!(self.state, State::Settled) || self.page.is_some();
         self.state = State::Settled;
@@ -50,11 +51,12 @@ impl Entry {
     }
 }
 
-/// The pages that messages link to.
+/// The previews of the pages that messages link to.
 pub struct Pages {
     cache: Cache,
     known: HashMap<Url, Entry>,
-    /// The pages that wait, in the order they came near.
+    /// The pages that are waiting to load, in the order their messages came
+    /// near.
     queue: VecDeque<Url>,
 }
 
@@ -69,17 +71,18 @@ impl Default for Pages {
 }
 
 impl Pages {
-    /// Where pages and their pictures are looked up.
+    /// The cache that loads pages and their pictures, and saves them on disk.
     pub fn cache(&self) -> &Cache {
         &self.cache
     }
 
-    /// What a page says of itself, once that is known.
+    /// The preview of a page, if it is loaded.
     pub fn get(&self, url: &Url) -> Option<&Page> {
         self.known.get(url)?.page.as_deref()
     }
 
-    /// A message with links to these pages came near at the time `now`.
+    /// A message with links to these pages is close to the visible area at the
+    /// time `now`. Load the pages that are not loaded or too old.
     pub fn approach(&mut self, urls: Vec<Url>, now: i64) -> Task<Visited> {
         for url in urls {
             let entry = self.known.entry(url.clone()).or_insert(Entry {
@@ -98,8 +101,8 @@ impl Pages {
         self.visit(now)
     }
 
-    /// A message with links to these pages is far away. They are left alone
-    /// unless another one waits for them.
+    /// A message with links to these pages is far from the visible area. Cancel
+    /// loading the pages that no other message near it links to.
     pub fn leave(&mut self, urls: &[Url], now: i64) -> Task<Visited> {
         for url in urls {
             let Some(entry) = self.known.get_mut(url) else {
@@ -116,7 +119,7 @@ impl Pages {
         self.visit(now)
     }
 
-    /// Cancel every visit.
+    /// Cancel loading all pages.
     pub fn stop(&mut self) {
         self.queue.clear();
         self.known.retain(|_, entry| {
@@ -125,7 +128,8 @@ impl Pages {
         });
     }
 
-    /// Forget all pages, but those that are near only once they are not.
+    /// Drop all previews. Those of messages near the visible area are dropped
+    /// once the messages are far from it.
     pub fn forget(&mut self) {
         self.known.retain(|_, entry| {
             entry.until = None;
@@ -133,8 +137,8 @@ impl Pages {
         });
     }
 
-    /// Take in what was found. A visit that was cancelled can still have been
-    /// on its way, and doesn't count.
+    /// Handle the result of loading a page. The result of a cancelled load can
+    /// still arrive, and is ignored.
     pub fn settle(&mut self, Visited { url, hit }: Visited, now: i64) -> Task<Visited> {
         if let Some(entry) = self.known.get_mut(&url)
             && !matches!(entry.state, State::Settled)
@@ -149,7 +153,7 @@ impl Pages {
         self.visit(now)
     }
 
-    /// Look up the pages that wait, a few at a time.
+    /// Load the pages that are waiting, up to [`MAX_VISITS`] at a time.
     fn visit(&mut self, now: i64) -> Task<Visited> {
         let is_visiting = |entry: &&Entry| matches!(entry.state, State::Visiting { .. });
         let mut visiting = self.known.values().filter(is_visiting).count();
@@ -193,7 +197,7 @@ mod tests {
         fixture::elsewhere(server).join(path).unwrap()
     }
 
-    /// Wait for the visits, and for those that follow.
+    /// Wait for the pages to load, and for the ones that load after them.
     async fn settle(pages: &mut Pages, task: Task<Visited>, now: i64) {
         let mut visits = testing::finish(task).await;
         while let Some(visited) = visits.pop() {
@@ -214,7 +218,7 @@ mod tests {
         let page = pages.get(&urls[0]).unwrap();
         assert_eq!(page.title, "Tide tables, retyped");
         assert!(pages.get(&urls[1]).is_none() && pages.get(&urls[2]).is_none());
-        // They come near again.
+        // The messages are scrolled into view again.
         let _ = pages.leave(&urls, NOW);
         assert_eq!(pages.approach(urls.to_vec(), NOW).units(), 0);
     }
@@ -230,7 +234,7 @@ mod tests {
         for title in ["First edition", "Second edition"] {
             let later = NOW + 2 * DAY;
             let task = pages.approach(vec![page.clone()], later);
-            // The old words stay meanwhile.
+            // The old preview stays while the page is loaded again.
             assert_eq!(pages.get(&page).unwrap().title, "First edition");
             settle(&mut pages, task, later).await;
             pages.cache().settle().await;
@@ -261,7 +265,8 @@ mod tests {
         let mut pages = Pages::default();
         let task = pages.approach(urls.clone(), NOW);
         assert_eq!(pages.queue.len(), urls.len() - MAX_VISITS);
-        // Those that were let go make room for the last ones, which go too.
+        // Cancelled pages make room for the ones that are waiting, which are
+        // cancelled too.
         let more = pages.leave(&urls, NOW);
         assert!(pages.queue.is_empty() && pages.known.is_empty());
         assert!(testing::finish(Task::batch([task, more])).await.is_empty());

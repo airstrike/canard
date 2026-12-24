@@ -1,4 +1,4 @@
-//! The messages that are known, and which of them were asked for.
+//! The loaded messages, and which places were requested from the server.
 
 mod reach;
 
@@ -25,54 +25,54 @@ use crate::org::emoji::catalog::Standard;
 
 pub use self::reach::Reach;
 
-/// How loading the messages of a place goes.
+/// The load state of a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Load {
     Loading,
-    /// They are here, and with `has_oldest` also the first one ever.
+    /// The newest messages are loaded. With `has_oldest`, the first message of
+    /// the place is too.
     Ready {
         has_oldest: bool,
     },
     Failed,
 }
 
-/// The known messages, with how loading them went.
+/// The loaded messages and the load state of each place.
 pub struct History {
-    /// The address of the server, which tells its own pictures from others.
+    /// The address of the server, to tell its own pictures from others.
     server: String,
-    /// The names that emoji are typed with.
+    /// The emoji catalog, for shortcodes in messages.
     emoji: Arc<Standard>,
-    /// The messages of each channel and each direct conversation, the oldest
-    /// first.
+    /// The messages of each channel and direct conversation, the oldest first.
     messages: HashMap<Base, Vec<message::Message>>,
     /// The parsed content of each message.
     contents: HashMap<i64, Content>,
     loads: HashMap<Place, Load>,
-    /// How far back the places go that were loaded.
+    /// How far back each loaded place reaches without a gap.
     reaches: HashMap<Place, Reach>,
-    /// The places that messages of another topic came to, so that not all of
-    /// their own may be here.
+    /// The places that got messages from another topic, so that some of their
+    /// own messages may be missing.
     stale: HashSet<Place>,
-    /// The places that the server was asked for and did not answer about yet,
-    /// each with what moved since then.
+    /// The requests that the server has not answered yet, each with the moves
+    /// since then.
     asked: Vec<Asked>,
-    /// The messages that someone went to, apart from the others as long as it
-    /// is not known what is between them.
+    /// The messages around the one that was jumped to. They are kept apart
+    /// while messages between them and the newest ones are missing.
     pub passage: Option<Passage>,
-    /// The one that takes its place once it is here. The conversation stays as
-    /// it is up to then.
+    /// The passage that is loading for a jump. It replaces `passage` once it is
+    /// loaded. The conversation does not change before that.
     pub sought: Option<Passage>,
 }
 
 /// A request for the messages of a place.
 struct Asked {
-    /// The place as it was called then.
+    /// The place with its name at the time of the request.
     place: Place,
     moves: Vec<Relocation>,
 }
 
 impl Asked {
-    /// The place as it is called now.
+    /// The place with its current name.
     fn current(&self) -> Place {
         let mut place = self.place.clone();
         for relocation in &self.moves {
@@ -85,7 +85,7 @@ impl Asked {
 }
 
 impl History {
-    /// No messages of this server yet.
+    /// An empty history for this server.
     pub fn new(server: impl Into<String>) -> Self {
         Self {
             server: server.into(),
@@ -101,7 +101,8 @@ impl History {
         }
     }
 
-    /// Read emoji by these names from now on, and in what is known already.
+    /// Use this emoji catalog, and parse loaded messages again that may have
+    /// shortcodes.
     pub fn spell(&mut self, emoji: &Arc<Standard>) {
         if Arc::ptr_eq(&self.emoji, emoji) {
             return;
@@ -115,12 +116,12 @@ impl History {
         }
     }
 
-    /// The address of the server that the messages are from.
+    /// The address of the server.
     pub fn server(&self) -> &str {
         &self.server
     }
 
-    /// The known messages of a channel or a direct conversation.
+    /// The loaded messages of a channel or a direct conversation.
     pub fn messages(&self, base: &Base) -> &[message::Message] {
         self.messages.get(base).map_or(&[], Vec::as_slice)
     }
@@ -130,38 +131,40 @@ impl History {
         self.contents.get(&id)
     }
 
-    /// How loading a place goes, or `None` if nobody asked.
+    /// The load state of a place. `None` if it was never requested.
     pub fn load(&self, place: &Place) -> Option<Load> {
         self.loads.get(place).copied()
     }
 
-    /// The message with this id, in any channel.
+    /// The loaded message with this id, in any conversation.
     pub fn message(&self, id: i64) -> Option<&message::Message> {
         let passage = self.passage.iter().flat_map(|it| &it.messages);
         let mut known = self.messages.values().flatten().chain(passage);
         known.find(|it| it.id == id)
     }
 
-    /// The message that another one answers, if it is known. Canard did not
-    /// always write where it is. Then it is the last one with the same words.
+    /// The message that another one replies to, if it is loaded. Older versions
+    /// of Canard did not always add a link to it. Then this is the last message
+    /// with the same text.
     pub fn answered(&self, answer: &message::Message) -> Option<&message::Message> {
         let quote = content::Quote::parse(&answer.content)?;
         if let Some(link) = quote.link {
             return self.message(Goal::parse(&self.server, link)?.message()?);
         }
         let known = self.messages(&Base::of(answer)?).iter().rev();
-        // One that is on its way has no number yet.
+        // A message in the outbox has id 0.
         let mut earlier = known.filter(|it| answer.id == 0 || it.id < answer.id);
         earlier.find(|it| quote.is_of(it))
     }
 
-    /// Read what a message says.
+    /// Parse the content of a message.
     pub fn read(&self, content: &str) -> Content {
         content::parse(content, &self.server, &self.emoji)
     }
 
-    /// The message that a letter of this `sender` becomes when it arrives. It
-    /// is the last of its conversation, whatever the clock says here.
+    /// The message that a letter from this `sender` becomes when it arrives.
+    /// Its time is never before the last message of the conversation, even if
+    /// the local clock is behind.
     pub fn draft(&self, letter: &Letter, sender: i64, now: i64) -> message::Message {
         let place = match &letter.to {
             To::Topic(topic) => Place::Topic(topic.clone()),
@@ -190,7 +193,7 @@ impl History {
         }
     }
 
-    /// The ids of the known messages of a topic, the oldest first.
+    /// The ids of the loaded messages of a topic, the oldest first.
     pub fn known_in(&self, topic: &Topic) -> Vec<i64> {
         let place = Place::Topic(topic.clone());
         let passage = self.passage.iter().flat_map(|it| &it.messages);
@@ -200,13 +203,13 @@ impl History {
         ids.into_iter().collect()
     }
 
-    /// The newest known message.
+    /// The id of the newest loaded message.
     pub fn newest(&self) -> Option<i64> {
         self.messages.values().flatten().map(|it| it.id).max()
     }
 
-    /// Note that a place is about to load. Returns whether it should: it is
-    /// not loading, and not all here either.
+    /// Mark a place as loading. Returns false if it is loading or loaded
+    /// already.
     pub fn begin(&mut self, place: &Place) -> bool {
         let is_stale = self.stale.remove(place);
         let should = is_stale || matches!(self.load(place), None | Some(Load::Failed));
@@ -220,18 +223,18 @@ impl History {
         should
     }
 
-    /// Ask for everything again when it is next opened, since changes were
-    /// missed.
+    /// Forget the load states, so that every place is loaded again when it is
+    /// opened. Events were missed while the connection was lost.
     pub fn expire(&mut self) {
         self.loads.clear();
-        // What a whole channel shows stays in sight for that long.
+        // An unrolled channel keeps showing its messages while it loads again.
         self.reaches
             .retain(|place, _| matches!(place, Place::Channel(_)));
         self.stale.clear();
     }
 
-    /// Take in how loading a place went. The answer can be older than what
-    /// moved since the server was asked.
+    /// Apply the server's answer for a place. Messages can have moved since the
+    /// request.
     pub fn settle(&mut self, mut place: Place, page: Result<Page, Error>) {
         let position = self.asked.iter().position(|asked| asked.place == place);
         let mut moves = Vec::new();
@@ -243,7 +246,8 @@ impl History {
             place = current;
             moves = asked.moves;
         }
-        // Its new name was asked for since then, and that answer has it all.
+        // The place was requested again under its new name. That answer is
+        // complete, so this one must not set the load state.
         let is_followed = is_renamed && self.asked.iter().any(|it| it.current() == place);
         let load = match page {
             Ok(mut page) => {
@@ -262,7 +266,8 @@ impl History {
                     self.reaches.insert(place.clone(), reach);
                 }
                 if is_renamed {
-                    // It says nothing about others that had that name before.
+                    // The answer has none of the messages that were in the
+                    // topic with the new name before, so don't remove those.
                     self.put(here);
                 } else {
                     self.merge(&place, here);
@@ -280,9 +285,9 @@ impl History {
         }
     }
 
-    /// The id that the messages of a place are shown from. A channel as a whole
-    /// only shows them where none are missing, as some of its topics can be
-    /// known from long before.
+    /// The lowest message id to show in a place. A channel as a whole only
+    /// shows the part without gaps, as much older messages of some topics can
+    /// be loaded.
     pub fn floor(&self, place: &Place) -> i64 {
         let Place::Channel(_) = place else {
             return 0;
@@ -295,19 +300,19 @@ impl History {
         }
     }
 
-    /// How far back a place goes, once it was loaded.
+    /// How far back a place reaches without a gap, once it was loaded.
     pub fn reach(&self, place: &Place) -> Option<Reach> {
         self.reaches.get(place).copied()
     }
 
-    /// Note that what came before in a place is about to load. Returns the
-    /// message to ask from, unless there is nothing to ask for.
+    /// Mark the older messages of a place as loading. Returns the message id to
+    /// load from. `None` if there is nothing to load or it is loading already.
     pub fn begin_older(&mut self, place: &Place) -> Option<i64> {
         self.reaches.get_mut(place)?.begin()
     }
 
-    /// Take in what came before the message `from` in a place. Returns whether
-    /// the server has to be asked again.
+    /// Apply the server's answer with the messages before `from`. Returns
+    /// whether the request has to be repeated.
     pub fn settle_older(&mut self, place: &Place, from: i64, page: Result<Page, Error>) -> bool {
         let Some(reach) = self.reaches.get_mut(place) else {
             return false;
@@ -328,7 +333,7 @@ impl History {
         let here = page.messages.into_iter().filter(|it| place.shows(it));
         let here: Vec<_> = here.collect();
         let first = here.iter().map(|it| it.id).min().unwrap_or(from);
-        // Without anything older there is nothing left to ask for.
+        // If the answer has nothing older, there is nothing left to load.
         let has_oldest = page.has_oldest || first >= from;
         *reach = Reach::new(first.min(from), has_oldest);
         self.loads.insert(place.clone(), Load::Ready { has_oldest });
@@ -336,10 +341,10 @@ impl History {
         false
     }
 
-    /// Take in some of the messages of the passage with this id. Once it goes
-    /// on to the newest, they are among the others. One that was sought is open
-    /// from now on, unless that failed. Returns whether that is the one that is
-    /// open.
+    /// Apply the server's answer for a part of the passage with this id. If it
+    /// was the passage of a pending jump, it becomes the open one, unless
+    /// loading failed. Once a passage reaches the newest message, its messages
+    /// join the others. Returns whether this passage is the open one.
     pub fn settle_passage(&mut self, id: u64, part: Part, page: Result<Page, Error>) -> bool {
         if self.sought.as_ref().is_some_and(|it| it.id == id) {
             if page.is_ok() {
@@ -354,7 +359,7 @@ impl History {
         };
         let known: HashSet<i64> = passage.messages.iter().map(|it| it.id).collect();
         passage.settle(part, page);
-        // What was parsed before can be of an older text.
+        // The content parsed before can be from an older text.
         for message in passage.messages.iter().filter(|it| !known.contains(&it.id)) {
             let content = content::read(message, &self.server, &self.emoji);
             self.contents.insert(message.id, content);
@@ -374,18 +379,21 @@ impl History {
         true
     }
 
-    /// Forget the passages that are left, whether they are open or sought.
+    /// Drop the open passage and the pending jump, each if `is_left` returns
+    /// true for it.
     pub fn leave(&mut self, is_left: impl Fn(&Passage) -> bool) {
         for passage in [&mut self.passage, &mut self.sought] {
             passage.take_if(|it| is_left(it));
         }
     }
 
-    /// Bring the messages of a place up to date with the server.
+    /// Replace the messages of a place with those the server sent for the same
+    /// range.
     fn merge(&mut self, place: &Place, loaded: Vec<message::Message>) {
         let known = self.messages.entry(place.base()).or_default();
         if let (Some(first), Some(last)) = (loaded.first(), loaded.last()) {
-            // What should be among them and is not was moved or deleted.
+            // Messages in this range that the server did not send were moved or
+            // deleted.
             let range = first.id..=last.id;
             let ids: HashSet<i64> = loaded.iter().map(|it| it.id).collect();
             known.retain(|it| !place.shows(it) || !range.contains(&it.id) || ids.contains(&it.id));
@@ -393,8 +401,8 @@ impl History {
         self.put(loaded);
     }
 
-    /// Put messages where they say they belong, each in place of what was
-    /// known of it.
+    /// Add messages to the conversations they belong to. Each replaces the
+    /// loaded one with the same id.
     fn put(&mut self, messages: Vec<message::Message>) {
         let mut changed = HashSet::new();
         for message in messages {
@@ -423,7 +431,7 @@ impl History {
         }
     }
 
-    /// Take in a new message.
+    /// Add a new message.
     pub fn insert(&mut self, message: message::Message) {
         let Some(base) = Base::of(&message) else {
             return;
@@ -436,7 +444,7 @@ impl History {
         }
     }
 
-    /// Take in the new text of a message.
+    /// Apply the edited text of a message.
     pub fn edit(&mut self, id: i64, text: String) {
         self.outdate();
         for passage in self.passage.iter_mut().chain(&mut self.sought) {
@@ -453,7 +461,7 @@ impl History {
         }
     }
 
-    /// Mark messages with a star, or take it off.
+    /// Star messages, or remove their star.
     pub fn star(&mut self, ids: &[i64], is_starred: bool) {
         const STAR: &str = "starred";
 
@@ -465,14 +473,14 @@ impl History {
         }
     }
 
-    /// Add a reaction to a message, or take one off.
+    /// Add a reaction to a message, or remove one.
     pub fn react(&mut self, id: i64, reaction: Reaction, op: reaction::Op) {
         for message in self.every_mut().filter(|it| it.id == id) {
             reactions::apply(message, reaction.clone(), op);
         }
     }
 
-    /// Drop messages. Returns the topics that lost some.
+    /// Remove messages. Returns the topics they were in.
     pub fn delete(&mut self, ids: &[i64]) -> HashSet<Topic> {
         self.outdate();
         for passage in self.passage.iter_mut().chain(&mut self.sought) {
@@ -491,22 +499,23 @@ impl History {
         topics
     }
 
-    /// What the server was asked for before now can be out of date.
+    /// Mark pending requests for older messages as outdated.
     fn outdate(&mut self) {
         for reach in self.reaches.values_mut() {
             reach.outdate();
         }
     }
 
-    /// Take in where messages were found that moved while the connection was
-    /// gone. What was loaded since then is up to date.
+    /// Apply the moves that were found after the connection was lost. Messages
+    /// loaded since then are already up to date.
     pub fn find(&mut self, moves: &[Relocation]) {
         for relocation in moves {
             self.take(relocation);
         }
         for passage in self.passage.iter_mut().chain(&mut self.sought) {
             for message in &mut passage.messages {
-                // They are in one topic, so only one of these fits.
+                // A message is in one topic, so at most one of these moves
+                // applies to it.
                 if let Some(relocation) = moves.iter().find(|it| it.takes(message)) {
                     relocation.apply(message);
                 }
@@ -515,7 +524,8 @@ impl History {
         }
     }
 
-    /// Move the known messages that are meant to their new topic.
+    /// Move the loaded messages that a relocation applies to into their new
+    /// topic.
     fn take(&mut self, relocation: &Relocation) {
         let Relocation { from, to, .. } = relocation;
         let channel = |topic: &Topic| Base::Channel(topic.stream_id);
@@ -534,7 +544,7 @@ impl History {
         known.dedup_by_key(|it| it.id);
     }
 
-    /// Move messages to their new topic, as the server says.
+    /// Apply a move of messages that the server sent as an event.
     pub fn relocate(&mut self, relocation: &Relocation) {
         for asked in &mut self.asked {
             asked.moves.push(relocation.clone());
@@ -551,9 +561,10 @@ impl History {
         self.reaches.remove(&topic(from));
         self.reaches.remove(&topic(to));
         let old = self.loads.remove(&topic(from));
-        // What the other topic had before was not asked for.
+        // The topic with the new name can have had messages before, which may
+        // not be loaded.
         self.loads.remove(&topic(to));
-        // Others can be between those that came to this channel.
+        // In the new channel, messages between the moved ones may be missing.
         let whole = Place::Channel(to.stream_id);
         if !relocation.stays() && self.loads.contains_key(&whole) {
             self.stale.insert(whole);
@@ -581,7 +592,7 @@ pub async fn load(client: Client, place: Place) -> Result<Page, Error> {
     api::message::get(&client, api::message::Range::newest(&narrow, COUNT)).await
 }
 
-/// The narrow that keeps the messages of a place.
+/// The narrow for the messages of a place, as JSON.
 pub fn narrow(client: &Client, place: &Place) -> String {
     match place {
         Place::Channel(id) => api::message::channel_narrow(*id),

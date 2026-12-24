@@ -1,7 +1,9 @@
-//! Notifications of new messages, and the count in the Dock.
+//! Notifications for new messages, and the badge with the unread count on the
+//! Dock icon.
 //!
-//! What gets here was sent just now, or was missed while there was no
-//! connection. What was missed comes in one notification, however much it is.
+//! A message that was just sent gets its own notification. All messages that
+//! were sent while the app had no connection are summed up in one notification
+//! per organization.
 
 pub mod decision;
 pub mod delivery;
@@ -22,49 +24,50 @@ use delivery::{Delivery, Notice};
 use setting::Settings;
 use target::Target;
 
-/// How old a message is that was missed, in seconds. The clocks of the server
-/// and of this computer are never quite the same.
+/// A message that is older than this when it arrives counts as missed, in
+/// seconds. It leaves room for a difference between the clocks of the server
+/// and this computer.
 const LATE: i64 = 120;
 
-/// How many characters of a message are shown. Systems cut it shorter.
+/// The most characters of a message that are shown. Systems shorten it further.
 const LENGTH: usize = 300;
 
-/// What happens to notifications.
+/// A message about notifications.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// Something was chosen in the settings.
+    /// A setting was changed.
     Change(setting::Change),
-    /// The system says something.
+    /// The system reported something.
     Delivery(delivery::Event),
-    /// What was missed in an organization is all there.
+    /// Show the notification for the missed messages of an organization.
     SumUp(org::Id),
 }
 
-/// A message that may be worth a notification.
+/// A message that may get a notification.
 #[derive(Debug, Clone)]
 pub struct News {
     pub id: i64,
     pub place: Place,
     pub post: Post,
-    /// Who wrote what. It is not known of what was missed.
+    /// The sender and content. `None` for messages that were missed.
     pub text: Option<Text>,
 }
 
-/// Who wrote something, and what, in the Markdown of Zulip.
+/// The sender and content of a message, in Zulip's Markdown.
 #[derive(Clone)]
 pub struct Text {
     author: String,
     content: String,
 }
 
-/// What people write is not for logs.
+/// The content of messages must not appear in logs.
 impl std::fmt::Debug for Text {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("Text")
     }
 }
 
-/// What is chosen, and what is shown at the moment.
+/// The settings for notifications, and the notifications that are shown.
 pub struct State {
     pub settings: Settings,
     pub delivery: Delivery,
@@ -73,23 +76,23 @@ pub struct State {
     count: usize,
 }
 
-/// A notification that the system has.
+/// A notification that the system shows.
 struct Shown {
     key: String,
     org: org::Id,
-    /// The messages it is about. It goes once all of them are read.
+    /// The messages it is for. It is withdrawn when all of them are read.
     ids: Vec<i64>,
 }
 
-/// What was missed in an organization, and is not told of yet.
+/// The missed messages of an organization that have no notification yet.
 struct Missed {
     org: org::Id,
     ids: Vec<i64>,
 }
 
 impl News {
-    /// What is new in a message that came at the time `now`. `me` is the
-    /// signed-in person.
+    /// For a message that arrived at the time `now`. `me` is the id of the
+    /// signed-in user.
     pub fn arrived(message: &message::Message, me: i64, now: i64) -> Option<Self> {
         let has = |name: &str| message.flags.iter().any(|flag| flag == name);
         let is_everyone = |flag: &String| flag.ends_with("wildcard_mentioned");
@@ -121,8 +124,9 @@ impl News {
         })
     }
 
-    /// What is new in a message that the server lists as unread when it is
-    /// connected to. `last` is the newest that was heard of before.
+    /// For a message that is in the server's list of unread messages after
+    /// connecting. `last` is the id of the newest message that the app received
+    /// before that.
     pub fn listed(id: i64, place: Place, is_mention: bool, last: Option<i64>) -> Self {
         Self {
             id,
@@ -148,7 +152,8 @@ impl News {
 }
 
 impl State {
-    /// Start with what was chosen. The person is not asked for anything yet.
+    /// Load the settings. This doesn't ask the user for permission to show
+    /// notifications.
     pub fn start() -> (Self, Task<Message>) {
         let (delivery, events) = Delivery::start();
         let state = Self {
@@ -161,14 +166,15 @@ impl State {
         (state, events.map(Message::Delivery))
     }
 
-    /// React to a message. Returns what is to be opened after a click.
+    /// Handle a message. Returns what to open if a notification was clicked.
     pub fn update(&mut self, message: Message, orgs: &[Org]) -> Option<Target> {
         match message {
             Message::Change(change) => {
                 self.settings.change(change);
                 match change {
                     setting::Change::On(true) => self.delivery.ask(),
-                    // What was shown says more than is wanted now.
+                    // Remove the notifications, because they may show more than
+                    // the user wants.
                     setting::Change::On(false) | setting::Change::Text(false) => {
                         self.missed.clear();
                         self.keep(|_| false);
@@ -193,8 +199,8 @@ impl State {
         None
     }
 
-    /// Tell of a message, if it is worth it. The names of organizations are
-    /// shown if there are `several`.
+    /// Show a notification for a message, if the settings ask for one. With
+    /// `several` organizations, it includes the name of the organization.
     pub fn hear(&mut self, news: News, org: &Org, several: bool) -> Task<Message> {
         if !self.settings.is_on {
             return Task::none();
@@ -225,7 +231,8 @@ impl State {
                 Task::none()
             }
             Outcome::Summary => {
-                // More of them are on their way.
+                // Wait for more missed messages, which arrive right after each
+                // other.
                 const MOMENT: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 1_000 });
 
                 let id = org.id;
@@ -242,7 +249,8 @@ impl State {
         }
     }
 
-    /// Take back what was read, and count what was not.
+    /// Withdraw the notifications whose messages were read, and update the
+    /// count on the Dock icon.
     pub fn settle(&mut self, orgs: &[Org]) {
         self.keep(|shown| {
             let org = orgs.iter().find(|org| org.id == shown.org);
@@ -261,7 +269,8 @@ impl State {
 
     fn sum_up(&mut self, missed: Missed, org: &Org) {
         let target = Target::organization(&org.account).key();
-        // The one that is shown takes these in.
+        // If a notification for missed messages is already shown, the new one
+        // replaces it and includes its messages.
         let earlier = self.shown.iter().find(|shown| shown.key == target);
         let earlier = earlier.map_or(&[][..], |shown| &shown.ids);
         let ids = earlier.iter().chain(&missed.ids).copied();
@@ -292,7 +301,8 @@ impl State {
         self.delivery.show(notice);
     }
 
-    /// Take back all but those.
+    /// Withdraw all notifications except those for which `is_kept` returns
+    /// true.
     fn keep(&mut self, is_kept: impl Fn(&Shown) -> bool) {
         let gone = self.shown.extract_if(.., |shown| !is_kept(shown));
         let gone: Vec<String> = gone.map(|shown| shown.key).collect();
@@ -300,7 +310,9 @@ impl State {
     }
 }
 
-/// Where a message is, unless its author says that.
+/// The organization and conversation of a message, for the subtitle. A direct
+/// conversation with one person is left out, because the sender's name is the
+/// title.
 fn whereabouts(place: &Place, org: &Org, several: bool) -> Option<String> {
     let place = match place {
         Place::Topic { stream_id, topic } => {
@@ -317,7 +329,7 @@ fn whereabouts(place: &Place, org: &Org, several: bool) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" \u{2022} "))
 }
 
-/// The plain words of a message, if it has any.
+/// The start of a message as plain text. `None` if it has no text.
 fn words(content: &str, org: &Org) -> Option<String> {
     let words = content::snippet(content, &org.emoji.catalog.standard);
     let is_long = words.chars().nth(LENGTH).is_some();

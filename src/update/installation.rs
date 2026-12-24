@@ -1,4 +1,4 @@
-//! The installed app, as something that can be replaced with a new version.
+//! The installed app, which can be replaced with a new version.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -16,17 +16,17 @@ use super::trust;
     allow(dead_code, reason = "each system has its own obstacles")
 )]
 pub enum Obstacle {
-    /// It was not made for that: it was built from source, or something else
-    /// installed it and keeps it up to date.
+    /// The app wasn't installed by Velopack: it was built from source, or
+    /// something else installed it and updates it.
     Unmanaged,
-    /// macOS runs it from a disk image, from a copy that it made of a download,
-    /// or from another disk than that of the home folder.
+    /// macOS runs it from a disk image, from a temporary copy of a download, or
+    /// from another disk than the one with the home folder.
     Misplaced,
-    /// The person may not change it where it is.
+    /// The user has no permission to change it at its location.
     Locked,
 }
 
-/// What went wrong with an update.
+/// Why an update failed.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -51,7 +51,7 @@ impl Package {
         &self.0.TargetFullRelease.Version
     }
 
-    /// A package that is nowhere.
+    /// A package that doesn't exist.
     #[cfg(test)]
     pub fn of(version: &str) -> Self {
         Self(Box::new(UpdateInfo {
@@ -71,7 +71,7 @@ impl Release {
         &self.0.Version
     }
 
-    /// A release that nobody can install.
+    /// A release that can't be installed.
     #[cfg(test)]
     pub fn of(version: &str) -> Self {
         Self(VelopackAsset {
@@ -81,7 +81,7 @@ impl Release {
     }
 }
 
-/// The app where it is installed. Its work is done on threads that may wait.
+/// The installed app. Its methods run their work on threads that can block.
 #[derive(Clone)]
 pub struct Installation {
     manager: UpdateManager,
@@ -89,19 +89,20 @@ pub struct Installation {
     trusts: Check,
 }
 
-/// Decides whether a package of a version can take the place of an app, with a
-/// folder to unpack it in.
+/// Checks whether a package can be trusted to replace the app. The arguments
+/// are the package, its version, the app, and a temporary folder to unpack the
+/// package in.
 type Check = fn(&Path, &str, &Path, &Path) -> Result<(), trust::Error>;
 
 struct Paths {
-    /// The app itself, which on macOS is a folder.
+    /// The app. On macOS, this is a folder.
     app: PathBuf,
-    /// What Velopack downloads.
+    /// The folder that Velopack downloads to.
     downloads: PathBuf,
 }
 
 impl Installation {
-    /// Find the running app, which gets its new versions from `source`.
+    /// Find the running app. `source` provides its new versions.
     pub fn find(source: impl UpdateSource + 'static) -> Result<Self, Obstacle> {
         let paths = locate()?;
         let manager = UpdateManager::new(source, None, None).map_err(unmanaged)?;
@@ -112,8 +113,8 @@ impl Installation {
         })
     }
 
-    /// An app in a folder of its own, in version 1.0.0. `updater` starts to
-    /// replace it.
+    /// A fake app with version 1.0.0 in its own folder. `updater` is the
+    /// program that is started to replace it.
     #[cfg(test)]
     pub fn of(source: impl UpdateSource + 'static, updater: &str) -> Self {
         let folder = format!("installed-{:?}", std::thread::current().id());
@@ -141,7 +142,7 @@ impl Installation {
         }
     }
 
-    /// The same, which takes anything for an app.
+    /// The same app, but it accepts every package.
     #[cfg(test)]
     pub fn trusting(self) -> Self {
         Self {
@@ -150,7 +151,7 @@ impl Installation {
         }
     }
 
-    /// What was downloaded before and waits to be used.
+    /// An update that was downloaded earlier and not installed yet.
     pub async fn waiting(self) -> Result<Option<Release>, Error> {
         tokio::task::spawn_blocking(move || {
             let waiting = self.manager.get_update_pending_restart();
@@ -159,7 +160,7 @@ impl Installation {
         .await?
     }
 
-    /// Ask whether there is a newer version.
+    /// Check for a newer version.
     pub async fn look(self) -> Result<Option<Package>, Error> {
         tokio::task::spawn_blocking(move || match self.manager.check_for_updates()? {
             UpdateCheck::UpdateAvailable(offer) => Ok(Some(Package(offer))),
@@ -168,8 +169,8 @@ impl Installation {
         .await?
     }
 
-    /// Download a version, and check that it can be trusted. Meanwhile this
-    /// tells how many percent are there.
+    /// Download a version, and check whether it can be trusted. The stream
+    /// returns the progress in percent.
     pub fn download(self, package: Package) -> impl Sipper<Result<Release, Error>, u8> {
         sipper(async move |mut output| {
             let (sender, receiver) = mpsc::channel();
@@ -177,7 +178,8 @@ impl Installation {
                 self.manager.download_updates(&package.0, Some(sender))?;
                 self.check(package.0.TargetFullRelease)
             });
-            // Velopack counts in a channel that only a thread can wait for.
+            // Velopack reports progress through a channel that blocks, so
+            // another thread forwards it.
             let (relay, mut percents) = tokio::sync::mpsc::unbounded_channel();
             tokio::task::spawn_blocking(move || {
                 for percent in receiver {
@@ -191,8 +193,8 @@ impl Installation {
         })
     }
 
-    /// Have a release take the place of the app and start, as soon as the app
-    /// has quit. That has to happen within a minute.
+    /// Start the program that replaces the app with a release and starts it
+    /// again. It waits up to a minute for the app to quit.
     pub fn replace(&self, release: &Release) -> Result<(), Error> {
         let (is_silent, starts) = (true, true);
         let no_arguments: [&str; 0] = [];
@@ -202,10 +204,10 @@ impl Installation {
         Ok(begun?)
     }
 
-    /// Check a package that was downloaded. One that is no good is deleted.
+    /// Check a downloaded package, and delete it if it can't be trusted.
     fn check(&self, asset: VelopackAsset) -> Result<Release, Error> {
         let package = self.paths.downloads.join(&asset.FileName);
-        // Two copies of the app may do this at once.
+        // Two instances of the app may do this at the same time.
         let folder = format!("check-{}", std::process::id());
         let folder = self.paths.downloads.with_file_name(folder);
         match (self.trusts)(&package, &asset.Version, &self.paths.app, &folder) {
@@ -225,7 +227,7 @@ fn unmanaged(error: velopack::Error) -> Obstacle {
     Obstacle::Unmanaged
 }
 
-/// Where the app and its downloads are, if it can be replaced there.
+/// The paths of the app and its downloads, or why it can't be replaced.
 #[cfg(target_os = "macos")]
 fn locate() -> Result<Paths, Obstacle> {
     use velopack::locator::{LocationContext, auto_locate_app_manifest};
@@ -242,13 +244,14 @@ fn locate() -> Result<Paths, Obstacle> {
     })
 }
 
-/// The packages for Windows and Linux are not made by Velopack.
+/// On Windows and Linux, the app isn't packaged with Velopack.
 #[cfg(not(target_os = "macos"))]
 fn locate() -> Result<Paths, Obstacle> {
     Err(Obstacle::Unmanaged)
 }
 
-/// Whether the app can change places with one from the `home` folder.
+/// Whether the app can be swapped with one that was unpacked in the `home`
+/// folder.
 #[cfg(target_os = "macos")]
 fn may_replace(app: &Path, home: &Path) -> Result<(), Obstacle> {
     use std::os::unix::fs::MetadataExt;
@@ -278,7 +281,7 @@ mod tests {
         let app = home.join("Canard.app");
         fs::create_dir_all(&app).unwrap();
         assert_eq!(may_replace(&app, &home), Ok(()));
-        // Another disk, as those of images and of downloads are.
+        // `/dev` is on another disk, like disk images and downloads.
         assert_eq!(
             may_replace(Path::new("/dev"), &home),
             Err(Obstacle::Misplaced)

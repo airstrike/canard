@@ -1,14 +1,14 @@
-//! What the cache keeps of what the signed-in person does.
+//! The state of the app that the cache saves.
 
 use serde::{Deserialize, Serialize};
 
 use super::{chat, stream};
 
-/// What survives a restart. Older files lack some of it.
+/// The state that survives a restart. Older files lack some of the fields.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
-    /// The topics the signed-in person takes part in.
+    /// The topics the signed-in user takes part in.
     pub joined: stream::joined::Topics,
     /// Which groups of channels are collapsed.
     pub collapsed: stream::group::Collapsed,
@@ -16,12 +16,12 @@ pub struct Saved {
     pub hides_muted: bool,
     /// Whether the list of members is hidden.
     pub hides_members: bool,
-    /// How wide the topic beside a channel was made.
+    /// The width of the pane beside a channel, if the user dragged its divider.
     pub beside: Option<f32>,
-    /// The emoji that the signed-in person reacts with the most.
+    /// The emoji that the signed-in user reacts with the most.
     pub favorites: chat::Favorites,
-    /// How forums are laid out, in files from before that had a file of its
-    /// own, see [`crate::org::kept`].
+    /// The layouts of forums, read from old cache files. They have a file of
+    /// their own, see [`crate::org::kept`], and are not written here.
     #[serde(skip_serializing)]
     pub layouts: Vec<stream::layouts::Channel>,
 }

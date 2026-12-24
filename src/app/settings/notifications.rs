@@ -1,4 +1,4 @@
-//! What is chosen for notifications on this computer.
+//! The settings page for the notifications on this computer.
 
 use ui::component::settings;
 

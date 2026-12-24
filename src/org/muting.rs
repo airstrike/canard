@@ -1,4 +1,4 @@
-//! What the signed-in person does not want to hear of: channels, and topics.
+//! The channels and topics that the signed-in user muted.
 
 use std::collections::HashMap;
 
@@ -12,33 +12,35 @@ use super::Org;
 use crate::app::chat::Place;
 use crate::app::relocation::Topic;
 
-/// What the server said to a choice.
+/// The response of the server to a change.
 #[derive(Debug, Clone)]
 pub struct Answer {
     place: Place,
     result: Result<(), Error>,
 }
 
-/// What was chosen for topics, and what is on its way to the server.
+/// The settings for topics, and the changes that are being sent to the server.
 #[derive(Default)]
 pub struct State {
     topics: HashMap<Place, Visibility>,
     pending: HashMap<Place, Pending>,
 }
 
-/// A choice that the server has not answered yet. What is chosen meanwhile
-/// waits, so that the server gets one after the other.
+/// A change that the server hasn't responded to yet. If the user makes another
+/// change in the meantime, it is sent after the response, so that the server
+/// gets them in order.
 struct Pending {
     sent: Visibility,
     wanted: Visibility,
-    /// What the server has, as far as it said.
+    /// The last value that the server is known to have.
     known: Visibility,
-    /// Whether the server said so since it was asked.
+    /// Whether the server reported that value after the request was sent.
     is_heard: bool,
 }
 
 impl State {
-    /// Start over with what the server says at the start of a connection.
+    /// Replace the settings with those that the server sends when a connection
+    /// starts.
     pub fn reset(&mut self, topics: Vec<Preference>) {
         self.pending.clear();
         self.topics = topics
@@ -50,7 +52,7 @@ impl State {
             .collect();
     }
 
-    /// Whether a topic is muted, in a channel that is or is not.
+    /// Whether a topic is muted. That also depends on whether its channel is.
     pub fn is_topic_muted(&self, stream_id: i64, topic: &str, is_channel_muted: bool) -> bool {
         let chosen = self.topics.get(&key(&Place::topic(stream_id, topic)));
         chosen
@@ -59,7 +61,8 @@ impl State {
             .is_muted(is_channel_muted)
     }
 
-    /// Take in what the server has now. Returns it if it is to be shown.
+    /// Record the value that the server reported. Returns it if it should be
+    /// shown, which is not the case while a change is being sent.
     fn hear(&mut self, place: &Place, value: Visibility) -> Option<Visibility> {
         match self.pending.get_mut(place) {
             Some(pending) => {
@@ -72,7 +75,7 @@ impl State {
     }
 }
 
-/// Topics have the same name however it is capitalized.
+/// Zulip ignores upper and lower case in topic names.
 fn key(place: &Place) -> Place {
     match place.as_topic() {
         Some(topic) => Place::topic(topic.stream_id, &topic.name.to_lowercase()),
@@ -81,7 +84,7 @@ fn key(place: &Place) -> Place {
 }
 
 impl Org {
-    /// Whether the signed-in person does not want to hear of a place.
+    /// Whether a channel or topic is muted.
     pub fn is_muted(&self, place: &Place) -> bool {
         match place {
             Place::Channel(id) => self.is_channel_muted(*id),
@@ -91,12 +94,13 @@ impl Org {
                 self.muting
                     .is_topic_muted(id, &topic.name, is_channel_muted)
             }
-            // Zulip has no way to say so.
+            // Zulip can't mute direct conversations.
             Place::Direct(_) => false,
         }
     }
 
-    /// Choose how much to hear of a place. It shows at once.
+    /// Change whether a channel or topic is muted or followed. It is shown at
+    /// once, before the server responds.
     pub fn choose(&mut self, place: Place, wanted: Visibility) -> Task<Answer> {
         let known = self.chosen(&place);
         self.show(&place, wanted);
@@ -107,7 +111,8 @@ impl Org {
         self.send(place, wanted, known)
     }
 
-    /// Go on once the server has answered a choice for this place.
+    /// Handle the response of the server to a change. Sends the next change if
+    /// there is one.
     pub fn finish_mute(&mut self, Answer { place, result }: Answer) -> Task<Answer> {
         let Some(pending) = self.muting.pending.remove(&key(&place)) else {
             return Task::none();
@@ -130,7 +135,7 @@ impl Org {
         Task::none()
     }
 
-    /// Take in that a channel or a topic was muted, or is heard of again.
+    /// The server reported a change to a channel or a topic.
     pub fn hear_mute(&mut self, place: &Place, value: Visibility) {
         if let Some(value) = self.muting.hear(&key(place), value) {
             self.show(place, value);
@@ -157,7 +162,7 @@ impl Org {
         stream.is_some_and(|stream| stream.is_muted)
     }
 
-    /// What was chosen for this place itself.
+    /// The setting of the channel or topic itself.
     pub fn chosen(&self, place: &Place) -> Visibility {
         match place {
             Place::Topic(_) => {
@@ -198,7 +203,7 @@ mod tests {
     use canard_client::event_queue::{Event, channel};
     use ui::testing;
 
-    /// Mute a place, or let it be heard of again.
+    /// Mute a channel or topic, or unmute it.
     fn toggle(org: &mut Org, place: Place) -> Task<Answer> {
         let is_muted = !org.is_muted(&place);
         let topic = place.as_topic();
@@ -210,7 +215,7 @@ mod tests {
         [Place::channel(OPEN), Place::topic(OPEN, "Night Shift")]
     }
 
-    /// Say that someone changed a place in another client.
+    /// A channel or topic is changed in another client.
     fn change(org: &mut Org, place: &Place, is_muted: bool) {
         let event = match place.name() {
             Some(topic) => Event::Topic(Preference {

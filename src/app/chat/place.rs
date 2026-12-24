@@ -1,4 +1,4 @@
-//! Where something is read and written.
+//! The conversations that messages are read in and written to.
 
 use canard_model::message;
 use canard_model::people::People;
@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::app::delivery::To;
 use crate::app::relocation::{self, Relocation, Topic};
 
-/// A channel as a whole, one of its topics, or the direct messages between
-/// some people. The whole is only a conversation where the channel is unrolled.
+/// A channel as a whole, one of its topics, or a direct conversation. A channel
+/// as a whole is only a conversation if it is unrolled.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Place {
     Channel(i64),
@@ -17,8 +17,8 @@ pub enum Place {
     Direct(People),
 }
 
-/// What a place is all of, or a topic of. One is open at a time, and what is
-/// known of messages is kept by it.
+/// A channel or a direct conversation, without a topic. One is open at a time,
+/// and loaded messages are stored by it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Base {
     Channel(i64),
@@ -26,7 +26,8 @@ pub enum Base {
 }
 
 impl Base {
-    /// What a message is in, unless the server did not say.
+    /// The channel or direct conversation of a message. `None` if the server
+    /// did not send it.
     pub fn of(message: &message::Message) -> Option<Self> {
         match message.stream_id {
             Some(id) => Some(Self::Channel(id)),
@@ -34,7 +35,7 @@ impl Base {
         }
     }
 
-    /// The channel, if it is one.
+    /// The id of the channel. `None` for a direct conversation.
     pub fn channel(&self) -> Option<i64> {
         match self {
             Self::Channel(id) => Some(*id),
@@ -42,7 +43,7 @@ impl Base {
         }
     }
 
-    /// The people, if it is a direct conversation.
+    /// The people of a direct conversation. `None` for a channel.
     pub fn people(&self) -> Option<&People> {
         match self {
             Self::Channel(_) => None,
@@ -50,7 +51,8 @@ impl Base {
         }
     }
 
-    /// All of it, or one topic. A direct conversation has none.
+    /// The channel with this topic, or as a whole. A direct conversation has no
+    /// topics.
     pub fn narrowed(&self, topic: Option<&str>) -> Place {
         match (self, topic) {
             (Self::Channel(id), Some(name)) => Place::topic(*id, name),
@@ -60,18 +62,18 @@ impl Base {
     }
 }
 
-/// Which of the conversations that can be open at once.
+/// The panes that can show a conversation at the same time.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Pane {
-    /// The one that fills the window.
+    /// The main pane.
     #[default]
     Main,
-    /// A thread at the right of its channel.
+    /// A thread to the right of its channel.
     Beside,
 }
 
 impl Pane {
-    /// The name of its list of messages.
+    /// The widget id of the pane's message list.
     pub fn list(self) -> &'static str {
         match self {
             Self::Main => "messages",
@@ -79,7 +81,7 @@ impl Pane {
         }
     }
 
-    /// The name of the text that is written in it.
+    /// The widget id of the pane's text editor.
     pub fn text(self) -> &'static str {
         match self {
             Self::Main => "message",
@@ -88,7 +90,7 @@ impl Pane {
     }
 }
 
-/// A place, and where in the window it is open.
+/// A place, and the pane it is open in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spot {
     pub place: Place,
@@ -96,7 +98,7 @@ pub struct Spot {
 }
 
 impl From<place::Place> for Place {
-    /// The conversation that a message is in.
+    /// The conversation that an unread message is in.
     fn from(place: place::Place) -> Self {
         match place {
             place::Place::Topic { stream_id, topic } => Self::topic(stream_id, &topic),
@@ -106,7 +108,7 @@ impl From<place::Place> for Place {
 }
 
 impl From<&To> for Place {
-    /// The conversation that a message goes to.
+    /// The conversation that a message is sent to.
     fn from(to: &To) -> Self {
         match to {
             To::Topic(topic) => Self::Topic(topic.clone()),
@@ -130,12 +132,12 @@ impl Place {
         Self::Channel(stream_id)
     }
 
-    /// One topic of a channel.
+    /// A topic of a channel.
     pub fn topic(stream_id: i64, name: &str) -> Self {
         Self::Topic(Topic::new(stream_id, name))
     }
 
-    /// What it is all of, or a topic of.
+    /// The channel or direct conversation, without the topic.
     pub fn base(&self) -> Base {
         match self {
             Self::Channel(id) | Self::Topic(Topic { stream_id: id, .. }) => Base::Channel(*id),
@@ -143,7 +145,7 @@ impl Place {
         }
     }
 
-    /// The channel it is in, unless it is a direct conversation.
+    /// The id of the channel. `None` for a direct conversation.
     pub fn stream_id(&self) -> Option<i64> {
         match self {
             Self::Channel(id) | Self::Topic(Topic { stream_id: id, .. }) => Some(*id),
@@ -151,12 +153,12 @@ impl Place {
         }
     }
 
-    /// The name of the topic, if it is one.
+    /// The name of the topic. `None` if this is not a topic.
     pub fn name(&self) -> Option<&str> {
         self.as_topic().map(|topic| topic.name.as_str())
     }
 
-    /// The topic that this is, if it is one.
+    /// The topic. `None` if this is not a topic.
     pub fn as_topic(&self) -> Option<&Topic> {
         match self {
             Self::Topic(topic) => Some(topic),
@@ -164,7 +166,7 @@ impl Place {
         }
     }
 
-    /// Follow a topic to where it is now.
+    /// Apply moves of topics.
     pub fn relocate(&mut self, moves: &[Relocation]) {
         let topic = self.as_topic();
         let moved = topic.and_then(|it| relocation::of_topic(moves, it.stream_id, &it.name));
@@ -173,8 +175,8 @@ impl Place {
         }
     }
 
-    /// Where a message goes that is written here. In a channel as a whole it
-    /// needs a topic first, so nothing goes there.
+    /// The address for messages written here. `None` for a channel as a whole,
+    /// as a message needs a topic.
     pub fn address(&self) -> Option<To> {
         match self {
             Self::Channel(_) => None,
@@ -194,7 +196,7 @@ impl Place {
         }
     }
 
-    /// Whether what is sent there is seen here.
+    /// Whether a message sent to this address shows here.
     pub fn has(&self, to: &To) -> bool {
         match (self, to) {
             (Self::Channel(id), To::Topic(topic)) => topic.stream_id == *id,

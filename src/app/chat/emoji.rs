@@ -1,14 +1,14 @@
-//! Counting the emoji below a message.
+//! Counts the reactions below a message by emoji.
 
 use canard_model::emoji::Emoji;
 use canard_model::reaction::Reaction;
 
-/// One emoji that people reacted to a message with.
+/// An emoji that users reacted to a message with, and how many did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tally {
     pub emoji: Emoji,
     pub count: usize,
-    /// Whether the signed-in person is among them.
+    /// Whether the signed-in user is one of them.
     pub own: bool,
 }
 

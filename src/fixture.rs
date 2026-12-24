@@ -1,4 +1,4 @@
-//! An invented organization for tests of the screens.
+//! A made-up organization for tests of whole screens.
 
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
@@ -23,7 +23,7 @@ use crate::org::emoji::catalog::Standard;
 use crate::org::unread::fresh;
 use crate::{org, session};
 
-/// The emoji of a server, with two that the organization drew.
+/// The emoji of a server, with two custom ones.
 pub fn emoji() -> org::emoji::State {
     let names = include_str!("../fake/src/organization/emoji.json");
     let mut file: serde_json::Value = serde_json::from_str(names).unwrap();
@@ -52,17 +52,17 @@ pub fn emoji() -> org::emoji::State {
     emoji
 }
 
-/// The channel that is open.
+/// The id of the channel that is open.
 pub const OPEN: i64 = 1;
 
-/// The time at which the screens are looked at, a day after the messages.
+/// The current time in the tests, a day after the messages.
 pub const NOW: i64 = START + 2 * DAY;
 
 const DAY: i64 = 86_400;
-/// Noon in UTC, so that few time zones move a message to another day.
+/// Noon in UTC, so that the messages have the same date in most time zones.
 const START: i64 = 1_760_000_400 / DAY * DAY + DAY / 2;
 
-/// An account on a server that does not exist.
+/// An account on a server that doesn't exist.
 pub fn account() -> session::Account {
     session::Account {
         server_url: "https://harbor.example".into(),
@@ -71,8 +71,9 @@ pub fn account() -> session::Account {
     }
 }
 
-/// Have an account be in Canard for a while, so that what the server has as
-/// unread shows.
+/// Save an unread state for an account, as if it had been in Canard for a
+/// while. Otherwise, messages that are unread on the server wouldn't show as
+/// unread.
 pub fn settle(account: &session::Account) {
     if org::kept::load::<fresh::Start>(org::kept::UNREAD, account).is_none() {
         let start = fresh::Start::default();
@@ -80,7 +81,7 @@ pub fn settle(account: &session::Account) {
     }
 }
 
-/// An organization that is connected, with a channel open.
+/// A connected organization with an open channel.
 pub fn org() -> org::Org {
     let mut org = org::Org::new(org::Id(0), account());
     org.unread.fresh.restore(Default::default());
@@ -127,7 +128,7 @@ pub fn org() -> org::Org {
             max_id,
         })
         .to_vec();
-    // It has a chat of its own, and two threads.
+    // The channel has a chat without a topic, and two threads.
     org.streams[0].topics_policy = Some(topics::Policy::AllowEmptyTopic);
     app.streams.update(stream::Message::TopicsLoaded {
         stream_id: OPEN,
@@ -197,7 +198,7 @@ pub fn org() -> org::Org {
     org
 }
 
-/// Whether the signed-in person wrote something.
+/// Whether the signed-in user wrote a message.
 fn author(is_own: bool) -> Author {
     if is_own {
         Author::Oneself
@@ -206,10 +207,11 @@ fn author(is_own: bool) -> Author {
     }
 }
 
-/// The channel that is a forum.
+/// The id of the channel with the forum layout.
 pub const FORUM: i64 = 2;
 
-/// The topics of the forum with their first messages, newest activity first.
+/// The topics of the forum with their first messages, sorted by newest
+/// activity.
 pub fn posts() -> Vec<(Topic, message::Message)> {
     [
         (
@@ -269,7 +271,7 @@ pub fn threads() -> Vec<message::Message> {
     ]
 }
 
-/// The chat of the open channel.
+/// The messages in the chat of the open channel, outside its threads.
 pub fn messages() -> Vec<message::Message> {
     let mut messages = vec![
         message(1, 2, "", START, "Ferry times change on Monday."),
@@ -332,7 +334,7 @@ pub fn messages() -> Vec<message::Message> {
     messages
 }
 
-/// A message to the open channel.
+/// A message in the open channel.
 pub fn message(
     id: i64,
     sender: i64,
@@ -358,7 +360,7 @@ pub fn message(
     }
 }
 
-/// A direct message to these people, of whom the sender is one.
+/// A direct message between these users, who include the sender.
 pub fn direct(
     id: i64,
     sender: i64,
@@ -386,7 +388,7 @@ pub fn user(id: i64, name: &str) -> User {
     }
 }
 
-/// A channel in no folder that everyone may write in.
+/// A channel in no folder, where everyone can write.
 pub fn channel(id: i64, name: &str, description: &str) -> Stream {
     Stream {
         id,
@@ -406,10 +408,10 @@ pub fn channel(id: i64, name: &str, description: &str) -> Stream {
     }
 }
 
-/// What signs that person in to the server of a test.
+/// The API key for the user of [`server`].
 pub const KEY: &str = "fa4e0000000000000000000000000008";
 
-/// A server of its own for a test, with someone signed in to it.
+/// A new fake server, and a client that is signed in to it.
 pub async fn server() -> (fake::Server, Client) {
     let server = fake::Server::start(fake::Community::Tidepool, 0)
         .await
@@ -418,20 +420,21 @@ pub async fn server() -> (fake::Server, Client) {
     (server, client)
 }
 
-/// Who visits sites in a test. There is only one, which [`elsewhere`] is on.
+/// A visitor for link previews that only knows one site, the one of
+/// [`elsewhere`].
 pub fn visitor() -> Visitor {
     Visitor::within(&[("pages.example", Ipv4Addr::LOCALHOST.into())])
 }
 
-/// Where the pages of a site are that is not a Zulip server to anyone, though
-/// this one serves them.
+/// The address of web pages on a host that is not a Zulip server, although the
+/// fake server serves them.
 pub fn elsewhere(server: &fake::Server) -> Url {
     let mut url = Url::parse(server.url()).expect("a server has an address");
     url.set_host(Some("pages.example")).expect("a name");
     url.join("/pages/").expect("a path")
 }
 
-/// All that is logged meanwhile.
+/// Everything that is logged while `act` runs.
 pub fn logged(act: impl FnOnce()) -> String {
     #[derive(Clone, Default)]
     struct Log(Arc<Mutex<Vec<u8>>>);
@@ -457,7 +460,7 @@ pub fn logged(act: impl FnOnce()) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
-/// What a request ends with when no answer comes.
+/// The error of a request that got no response.
 pub fn lost() -> canard_client::Error {
     canard_client::Error::Missing("answer")
 }

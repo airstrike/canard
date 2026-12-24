@@ -1,4 +1,5 @@
-//! What is unread for someone who just added an organization, against a server.
+//! Tests of unread messages in an organization that was just added, against a
+//! fake server.
 
 use std::collections::BTreeSet;
 
@@ -12,15 +13,15 @@ use crate::app::context;
 const GENERAL: i64 = 2;
 const DESIGN: i64 = 3;
 
-/// A server where someone has an account that is new to Canard.
+/// A server with an account that is not in Canard yet.
 struct Newcomer {
     server: fake::Server,
     client: Client,
-    /// Someone else there.
+    /// The client of another user.
     other: Client,
-    /// The unread messages in channels that do not mention them.
+    /// The unread messages in channels that don't mention the user.
     early: Vec<unread::Message>,
-    /// Those that do.
+    /// The unread messages in channels that mention the user.
     mentions: BTreeSet<i64>,
 }
 
@@ -52,21 +53,21 @@ impl Newcomer {
         }
     }
 
-    /// Have someone else write in a channel.
+    /// Send a message to a channel as the other user.
     async fn say(&self, stream_id: i64, words: &str) -> i64 {
         let sent = api::message::send(&self.other, stream_id, "boats", words).await;
         sent.unwrap()
     }
 }
 
-/// The messages in channels that show as unread.
+/// The messages in channels that the app shows as unread.
 fn shown(canard: &Canard) -> BTreeSet<i64> {
     let org = &canard.orgs[0];
     let channels = org.streams.iter().map(|it| chat::Place::channel(it.id));
     channels.flat_map(|it| org.unread.after(&it, 0)).collect()
 }
 
-/// Hear from the server again.
+/// Connect to the server again.
 async fn reconnect(canard: &mut Canard) {
     let org = &canard.orgs[0];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
@@ -107,14 +108,15 @@ async fn an_account_from_before_this_starts_afresh_once() {
     let mut newcomer = Newcomer::new("false").await;
     let canard = harbor::signed_in(&newcomer.client).await;
     assert!(shown(&canard).len() > newcomer.mentions.len());
-    // Then there was no such file, and the cache was there.
+    // Earlier versions had the cache, but not this file.
     let account = canard.orgs[0].account.clone();
     org::kept::forget(&account);
     assert!(cache::load(&account).is_some());
     let canard = added(&newcomer.client).await;
     assert_eq!(shown(&canard), newcomer.mentions);
     newcomer.mentions.insert(newcomer.say(DESIGN, "ahoy").await);
-    // Not even if the system cleans up what is cached.
+    // The file is not in the cache folder, so it stays when the system deletes
+    // that.
     cache::forget(&account);
     let canard = added(&newcomer.client).await;
     assert_eq!(shown(&canard), newcomer.mentions);
@@ -195,8 +197,8 @@ async fn a_hidden_message_that_is_marked_as_unread_shows() {
     reconnect(&mut canard).await;
     assert_eq!(shown(&canard), expected);
 
-    // The same after a restart, and for one that was read and marked as unread
-    // elsewhere.
+    // The same is true after a restart, and for a message that was read and
+    // marked as unread in another client.
     let away = newcomer.early.last().unwrap();
     let client = &newcomer.client;
     api::flag::read_messages(client, &[away.id]).await.unwrap();
@@ -211,7 +213,8 @@ async fn a_hidden_message_that_is_marked_as_unread_shows() {
     assert!(shown(&canard).contains(&away.id));
 }
 
-/// What the server has as unread in a place.
+/// The ids of the unread messages in a channel or topic, according to the
+/// server.
 async fn unread_there(client: &Client, stream_id: i64, topic: Option<&str>) -> BTreeSet<i64> {
     let mut narrow = vec![
         serde_json::json!({"operator": "stream", "operand": stream_id}),
@@ -231,8 +234,8 @@ fn topic_of(message: &unread::Message) -> (i64, String) {
     }
 }
 
-/// Someone who just added an organization, and the messages that are hidden in
-/// a chat there. Nothing mentions them.
+/// An organization that was just added, one of its chats, and the hidden
+/// messages in it. None of them mentions the user.
 async fn latecomer() -> (Newcomer, Canard, (i64, String), BTreeSet<i64>) {
     let newcomer = Newcomer::new("false").await;
     let mentions: Vec<i64> = newcomer.mentions.iter().copied().collect();
@@ -249,7 +252,7 @@ async fn latecomer() -> (Newcomer, Canard, (i64, String), BTreeSet<i64>) {
     (newcomer, canard, chat, hidden)
 }
 
-/// Whether the server was told that something is read.
+/// Whether the app reported anything as read to the server since the last call.
 fn told(newcomer: &Newcomer) -> bool {
     let requests = newcomer.server.requests();
     requests
@@ -261,7 +264,7 @@ fn told(newcomer: &Newcomer) -> bool {
 async fn what_is_hidden_is_read_once_someone_looks_at_the_end_of_its_chat() {
     let (newcomer, mut canard, (id, topic), hidden) = latecomer().await;
     let client = &newcomer.client;
-    // Nobody looks: the window is not in front.
+    // The window has no focus, so nothing is marked as read.
     visit(&mut canard, id).await;
     look(&mut canard, WINDOW).await;
     assert!(!told(&newcomer));
@@ -274,7 +277,7 @@ async fn what_is_hidden_is_read_once_someone_looks_at_the_end_of_its_chat() {
     let is_hidden = |it: &&unread::Message| canard.orgs[0].unread.fresh.is_hidden(it.id);
     let left = newcomer.early.iter().filter(is_hidden).count();
     assert_eq!(left, newcomer.early.len() - hidden.len());
-    // It is told once.
+    // It is only reported once.
     let _ = newcomer.server.requests();
     look(&mut canard, WINDOW).await;
     assert!(!told(&newcomer));
@@ -300,7 +303,7 @@ async fn what_is_hidden_stays_so_if_the_server_does_not_hear_that_it_was_read() 
     let place = chat::Place::topic(id, &topic);
     let read = canard.orgs[0].read(&place, i64::MAX);
     for message in testing::finish(read).await {
-        // It is tried again after a while, which this does not wait for.
+        // The app tries again after a pause. The test doesn't wait for that.
         let _ = canard.orgs[0].update_unread(message);
     }
     assert_eq!(

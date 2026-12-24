@@ -1,4 +1,4 @@
-//! What is shared by all places that show a direct conversation.
+//! Helpers for every place that shows a direct conversation.
 
 use canard_model::people::People;
 use ui::component::avatar::{self, Avatar};
@@ -8,8 +8,8 @@ use super::members;
 use crate::app;
 use crate::org::Org;
 
-/// The picture of the one person in a conversation with their presence, or the
-/// mark of several.
+/// The avatar of a direct conversation: the picture of the other person with
+/// their presence, or the group avatar.
 pub fn portrait<'a>(org: &'a Org, people: &People) -> Avatar<'a> {
     let Some(id) = org.partner(people) else {
         return avatar::group(people.ids().iter().sum());
@@ -22,8 +22,8 @@ pub fn portrait<'a>(org: &'a Org, people: &People) -> Avatar<'a> {
     }
 }
 
-/// Whether a person is around. Nobody can say of programs, nor of those who
-/// left.
+/// The presence of a user. `None` for bots and deactivated users, whose
+/// presence is not known.
 pub fn presence(org: &Org, id: i64) -> Option<Presence> {
     let user = org.person(id).filter(|user| user.is_active && !user.is_bot);
     user.map(|user| members::presence(org, user.id))

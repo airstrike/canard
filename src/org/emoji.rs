@@ -1,5 +1,6 @@
-//! The emoji of an organization: the ones its server knows by name, and the
-//! ones that somebody drew. Both are kept on disk, to be there at once.
+//! The emoji of an organization: the standard ones that the server has names
+//! for, and custom ones with images. Both are saved on disk, so they are
+//! available right after the start.
 
 pub mod catalog;
 mod kept;
@@ -17,29 +18,29 @@ use ui::runtime::{Task, task};
 pub use catalog::Catalog;
 pub use kept::forget;
 
-/// How many pictures are downloaded at once.
+/// The most images that are downloaded at the same time.
 const DOWNLOADS: usize = 6;
 
-/// The emoji that comes with every Zulip server, and its picture there.
+/// The name and image of the emoji that comes with every Zulip server.
 const EXTRA: (&str, &str) = (
     "zulip",
     "/static/generated/emoji/images/emoji/unicode/zulip.png",
 );
 
-/// What was loaded.
+/// Names or images were loaded.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The names of Unicode's emoji were read, if there are any, with the
-    /// address that they came from.
+    /// The names of the standard emoji, with the address that they came from.
+    /// `None` if they couldn't be loaded.
     Named(Option<(String, catalog::Standard)>),
-    /// A picture was read, or could not be.
+    /// The image of an emoji was loaded. `None` if that failed.
     Drawn {
         code: String,
         picture: Option<image::Handle>,
     },
 }
 
-/// A picture of an emoji, by how far it got.
+/// The state of the image of an emoji.
 #[derive(Debug, Clone)]
 enum Drawing {
     Wanted,
@@ -47,42 +48,42 @@ enum Drawing {
     Loaded(image::Handle),
 }
 
-/// The emoji of an organization, and their pictures.
+/// The emoji of an organization, and their images.
 #[derive(Default)]
 pub struct State {
     pub catalog: Catalog,
-    /// All that the organization drew, also what can no longer be chosen.
+    /// All custom emoji, including deactivated ones.
     custom: Vec<Custom>,
-    /// Pictures by the codes of their emoji.
+    /// The images by emoji code.
     drawings: HashMap<String, Drawing>,
-    /// Where the names came from.
+    /// The address that the names came from.
     source: Option<String>,
-    /// What is on its way. Dropping these cancels it.
+    /// The running downloads. Dropping these cancels them.
     loads: Vec<task::Handle>,
 }
 
 impl State {
-    /// Start with the emoji the organization had when it was last seen.
+    /// Start with the custom emoji from the cache.
     pub fn new(custom: Vec<Custom>) -> Self {
         let mut state = Self::default();
         state.set_custom(custom);
         state
     }
 
-    /// The emoji to keep for the next start.
+    /// The custom emoji, for the cache.
     pub fn custom(&self) -> &[Custom] {
         &self.custom
     }
 
-    /// Read what was kept. The names come from there even if the server is
-    /// not heard of.
+    /// Load what is saved on disk. The names are available this way even if the
+    /// server can't be reached.
     pub fn restore(&mut self, client: &Client) -> Task<Message> {
         let server = client.base_url().to_owned();
         let names = Task::perform(kept::names(server), Message::Named);
         Task::batch([names, self.load(client)])
     }
 
-    /// Follow what the server says at the start of an event queue.
+    /// Use the emoji that the server sends when a connection starts.
     pub fn connect(
         &mut self,
         names_url: Option<String>,
@@ -101,13 +102,13 @@ impl State {
         Task::batch(names.into_iter().chain([self.load(client)]))
     }
 
-    /// Follow a change of the organization's emoji.
+    /// Use the new list of custom emoji, after the organization changed it.
     pub fn change(&mut self, custom: Vec<Custom>, client: &Client) -> Task<Message> {
         self.set_custom(custom);
         self.load(client)
     }
 
-    /// Take in what was loaded.
+    /// Store names or an image that were loaded.
     pub fn update(&mut self, message: Message) {
         match message {
             Message::Named(Some((source, standard))) => {
@@ -132,10 +133,10 @@ impl State {
         self.custom = custom;
     }
 
-    /// Load the pictures that are missing.
+    /// Load the images that are missing.
     fn load(&mut self, client: &Client) -> Task<Message> {
         let gate = Arc::new(Semaphore::new(DOWNLOADS));
-        // The ones to choose from come first.
+        // Load the images of active emoji first.
         let (old, new): (Vec<_>, Vec<_>) = self.custom.iter().partition(|it| it.deactivated);
         let pictures = new.into_iter().chain(old).map(|custom| {
             let url = custom.still_url.as_ref().unwrap_or(&custom.source_url);
@@ -166,7 +167,7 @@ impl State {
         pictures
     }
 
-    /// The picture of an emoji that somebody drew, once it is loaded.
+    /// The image of a custom emoji, if it is loaded.
     fn picture(&self, emoji: &Emoji) -> Option<&image::Handle> {
         match self.drawings.get(&emoji.code)? {
             Drawing::Loaded(handle) if emoji.kind != Kind::Unicode => Some(handle),
@@ -174,7 +175,8 @@ impl State {
         }
     }
 
-    /// Whether an emoji can be shown as more than its name.
+    /// Whether an emoji can be shown and offered: it has characters, or it is
+    /// an active custom one with an image.
     pub fn can_show(&self, emoji: &Emoji) -> bool {
         match emoji.kind {
             Kind::Unicode => emoji::characters(&emoji.code).is_some(),
@@ -182,7 +184,7 @@ impl State {
         }
     }
 
-    /// How an emoji looks.
+    /// How an emoji is drawn: as an image, as characters, or as its name.
     pub fn symbol(&self, emoji: &Emoji) -> Symbol<'static> {
         let picture = self.picture(emoji).cloned().map(Symbol::Picture);
         picture
@@ -193,7 +195,7 @@ impl State {
 
 #[cfg(test)]
 impl State {
-    /// Take a picture as if it had been loaded.
+    /// Set an image as if it had been loaded.
     pub fn draw(&mut self, code: &str, picture: image::Handle) {
         self.update(Message::Drawn {
             code: code.to_owned(),
@@ -236,7 +238,7 @@ mod tests {
         }
         assert!(matches!(state.symbol(&duck), Symbol::Picture(_)));
         assert!(state.can_show(&duck));
-        // Old reactions keep the picture of one that is gone.
+        // Existing reactions still show the image of a deactivated emoji.
         assert!(matches!(state.symbol(&old), Symbol::Picture(_)));
         assert!(!state.can_show(&old));
     }
@@ -245,7 +247,7 @@ mod tests {
     fn a_picture_that_did_not_come_is_asked_for_again() {
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut state = State::new(vec![custom("7", "duck", false)]);
-        // The duck and Zulip's own.
+        // The custom emoji and the one that comes with Zulip.
         assert_eq!(state.load(&client).units(), 2);
         assert_eq!(state.load(&client).units(), 0);
         state.update(Message::Drawn {
@@ -255,7 +257,7 @@ mod tests {
         assert_eq!(state.load(&client).units(), 1);
     }
 
-    /// Do what a task asks for, and take in what comes of it.
+    /// Run a task, and handle its messages.
     async fn settle(state: &mut State, task: Task<Message>) {
         for message in ui::testing::finish(task).await {
             state.update(message);
@@ -283,7 +285,7 @@ mod tests {
         assert!(state.can_show(&emoji));
         let count = state.catalog.standard().count();
         assert!(count > 1_500, "{count}");
-        // Nothing is left to ask for.
+        // Everything is loaded, so there are no requests.
         assert_eq!(state.connect(names, vec![tide.clone()], &client).units(), 0);
 
         drop(server);

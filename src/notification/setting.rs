@@ -1,5 +1,4 @@
-//! What is chosen for the notifications of all organizations on this
-//! computer.
+//! The notification settings on this computer. They apply to all organizations.
 
 use std::path::PathBuf;
 
@@ -7,22 +6,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::{directory, edition, storage};
 
-/// The choices, as they are on disk. All of it is on at first, except that
+/// The settings, as they are saved. Everything is on by default, except that
 /// "Canard Dev" shows no notifications.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Whether there are any notifications.
+    /// Whether notifications are shown at all.
     pub is_on: bool,
-    /// Whether they make a sound.
+    /// Whether notifications play a sound.
     pub has_sound: bool,
-    /// Whether they show what was written, and by whom.
+    /// Whether notifications show the sender and the text of the message.
     pub shows_text: bool,
-    /// Whether the Dock counts what is to the person.
+    /// Whether the Dock icon shows the count of unread direct messages and
+    /// mentions.
     pub has_badge: bool,
 }
 
-/// One of the choices.
+/// A change to one of the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
     On(bool),
@@ -44,7 +44,8 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// What was saved. Without a file, or with a damaged one, it is the default.
+    /// Load the saved settings. If the file is missing or damaged, the defaults
+    /// are used.
     pub fn load() -> Self {
         let Ok(text) = std::fs::read_to_string(path()) else {
             return Self::default();
@@ -55,7 +56,7 @@ impl Settings {
         })
     }
 
-    /// Make a change, and write it down.
+    /// Change a setting and save it.
     pub fn change(&mut self, change: Change) {
         match change {
             Change::On(is_on) => self.is_on = is_on,
@@ -72,7 +73,7 @@ impl Settings {
     }
 }
 
-/// Tests run side by side, and each keeps a file of its own.
+/// Tests run in parallel, so each thread uses its own file.
 fn path() -> PathBuf {
     let folder = directory::config();
     #[cfg(test)]
@@ -93,7 +94,7 @@ mod tests {
         assert_eq!(Settings::load(), settings);
         assert!(!settings.shows_text && settings.is_on);
 
-        // A damaged file and one of another version are no trouble.
+        // A damaged file gives the defaults, and unknown fields are ignored.
         for text in ["", "{", r#"{"has_badge": true, "more": 1}"#] {
             std::fs::write(path(), text).unwrap();
             assert_eq!(Settings::load(), Settings::default(), "{text}");

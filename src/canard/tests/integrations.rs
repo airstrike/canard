@@ -1,4 +1,4 @@
-//! Messages of the GitHub integration, which are shown as cards.
+//! Tests of messages from the GitHub integration, which are shown as cards.
 
 use std::path::PathBuf;
 
@@ -26,7 +26,7 @@ async fn select(canard: &mut Canard, topic: &str) {
     settle(canard, app(app::Message::Stream(thread))).await;
 }
 
-/// Someone in the topic with every kind of event.
+/// An app with the topic open that contains every type of event.
 async fn start() -> (fake::Server, Canard) {
     let (server, mut canard) = harbor().await;
     visit(&mut canard, REPOSITORIES).await;
@@ -72,7 +72,8 @@ async fn a_card_does_not_depend_on_link_previews_and_has_none() {
     settle(&mut canard, app(app::Message::Settings(previews))).await;
     assert!(shows(&canard, CLOSED));
 
-    // The same words from a person stay text, whose links have previews.
+    // The same text from a user is shown as a normal message, and its links
+    // have previews.
     let known = state(&canard).chat.messages(&base());
     let closed = known.last().unwrap().clone();
     let copy = |client: &str, id| canard_model::message::Message {
@@ -140,7 +141,7 @@ async fn cards_are_in_an_unrolled_channel_and_text_is_in_a_list() {
     assert!(has(&canard, "priyasun pushed 1 commit to branch main."));
 }
 
-/// Draw the whole window, and the cards in several themes. Run it with
+/// Saves pictures of the whole window, and of the cards in several themes:
 /// `PREVIEW=<folder> cargo test -p canard integrations::previews -- --ignored`.
 #[tokio::test]
 #[ignore = "draws pictures"]

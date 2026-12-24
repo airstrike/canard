@@ -23,7 +23,7 @@ use crate::org::direct::Newest;
 use crate::session::{self, Account};
 use crate::storage;
 
-/// The subset of per-org state that survives a restart.
+/// The data of an organization that is saved for the next start.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Org {
     pub info: canard_model::org::Org,
@@ -42,30 +42,31 @@ pub struct Org {
     /// `#[serde(default)]` preserves compatibility with older cache files.
     #[serde(default)]
     pub realm_topics_policy: Option<stream::topics::Policy>,
-    /// The folders that channels are grouped in.
+    /// The folders that group channels in the sidebar.
     #[serde(default)]
     pub folders: Vec<folder::Folder>,
-    /// The emoji that the organization drew.
+    /// The custom emoji of the organization.
     #[serde(default)]
     pub custom_emoji: Vec<emoji::Custom>,
-    /// Those who left, and programs of the server itself.
+    /// Deactivated users and system bots, who can still appear in messages.
     #[serde(default)]
     pub others: Vec<user::User>,
     /// The direct conversations, each with its newest message.
     #[serde(default)]
     pub conversations: Vec<(People, Newest)>,
-    /// What the organization asks people to say about themselves.
+    /// The custom profile fields of the organization.
     #[serde(default)]
     pub fields: Vec<profile::Field>,
-    /// What the person changed in the app, beside the rest in the file.
+    /// The state that the user changed in the app, such as collapsed groups.
+    /// Its fields are at the top level of the JSON.
     #[serde(flatten)]
     pub app: app::Saved,
 }
 
 /// Sanitize a server URL into a filename-safe string.
 ///
-/// Strips the scheme, and replaces what no name may have with `_`. Keeps the
-/// result human-readable for easy inspection.
+/// Strips the scheme, and replaces characters that aren't allowed in file names
+/// with `_`. Keeps the result human-readable for easy inspection.
 pub(crate) fn filename_for(server_url: &str) -> String {
     let stripped = server_url
         .strip_prefix("https://")
@@ -76,21 +77,22 @@ pub(crate) fn filename_for(server_url: &str) -> String {
 
 fn folder() -> PathBuf {
     let folder = crate::directory::cache().join("orgs");
-    // Each test runs in its own thread, and must not find what another saved.
+    // Each test runs in its own thread, and must not see the files of another.
     #[cfg(test)]
     let folder = folder.join(format!("{:?}", std::thread::current().id()));
     folder
 }
 
-/// The file of one account.
+/// The cache file of an account.
 fn path_for(account: &Account) -> PathBuf {
     folder().join(name_for(account))
 }
 
-/// The name of a file that belongs to one account.
+/// The name of a file that belongs to an account.
 pub(crate) fn name_for(account: &Account) -> String {
     let server = filename_for(&account.server_url);
-    // File systems may ignore case, which tells two addresses apart.
+    // Uppercase letters are escaped, because a file system that ignores case
+    // would use the same file for addresses that only differ in case.
     let email: String = account
         .email
         .bytes()
@@ -102,12 +104,12 @@ pub(crate) fn name_for(account: &Account) -> String {
     format!("{server}_{email}.json")
 }
 
-/// The file that all accounts on a server used to share.
+/// The cache file from earlier versions, which all accounts on a server shared.
 fn shared_path(server_url: &str) -> PathBuf {
     folder().join(format!("{}.json", filename_for(server_url)))
 }
 
-/// Load what was kept for an account, or `None` if absent or corrupt.
+/// Load the cache of an account, or `None` if it is missing or corrupt.
 pub fn load(account: &Account) -> Option<Org> {
     read(&path_for(account)).or_else(|| {
         let accounts = session::load();
@@ -119,8 +121,8 @@ pub fn load(account: &Account) -> Option<Org> {
     })
 }
 
-/// Keep this for an account. It loads again from the server, so losing it is
-/// only worth a note.
+/// Save the cache of an account. Errors are only logged, because the data can
+/// be loaded from the server again.
 pub fn save(account: &Account, cache: &Org) {
     let path = path_for(account);
     let saved = serde_json::to_vec_pretty(cache)
@@ -131,7 +133,7 @@ pub fn save(account: &Account, cache: &Org) {
     }
 }
 
-/// Delete what was kept for an account that signed out.
+/// Delete the cache of an account that signed out.
 pub fn forget(account: &Account) {
     delete(&path_for(account));
     let shared = shared_path(&account.server_url);
@@ -227,7 +229,8 @@ mod tests {
         std::fs::create_dir_all(folder()).unwrap();
         std::fs::write(shared_path(&ada.server_url), shared).unwrap();
         session::add(imke.clone()).unwrap();
-        // The address in the profile can differ from the one to sign in with.
+        // The email address in the profile can differ from the one of the
+        // account.
         assert!(load(&imke).is_some());
         session::add(ada.clone()).unwrap();
         assert!(load(&ada).is_some());
@@ -295,7 +298,7 @@ mod tests {
         };
         save(&ada, &kept(&ada.email, true));
         assert_eq!(mode(), 0o600);
-        // From before this was so.
+        // Files from earlier versions can be readable by others.
         let open = std::fs::Permissions::from_mode(0o644);
         std::fs::set_permissions(path_for(&ada), open).unwrap();
         save(&ada, &kept(&ada.email, true));

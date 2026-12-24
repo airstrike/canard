@@ -1,4 +1,4 @@
-//! Signing in, on the screen and with a fake server.
+//! Tests of the login screen against a fake server.
 
 use ui::content::image::Handle;
 use ui::runtime::keyboard::key::Named;
@@ -26,8 +26,8 @@ fn shows(auth: &Auth, sought: &str) -> bool {
     words(auth).iter().any(|it| it.contains(sought))
 }
 
-/// React to messages and to all that follows, and return the account if
-/// someone is signed in then.
+/// Handle messages and everything that follows from them. Returns the account
+/// if that signs in.
 async fn settle(auth: &mut Auth, messages: Vec<Message>) -> Option<session::Account> {
     let mut account = None;
     let mut waiting = std::collections::VecDeque::from(messages);
@@ -41,7 +41,7 @@ async fn settle(auth: &mut Auth, messages: Vec<Message>) -> Option<session::Acco
     account
 }
 
-/// Do something on the screen, and wait for what follows.
+/// Do something on the screen, and handle everything that follows from it.
 async fn act(
     auth: &mut Auth,
     act: impl FnOnce(&mut testing::View<'_, Message>),
@@ -80,7 +80,7 @@ async fn fill(auth: &mut Auth, message: entrance::Message) {
     settle(auth, vec![Message::Entrance(message)]).await;
 }
 
-/// The screen where a server was chosen.
+/// The login screen after this server was chosen.
 async fn entered(server: &fake::Server) -> Auth {
     let mut auth = Auth::beside(server);
     find(&mut auth, server.url()).await;
@@ -132,7 +132,7 @@ async fn communities_are_loaded_once_someone_searches() {
     let next = auth.update(Message::Server(server::Message::Typed("ke".into())));
     assert!(testing::finish(next.task).await.is_empty(), "it asks once");
     assert!(shows(&auth, "Kelp Institute"));
-    // The address is beside the name before anything is asked of it.
+    // The address is shown next to the name, before any request to that server.
     assert!(shows(&auth, "kelp.example"));
     find(&mut auth, "nowhere to be found").await;
     assert!(shows(&auth, "No community found."));
@@ -143,7 +143,7 @@ fn has_logo(auth: &Auth, address: &str) -> bool {
     auth.server.logo(&address).is_some()
 }
 
-/// The logos that were asked for since this was last called.
+/// The logos that were requested since the last call.
 fn logos(server: &fake::Server) -> Vec<String> {
     let requests = server.requests().into_iter();
     let logos = requests.filter_map(|it| Some(it.split_once("/static/communities/")?.1.into()));
@@ -158,7 +158,7 @@ async fn only_the_logos_of_communities_that_match_are_loaded_and_only_once() {
     let list = testing::finish(auth.update(typed).task).await;
     let [listed] = <[Message; 1]>::try_from(list).unwrap();
     let logo = auth.update(listed).task;
-    // The initials are there before the logo is.
+    // The initials are shown while the logo is loading.
     assert!(shows(&auth, "Kelp Institute") && shows(&auth, "KI"));
     let arrived = testing::finish(logo).await;
     settle(&mut auth, arrived).await;
@@ -210,7 +210,7 @@ async fn few_logos_are_downloaded_at_once_and_none_after_the_screen_is_left() {
     let listed = Message::Server(server::Message::Listed(Ok(known)));
     let mut arrived = testing::finish(auth.update(listed).task).await;
     assert_eq!(arrived.len(), 6);
-    // Each one that is done makes room for another.
+    // Each finished download starts the next one.
     let next = auth.update(arrived.remove(0)).task;
     let next = testing::finish(next).await;
     assert_eq!(next.len(), 1);
@@ -301,7 +301,7 @@ async fn a_server_that_does_not_answer_is_named_and_can_be_changed() {
     find(&mut auth, "http://127.0.0.1:1").await;
     press(&mut auth, "Continue").await;
     assert!(shows(&auth, "Couldn't reach http://127.0.0.1:1."));
-    // It answers, but not as Zulip does.
+    // A site that responds, but isn't a Zulip server.
     let address = canard_client::address::Server::parse("boats.example").unwrap();
     find(&mut auth, "boats.example").await;
     drop(auth.update(Message::Server(server::Message::Submit)));
@@ -355,7 +355,7 @@ async fn where_the_browser_cannot_come_back_a_key_signs_in() {
     server.set("entrance", "browser").unwrap();
     let mut auth = entered(&server).await;
     press(&mut auth, "Continue with GitLab").await;
-    // This is said before the browser opens.
+    // The user is told before the browser opens.
     assert!(shows(&auth, "Your browser can't bring you back"));
     assert!(shows(&auth, "sign in with GitLab."));
     press(&mut auth, "Open Browser").await;
@@ -385,7 +385,7 @@ async fn the_browser_signs_in_where_it_can_come_back() {
     assert!(shows(&auth, "Continue with GitHub"));
 }
 
-/// The address that a server sends the browser to, for a pad of zeros.
+/// The address that a server redirects the browser to, for a pad of zeros.
 fn callback(server: &str) -> Message {
     let key: String = "k".repeat(32);
     let key: String = key.bytes().map(|byte| format!("{byte:02x}")).collect();
@@ -404,7 +404,7 @@ fn the_browser_signs_in_only_to_the_server_that_was_asked() {
         panic!("it is the right one");
     };
     assert_eq!(account.api_key.reveal(), "k".repeat(32));
-    // Nobody waits before the browser was opened.
+    // Without a browser login in progress, the address is ignored.
     let late = Auth::new().update(callback("https://iced.zulipchat.com"));
     assert!(late.instruction.is_none());
 }

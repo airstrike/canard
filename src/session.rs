@@ -1,4 +1,4 @@
-//! The accounts that people signed in with, kept on disk.
+//! The accounts that are signed in, saved on disk.
 
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -17,7 +17,8 @@ pub struct Account {
 }
 
 impl Account {
-    /// Whether both sign the same person in to the same server.
+    /// Whether both are the same user on the same server. The API key can
+    /// differ.
     pub fn is_same(&self, other: &Self) -> bool {
         self.server_url == other.server_url && self.email == other.email
     }
@@ -25,7 +26,7 @@ impl Account {
 
 pub(crate) fn path() -> PathBuf {
     let folder = directory::data().to_path_buf();
-    // Each test runs in its own thread, and must not find what another saved.
+    // Each test runs in its own thread, and must not see the files of another.
     #[cfg(test)]
     let folder = folder.join(format!("{:?}", std::thread::current().id()));
     folder.join("accounts.json")
@@ -34,12 +35,13 @@ pub(crate) fn path() -> PathBuf {
 /// What is wrong with the file of the saved accounts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trouble {
-    /// It made no sense, and is kept under another name.
+    /// The file couldn't be parsed. It was renamed, so that its content isn't
+    /// lost.
     Damaged,
     Unreadable,
 }
 
-/// What was read of the saved accounts.
+/// The result of reading the saved accounts.
 #[derive(Debug, Default)]
 pub struct Saved {
     pub accounts: Vec<Account>,
@@ -51,7 +53,8 @@ pub fn load() -> Vec<Account> {
     open().accounts
 }
 
-/// The saved accounts, or none with what is wrong.
+/// The saved accounts. If they can't be read, there are none, and `trouble` has
+/// the reason.
 pub fn open() -> Saved {
     read().unwrap_or_else(|err| {
         tracing::error!("Failed to read the saved accounts: {err}");
@@ -62,8 +65,8 @@ pub fn open() -> Saved {
     })
 }
 
-/// Read the saved accounts. A file that is damaged moves out of the way, so
-/// that nothing is written over what is left of it.
+/// Read the saved accounts. A damaged file is renamed, so that it isn't
+/// overwritten.
 fn read() -> io::Result<Saved> {
     let path = path();
     let bytes = match fs::read(&path) {
@@ -83,7 +86,8 @@ fn read() -> io::Result<Saved> {
         }),
         Err(err) => {
             let kept = set_aside(&path)?;
-            // Not what it says, which can have a part of a key.
+            // The error message could contain a part of an API key, so only the
+            // line is logged.
             let (line, kept) = (err.line(), kept.display());
             tracing::error!("The saved accounts are damaged in line {line}, kept as {kept}");
             Ok(Saved {
@@ -94,7 +98,7 @@ fn read() -> io::Result<Saved> {
     }
 }
 
-/// Give a file a name that no other has.
+/// Rename a file to a name that isn't used yet.
 fn set_aside(path: &Path) -> io::Result<PathBuf> {
     let name = |number: u32| path.with_extension(format!("damaged-{number}.json"));
     let free = (1..).map(name).find(|path| !path.exists());
@@ -103,14 +107,14 @@ fn set_aside(path: &Path) -> io::Result<PathBuf> {
     Ok(free)
 }
 
-/// Save these accounts in place of the others.
+/// Replace the saved accounts with these.
 pub fn save(accounts: &[Account]) -> io::Result<()> {
     storage::write_precious(&path(), &serde_json::to_vec_pretty(accounts)?)
 }
 
-/// Save the accounts that are `held`, each in place of an older one of the
-/// same person, and forget those that are `gone`. Others that are on the
-/// disk stay. Returns what was wrong with the file before.
+/// Save the accounts in `held`, and remove those in `gone`. An older entry of
+/// the same account is replaced. Other accounts in the file stay. Returns what
+/// was wrong with the file before.
 pub fn keep(held: &[Account], gone: &[Account]) -> io::Result<Option<Trouble>> {
     let Saved {
         mut accounts,
@@ -122,7 +126,7 @@ pub fn keep(held: &[Account], gone: &[Account]) -> io::Result<Option<Trouble>> {
     Ok(trouble)
 }
 
-/// Save an account, as if no other was open.
+/// Save an account without other open accounts.
 #[cfg(test)]
 pub fn add(account: Account) -> io::Result<()> {
     keep(&[account], &[]).map(drop)
@@ -205,7 +209,7 @@ mod tests {
         let open = || fs::set_permissions(path(), fs::Permissions::from_mode(0o644)).unwrap();
         add(account("ada@harbor.example")).unwrap();
         assert_eq!(mode(&path()), 0o600);
-        // From before this was so.
+        // Files from earlier versions can be readable by others.
         open();
         assert_eq!(emails().len(), 1);
         assert_eq!(mode(&path()), 0o600);
@@ -222,7 +226,7 @@ mod tests {
 
     #[test]
     fn accounts_that_cannot_be_read_are_not_replaced() {
-        // A folder in place of the file.
+        // A folder at the path of the file can't be read or replaced.
         fs::create_dir_all(path().join("inside")).unwrap();
         assert!(add(account("ada@harbor.example")).is_err());
         assert!(load().is_empty());

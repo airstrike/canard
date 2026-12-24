@@ -1,21 +1,22 @@
-//! How the name of a person looks.
+//! The color of a user's name.
 
 use canard_model::user::{Role, User};
 use ui::component::{Rank, Tone};
 
-/// Which names have a color. Those who run the organization always do.
+/// Which names have a color. Owners, administrators and moderators always have
+/// the color of their role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Style {
-    /// Everyone else has the color of ordinary text.
+    /// Everyone else has the normal text color.
     #[default]
     Plain,
-    /// Everyone else has a color of their own.
+    /// Everyone else has a color that depends on their id.
     Colorful,
 }
 
 impl Style {
-    /// The color for the name of the person with this id. `user` is what is
-    /// known of them.
+    /// The color for the name of the user with this id. `user` is `None` if the
+    /// server did not send them.
     pub fn tone(self, id: i64, user: Option<&User>) -> Tone {
         match (user.and_then(rank), self) {
             (Some(rank), _) => Tone::Rank(rank),
@@ -25,7 +26,7 @@ impl Style {
     }
 }
 
-/// What this person may do beyond the other members, if anything.
+/// The role of a user if it is above that of a member. `None` for bots.
 pub fn rank(user: &User) -> Option<Rank> {
     match user.role {
         _ if user.is_bot => None,

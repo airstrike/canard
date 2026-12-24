@@ -13,17 +13,20 @@ use ui::component::{Presence, Rank, context, person, section};
 use crate::app::{avatar, name};
 use crate::org;
 
-/// Whether the list is there.
+/// Whether a panel on the right is shown: the member list, or the user profile
+/// in a direct conversation.
 #[derive(Debug, Clone, Default)]
 pub struct State {
-    /// Whether it is hidden where a window has room for it.
+    /// Whether it is hidden in a window that has room for it beside the
+    /// conversation.
     pub is_hidden: bool,
-    /// Whether it is on top of the conversation in a window without room.
+    /// Whether it is open on top of the conversation, in a window without room
+    /// for it.
     is_over: bool,
 }
 
 impl State {
-    /// Start as it was at the last start.
+    /// Start with the value that the cache saved.
     pub fn new(is_hidden: bool) -> Self {
         Self {
             is_hidden,
@@ -31,7 +34,7 @@ impl State {
         }
     }
 
-    /// Whether they are to be seen.
+    /// Whether the panel is shown in this `room`.
     pub fn is_shown(&self, room: Room) -> bool {
         match room {
             Room::Beside => !self.is_hidden,
@@ -39,7 +42,7 @@ impl State {
         }
     }
 
-    /// Show them, or hide them.
+    /// Show or hide the panel.
     pub fn toggle(&mut self, room: Room) {
         match room {
             Room::Beside => self.is_hidden = !self.is_hidden,
@@ -47,7 +50,7 @@ impl State {
         }
     }
 
-    /// Bring them back where they have their place.
+    /// Show the panel.
     pub fn show(&mut self, room: Room) {
         match room {
             Room::Beside => self.is_hidden = false,
@@ -55,15 +58,16 @@ impl State {
         }
     }
 
-    /// Clear the conversation.
+    /// Close the panel if it is on top of the conversation.
     pub fn leave(&mut self) {
         self.is_over = false;
     }
 }
 
-/// The active members of the organization: those who run it and are around
-/// by rank, then everyone else who is around, then everyone who is not.
-/// `on_press` opens the card of one of them, and `on_menu` their menu.
+/// The member list with the active users of the organization. First come those
+/// who are online or idle, with the owners, administrators and moderators in
+/// groups of their own, then everyone who is offline. `on_press` opens the
+/// profile card of a user, and `on_menu` their menu.
 pub fn view<'a, Message: Clone + 'static>(
     org: &'a org::Org,
     names: name::Style,
@@ -106,7 +110,7 @@ pub fn view<'a, Message: Clone + 'static>(
     person::members(rows)
 }
 
-/// Everyone in a group conversation.
+/// The member list of a group conversation.
 pub fn group<'a, Message: Clone + 'static>(
     org: &'a org::Org,
     people: &People,
@@ -130,7 +134,7 @@ pub fn group<'a, Message: Clone + 'static>(
     person::members(iter::once(heading.into()).chain(members).collect())
 }
 
-/// A row that publishes `on_press` for the person with this id.
+/// A row that publishes `on_press` for the user with this id.
 fn pressable<'a, Message: 'a>(
     member: person::Member<'a>,
     id: i64,
@@ -153,10 +157,11 @@ fn member<'a>(
         .app(user.is_bot)
 }
 
-/// Whether this person is around, as far as the server has said.
+/// The presence of a user, as far as the server has sent it.
 ///
-/// The app does not report its own presence, so the server may think that the
-/// signed-in person is away while they use it.
+/// The app does not report its own presence, so the server may consider the
+/// signed-in user offline while they use it. They are shown as active while
+/// connected.
 pub fn presence(org: &org::Org, user_id: i64) -> Presence {
     let is_self = org
         .self_user
@@ -183,7 +188,7 @@ mod tests {
 
     const SIZE: (f32, f32) = (240.0, 800.0);
 
-    /// The words of the list from top to bottom.
+    /// The text of the list from top to bottom.
     fn words(org: &org::Org) -> Vec<String> {
         let mut ui = testing::view(view(org, name::Style::Plain, |_, _| (), |_| ()), SIZE);
         testing::words(&mut ui)
@@ -195,7 +200,7 @@ mod tests {
     #[test]
     fn people_are_listed_once_by_rank_and_presence() {
         let mut org = fixture::org();
-        // Ada runs the place and is around, Noor does too and is not.
+        // Ada and Noor are both owners. Ada is online, Noor is not.
         org.users[0].role = Role::Owner;
         org.users[4].role = Role::Owner;
         org.users[2].role = Role::Moderator;

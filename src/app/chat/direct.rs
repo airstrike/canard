@@ -1,4 +1,4 @@
-//! The start of a direct conversation.
+//! The welcome text at the start of a direct conversation.
 
 use ui::Element;
 use ui::component::direct;
@@ -6,7 +6,7 @@ use ui::component::direct;
 use super::open::Direct;
 use crate::app::direct::portrait;
 
-/// What is above its first message.
+/// The heading above the first message of a direct conversation.
 pub fn welcome<'a, Message: 'a>(open: Direct<'a>) -> Element<'a, Message> {
     let Direct { people, org } = open;
     let title = org.title(people);

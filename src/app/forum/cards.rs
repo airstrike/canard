@@ -1,4 +1,5 @@
-//! What the cards of a forum show of their topics, loaded while in view.
+//! The messages that the cards of a forum show, loaded while the cards are
+//! visible.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
@@ -17,36 +18,36 @@ use crate::app::stream::layouts::Layout;
 /// How many cards load at the same time.
 const MAX_LOADING: usize = 4;
 
-/// How many cards load within a [`WINDOW`]. One can take two requests, and
-/// Zulip allows 200 in a minute for all that the app does.
+/// How many cards may load within a [`WINDOW`]. A card can take two requests,
+/// and Zulip allows 200 requests in a minute for the whole app.
 const MOST_ASKED: usize = 60;
 const WINDOW: Duration = Duration::from_secs(60);
 
-/// How many answers of a topic are counted.
+/// How many answers of a topic are counted at most.
 const MOST_ANSWERS: u32 = 50;
 
-/// How many of the newest posts tell what fits a forum, and the fewest that
-/// can.
+/// The layout of a forum is chosen from this many of its newest posts, and only
+/// if at least `LEAST` of them could be loaded.
 const SAMPLE: usize = 5;
 const LEAST: usize = 3;
 
 /// The messages of a topic after its first one.
 #[derive(Debug, Clone, Default)]
 pub struct Answers {
-    /// Who wrote each of them.
+    /// The senders of the loaded messages, by message id.
     senders: BTreeMap<i64, i64>,
-    /// Whether there are more than these.
+    /// Whether the topic has more messages than the loaded ones.
     has_more: bool,
 }
 
 impl Answers {
-    /// How many there are, as far as they were counted.
+    /// The number of answers as text, with a "+" if there are more.
     pub fn label(&self) -> String {
         let more = if self.has_more { "+" } else { "" };
         format!("{}{more}", self.senders.len())
     }
 
-    /// The same, with the first message.
+    /// The number of messages as text, including the first one.
     pub fn messages(&self) -> String {
         match self.senders.len() {
             0 => "1 Message".to_owned(),
@@ -56,14 +57,15 @@ impl Answers {
     }
 }
 
-/// The start of a topic.
+/// The first message of a topic. `None` in `Ready` if the topic has no
+/// messages.
 pub enum Post {
     Loading,
     Ready(Option<Box<message::Message>>),
     Failed,
 }
 
-/// The answer to what a card asked for.
+/// The result of loading a card.
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub stream_id: i64,
@@ -71,37 +73,37 @@ pub struct Loaded {
     pub result: Result<Preview, Error>,
 }
 
-/// What a card shows of its topic.
+/// The messages that a card shows.
 #[derive(Debug, Clone)]
 pub struct Preview {
     pub first: Option<Box<message::Message>>,
-    /// The newest message, unless it was known.
+    /// The newest message, unless it was known before or is the first one.
     pub newest: Option<Box<message::Message>>,
     pub answers: Answers,
 }
 
-/// What is known of each card, and which ones wait to load.
+/// The loaded messages of each card, and the cards that are waiting to load.
 #[derive(Default)]
 pub struct Cards {
     posts: HashMap<(i64, String), Post>,
     /// The newest known message of each topic.
     latest: HashMap<(i64, String), Box<message::Message>>,
-    /// Cards in view that wait for their turn to load.
+    /// The cards that are waiting to load.
     queue: VecDeque<(i64, Topic)>,
-    /// The answers of the topics whose start is known.
+    /// The answers of the topics whose first message is loaded.
     answers: HashMap<(i64, String), Answers>,
     loading: HashSet<(i64, String)>,
-    /// When the last ones started to load.
+    /// The start times of the most recent loads.
     asked: VecDeque<Instant>,
 }
 
 impl Cards {
-    /// What is known of the start of a topic.
+    /// The first message of a topic, if it was requested.
     pub fn post(&self, stream_id: i64, topic: &str) -> Option<&Post> {
         self.posts.get(&(stream_id, topic.to_owned()))
     }
 
-    /// The message with this id, if a card shows it.
+    /// The message with this id, if it is the first one of a topic.
     pub fn message(&self, id: i64) -> Option<&message::Message> {
         let mut starts = self.posts.values().filter_map(|post| match post {
             Post::Ready(first) => first.as_deref(),
@@ -110,7 +112,7 @@ impl Cards {
         starts.find(|message| message.id == id)
     }
 
-    /// When a topic had its newest known message.
+    /// The time of the newest known message of a topic.
     pub fn activity(&self, stream_id: i64, topic: &str) -> Option<i64> {
         self.latest(stream_id, topic).map(|newest| newest.timestamp)
     }
@@ -121,7 +123,8 @@ impl Cards {
         newest.map(Box::as_ref)
     }
 
-    /// Who is known to have written in a topic, from its start on.
+    /// Everyone who is known to have written in a topic, starting with its
+    /// author.
     pub fn people(&self, stream_id: i64, topic: &str) -> Vec<i64> {
         let Some(Post::Ready(Some(first))) = self.post(stream_id, topic) else {
             return Vec::new();
@@ -138,13 +141,14 @@ impl Cards {
         people
     }
 
-    /// The answers to a post, once they are counted.
+    /// The answers to a post, if they are loaded.
     pub fn answers(&self, stream_id: i64, topic: &str) -> Option<&Answers> {
         self.answers.get(&(stream_id, topic.to_owned()))
     }
 
-    /// What fits a forum with these topics: a gallery when most of the newest
-    /// posts have pictures. `None` while that is not known.
+    /// The layout that suits a forum with these topics: a gallery if most of
+    /// the newest posts have pictures. `None` while they are loading, or if too
+    /// few could be loaded.
     pub fn fitting(&self, stream_id: i64, topics: &[Topic], server: &str) -> Option<Layout> {
         let mut newest: Vec<&Topic> = topics.iter().collect();
         newest.sort_by_key(|topic| std::cmp::Reverse(topic.max_id));
@@ -167,8 +171,8 @@ impl Cards {
         })
     }
 
-    /// Forget the cards that still wait or failed. They ask again when they
-    /// return.
+    /// Reset the cards that are waiting or failed, so that they load when they
+    /// are shown again.
     pub fn leave(&mut self) {
         for (stream_id, topic) in self.queue.drain(..) {
             self.posts.remove(&(stream_id, topic.name));
@@ -176,7 +180,8 @@ impl Cards {
         self.posts.retain(|_, post| !matches!(post, Post::Failed));
     }
 
-    /// Load the starts of these topics, but for those that were asked for.
+    /// Load the first messages of these topics, skipping those that were
+    /// requested before.
     pub fn seek<'a>(
         &mut self,
         stream_id: i64,
@@ -214,7 +219,7 @@ impl Cards {
         }
     }
 
-    /// Take in what a card asked for, and load the next ones.
+    /// Handle the result of loading a card, and load the next ones.
     pub fn settle(&mut self, loaded: Loaded, client: Option<&Client>) -> Task<Loaded> {
         let key = (loaded.stream_id, loaded.topic);
         self.loading.remove(&key);
@@ -222,7 +227,8 @@ impl Cards {
             Ok(preview) => {
                 self.record(preview.first.iter().chain(&preview.newest).map(Box::as_ref));
                 let mut answers = preview.answers;
-                // One can have arrived while the others were on their way.
+                // A new message can have arrived while the answers were
+                // loading.
                 let newest = self.latest.get(&key);
                 let newest = newest.map(|newest| (newest.id, newest.sender_id));
                 let first = preview.first.as_ref().map(|first| first.id);
@@ -241,7 +247,7 @@ impl Cards {
         self.load(client)
     }
 
-    /// Load the cards that wait, a few at a time.
+    /// Load the cards that are waiting, up to [`MAX_LOADING`] at a time.
     fn load(&mut self, client: Option<&Client>) -> Task<Loaded> {
         let Some(client) = client else {
             return Task::none();
@@ -271,8 +277,8 @@ impl Cards {
         Task::batch(tasks)
     }
 
-    /// How long the next card has to wait, for the server to answer all that
-    /// is asked.
+    /// How long the next card has to wait to stay below the rate limit of the
+    /// server.
     fn wait(&mut self) -> Duration {
         let now = Instant::now();
         while self
@@ -289,7 +295,8 @@ impl Cards {
         at.saturating_duration_since(now)
     }
 
-    /// Learn from messages what came last in their topics.
+    /// Update the newest message and the answers of the topics of these
+    /// messages.
     pub fn record<'a>(&mut self, messages: impl IntoIterator<Item = &'a message::Message>) {
         for message in messages {
             let Some(stream_id) = message.stream_id else {
@@ -310,8 +317,8 @@ impl Cards {
         }
     }
 
-    /// What is known of the message with this id: as the start of a topic, and
-    /// as its latest.
+    /// All copies of the message with this id: as the first message of a topic,
+    /// and as the newest one.
     fn shown_messages(&mut self, id: i64) -> impl Iterator<Item = &mut message::Message> {
         let starts = self.posts.values_mut().filter_map(|post| match post {
             Post::Ready(first) => first.as_mut(),
@@ -321,15 +328,15 @@ impl Cards {
         messages.filter(move |message| message.id == id)
     }
 
-    /// A message was edited.
+    /// Apply an edit of a message.
     pub fn edit(&mut self, id: i64, content: &str) {
         for message in self.shown_messages(id) {
             content.clone_into(&mut message.content);
         }
     }
 
-    /// Follow a topic to its new name, and load the cards again of topics that
-    /// lost or gained messages. It `joins` another one that was there.
+    /// Apply a rename of a topic, and reload the cards of topics that lost or
+    /// gained messages. `joins` says whether the new topic existed before.
     pub fn relocate(
         &mut self,
         relocation: &Relocation,
@@ -339,7 +346,8 @@ impl Cards {
         let Relocation { from, to, .. } = relocation;
         let old = (from.stream_id, from.name.clone());
         let new = (to.stream_id, to.name.clone());
-        // What is the latest of a part, only the server knows.
+        // If only some messages moved, only the server knows the newest one of
+        // each topic.
         let latest = self.latest.remove(&old).filter(|_| relocation.is_whole);
         let known = self.latest.remove(&new).filter(|_| relocation.is_whole);
         let latest = latest.into_iter().chain(known).max_by_key(|it| it.id);
@@ -349,7 +357,7 @@ impl Cards {
                 .retain(|(stream_id, topic)| (*stream_id, &topic.name) != (old.0, &old.1));
             let post = self.posts.remove(&old);
             let answers = self.answers.remove(&old);
-            // A card that was still loading asks again under its new name.
+            // A card that was still loading loads again with the new name.
             if let Some(post) = post
                 && !joins
                 && !matches!(post, Post::Loading)
@@ -369,21 +377,21 @@ impl Cards {
         self.load(Some(client))
     }
 
-    /// Have a card load again, whose latest message is not known.
+    /// Queue a card to load again. The id of its newest message is not known.
     fn reload(&mut self, (stream_id, name): (i64, String)) {
         let max_id = i64::MAX;
         self.queue.push_back((stream_id, Topic { name, max_id }));
     }
 
-    /// Someone reacted to a message, or took that back.
+    /// Apply an added or removed reaction.
     pub fn react(&mut self, id: i64, reaction: Reaction, op: event_queue::reaction::Op) {
         for message in self.shown_messages(id) {
             reactions::apply(message, reaction.clone(), op);
         }
     }
 
-    /// Messages were deleted. The cards that showed them load again. Returns
-    /// the channels of these too, whose topics can be gone.
+    /// Remove deleted messages, and reload the cards that showed them. Returns
+    /// the channels of those cards, because their topics can be gone.
     pub fn delete(&mut self, ids: &[i64], client: &Client) -> (Vec<i64>, Task<Loaded>) {
         let mut lost: Vec<(i64, String)> = Vec::new();
         self.latest.retain(|key, latest| {

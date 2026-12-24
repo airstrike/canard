@@ -1,5 +1,5 @@
-//! Choosing the server: by its address, or from the communities that are
-//! listed in public.
+//! The page to choose a server: type its address, or search the public
+//! communities.
 
 use std::collections::HashMap;
 
@@ -13,33 +13,34 @@ use canard_client::{Error, api};
 
 use crate::picture;
 
-/// The name of the field.
+/// The id of the search field.
 const FIELD: &str = "server";
-/// The most places that are listed at once.
+/// The most choices that are listed at once.
 const MOST: usize = 50;
-/// The most logos that are downloaded at once.
+/// The most logos that are downloaded at the same time.
 const DOWNLOADS: usize = 6;
-/// The largest side of a logo in pixels: as it is drawn on a 3x display.
+/// The largest side of a logo in pixels, enough for the list on a 3x display.
 const LOGO: u32 = 108;
 
-/// What is typed, and what was found with it.
+/// The state of the page: the typed text and the search results.
 pub struct State {
     typed: String,
-    /// The page with the communities.
+    /// The address of the page that lists the communities.
     pub(super) page: String,
     communities: Communities,
-    /// The logos that were asked for.
+    /// The logos by server, including those that are loading or missing.
     logos: HashMap<address::Server, Logo>,
-    /// Shared by the logos, most of which are on one host.
+    /// The HTTP client for logos. It is shared because most of them are on the
+    /// same host, so connections are reused.
     client: reqwest::Client,
-    /// Which of the choices Enter takes.
+    /// The position of the selected choice, which Enter opens.
     chosen: usize,
-    /// The server that is being asked how to sign in.
+    /// The server whose login methods are being requested.
     asked: Option<Asked>,
     error: Option<String>,
 }
 
-/// The communities to search, which are not asked for before someone types.
+/// The public communities. They are only loaded when the user starts typing.
 enum Communities {
     Unasked,
     Loading { _request: task::Handle },
@@ -47,9 +48,9 @@ enum Communities {
     Failed,
 }
 
-/// The logo of a community. It is asked for only once.
+/// The logo of a community. It is requested only once, even if that fails.
 enum Logo {
-    /// The download ends with this.
+    /// The running download. Dropping the handle cancels it.
     Loading {
         _request: task::Handle,
     },
@@ -59,22 +60,23 @@ enum Logo {
 
 struct Asked {
     address: address::Server,
-    /// The question ends with this.
+    /// The running request. Dropping the handle cancels it.
     _request: task::Handle,
 }
 
-/// A place to go on to.
+/// A server in the list of choices.
 struct Choice<'a> {
     address: address::Server,
-    /// What is known of it, unless it is only an address that was typed.
+    /// The community with this address. `None` for a typed address that is not
+    /// in the list.
     community: Option<&'a api::community::Community>,
 }
 
-/// What the parent has to do.
+/// An instruction for the login screen.
 pub enum Instruction {
-    /// Sign in to this server.
+    /// Continue to the login page of this server.
     Enter(api::server::Server),
-    /// Go back to where the person came from.
+    /// Close the login screen.
     Leave,
 }
 
@@ -82,35 +84,36 @@ pub enum Instruction {
 pub enum Message {
     Typed(String),
     Listed(Result<Vec<api::community::Community>, Error>),
-    /// The logo of a community arrived, or there is none to be had.
+    /// The download of a logo finished. `None` if it failed.
     Pictured {
         address: address::Server,
         logo: Option<image::Handle>,
     },
-    /// Ask for the communities again.
+    /// Try to load the communities again.
     Reload,
     Up,
     Down,
-    /// Take the choice that stands out.
+    /// Continue with the selected choice.
     Submit,
     Choose(address::Server),
-    /// A server answered how one can sign in, or did not.
+    /// The request for the login methods of a server finished.
     Answered {
         address: address::Server,
         answer: Result<api::server::Server, Error>,
     },
-    /// Stop asking, or leave if nothing is being asked.
+    /// Cancel the running request, or close the login screen if there is none.
     Back,
 }
 
-/// Move the focus to the field.
+/// Focus the search field.
 pub fn focus() -> Task<Message> {
     form::focus(FIELD)
 }
 
 impl State {
     pub fn new() -> Self {
-        // A test has to name a page of its own.
+        // Tests must not contact zulip.com. They set the address of a fake
+        // server.
         let page = if cfg!(test) {
             "http://127.0.0.1:1/"
         } else {
@@ -128,8 +131,8 @@ impl State {
         }
     }
 
-    /// What Enter and the pointer can take: an address that was typed, and
-    /// the communities that match.
+    /// The servers to choose from: the typed text if it is an address, followed
+    /// by the communities that match it.
     fn choices(&self) -> Vec<Choice<'_>> {
         let found = match &self.communities {
             Communities::Known(known) => api::community::search(known, &self.typed),
@@ -158,7 +161,8 @@ impl State {
         request
     }
 
-    /// Load the next logos of the communities that match, the best first.
+    /// Load logos for the matching communities, best matches first, with at
+    /// most [`DOWNLOADS`] at the same time.
     fn load_logos(&mut self) -> Task<Message> {
         let is_loading = |logo: &&Logo| matches!(logo, Logo::Loading { .. });
         let loading = self.logos.values().filter(is_loading).count();
@@ -196,7 +200,7 @@ impl State {
         Action::task(community::reveal(self.chosen))
     }
 
-    /// React to a message.
+    /// Handle a message.
     pub fn update(&mut self, message: Message) -> Action<Instruction, Message> {
         match message {
             Message::Typed(typed) => {
@@ -261,7 +265,7 @@ impl State {
                 Action::task(request)
             }
             Message::Answered { address, answer } => {
-                // The answer of one that is not asked any more can still come.
+                // The response of a cancelled request can still arrive.
                 if self
                     .asked
                     .take_if(|asked| asked.address == address)
@@ -294,13 +298,13 @@ impl State {
         }
     }
 
-    /// The server that is being asked how to sign in.
+    /// The server whose login methods are being requested.
     #[cfg(test)]
     pub fn asked(&self) -> Option<address::Server> {
         self.asked.as_ref().map(|asked| asked.address.clone())
     }
 
-    /// Draw the card.
+    /// Draw the page.
     pub fn view(&self, can_leave: bool) -> Element<'_, Message> {
         let choices = self.choices();
         let has_choices = !choices.is_empty();

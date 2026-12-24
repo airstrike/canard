@@ -1,5 +1,5 @@
 //! Searching the channels of the organization, or the open direct conversation,
-//! and what was found.
+//! and the search results.
 
 use canard_client::api::search::{Found, Page, Part, Scope};
 use canard_client::error::Error;
@@ -17,19 +17,21 @@ use super::stream;
 use crate::org::Org;
 use crate::org::emoji::catalog::Standard;
 
-/// What happens in a search.
+/// The messages of the search.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// Show the field, which the header had no room for.
+    /// Open the search field in this room, after a press on the search button
+    /// in the header.
     Open(Room),
     Type(String),
     Submit,
-    /// The server answered the question with this number.
+    /// The server answered the request with this number.
     Answered {
         id: u64,
         page: Result<Page, Error>,
     },
-    /// Go on, as the last result came into view or after that failed.
+    /// Load more results: the last one scrolled into view, or the user pressed
+    /// retry.
     More,
     /// Go to a message.
     Choose {
@@ -45,39 +47,43 @@ pub enum Instruction {
     GoTo { place: Place, id: i64 },
 }
 
-/// What is typed, and the search that is open.
+/// The text in the search field, and the open search.
 #[derive(Debug, Default)]
 pub struct State {
-    /// Where it searches.
+    /// What is searched: the channels, or one direct conversation.
     scope: Scope,
     words: String,
     search: Option<Search>,
-    /// Whether it is on top of the conversation in a window without room.
+    /// Whether the panel is on top of the conversation, in a window without
+    /// room for it.
     is_over: bool,
-    /// How many questions were asked.
+    /// How many requests were sent. Numbers the requests.
     asked: u64,
 }
 
-/// What was found for some words.
+/// The results of a search.
 #[derive(Debug)]
 struct Search {
     words: String,
     found: Vec<Found>,
-    /// The oldest message that was found, which may be gone by now.
+    /// The id of the oldest result, to load more from there. The message may be
+    /// deleted by now.
     oldest: Option<i64>,
     load: Load,
-    /// Whether changes were missed, so that it has to start over.
+    /// Whether events were missed while the connection was lost, so that the
+    /// next answer replaces the results.
     is_stale: bool,
-    /// What happened since the server was asked, as its answer can be older.
+    /// Events since the last request, to apply to its answer, which can be
+    /// older.
     changes: Vec<Change>,
 }
 
-/// What happened to messages.
+/// An event that changes messages in the results.
 #[derive(Debug, Clone)]
 pub enum Change {
-    /// They went to another topic.
+    /// Messages were moved to another topic.
     Moved(Relocation),
-    /// One has another text, which the server also made HTML of.
+    /// A message was edited. The server also sends its text as HTML.
     Edited {
         id: i64,
         content: String,
@@ -106,17 +112,17 @@ impl Change {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Load {
-    /// The question with this number waits for its answer.
+    /// The request with this number is waiting for its answer.
     Loading(u64),
-    /// There are more.
+    /// The server has more results.
     More,
-    /// They are all here.
+    /// All results are loaded.
     Done,
     Failed,
 }
 
 impl State {
-    /// The messages that were found.
+    /// The messages in the results.
     #[cfg(test)]
     pub fn found(&self) -> impl Iterator<Item = &canard_model::message::Message> {
         self.search
@@ -125,7 +131,7 @@ impl State {
             .map(|it| &it.message)
     }
 
-    /// Whether it has the place of the members.
+    /// Whether the search panel is shown in this `room`.
     pub fn is_shown(&self, room: Room) -> bool {
         match room {
             Room::Beside => self.search.is_some(),
@@ -133,7 +139,7 @@ impl State {
         }
     }
 
-    /// Keep what was found up to date.
+    /// Apply an event to the results.
     pub fn follow(&mut self, change: Change) {
         if let Some(search) = &mut self.search {
             change.apply(&mut search.found, &search.words);
@@ -143,8 +149,8 @@ impl State {
         }
     }
 
-    /// Search again after the connection was gone. What was found stays in
-    /// sight meanwhile.
+    /// Search again after the connection was lost. The old results stay visible
+    /// until the answer arrives.
     pub fn resume(&mut self, client: &Client) -> Task<Message> {
         if let Some(search) = &mut self.search {
             search.is_stale = true;
@@ -153,8 +159,7 @@ impl State {
         self.ask(Some(client))
     }
 
-    /// Search in this `scope` from now on. What was found in another is of no
-    /// use there.
+    /// Set what is searched. The results of another scope are dropped.
     pub fn enter(&mut self, scope: Scope) {
         if self.scope != scope {
             self.close();
@@ -162,12 +167,14 @@ impl State {
         }
     }
 
-    /// Clear the conversation, and keep what was found for later.
+    /// Close the panel if it is on top of the conversation. The results are
+    /// kept.
     pub fn put_away(&mut self) {
         self.is_over = false;
     }
 
-    /// Forget it. An answer that is still on its way is dropped.
+    /// Close the search and drop its results. An answer that arrives later is
+    /// ignored.
     pub fn close(&mut self) {
         self.words.clear();
         self.search = None;
@@ -245,7 +252,8 @@ impl State {
         }
     }
 
-    /// Ask for results, or for more of them, unless they are on their way.
+    /// Request results, or more of them, unless a request is running or all are
+    /// loaded.
     fn ask(&mut self, client: Option<&Client>) -> Task<Message> {
         let (Some(client), Some(search)) = (client, &mut self.search) else {
             return Task::none();
@@ -265,7 +273,7 @@ impl State {
     }
 }
 
-/// The field to search in.
+/// The search field.
 pub fn field<'a>(state: &'a State, org: &Org) -> Element<'a, Message> {
     let hint = match (&state.scope, &*org.info.name) {
         (Scope::Direct(people), _) => format!("Search {}", org.title(people)),
@@ -278,7 +286,8 @@ pub fn field<'a>(state: &'a State, org: &Org) -> Element<'a, Message> {
         .into()
 }
 
-/// What was found, in place of the members.
+/// The panel with the search results, which is shown instead of the member
+/// list.
 pub fn view<'a>(
     state: &'a State,
     org: &'a Org,
@@ -306,7 +315,8 @@ fn results_of<'a>(
         let (place, name_of_place) = match scope {
             Scope::Direct(people) => (Place::Direct(people.clone()), None),
             Scope::Channels => {
-                // One can only go to channels that are in the sidebar.
+                // Skip channels that are not in the sidebar, because they can't
+                // be opened.
                 let is_its = |id| org.streams.iter().find(|stream| stream.id == id);
                 let Some(stream) = message.stream_id.and_then(is_its) else {
                     continue;
@@ -346,10 +356,10 @@ fn results_of<'a>(
     search::results(rows)
 }
 
-/// A few lines of a message around its first match, and which parts of them
-/// are matches.
+/// The part of a message around its first match, up to 180 characters. The flag
+/// marks the parts that are matches.
 fn excerpt(text: &[Part], emoji: &Standard) -> Vec<(String, bool)> {
-    /// How many characters show before the match, and in all.
+    /// How many characters to show before the first match, and in total.
     const BEFORE: usize = 40;
     const MOST: usize = 180;
 
@@ -368,7 +378,7 @@ fn excerpt(text: &[Part], emoji: &Standard) -> Vec<(String, bool)> {
         let count = words.chars().count();
         if count > BEFORE {
             let start: String = words.chars().skip(count - BEFORE).collect();
-            // From the start of a word.
+            // Start at the beginning of a word.
             let start = start.split_once(' ').map_or(&*start, |(_, rest)| rest);
             *words = format!("\u{2026}{start}");
         }

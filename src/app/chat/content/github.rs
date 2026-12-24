@@ -1,6 +1,6 @@
 //! Cards for the messages of Zulip's GitHub integration. Zulip only sends the
-//! Markdown that its templates make, so a card is read from that. A message
-//! that does not match entirely has no card and is shown as its text.
+//! Markdown that its templates produce, so the card is parsed from that. A
+//! message that does not match completely shows as normal text.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -13,18 +13,18 @@ use super::pattern;
 /// The `client` of the messages that the integration sends.
 const CLIENT: &str = "ZulipGitHubWebhook";
 
-/// What a message of the integration says.
+/// The content of a card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
-    /// Who did it, by their name on GitHub, or a mention of them.
+    /// The GitHub name of the user who did it, or a mention of their Zulip
+    /// user.
     pub person: String,
     /// Such as "[tidepool/gauge] Pull request opened: #7 Sleep".
     pub title: String,
-    /// Where the title leads. The message about a tag has no link.
+    /// The link of the title. Messages about a branch or a tag have none.
     pub url: Option<String>,
     pub event: Event,
-    /// Details for the line below the title, such as the branches of a pull
-    /// request.
+    /// The line below the title, such as the branches of a pull request.
     pub note: Option<String>,
     /// The commits or the quoted text, as Markdown. Long ones are cut.
     pub body: Option<String>,
@@ -45,7 +45,7 @@ pub fn is_card(message: &message::Message) -> bool {
     parse(message).is_some()
 }
 
-/// Read the card of a message, if it is from the GitHub integration.
+/// Parse the card of a message, if it is from the GitHub integration.
 pub fn parse(message: &message::Message) -> Option<Card> {
     if message.client != CLIENT {
         return None;
@@ -58,10 +58,10 @@ pub fn parse(message: &message::Message) -> Option<Card> {
 }
 
 /// A name on GitHub, such as `octocat` or `dependabot[bot]`, or a silent
-/// mention of the person on Zulip.
+/// mention of the Zulip user.
 const PERSON: &str = r"@_\*\*.+?\*\*|[\w-]+(?:\[bot\])?";
 
-/// Read a push with commits.
+/// Parse a push with commits.
 fn push(content: &str) -> Option<Card> {
     static PUSH_RE: LazyLock<Regex> = LazyLock::new(|| {
         pattern(&format!(
@@ -119,7 +119,8 @@ fn push(content: &str) -> Option<Card> {
     })
 }
 
-/// Read that a branch or a tag was made or deleted, which has no link.
+/// Parse the creation or deletion of a branch or a tag. These messages have no
+/// link.
 fn reference(content: &str) -> Option<Card> {
     static REFERENCE_RE: LazyLock<Regex> = LazyLock::new(|| {
         pattern(&format!(
@@ -138,12 +139,12 @@ fn reference(content: &str) -> Option<Card> {
     })
 }
 
-/// Read any other event: a sentence that says what a person did, with a link to
-/// something in a repository, and perhaps a quote.
+/// Parse any other event: a sentence about what a user did, with a link to an
+/// issue, commit or similar, and sometimes a quote.
 fn event(content: &str, topic: &str) -> Option<Card> {
-    /// The brackets within the words of a link are balanced, as in `[WIP]`.
+    /// The brackets in the text of a link are balanced, as in `[WIP]`.
     const LINK: &str = r"\[(?<words>(?:[^\[\]]|\[[^\[\]]*\])+)\]\((?<url>https?://[^\s()]+)\)";
-    /// The actions that are links.
+    /// The actions whose word is itself a link.
     const ACTIONS: [&str; 4] = ["pushed", "force pushed", "deleted", "commented"];
     static SENTENCE_RE: LazyLock<Regex> = LazyLock::new(|| {
         pattern(&format!(
@@ -151,8 +152,8 @@ fn event(content: &str, topic: &str) -> Option<Card> {
         ))
     });
     static LINK_RE: LazyLock<Regex> = LazyLock::new(|| pattern(LINK));
-    // Every action of the templates is in the past, such as "opened" or "has
-    // locked". A sentence about something else than a person has none here.
+    // Every action in the templates is in the past tense, such as "opened" or
+    // "has locked". Sentences whose subject is not a user don't have one here.
     static ACTION_RE: LazyLock<Regex> =
         LazyLock::new(|| pattern(r"^(?:has |force )?(?<verb>[a-z]+ed)\b"));
 
@@ -166,7 +167,8 @@ fn event(content: &str, topic: &str) -> Option<Card> {
     let emoji = found.name("emoji").map(|it| it.as_str());
     let rest = found.name("rest")?.as_str();
 
-    // What the title leads to: a comment, or else the last thing named.
+    // The title links to the comment, or else to the last issue, commit or
+    // similar.
     let links: Vec<Captures<'_>> = LINK_RE.captures_iter(rest).collect();
     let items = links.iter().filter_map(|link| {
         let url = link.name("url")?.as_str();
@@ -176,7 +178,7 @@ fn event(content: &str, topic: &str) -> Option<Card> {
     let comment = items.iter().find(|(url, _)| url.contains('#'));
     let (url, item) = comment.or(items.last())?;
 
-    // The name of a check could look like an action.
+    // The name of a check can look like an action.
     let first = links
         .first()
         .filter(|link| link.get(0).is_some_and(|it| it.start() == 0));
@@ -184,7 +186,7 @@ fn event(content: &str, topic: &str) -> Option<Card> {
         return None;
     }
 
-    // The sentence without its links.
+    // The sentence with its links replaced by plain text.
     let mut plain = String::new();
     let mut last = 0;
     for link in &links {
@@ -224,17 +226,17 @@ fn event(content: &str, topic: &str) -> Option<Card> {
     };
     let is_subject = subject();
     let special = match emoji {
-        // Only the emoji says what the review decided.
+        // Only the emoji tells the result of the review.
         Some("thumbs_up") => Some(review("Pull request approved")?),
         Some("repeat") => Some(review("Changes requested")?),
-        // These repeat what the sentence says.
+        // These emoji repeat what the sentence says.
         None | Some("check" | "cross_mark" | "memo" | "speech_balloon") => is_subject.clone(),
         Some(_) => return None,
     };
     let (words, note) = match special {
         Some(title) => (title, Some(capitalized(tail.trim()))),
         None => {
-            // A release is mostly called as its tag.
+            // A release usually has the same name as its tag.
             let is_said = tail
                 .strip_prefix(" for tag ")
                 .is_some_and(|tag| plain.ends_with(&format!(" {tag}")));
@@ -259,9 +261,9 @@ fn event(content: &str, topic: &str) -> Option<Card> {
     })
 }
 
-/// A page of a repository, such as an issue or a commit.
+/// A page in a repository, such as an issue or a commit.
 struct Item<'a> {
-    /// With its owner, as in `tidepool/gauge`.
+    /// With the owner, as in `tidepool/gauge`.
     repository: &'a str,
     /// The number of the issue, pull request or discussion.
     number: Option<&'a str>,
@@ -286,9 +288,9 @@ impl<'a> Item<'a> {
     }
 }
 
-/// The words of a link to an issue, a pull request or a discussion, with its
-/// number and title. Usually only the topic has the title. An administrator can
-/// have chosen another topic, and then the text has it.
+/// The text of a link to an issue, a pull request or a discussion, with its
+/// number and title. The title is usually only in the topic. If an
+/// administrator set a different topic, the message has it.
 fn named(words: &str, url: &str, topic: &str) -> String {
     const KINDS: [&str; 5] = [
         "PR",
@@ -327,8 +329,8 @@ fn named(words: &str, url: &str, topic: &str) -> String {
     }
 }
 
-/// The text in a block of quote that takes up all of `block`. Zulip cuts
-/// messages that are too long, which then lack the end of the block.
+/// The text in a quote block that takes up all of `block`. Zulip cuts messages
+/// that are too long, and the end of the block is then missing.
 fn quote(block: &str) -> Option<&str> {
     const CUT: &str = "[message truncated]";
 
@@ -343,17 +345,20 @@ fn quote(block: &str) -> Option<&str> {
         _ if inside.ends_with(CUT) => inside,
         _ => return None,
     };
-    // Anything below an earlier end of the block would not be quoted.
+    // The block must not end earlier, as the text below that would not be
+    // quoted.
     let is_whole = !inside.lines().any(|line| line.trim() == marks);
     is_whole.then(|| inside.trim_matches('\n'))
 }
 
-/// The start of a quoted text. The title of the card leads to all of it.
+/// The start of a quoted text. The title of the card links to the full text.
 fn excerpt(text: &str) -> String {
-    /// How many lines a card shows, and about how many characters fit in one.
+    /// How many lines a card shows, and roughly how many characters fit in a
+    /// line.
     const LINES: usize = 10;
     const WIDTH: usize = 68;
-    /// Notes for whoever fills in a template. GitHub does not show them.
+    /// HTML comments with instructions from issue templates. GitHub does not
+    /// show them.
     static COMMENT_RE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?s)<!--.*?-->\n?"));
 
     let text = COMMENT_RE.replace_all(text, "");
@@ -362,7 +367,8 @@ fn excerpt(text: &str) -> String {
     let mut open: Option<&str> = None;
     for line in text.trim().lines() {
         let length = line.chars().count();
-        // An empty line is only a gap between paragraphs.
+        // An empty line is only the gap between paragraphs, so it does not
+        // count.
         let height = length.div_ceil(WIDTH);
         if left == 0 || height > left {
             if left > 0 && open.is_none() {
@@ -384,8 +390,8 @@ fn excerpt(text: &str) -> String {
     kept.join("\n")
 }
 
-/// The words of a line that fit in this many characters. Neither a link nor
-/// code is cut in half.
+/// The part of a line that fits in this many characters. It never cuts a word,
+/// a link or code in half.
 fn shortened(line: &str, most: usize) -> String {
     let end = line.char_indices().nth(most).map_or(line.len(), |it| it.0);
     let mut kept = &line[..end];
@@ -400,8 +406,8 @@ fn shortened(line: &str, most: usize) -> String {
     format!("{} …", kept.trim_end())
 }
 
-/// The first line of a commit as Markdown. Outside of code, `Vec<T>` would lose
-/// its `<T>` as HTML.
+/// The first line of a commit message as Markdown. Special characters are
+/// escaped outside of code, or `Vec<T>` would lose its `<T>` as HTML.
 fn literal(words: &str) -> String {
     let parts: Vec<&str> = words.split('`').collect();
     let last = parts.len() - 1;
@@ -429,7 +435,8 @@ mod tests {
 
     const GAUGE: &str = "https://github.com/tidepool/gauge";
 
-    /// Read a message of the integration. `@` stands for the repository.
+    /// Parse a message of the integration. `](@` in a link stands for the
+    /// address of the repository.
     fn read(content: &str, topic: &str) -> Option<Card> {
         let content = content.replace("](@", &format!("]({GAUGE}"));
         let mut message = fixture::message(1, 1, topic, fixture::NOW, &content);
@@ -692,7 +699,7 @@ mod tests {
             "GitHub Pages build, triggered by ada, has finished building.",
             "ada deleted discussion #3.",
             ":tada: ada merged [PR #1](@/pull/1).",
-            // What follows is not in the templates.
+            // Text that the templates don't produce.
             "ada opened [PR #1](@/pull/1).\nAnd more",
             "ada opened [PR #1](@/pull/1):\n\n``` quote\nOne\n```\nAnd more",
             "ada opened [PR #1](@/pull/1):\n\n```\nOne\n```",

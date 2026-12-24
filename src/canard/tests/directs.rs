@@ -1,4 +1,4 @@
-//! Direct conversations, against a server.
+//! Tests of direct conversations, against a fake server.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -17,22 +17,22 @@ use crate::app::search;
 use crate::home::{Conversation, people, picker};
 
 const GENERAL: i64 = 2;
-/// The signed-in person, and people they talk to.
+/// The ids of the signed-in user and of others in the same organization.
 const WREN: i64 = 8;
 const INES: i64 = 9;
 const TOMASZ: i64 = 10;
 const ODALYS: i64 = 11;
 const BRAM: i64 = 12;
-/// Someone in the other community.
+/// A user in the other organization.
 const MAUD: i64 = 51;
-/// Someone who left long ago.
+/// A deactivated user.
 const CORWIN: i64 = 33;
-/// The key of someone's account.
+/// The API key of a user.
 fn key(id: i64) -> String {
     format!("fa4e{id:028x}")
 }
 
-/// An id that the server does not have.
+/// A message id that is higher than any on the server.
 const LATER: i64 = 1_000_000;
 
 fn with(others: &[i64]) -> People {
@@ -43,7 +43,7 @@ fn state(canard: &Canard) -> &app::App {
     canard.orgs[0].app.as_ref().unwrap()
 }
 
-/// Open the conversation with these people, and wait for what that loads.
+/// Open the conversation with these users, and handle everything that follows.
 async fn talk(canard: &mut Canard, others: &[i64]) {
     talk_in(canard, 0, others).await;
 }
@@ -61,7 +61,7 @@ fn conversation(org: u64, others: &[i64]) -> Conversation {
     }
 }
 
-/// A message of an organization.
+/// A message for the app of an organization.
 fn within(org: u64, message: app::Message) -> Message {
     Message::Org {
         id: org::Id(org),
@@ -75,7 +75,7 @@ async fn write(canard: &mut Canard, words: &str) {
     settle(canard, chat(chat::Message::Composer(typed))).await;
 }
 
-/// Press Enter in the open conversation.
+/// The message for Enter in the open conversation.
 fn enter(canard: &Canard) -> chat::composer::Message {
     let people = state(canard).streams.people().unwrap().clone();
     chat::composer::Message::Submit(chat::Place::Direct(people))
@@ -87,7 +87,8 @@ async fn send(canard: &mut Canard, words: &str) {
     settle(canard, chat(chat::Message::Composer(submit))).await;
 }
 
-/// Have someone write to these others and the signed-in person.
+/// The server reports a new message from `sender` to these users and the
+/// signed-in user.
 async fn arrive(canard: &mut Canard, id: i64, sender: i64, others: &[i64], words: &str) {
     let people = with(others);
     let message = fixture::direct(id, sender, people.ids(), canard.now, words);
@@ -125,7 +126,8 @@ async fn a_direct_message_goes_to_its_conversation_and_no_other() {
     assert!(shows(&canard, "Is the spare gauge calibrated?"));
     assert!(!shows(&canard, "See you at two.") && !shows(&canard, "Perfect."));
 
-    // Those of a group are not in the conversation with one of them.
+    // A message in a group doesn't show in the conversation with one of its
+    // members.
     talk(&mut canard, &[ODALYS]).await;
     assert!(!shows(&canard, "A wise move."));
     talk(&mut canard, &[ODALYS, BRAM]).await;
@@ -144,7 +146,7 @@ async fn what_arrives_is_shown_only_in_its_own_conversation() {
     arrive(&mut canard, LATER + 2, INES, &[INES, TOMASZ], "All three.").await;
     assert!(shows(&canard, "It is me."));
     assert!(!shows(&canard, "Is it sold?") && !shows(&canard, "All three."));
-    // They all are in the list, the newest first.
+    // All conversations are in the list, sorted by newest message.
     let recent = canard.orgs[0].direct.recent();
     let recent: Vec<_> = recent
         .into_iter()
@@ -178,7 +180,7 @@ async fn enter_that_comes_after_a_switch_sends_nothing_elsewhere() {
     );
     write(&mut canard, "for Tomasz").await;
 
-    // Enter that was pressed in another place sends nothing here.
+    // An Enter that belongs to another conversation doesn't send this draft.
     let mixed = chat::composer::Message::Submit(chat::Place::Direct(with(&[INES])));
     settle(&mut canard, chat(chat::Message::Composer(mixed))).await;
     assert!(
@@ -252,7 +254,7 @@ async fn every_unread_direct_message_counts_until_it_is_seen() {
     assert_eq!(count(&canard, &[INES]), 0);
     assert_eq!(count(&canard, &[ODALYS, BRAM]), 1);
     assert_eq!(total(&canard), before - 2);
-    // The server knows it as well.
+    // The messages are also read on the server.
     let client = canard.orgs[0].client.clone();
     let narrow = api::message::direct_narrow(&client, &with(&[INES]));
     let page = api::message::get(&client, api::message::Range::newest(&narrow, 1)).await;
@@ -295,7 +297,7 @@ async fn a_restart_opens_the_same_direct_conversation() {
 
 #[tokio::test]
 async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
-    /// Who the server says the person is now.
+    /// The new id of the signed-in user.
     const NEW: i64 = 77;
 
     let (_server, mut canard) = harbor().await;
@@ -335,7 +337,8 @@ async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
             .contains(&"for Ines".into())
     );
 
-    // What was open at the last start is no different.
+    // A conversation that was saved as the open one is closed too, after a
+    // restart.
     settle(&mut canard, Message::Home(home::Message::Enter)).await;
     canard
         .visits
@@ -380,7 +383,7 @@ fn typing(sender_id: i64, others: &[i64], op: Op) -> Signal {
 async fn typing_shows_in_its_conversation_and_ends_with_the_message() {
     let (_server, mut canard) = harbor().await;
     talk(&mut canard, &[INES]).await;
-    // Hear without waiting for the notice to run out.
+    // Don't wait for the typing notification to expire.
     let notice = |canard: &mut Canard, signal| {
         let id = canard.orgs[0].id;
         let _ = canard.update(Message::EventQueue { id, signal });
@@ -396,12 +399,12 @@ async fn typing_shows_in_its_conversation_and_ends_with_the_message() {
     notice(&mut canard, typing(INES, &[INES], Op::Start));
     arrive(&mut canard, LATER, INES, &[INES], "Done.").await;
     assert!(!shows(&canard, "is typing\u{2026}"));
-    // Nothing more is heard of it.
+    // `hear` also waits for the typing notification to expire.
     hear(&mut canard, typing(INES, &[INES], Op::Start)).await;
     assert!(!shows(&canard, "is typing\u{2026}"));
 }
 
-/// What someone hears of typing since the last call.
+/// The client of another user that receives typing notifications.
 struct Listener {
     server: String,
     email: &'static str,
@@ -524,7 +527,8 @@ async fn whom_one_may_not_write_to_can_not_be_chosen() {
 async fn everything_goes_through_the_account_of_the_conversation() {
     let (_servers, mut canard) = neighbours().await;
     let clients = [0, 1].map(|it: usize| canard.orgs[it].client.clone());
-    // The person has the same id in both, and so do their notes.
+    // The user has the same id in both organizations, so the ids in their notes
+    // to themselves are the same too.
     talk_in(&mut canard, 0, &[]).await;
     write(&mut canard, "a draft for the workshop").await;
     talk_in(&mut canard, 1, &[]).await;
@@ -615,7 +619,7 @@ async fn what_is_seen_is_read_in_its_own_organization() {
     settle(&mut canard, Message::EventQueue { id, signal }).await;
     assert_eq!(canard.orgs[1].unread.direct(), unread[1] + 1);
     canard.is_focused = true;
-    // Nothing is read on the page of all people.
+    // The People page doesn't mark anything as read.
     settle(&mut canard, Message::Home(home::Message::People)).await;
     look(&mut canard, WINDOW).await;
     assert_eq!(canard.orgs[1].unread.direct(), unread[1] + 1);
@@ -640,7 +644,8 @@ async fn the_list_has_the_conversations_of_all_organizations() {
     assert!(place(&list, "Ines Corvalho") < place(&list, "Maud Pettifer"));
     let maud = place(&list, "Maud Pettifer").unwrap();
     assert_eq!(list[maud + 1], "Allotment Twelve");
-    // It comes to the top with a message, though its id is a small one.
+    // A new message moves the conversation to the top, although its id is lower
+    // than those in the other organization.
     let id = canard.orgs[1].direct.recent()[0].1.id + 1;
     let newer = fixture::direct(id, MAUD, with(&[MAUD]).ids(), canard.now + 60, "Hello?");
     let newer = org::Org::handle_event(&mut canard.orgs[1], Event::Message(newer));
@@ -656,7 +661,7 @@ async fn one_organization_that_is_gone_does_not_stop_the_others() {
     let signal = Signal::Disconnected;
     let id = org::Id(1);
     settle(&mut canard, Message::EventQueue { id, signal }).await;
-    // One more never answered.
+    // The server of the third organization never responded.
     let mut unknown = fixture::account();
     unknown.server_url = "http://127.0.0.1:1".into();
     canard.orgs.push(org::Org::new(org::Id(2), unknown));
@@ -685,7 +690,7 @@ async fn the_tile_goes_back_to_the_conversation_and_an_organization_to_its_chann
     settle(&mut canard, Message::Home(home::Message::Enter)).await;
     assert!(shows(&canard, "Perfect."));
 
-    // Both are there after a restart.
+    // The direct conversation and the channel are still open after a restart.
     let mut canard = restart();
     assert_eq!(state(&canard).streams.people(), Some(&with(&[INES])));
     let _ = canard.update(Message::SelectOrg(0));
@@ -709,7 +714,7 @@ async fn message_in_a_menu_goes_to_the_conversation_and_a_channel_leaves_it() {
         settle(&mut canard, message).await;
     }
     assert_eq!(canard.home.shown(), Some(&conversation(0, &[TOMASZ])));
-    // As a link in a message does.
+    // A link in a message can open a channel this way.
     visit(&mut canard, GENERAL).await;
     assert!(!canard.home.is_shown());
     assert_eq!(place(&canard).unwrap().0, GENERAL);
@@ -721,12 +726,12 @@ async fn a_channel_below_a_conversation_is_followed() {
     let (_server, mut canard) = harbor().await;
     visit(&mut canard, GENERAL).await;
     talk(&mut canard, &[INES]).await;
-    // The connection comes back, and nothing changes in view.
+    // A reconnect doesn't change what is open.
     let org = &canard.orgs[0];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
     settle(&mut canard, connected.unwrap()).await;
     assert_eq!(state(&canard).streams.people(), Some(&with(&[INES])));
-    // The person leaves the channel elsewhere.
+    // The user unsubscribes from the channel in another client.
     let gone = canard.orgs[0].streams.iter().find(|it| it.id == GENERAL);
     let left = Event::Subscription {
         op: subscription::Op::Remove,
@@ -791,7 +796,7 @@ fn the_page_lists_those_one_talks_to_and_its_search_finds_everyone() {
     let _ = canard.update(show(people::Tab::All));
     assert!(shows(&canard, "No one here yet"));
 
-    // The second of them is offline, and the third only in a group.
+    // The user with id 5 is offline, and the one with id 3 is only in a group.
     let direct = &mut canard.orgs[0].direct;
     direct.receive(People::new([1, 5]), 70, 100);
     direct.receive(People::new([1, 5, 3]), 71, 200);
@@ -817,7 +822,8 @@ async fn whom_one_talks_to_is_shown_in_all_organizations_or_in_none() {
     assert!(!shows(&canard, "Member Since"));
     talk_in(&mut canard, 0, &[INES]).await;
     assert!(!shows(&canard, "Member Since"));
-    // A group has its members there, and a channel is not concerned.
+    // In a group, the button shows the members instead. The setting doesn't
+    // affect channels.
     talk_in(&mut canard, 0, &[ODALYS, BRAM]).await;
     let toggle = app::header::Message::ToggleMembers(window::Room::Beside);
     let _ = canard.update(app(app::Message::Header(toggle)));
@@ -827,7 +833,7 @@ async fn whom_one_talks_to_is_shown_in_all_organizations_or_in_none() {
     assert!(state(&canard).shows_members(window::Room::Beside));
 }
 
-/// Search the open conversation for these words.
+/// Search the open conversation for this text.
 async fn find(canard: &mut Canard, org: u64, words: &str) {
     let typed = search::Message::Type(words.into());
     for message in [typed, search::Message::Submit] {
@@ -835,7 +841,7 @@ async fn find(canard: &mut Canard, org: u64, words: &str) {
     }
 }
 
-/// What the search of an organization found.
+/// The search results of an organization.
 fn found(canard: &Canard, org: usize) -> Vec<String> {
     let app = canard.orgs[org].app.as_ref().unwrap();
     let found = app.search.found();
@@ -847,7 +853,7 @@ async fn a_search_stays_in_its_direct_conversation() {
     const THANKS: &str = "Thank you for earlier. That helped a lot.";
 
     let (_server, mut canard) = harbor().await;
-    // Someone says this in a channel as well.
+    // The word was also sent in a channel.
     visit(&mut canard, GENERAL).await;
     assert!(shows(&canard, "Search Tidepool Workshop"));
     find(&mut canard, 0, "lot").await;
@@ -860,10 +866,12 @@ async fn a_search_stays_in_its_direct_conversation() {
     assert!(shows(&canard, "Search Ines Corvalho"));
     find(&mut canard, 0, "lot").await;
     assert_eq!(found(&canard, 0), [THANKS]);
-    // It is clear where it was written.
+    // The results don't show their conversation, because all of them are from
+    // the same one.
     assert!(!shows(&canard, "\u{203a}") && !shows(&canard, "No results"));
 
-    // A press leads there, and the conversation stays open.
+    // A click on a result scrolls to the message, and the conversation stays
+    // open.
     let id = state(&canard).search.found().next().unwrap().id;
     let place = chat::Place::Direct(with(&[INES]));
     let choose = search::Message::Choose {
@@ -872,7 +880,8 @@ async fn a_search_stays_in_its_direct_conversation() {
     };
     let opened = canard.update(within(0, app::Message::Search(choose)));
     for message in testing::finish(opened).await {
-        // `finish` also waits for the end of the mark, which is left out here.
+        // `finish` also waits for the end of the highlight. The message that
+        // removes it is skipped here.
         if !format!("{message:?}").contains("Unmark") {
             let _ = canard.update(message);
         }
@@ -881,7 +890,7 @@ async fn a_search_stays_in_its_direct_conversation() {
     assert_eq!(state(&canard).chat.marked(), Some(id));
     assert_eq!(found(&canard, 0), [THANKS], "the results stay");
 
-    // A group is searched just the same.
+    // The search works in a group too.
     talk(&mut canard, &[ODALYS, BRAM]).await;
     find(&mut canard, 0, "lot").await;
     assert!(shows(&canard, "No results"));
@@ -951,11 +960,11 @@ async fn two_people_with_one_name_are_told_apart_wherever_one_is_named() {
     let chosen = picker::Message::Toggle(org::Id(0), LATER);
     settle(&mut canard, pick(chosen)).await;
     settle(&mut canard, pick(picker::Message::Find("tomasz".into()))).await;
-    // Only the one who was chosen is there now, beside whom that finds.
+    // Besides the search results, only the selected user is shown now.
     assert!(words(&canard).contains(&details[1]));
 }
 
-/// Draw direct conversations.
+/// Saves pictures of direct conversations.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

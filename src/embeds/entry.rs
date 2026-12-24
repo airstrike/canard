@@ -1,4 +1,5 @@
-//! What is kept of one address, for how long, and how that is written down.
+//! An entry of the preview cache: its content, how long it is valid, and its
+//! file format.
 
 use std::time::Duration;
 
@@ -11,58 +12,61 @@ use crate::app::gallery::bitmap::Packed;
 const MINUTE: i64 = 60;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
-/// How long what a site said counts, whatever it says about that.
+/// An entry is fresh for at least this long and at most [`LONGEST`], even if
+/// the site asks for another time.
 const SHORTEST: i64 = DAY;
 const LONGEST: i64 = 7 * DAY;
-/// How long it still stands in after that, while the site says nothing newer.
+/// How long an entry can be shown after the site last confirmed it, while newer
+/// visits fail.
 pub const LAST: i64 = 30 * DAY;
 
-/// Changes with how entries are written. Those of other versions are of no use.
+/// The version of the file format. Files with another version are ignored.
 const VERSION: u32 = 1;
 
-/// What there is at an address.
+/// The content at an address.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Content {
-    /// Nothing that can be shown.
+    /// There is no preview, or the visit failed.
     Nothing,
     Page(Page),
     Picture(Packed),
 }
 
-/// How an entry stands at some time. All times are in seconds since 1970.
+/// The state of an entry at a given time. All times are in seconds since 1970.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Age {
-    /// The site need not be asked.
+    /// The entry is used without a visit to the site.
     Fresh,
-    /// It can be shown while the site is asked.
+    /// The entry is shown while the site is visited again.
     Stale,
-    /// It is as good as nothing.
+    /// The entry can't be used any more.
     Spent,
 }
 
-/// What is known of an address.
+/// The cached result of visits to an address.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub address: String,
     pub content: Content,
-    /// When the site last said so.
+    /// When the site last sent or confirmed the content.
     confirmed: i64,
-    /// When to ask it again.
+    /// When the site should be visited again.
     pub until: i64,
     #[serde(default)]
     validator: Validator,
-    /// Whether it must not be written down.
+    /// Whether the site doesn't allow saving it to disk.
     #[serde(skip)]
     pub is_fleeting: bool,
-    /// Whether that is all because the site was not reached. It goes before
-    /// what is written down, and leaves that as it is.
+    /// Whether the last visit didn't reach the site. Such an entry is only kept
+    /// in memory. It takes precedence over the file on disk and doesn't change
+    /// it.
     #[serde(skip)]
     pub is_unheard: bool,
 }
 
 impl Entry {
-    /// What is known after a visit at the time `now`, with what was known
-    /// before it.
+    /// Create the entry after a visit at the time `now`. `old` is the entry
+    /// from before the visit.
     pub fn after(
         address: String,
         old: Option<Self>,
@@ -73,7 +77,8 @@ impl Entry {
         let (content, terms, was_fleeting) = match (result, old) {
             (Ok(Answer { news: None, terms }), Some(old)) => (old.content, terms, old.is_fleeting),
             (Ok(Answer { news, terms }), old) => match (news.unwrap_or(Content::Nothing), old) {
-                // It said something before, and may only have trouble now.
+                // The site had a preview before, so this may be a temporary
+                // problem.
                 (Content::Nothing, Some(old)) => return old.rested(now + DAY),
                 (Content::Nothing, None) => {
                     return Self {
@@ -132,7 +137,7 @@ impl Entry {
         }
     }
 
-    /// The same, with the site left alone for longer.
+    /// The same entry, with the next visit at a later time.
     fn rested(self, until: i64) -> Self {
         Self {
             until,
@@ -141,9 +146,10 @@ impl Entry {
         }
     }
 
-    /// How it stands at this time.
+    /// The state of the entry at the time `now`.
     pub fn age(&self, now: i64) -> Age {
-        // No answer counts for longer, unless the clock went back.
+        // `until` is never further away than [`LONGEST`], unless the clock was
+        // set back.
         let is_fresh = now < self.until && self.until - now <= LONGEST;
         let is_nothing = self.content == Content::Nothing;
         match is_fresh {
@@ -153,12 +159,13 @@ impl Entry {
         }
     }
 
-    /// Whether it has something that can still be shown.
+    /// Whether it has content that can still be shown.
     fn is_usable(&self, now: i64) -> bool {
         self.content != Content::Nothing && now < self.confirmed + LAST
     }
 
-    /// What to ask the site with, so that it only sends what is new.
+    /// The version to send to the site, so that it only responds with the
+    /// content if that changed.
     pub fn validator(&self, now: i64) -> Validator {
         if self.is_usable(now) {
             self.validator.clone()
@@ -167,8 +174,8 @@ impl Entry {
         }
     }
 
-    /// What a file with it holds: the version and a sum of the rest on the
-    /// first line, the entry on the second, and then its picture.
+    /// Convert to the file format: the version and a checksum on the first
+    /// line, the entry as JSON on the second, and then the bytes of its image.
     pub fn write(&self) -> serde_json::Result<Vec<u8>> {
         let mut rest = serde_json::to_vec(self)?;
         rest.push(b'\n');
@@ -178,7 +185,7 @@ impl Entry {
         Ok([start(&rest).as_bytes(), &rest].concat())
     }
 
-    /// Read such a file. `None` if it is damaged or of another version.
+    /// Read a file. `None` if it is damaged or has another version.
     pub fn read(file: &[u8]) -> Option<Self> {
         let (_, rest) = split(file)?;
         if !file.starts_with(start(rest).as_bytes()) {
@@ -193,18 +200,19 @@ impl Entry {
     }
 }
 
-/// The first line of a file that goes on with `rest`.
+/// The first line of a file, where `rest` is everything after it.
 fn start(rest: &[u8]) -> String {
     format!("{VERSION} {}\n", sum(rest))
 }
 
-/// What is before the end of a line, and what is after it.
+/// Split at the first line break. Returns the first line and everything after
+/// it.
 fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     let end = bytes.iter().position(|it| *it == b'\n')?;
     Some((&bytes[..end], &bytes[end + 1..]))
 }
 
-/// A name that no two addresses share.
+/// The SHA-256 of some bytes in hexadecimal, for checksums and file names.
 pub fn sum(bytes: &[u8]) -> String {
     let sum = Sha256::digest(bytes);
     sum.iter().map(|byte| format!("{byte:02x}")).collect()

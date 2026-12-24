@@ -1,4 +1,5 @@
-//! The bar of the signed-in person, and the settings behind its gear.
+//! The bar with the signed-in user, and the settings dialog that its button
+//! opens.
 
 mod about;
 pub mod account;
@@ -21,35 +22,35 @@ use crate::notification::{self, setting::Change};
 use crate::org;
 use crate::update;
 
-/// What happens in the settings.
+/// The messages of the settings.
 #[derive(Debug, Clone)]
 pub enum Message {
     Open,
     Close,
     /// Open a section.
     Select(Section),
-    /// Look for a setting.
+    /// Filter the settings by this text.
     Search(String),
     Account(account::Message),
     Appearance(crate::appearance::Message),
     Notification(Change),
-    /// About the previews of websites that are kept.
+    /// A message about the cache of website previews.
     Previews(previews::Message),
     About(about::Message),
-    /// About new versions of the app.
+    /// A message about updates of the app.
     Update(update::Message),
     /// Open the tab with the themes of a family.
     Themes(Family),
-    /// Open or close the panel for a color of one's own theme.
+    /// Open or close the color picker for a color of the custom theme.
     Pick {
         part: appearance::Picked,
         is_open: bool,
     },
-    /// Show all colors of one's own theme, or the main ones.
+    /// Show all colors of the custom theme, or only the main ones.
     More(bool),
-    /// Do not sign out after all.
+    /// Cancel signing out.
     Stay,
-    /// Sign out for good.
+    /// Sign out, after the user confirmed it.
     SignOut,
 }
 
@@ -57,15 +58,15 @@ pub enum Message {
 pub enum Instruction {
     /// Change how the whole app looks.
     Appearance(crate::appearance::Message),
-    /// Change what goes for notifications.
+    /// Change a notification setting.
     Notification(Change),
-    /// Do something about new versions of the app.
+    /// A message about updates of the app.
     Update(update::Message),
-    /// Forget what is in memory of the previews of websites.
+    /// Drop the website previews that are in memory.
     ForgetSites,
     /// Show the server in the browser.
     OpenInBrowser,
-    /// Forget the account that the org is used with.
+    /// Sign out: remove the account of this org.
     SignOut,
 }
 
@@ -99,7 +100,7 @@ impl Section {
         }
     }
 
-    /// Names it on disk.
+    /// The name of the section in saved files.
     pub fn id(self) -> &'static str {
         match self {
             Self::Account => "account",
@@ -116,12 +117,12 @@ impl Section {
     }
 }
 
-/// Which section is open, and what is searched.
+/// Which section is open, and the text of the search field.
 #[derive(Default)]
 pub struct State {
     is_open: bool,
     is_asking: bool,
-    /// The section that was looked at last.
+    /// The section that was opened last.
     pub section: Option<Section>,
     query: String,
     account: account::State,
@@ -132,8 +133,8 @@ pub struct State {
 }
 
 impl State {
-    /// Every visit starts at the section that was open last, with the email
-    /// masked.
+    /// Open the settings at the section that was open last, with everything
+    /// else reset, so the email address is masked again.
     pub fn open(&mut self) {
         *self = Self {
             is_open: true,
@@ -142,34 +143,34 @@ impl State {
         };
     }
 
-    /// Start at a section.
+    /// Open the settings at a section.
     pub fn open_at(&mut self, section: Section) {
         self.section = Some(section);
         self.open();
     }
 
-    /// Whether they cover the window.
+    /// Whether the settings dialog is open.
     pub fn is_open(&self) -> bool {
         self.is_open
     }
 
-    /// Make way for something else.
+    /// Close the settings dialog.
     pub fn close(&mut self) {
         self.is_open = false;
     }
 
-    /// Whether it is asked whether to sign out.
+    /// Whether the dialog that confirms signing out is open.
     pub fn is_asking(&self) -> bool {
         self.is_asking
     }
 
-    /// Ask whether to sign out.
+    /// Open the dialog that confirms signing out.
     pub fn ask_sign_out(&mut self) {
         self.is_open = false;
         self.is_asking = true;
     }
 
-    /// React to a message that comes at the time `now`.
+    /// React to a message at the time `now`.
     pub fn update(&mut self, message: Message, now: Instant) -> Action<Instruction, Message> {
         match message {
             Message::Open => self.open(),
@@ -185,14 +186,15 @@ impl State {
             },
             Message::Appearance(message) => {
                 match message {
-                    // A new color is there to be picked.
+                    // Open the color picker for the new second color.
                     crate::appearance::Message::Blend => {
                         self.appearance.picking = Some(appearance::Picked::Theme(Part::Second))
                     }
                     crate::appearance::Message::Reset(Part::Second) => {
                         self.appearance.picking = None;
                     }
-                    // Its colors are there to go on with.
+                    // Show the tab with the custom theme, with all of its
+                    // colors.
                     crate::appearance::Message::Customize(_) => {
                         self.appearance.family = Some(Family::Canard);
                         self.appearance.has_more = true;
@@ -225,7 +227,8 @@ impl State {
                 is_open: true,
             } => self.appearance.picking = Some(part),
             Message::Pick { part, .. } => {
-                // Another one may be open by now.
+                // Another color picker may be open by now, so close only this
+                // one.
                 self.appearance.picking.take_if(|it| *it == part);
                 let settled = crate::appearance::Message::Settled;
                 return Action::instruction(Instruction::Appearance(settled));
@@ -241,14 +244,14 @@ impl State {
     }
 }
 
-/// A row of a section, with the words that a search finds it by.
+/// A row of a section, with the text that a search matches.
 struct Row<'a, M> {
     words: String,
     content: Element<'a, M>,
 }
 
 impl<'a, M: 'a> Row<'a, M> {
-    /// The row of a page, for the window around it.
+    /// Map the messages of the row to those of the settings.
     fn map<N: 'static>(self, f: impl Fn(M) -> N + 'a) -> Row<'a, N> {
         Row {
             words: self.words,
@@ -264,7 +267,7 @@ fn row<'a, M>(words: impl Into<String>, content: impl Into<Element<'a, M>>) -> R
     }
 }
 
-/// The bar of the signed-in person, whose gear opens the settings.
+/// The bar with the signed-in user. Its button opens the settings.
 pub fn view<'a>(
     state: &'a State,
     org: &'a org::Org,
@@ -333,7 +336,8 @@ fn window<'a>(
                 .collect(),
             Section::Appearance => appearance::rows(theme, state.appearance, &state.sample, &query),
         };
-        // A section found by its name shows all of its rows.
+        // If the search matches the name of a section, all of its rows are
+        // shown.
         let is_named = section.name().to_lowercase().contains(&query);
         rows.into_iter()
             .filter(|row| is_named || row.words.contains(&query))

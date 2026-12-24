@@ -1,4 +1,4 @@
-//! Channels that change while they are looked at, against a server.
+//! Tests of channels that change while they are open, against a fake server.
 
 use canard_client::event_queue::{Event, Signal, channel};
 
@@ -13,7 +13,7 @@ fn context(message: context::Message) -> Message {
     app(app::Message::Context(message))
 }
 
-/// Press the last of these words, and wait for what follows.
+/// Click the last text with these words, and handle everything that follows.
 async fn press_last(canard: &mut Canard, words: &str) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
@@ -37,7 +37,7 @@ fn name(canard: &Canard, id: i64) -> String {
     names.next().unwrap()
 }
 
-/// The channels that the person is in, as the server has it.
+/// The channels that the user is subscribed to, according to the server.
 async fn joined(canard: &Canard) -> Vec<i64> {
     let client = &canard.orgs[0].client;
     let streams = canard_client::api::stream::list_subscribed(client).await;
@@ -76,7 +76,7 @@ async fn a_channel_is_left_that_has_another_name_by_now() {
     let target = context::Message::Open(Target::Channel(GENERAL));
     settle(&mut canard, context(target)).await;
     press_last(&mut canard, "Leave Channel").await;
-    // Another one has the name that is on the screen.
+    // Now another channel has the name that is shown in the dialog.
     rename(&canard, GENERAL, "aardvarks").await;
     rename(&canard, HELP, &old).await;
     press_last(&mut canard, "Leave Channel").await;

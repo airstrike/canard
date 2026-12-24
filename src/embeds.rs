@@ -1,5 +1,6 @@
-//! What the pages say that messages link to, and their pictures, for all
-//! accounts. It is kept on disk, so that each site is only asked now and then.
+//! The cache of link previews: the texts and images of linked pages. All
+//! accounts share it. It is kept on disk, so that a site is only visited again
+//! when its entry is old.
 
 mod entry;
 mod shelf;
@@ -19,18 +20,18 @@ use self::shelf::{Limit, Shelf};
 use crate::app::gallery::Bitmap;
 use crate::app::gallery::bitmap::{self, SMALL};
 
-/// How many addresses are asked about again at the same time.
+/// How many old entries are refreshed at the same time.
 const MAX_REFRESHES: usize = 3;
 
-/// What there is to show of an address.
+/// The result of a lookup in the cache.
 #[derive(Debug, Clone)]
 pub struct Hit<T> {
     pub content: Option<T>,
-    /// When to look again, in seconds since 1970.
+    /// When to look the address up again, in seconds since 1970.
     pub until: i64,
 }
 
-/// Something on a site.
+/// An address in the cache.
 #[derive(Debug, Clone)]
 enum Address {
     Page(Url),
@@ -39,13 +40,13 @@ enum Address {
 
 impl Address {
     fn page(url: &Url) -> Self {
-        // A site never hears of the part of a page that is meant.
+        // Fragments aren't sent to the site, so they make no difference.
         let mut url = url.clone();
         url.set_fragment(None);
         Self::Page(url)
     }
 
-    /// What tells it from all others.
+    /// The key of this address in the cache.
     fn text(&self) -> String {
         match self {
             Self::Page(url) => format!("page {url}"),
@@ -53,7 +54,8 @@ impl Address {
         }
     }
 
-    /// What it is, for the log. The rest of it is nobody's business.
+    /// A description for the log. It only names the host, since the full
+    /// address reveals what the user reads.
     fn origin(&self) -> String {
         match self {
             Self::Page(url) => format!("a page on {}", url.host_str().unwrap_or_default()),
@@ -62,8 +64,8 @@ impl Address {
     }
 }
 
-/// Looks things up on disk, and on their sites if they are not there or too
-/// old. It is cheap to clone, and all clones are the same cache.
+/// Looks up previews on disk, and visits the site if there is none or it is too
+/// old. Clones are cheap and share the same cache.
 #[derive(Debug, Clone)]
 pub struct Cache(Arc<Inner>);
 
@@ -71,9 +73,10 @@ pub struct Cache(Arc<Inner>);
 struct Inner {
     visitor: Visitor,
     shelf: Mutex<Shelf>,
-    /// Held by whoever asks a site about an address, by its text.
+    /// A lock per address, by its text. It is held during a visit, so that the
+    /// same address isn't visited twice at the same time.
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// What is asked again while the old answer is shown.
+    /// The visits that refresh old entries in the background.
     refreshes: Mutex<JoinSet<()>>,
     refreshing: Semaphore,
 }
@@ -90,8 +93,8 @@ impl Cache {
         SHARED.clone()
     }
 
-    /// Each test runs in its own thread, and must not find what another saved.
-    /// None leaves this computer.
+    /// Each test runs in its own thread, and must not see the files of another.
+    /// The visitor only reaches this computer.
     #[cfg(test)]
     pub fn shared() -> Self {
         thread_local! {
@@ -101,7 +104,7 @@ impl Cache {
         SHARED.with(Self::clone)
     }
 
-    /// The same as after a restart of the app.
+    /// A new cache with the files on disk, as after a restart of the app.
     #[cfg(test)]
     pub fn restarted() -> Self {
         Self::new(folder(), shelf::FILES, crate::fixture::visitor())
@@ -117,7 +120,7 @@ impl Cache {
         }))
     }
 
-    /// What a page says of itself.
+    /// The preview of a page.
     pub async fn page(&self, url: &Url, now: i64) -> Hit<Page> {
         let Some(entry) = self.get(Address::page(url), now).await else {
             return Hit {
@@ -135,7 +138,7 @@ impl Cache {
         }
     }
 
-    /// The picture of a page, no larger than a preview shows it.
+    /// The image of a preview, scaled down to the size that is shown.
     pub async fn picture(&self, picture: &Picture, now: i64) -> Hit<Bitmap> {
         let entry = self.get(Address::Picture(picture.clone()), now).await;
         let until = entry.as_ref().map_or(now, |entry| entry.until);
@@ -146,33 +149,35 @@ impl Cache {
         Hit { content, until }
     }
 
-    /// The room that it takes on disk.
+    /// The size of the cache on disk, in bytes.
     pub async fn size(&self, now: i64) -> u64 {
         let size = self.with_shelf(move |shelf| shelf.size(now)).await;
         size.unwrap_or_default()
     }
 
-    /// Forget everything. What is on its way is not kept either.
+    /// Delete everything. The results of visits that are still running are not
+    /// saved.
     pub async fn clear(&self) -> io::Result<()> {
         self.stop();
         let cleared = self.with_shelf(Shelf::clear).await;
         cleared.unwrap_or_else(|| Err(io::ErrorKind::Interrupted.into()))
     }
 
-    /// Ask no site about what is known already.
+    /// Cancel the visits that refresh old entries.
     pub fn stop(&self) {
         lock(&self.0.refreshes).abort_all();
     }
 
-    /// Wait for all that is asked again.
+    /// Wait for all visits that refresh old entries.
     #[cfg(test)]
     pub async fn settle(&self) {
         let mut refreshes = std::mem::take(&mut *lock(&self.0.refreshes));
         while refreshes.join_next().await.is_some() {}
     }
 
-    /// What is known of an address. If that is too old, the site is asked
-    /// meanwhile, and if there is nothing, it is asked first.
+    /// Look up an address. A stale entry is returned at once and refreshed in
+    /// the background. Without a usable entry, this waits for the visit to the
+    /// site.
     async fn get(&self, address: Address, now: i64) -> Option<Entry> {
         let text = address.text();
         let known = self.with_shelf(move |shelf| shelf.get(&text, now)).await?;
@@ -189,7 +194,8 @@ impl Cache {
         self.ask(&address, now).await
     }
 
-    /// Ask a site about an address in the background, unless someone does.
+    /// Refresh an address in the background, unless it is being visited
+    /// already.
     fn refresh(&self, address: Address, now: i64) {
         let Ok(turn) = self.turn(&address).try_lock_owned() else {
             return;
@@ -204,8 +210,9 @@ impl Cache {
         });
     }
 
-    /// Ask a site about an address, for whoever has the turn, and keep what it
-    /// says. Someone else may have done so while this one waited.
+    /// Visit the site of an address and save the result. The caller must hold
+    /// the lock of the address. If another task already refreshed the entry
+    /// while the caller waited for the lock, that entry is returned.
     async fn ask(&self, address: &Address, now: i64) -> Option<Entry> {
         let text = address.text();
         let (old, generation) = self
@@ -242,16 +249,16 @@ impl Cache {
         Some(entry)
     }
 
-    /// Whose turn it is to ask about an address.
+    /// The lock of an address.
     fn turn(&self, address: &Address) -> Arc<tokio::sync::Mutex<()>> {
         let mut turns = lock(&self.0.turns);
-        // The others are over.
+        // Remove the locks that nobody holds or waits for.
         turns.retain(|_, turn| Arc::strong_count(turn) > 1);
         turns.entry(address.text()).or_default().clone()
     }
 
-    /// Do something with the files, away from the threads that must not wait.
-    /// `None` if the app ends meanwhile.
+    /// Access the files on a thread for blocking work. `None` if the app is
+    /// quitting.
     async fn with_shelf<T: Send + 'static>(
         &self,
         act: impl FnOnce(&mut Shelf) -> T + Send + 'static,
@@ -262,7 +269,7 @@ impl Cache {
     }
 }
 
-/// Shrink a picture to what a preview shows of it.
+/// Scale a downloaded image down to the size of a preview.
 async fn pack(answer: Answer<Vec<u8>>) -> Answer<Content> {
     let news = match answer.news {
         Some(bytes) => {
@@ -302,7 +309,7 @@ mod tests {
         fixture::elsewhere(server).join(path).unwrap()
     }
 
-    /// The title of a page as a preview has it.
+    /// The title in the preview of a page.
     async fn title(cache: &Cache, url: &Url, now: i64) -> Option<String> {
         cache.page(url, now).await.content.map(|page| page.title)
     }
@@ -365,13 +372,14 @@ mod tests {
         server.requests();
         let old = cache.page(&page, NOW + 2 * DAY).await;
         assert_eq!(old.content.unwrap().title, "First edition");
-        // Whoever comes back looks again.
+        // The entry was stale, so a later lookup should check again right away.
         assert_eq!(old.until, NOW + 2 * DAY);
         cache.settle().await;
         let new = title(&cache, &page, NOW + 2 * DAY).await;
         assert_eq!(new.unwrap(), "Second edition");
         assert_eq!(visits(&server), 1);
-        // The same edition is not sent again, and counts for another day.
+        // The site answers that the page is unchanged, which keeps the entry
+        // fresh for another day.
         cache.page(&page, NOW + 4 * DAY).await;
         cache.settle().await;
         let same = cache.page(&page, NOW + 4 * DAY).await;
@@ -393,7 +401,7 @@ mod tests {
         server.requests();
         for (now, count) in [
             (NOW + 2 * DAY, 1),
-            // It is left alone for a while.
+            // The site isn't visited again within an hour of a failure.
             (NOW + 2 * DAY + HOUR - 1, 0),
             (NOW + 2 * DAY + HOUR, 1),
         ] {
@@ -419,7 +427,7 @@ mod tests {
         for page in [&gone, &busy, &bare] {
             assert_eq!(title(&cache, page, NOW + HOUR).await, None);
         }
-        // It asked for two hours.
+        // The site at `busy` asked to wait two hours.
         assert_eq!(visits(&server), 0);
         title(&cache, &busy, NOW + 2 * HOUR).await;
         assert_eq!(visits(&server), 1);
@@ -430,7 +438,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_site_that_was_not_reached_is_tried_again_soon_and_after_a_restart() {
-        // Nobody listens there for now.
+        // A port that nothing listens on yet.
         let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = free.local_addr().unwrap().port();
         drop(free);
@@ -455,7 +463,7 @@ mod tests {
         let page = url(&server, "almanac");
         title(&Cache::shared(), &page, NOW).await;
         let later = NOW + 2 * DAY;
-        // No name is known without a network.
+        // A visitor that can't look up any host name, as without a network.
         let offline = Cache::new(folder(), shelf::FILES, Visitor::within(&[]));
         for until in [later, later + 300] {
             let hit = offline.page(&page, later).await;
@@ -520,7 +528,8 @@ mod tests {
         assert_eq!(requests.len(), 2 + 6);
     }
 
-    /// `PAGE=https://docs.iced.rs/ cargo test asks_a_real_site -- --ignored`
+    /// Run with `PAGE=https://docs.iced.rs/ cargo test asks_a_real_site --
+    /// --ignored`.
     #[tokio::test]
     #[ignore = "goes to a site on the internet"]
     async fn asks_a_real_site() {
@@ -529,7 +538,7 @@ mod tests {
         let start = std::time::Instant::now();
         let hit = cache.page(&page, NOW).await;
         println!("{:?} after {:?}", hit, start.elapsed());
-        // Nobody can be asked any longer.
+        // This cache can't visit the site, so the result comes from disk.
         let restarted = Cache::restarted();
         let again = restarted.page(&page, NOW).await;
         assert_eq!(again.content, hit.content);

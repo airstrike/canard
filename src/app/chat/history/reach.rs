@@ -1,32 +1,32 @@
-//! How far back the messages of a place go without a gap.
+//! How far back the messages of a place are loaded without a gap.
 
 use crate::app::chat::passage::Load;
 
-/// The messages of a place from one of them to the newest are known.
+/// All messages of a place from one of them to the newest are loaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reach {
-    /// The oldest of them.
+    /// The oldest message of that range.
     pub from: i64,
-    /// How loading those before it goes.
+    /// The load state of the messages before it.
     pub older: Load,
-    /// Whether messages changed since the server was asked for more, so that
-    /// its answer can bring back what is gone.
+    /// Whether messages changed since the older ones were requested. The answer
+    /// could then bring back moved or deleted messages.
     is_outdated: bool,
 }
 
-/// What an answer is good for.
+/// What to do with an answer for older messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
-    /// It fits what is known.
+    /// Use it.
     Good,
-    /// Ask again.
+    /// It is out of date, so request them again.
     Outdated,
-    /// Nobody waits for it any longer.
+    /// Ignore it, as nothing waits for it.
     Stray,
 }
 
 impl Reach {
-    /// The messages from this one on are here.
+    /// A range that starts at this message.
     pub fn new(from: i64, has_oldest: bool) -> Self {
         Self {
             from,
@@ -35,8 +35,8 @@ impl Reach {
         }
     }
 
-    /// Note that more is about to load. Returns the message to ask from,
-    /// unless there is nothing to ask for.
+    /// Mark the older messages as loading. Returns the message id to load from.
+    /// `None` if there is nothing to load or it is loading already.
     pub fn begin(&mut self) -> Option<i64> {
         let should = matches!(self.older, Load::More | Load::Failed);
         should.then(|| {
@@ -46,12 +46,12 @@ impl Reach {
         })
     }
 
-    /// Take in that messages changed.
+    /// Mark a pending request as out of date, because messages changed.
     pub fn outdate(&mut self) {
         self.is_outdated = true;
     }
 
-    /// What the answer to a question for those before `from` is good for.
+    /// What to do with the answer to a request for the messages before `from`.
     pub fn judge(&mut self, from: i64) -> Verdict {
         if self.older != Load::Loading || self.from != from {
             Verdict::Stray

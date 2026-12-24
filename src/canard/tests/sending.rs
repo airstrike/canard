@@ -1,4 +1,4 @@
-//! What a message looks like while it is sent, against a server.
+//! Tests of how a message looks while it is being sent, against a fake server.
 
 use canard_client::api;
 use canard_client::event_queue::{Event, Signal};
@@ -11,8 +11,8 @@ use crate::app::chat::{Pane, Place, composer};
 const GENERAL: i64 = 2;
 const ME: i64 = 8;
 
-/// Type words in the open place and press Enter. The task that sends them is
-/// for the test to run.
+/// Type a text in the open conversation and press Enter. The test has to run
+/// the returned task, which sends the message.
 async fn send(canard: &mut Canard, words: &str) -> Task<Message> {
     let pane = app_of(canard).chat.pane();
     let say = |message| app(app::route(pane)(chat::Message::Composer(message)));
@@ -27,7 +27,7 @@ fn app_of(canard: &Canard) -> &app::App {
     canard.orgs[0].app.as_ref().unwrap()
 }
 
-/// The last message of the signed-in person as the server tells of it.
+/// The event for the newest message of the signed-in user.
 async fn newest(canard: &Canard) -> Signal {
     let client = &canard.orgs[0].client;
     let id = api::message::newest_own(client).await.unwrap().unwrap();
@@ -35,9 +35,10 @@ async fn newest(canard: &Canard) -> Signal {
     Signal::Dispatch(Event::Message(found.remove(0)))
 }
 
-/// Where the last of these words are.
+/// The position of the last text with these words.
 fn find(canard: &Canard, frames: &mut testing::Frames, words: &str) -> (f32, f32) {
-    // What comes and goes has its time, and the list finds its end.
+    // Draw several times, so that animations end and the list scrolls to its
+    // end.
     for _ in 0..3 {
         frames.find(canard.view(), words);
     }
@@ -78,7 +79,8 @@ async fn nothing_moves_from_sending_a_message_to_its_arrival() {
             settle(&mut canard, app(app::Message::Visit(place.clone()))).await;
             look(&mut canard, WINDOW).await;
             let mut frames = testing::Frames::new(WINDOW);
-            // The card of a thread beside the chat has the latest words too.
+            // If a thread is open next to the chat, its card there shows the
+            // newest message too.
             let is_beside = app_of(&canard).chat.pane() == Pane::Beside;
             let once = if is_beside { 2 } else { 1 };
             for words in [first.as_str(), NEXT] {
@@ -114,7 +116,8 @@ async fn the_same_words_twice_are_two_messages_in_whichever_order_they_are_heard
     visit(&mut canard, GENERAL).await;
     let first = send(&mut canard, "Once more").await;
     let second = send(&mut canard, "Once more").await;
-    // The second one arrives first, and stands for the other.
+    // The event for the second message arrives first, and is matched to the
+    // first one.
     let late = testing::finish(second).await;
     let event = newest(&canard).await;
     hear(&mut canard, event).await;
@@ -159,8 +162,8 @@ async fn a_message_that_failed_says_why_and_arrives_when_sent_again() {
     assert_eq!(times(&canard, "Second time lucky"), 1);
 }
 
-/// Draw a message that arrived, one that failed and one on its way below each
-/// other: `PREVIEW=/some/folder cargo test sending::previews -- --ignored`.
+/// Saves pictures of a sent message, a failed one and one that is being sent:
+/// `PREVIEW=/some/folder cargo test sending::previews -- --ignored`.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

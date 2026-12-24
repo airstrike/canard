@@ -1,4 +1,5 @@
-//! The previews of websites: whether there are any, and those kept on disk.
+//! The settings page for the previews of websites: whether to show them, and
+//! clearing the cache on disk.
 
 use ui::Widget;
 use ui::component::{button, settings};
@@ -10,20 +11,21 @@ use crate::app::chat::time;
 use crate::appearance;
 use crate::embeds::Cache;
 
-/// What happens to them.
+/// The messages about the preview cache.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The row came into sight.
+    /// The row of the cache scrolled into view, so measure its size.
     Shown,
-    /// They take this many bytes.
+    /// The cache takes up this many bytes.
     Measured(u64),
-    /// Forget them all.
+    /// Clear the cache.
     Clear,
-    /// That was done, or not. The files that are left take this many bytes.
+    /// Clearing ended. `is_done` is `false` if it failed. The files that are
+    /// left take up `size` bytes.
     Cleared { is_done: bool, size: u64 },
 }
 
-/// How far that is.
+/// The progress of clearing the cache.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Stage {
     #[default]
@@ -33,10 +35,10 @@ enum Stage {
     Failed,
 }
 
-/// What the row shows.
+/// The state of the row about the cache.
 #[derive(Debug, Default)]
 pub struct State {
-    /// How much room they take, once that is known.
+    /// The size of the cache in bytes, if it is measured.
     size: Option<u64>,
     stage: Stage,
 }
@@ -106,7 +108,7 @@ pub(super) fn rows<'a>(
     ]
 }
 
-/// The row that shows how much there is, and clears it.
+/// The row that shows the size of the cache, with the button to clear it.
 fn cache(state: &State) -> Row<'_, Message> {
     let words = match (state.stage, state.size) {
         (Stage::Failed, _) => "Couldn't clear the cache. Try again.".to_owned(),
@@ -135,7 +137,7 @@ fn cache(state: &State) -> Row<'_, Message> {
 
 const KEPT: &str = "Website previews are saved on this computer, so sites are visited less often.";
 
-/// A number of bytes as people read it.
+/// A number of bytes as text, in KB or MB.
 fn bytes(size: u64) -> String {
     const KILOBYTE: u64 = 1000;
     const MEGABYTE: u64 = 1000 * KILOBYTE;

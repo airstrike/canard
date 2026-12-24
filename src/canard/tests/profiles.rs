@@ -1,4 +1,4 @@
-//! The card of a person over the window.
+//! Tests of the profile card that opens over the window.
 
 use canard_client::event_queue::{Event, Signal};
 use canard_model::group::Group;
@@ -15,7 +15,7 @@ use crate::app::chat::{Pane, Place};
 use crate::app::profile;
 
 const GENERAL: i64 = 2;
-/// Someone who tells much of themselves.
+/// A user with many profile fields.
 const INES: i64 = 9;
 
 fn open(id: i64) -> Message {
@@ -36,7 +36,7 @@ fn toggle_members() -> Message {
     app(app::Message::Header(toggle))
 }
 
-/// Whose card is open.
+/// The id of the user whose profile card is open.
 fn told(canard: &Canard) -> Option<i64> {
     app_of(canard).card.as_ref().map(profile::Card::id)
 }
@@ -45,14 +45,14 @@ fn name_of(canard: &Canard, id: i64) -> String {
     canard.orgs[0].name_of(id).unwrap().to_owned()
 }
 
-/// Whether a text in the window has these words.
+/// Whether a text in the window contains these words.
 fn has(canard: &Canard, words: &str) -> bool {
     let mut ui = testing::view(canard.view(), WINDOW);
     testing::settle(&mut ui);
     testing::words(&mut ui).iter().any(|it| it.contains(words))
 }
 
-/// Whether the card has a field to write in.
+/// Whether the card has a field for a message.
 async fn has_field(canard: &Canard) -> bool {
     let mut frames = testing::Frames::new(WINDOW);
     let focus = ui::component::profile::focus::<Message>();
@@ -60,7 +60,7 @@ async fn has_field(canard: &Canard) -> bool {
     frames.is_focused(canard.view(), ui::component::profile::FIELD)
 }
 
-/// Press the last of these words, and take in what that says.
+/// Click the last text with these words, and handle everything that follows.
 async fn press(canard: &mut Canard, words: &str) {
     let mut frames = testing::Frames::new(WINDOW);
     frames.find(canard.view(), words);
@@ -81,7 +81,8 @@ async fn a_name_in_the_chat_and_a_row_of_the_members_open_the_card() {
     let (_server, mut canard) = harbor().await;
     visit(&mut canard, GENERAL).await;
     look(&mut canard, WINDOW).await;
-    // The members are drawn after the messages.
+    // The members list is drawn after the messages, so the last text with the
+    // name is in it.
     let member = name_of(&canard, INES);
     press(&mut canard, &member).await;
     assert_eq!(told(&canard), Some(INES));
@@ -115,7 +116,7 @@ async fn a_card_tells_what_the_organization_knows() {
     ] {
         assert!(has(&canard, words), "{words}");
     }
-    // A long text is cut.
+    // A long text is truncated.
     assert!(!has(&canard, "and tea"));
     assert!(has_field(&canard).await);
     let change = serde_json::json!({"status_text": "Home again", "emoji_name": ""});
@@ -152,7 +153,7 @@ async fn words_on_the_card_are_sent_and_their_conversation_opens() {
     let (_server, mut canard) = harbor().await;
     visit(&mut canard, GENERAL).await;
     settle(&mut canard, open(INES)).await;
-    // Without words there is nothing to send.
+    // An empty message isn't sent.
     settle(&mut canard, card(profile::Message::Send)).await;
     assert_eq!(told(&canard), Some(INES));
     let words = "Is the van free?";
@@ -175,7 +176,7 @@ async fn a_card_closes_with_escape_and_with_its_place() {
     let key = testing::press_named(Modifiers::empty(), Named::Escape);
     frames.find(canard.view(), "");
     let messages = frames.send(canard.view(), [key]);
-    // Only the card hears of it.
+    // Only the card handles the key.
     let [message] = &messages[..] else {
         panic!("{messages:?}");
     };
@@ -222,14 +223,15 @@ fn groups_and_other_organizations_are_told_only_where_they_are_known() {
     assert!(has(&canard, "Lighthouse"));
 }
 
-/// Draw the card beside a name in the chat and beside a row of the members:
-/// `PREVIEW=/some/folder cargo test profiles::previews -- --ignored`.
+/// Saves pictures of the card next to a name in the chat and next to a row in
+/// the members list: `PREVIEW=/some/folder cargo test profiles::previews --
+/// --ignored`.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {
     let folder = std::path::PathBuf::from(std::env::var_os("PREVIEW").unwrap());
     let (server, client) = fixture::server().await;
-    // What is there before the press, and after it.
+    // The app before the click, and after it.
     let mut before = signed_in(&client).await;
     let mut after = signed_in(&client).await;
     for canard in [&mut before, &mut after] {
@@ -260,7 +262,7 @@ async fn previews() {
         let format = image::ColorType::Rgba8;
         let path = folder.join(file);
         image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
-        // The second one is beside the chat alone.
+        // In the second picture, the members list is hidden.
         settle(&mut after, card(profile::Message::Close)).await;
         for canard in [&mut before, &mut after] {
             settle(canard, toggle_members()).await;

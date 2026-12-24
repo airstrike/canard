@@ -1,4 +1,5 @@
-//! Reactions, and who they are from, against a server.
+//! Tests of reactions and of the dialog with who reacted, against a fake
+//! server.
 
 use std::path::PathBuf;
 
@@ -16,7 +17,7 @@ use super::*;
 
 const DESIGN: i64 = 3;
 
-/// Shades that go from one side to the other, in a frame.
+/// An image with a horizontal gradient and a border.
 fn drawing(width: u32, height: u32) -> Handle {
     let pixels = (0..height).flat_map(|y| {
         (0..width).flat_map(move |x| {
@@ -48,7 +49,7 @@ fn lantern() -> Emoji {
     emoji("lantern", "1", Kind::Custom)
 }
 
-/// Hear that someone reacted, or took that back.
+/// The server reports that a user added or removed a reaction.
 fn react(canard: &mut Canard, message_id: i64, emoji: &Emoji, user_id: i64, op: Op) {
     let reaction = Reaction {
         emoji_name: emoji.name.clone(),
@@ -63,14 +64,14 @@ fn react(canard: &mut Canard, message_id: i64, emoji: &Emoji, user_id: i64, op: 
     });
 }
 
-/// The people of the first organization, by name.
+/// The ids and names of the users in the first organization.
 fn people(canard: &Canard) -> Vec<(i64, String)> {
     let users = canard.orgs[0].users.iter();
     users.map(|it| (it.id, it.full_name.clone())).collect()
 }
 
-/// A message that five people and someone unknown gave a tada, and two of them
-/// a lantern.
+/// A message with a tada reaction from five users and an unknown one, and a
+/// lantern reaction from two users.
 async fn celebrated() -> (fake::Server, Canard, i64) {
     let (server, mut canard) = harbor().await;
     let client = canard.orgs[0].client.clone();
@@ -97,8 +98,8 @@ fn is_listed(canard: &Canard) -> bool {
     canard.orgs[0].app.as_ref().unwrap().reacted().is_some()
 }
 
-/// The names of these people that are in sight in the dialog. All names are
-/// behind it as well, so a row counts by its place.
+/// Which of these users are visible in the dialog. All names also appear in the
+/// window behind it, so only texts at the position of its rows count.
 fn listed(canard: &Canard, names: &[(i64, String)]) -> Vec<i64> {
     let mut frames = testing::Frames::new(WINDOW);
     let title = frames.find(canard.view(), "Reactions").unwrap();
@@ -127,7 +128,8 @@ async fn the_dialog_lists_who_chose_each_emoji_and_follows_what_changes() {
     assert_eq!(listed(&canard, &names[..7]), ids(5..7));
     react(&mut canard, id, &lantern(), names[2].0, Op::Add);
     assert_eq!(listed(&canard, &names[..7]).len(), 3);
-    // Once all take it back, the first of the others is open.
+    // After everyone removed this reaction, the dialog shows the first of the
+    // others.
     for index in [2, 5, 6] {
         react(&mut canard, id, &lantern(), names[index].0, Op::Remove);
     }
@@ -157,7 +159,7 @@ async fn the_dialog_goes_with_the_last_reaction() {
         }
     }
     assert!(!is_listed(&canard));
-    // One that comes later does not bring it back.
+    // A new reaction doesn't open the dialog again.
     react(&mut canard, id, &tada(), people[0].0, Op::Add);
     assert!(!is_listed(&canard));
 }
@@ -193,8 +195,8 @@ async fn someone_in_the_dialog_opens_their_card_and_escape_closes_one_at_a_time(
     }
 }
 
-/// Draw the card over a reaction to few and to many, and the dialog: `PREVIEW`
-/// and `THEME` as below.
+/// Saves pictures of the tooltip of a reaction with few and with many users,
+/// and of the dialog. `PREVIEW` and `THEME` work as for `previews`.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews_of_who_reacted() {
@@ -230,8 +232,8 @@ async fn previews_of_who_reacted() {
     save("low", shown);
 }
 
-/// Draw the chips and a reply: `PREVIEW=/some/folder THEME=dark cargo test
-/// reactions::previews -- --ignored`.
+/// Saves pictures of reactions and of a reply: `PREVIEW=/some/folder THEME=dark
+/// cargo test reactions::previews -- --ignored`.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

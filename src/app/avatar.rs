@@ -15,14 +15,14 @@ pub enum State {
     Loading,
     /// Decoded image handle, ready to render.
     Loaded(image::Handle),
-    /// It was asked for before the server said who this is.
+    /// Requested before the server sent this user.
     Wanted,
     /// Fetch failed or user has no avatar URL.
     Failed,
 }
 
 impl State {
-    /// The decoded picture, once there is one.
+    /// The decoded picture, if it is loaded.
     pub fn picture(&self) -> Option<&image::Handle> {
         match self {
             Self::Loaded(handle) => Some(handle),
@@ -31,7 +31,7 @@ impl State {
     }
 }
 
-/// The picture of a person, once it is loaded.
+/// The picture of a user, if it is loaded.
 pub fn picture(cache: &HashMap<i64, State>, user_id: i64) -> Option<&image::Handle> {
     cache.get(&user_id).and_then(State::picture)
 }

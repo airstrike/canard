@@ -1,5 +1,5 @@
-//! What an organization shows once its server has answered: its channels, the
-//! open one, and what goes on between them.
+//! The main screen of one organization: the sidebar, the open conversation or
+//! list of posts, and the panels, menus and dialogs around them.
 
 pub mod avatar;
 pub mod chat;
@@ -50,12 +50,12 @@ use crate::update;
 
 pub use saved::Saved;
 
-/// What happens on the main screen.
+/// The messages of the main screen.
 #[derive(Debug, Clone)]
 pub enum Message {
     Stream(stream::Message),
     Chat(chat::Message),
-    /// The same of the thread beside the channel.
+    /// A chat message from the pane beside the channel, where a topic is open.
     Beside(chat::Message),
     Forum(forum::Message),
     Threads(thread::Message),
@@ -65,24 +65,25 @@ pub enum Message {
     Header(header::Message),
     Search(search::Message),
     Context(context::Message),
-    /// The card of a person.
+    /// The profile card of a user.
     Profile(profile::Message),
     /// The dialog with everyone who reacted to a message.
     Reacted(reacted::Message),
     Typing(typing::Message),
-    /// Close the members, or a search, on top of the conversation.
+    /// Close the member list, the user profile or the search that covers the
+    /// conversation in a narrow window.
     LeaveMembers,
-    /// Go to a place from somewhere else, see [`App::pane_for`].
+    /// Open a place from outside the sidebar. [`App::pane_for`] picks the pane.
     Visit(chat::Place),
-    /// The same, to one of its messages.
+    /// Open a place and scroll to one of its messages.
     GoTo {
         place: chat::Place,
         id: i64,
     },
-    /// The border of the thread beside the channel is dragged.
+    /// The divider between the channel and the topic beside it is dragged.
     Drag(window::Drag),
-    /// Mark the open place as read, unless something is there to close or to
-    /// cancel first.
+    /// The Escape key: close a panel or cancel a reply or an edit. If there is
+    /// nothing to close or cancel, mark the open conversation as read.
     Escape,
 }
 
@@ -95,42 +96,44 @@ pub enum Instruction {
     AvatarRequest(i64),
     /// Change how the whole app looks.
     Appearance(appearance::Message),
-    /// About new versions of the app.
+    /// A message about updates of the app.
     Update(update::Message),
-    /// Change what goes for notifications.
+    /// Change a notification setting of this computer.
     Notification(notification::setting::Change),
-    /// Forget what is in memory of the previews of websites, everywhere.
+    /// Drop the website previews that are in memory, in every organization.
     ForgetSites,
-    /// Choose how much to hear of a place. The org knows which are muted.
+    /// Mute, unmute or follow a channel or topic. The org knows which are
+    /// muted.
     Hear(chat::Place, Visibility),
-    /// Choose what to be notified of.
+    /// Change a notification setting of the organization or of a channel.
     Wish(Wish),
-    /// Bring this organization to the front.
+    /// Switch to this organization.
     Come,
     /// Collapse every group of channels. The org knows which there are.
     CollapseGroups,
-    /// Go where a link leads. The org knows which places there are.
+    /// Open the target of a link. The org knows whether it is a place in the
+    /// organization.
     Follow(String),
-    /// Mark a place as read. The org knows what is unread there.
+    /// Mark a place as read. The org knows which of its messages are unread.
     Read(chat::Place),
-    /// Edit the last message of one's own in a pane. The org knows whether
-    /// that is allowed.
+    /// Edit the newest message of the signed-in user in a pane. The org knows
+    /// whether that is still allowed.
     EditLast(chat::Pane),
-    /// Put the address of the server on the clipboard.
+    /// Copy the address of the server to the clipboard.
     CopyAddress,
     /// Show the server in the browser.
     OpenInBrowser,
-    /// Forget the account that the org is used with.
+    /// Sign out: remove the account of this org.
     SignOut,
     /// A stream's topic list was just (re)loaded. The parent updates
     /// `org.topic_counts` and persists the cache.
     TopicsUpdated { stream_id: i64, count: usize },
-    /// What the cache holds of the app changed.
+    /// Something changed that the cache saves, so write the cache.
     Persist,
 }
 
-/// The panes of an open organization, without what is known of the organization
-/// itself, which its [`crate::org::Org`] has.
+/// The state of the panes of one organization. Data about the organization
+/// itself, such as users and channels, is in [`crate::org::Org`].
 pub struct App {
     pub streams: stream::State,
     pub chat: chat::State,
@@ -142,35 +145,36 @@ pub struct App {
     pub search: search::State,
     pub context: context::State,
     pub typing: typing::State,
-    /// Who a direct conversation is with, beside it. That is hidden and shown
-    /// in all organizations at once.
+    /// Whether the user profile beside a direct conversation is shown. It is
+    /// shown or hidden for all organizations at once.
     pub profile: members::State,
-    /// Whose card is open over the window.
+    /// The open profile card, if any.
     pub card: Option<profile::Card>,
-    /// Whose reactions are listed over the window.
+    /// The open dialog with the reactions to a message, if any.
     reacted: Option<Reacted>,
-    /// The channel that is open below a direct conversation.
+    /// The channel to return to when the open direct conversation is closed.
     below: Option<chat::Spot>,
-    /// How wide the topic beside a channel was made.
+    /// The width of the pane beside a channel, if the user dragged its divider.
     beside: Option<f32>,
     /// The place that was opened again after a restart.
     restored: Option<chat::Place>,
-    /// Whether it is not known yet if that is still there.
+    /// Whether it is still unknown if the topic of `restored` exists. The first
+    /// topic list of its channel tells.
     is_unsure: bool,
 }
 
-/// What a channel opens to.
+/// What the main pane shows when a channel opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Front {
-    /// The topic that is its own chat.
+    /// The topic that is the channel's own chat.
     Chat(String),
-    /// The messages of all its topics. The one for messages without a topic is
-    /// `unnamed`, where it allows them.
+    /// The messages of all its topics in one list. `unnamed` is the topic for
+    /// messages without a topic, if the channel allows them.
     Unrolled {
         unnamed: Option<String>,
     },
     Posts,
-    /// Its topics are still loading.
+    /// Not known, because the topics are still loading.
     Unknown,
 }
 
@@ -212,7 +216,7 @@ impl App {
         }
     }
 
-    /// An `App` that goes on with what the cache kept.
+    /// Build an `App` with the state that the cache saved.
     pub fn restored(server: &str, saved: Saved) -> Self {
         let mut app = Self::new(server);
         app.streams.joined = saved.joined;
@@ -225,7 +229,7 @@ impl App {
         app
     }
 
-    /// What the cache keeps.
+    /// The state that the cache saves.
     pub fn saved(&self) -> Saved {
         Saved {
             joined: self.streams.joined.clone(),
@@ -246,8 +250,9 @@ impl App {
     ) -> Action<Instruction, Message> {
         let (place, main) = (self.place(), self.main_place());
         let action = self.apply(message, client);
-        // What loads for a place is of no use at another. A channel stays
-        // while its topics are opened beside it.
+        // Pictures that load for one place are not needed at another. Opening a
+        // topic beside the channel does not change the main place, so its
+        // pictures keep loading.
         if self.main_place() != main {
             self.gallery.leave();
         }
@@ -259,7 +264,7 @@ impl App {
             self.reacted = None;
         }
         if self.chat.pane() == chat::Pane::Beside {
-            // The thread takes the place of what was found.
+            // The topic opens where the search results are.
             self.search.close();
             self.threads.leave();
         }
@@ -285,7 +290,8 @@ impl App {
             }
             Message::Search(msg) => {
                 if matches!(msg, search::Message::Open(_)) {
-                    // It takes the place of a topic and of the members.
+                    // The search panel takes the place of a topic beside the
+                    // channel and of the member list.
                     self.close_beside();
                     self.members.leave();
                     self.profile.leave();
@@ -316,7 +322,8 @@ impl App {
                 header::Message::ToggleMembers(room) => {
                     let is_taken = self.has_beside() || self.search.is_shown(room);
                     if is_taken {
-                        // They take their place back.
+                        // Close what covers the member list, and show the list
+                        // again.
                         self.close_beside();
                         self.search.close();
                     }
@@ -453,7 +460,8 @@ impl App {
                     (Some(forum::Instruction::Open(topic)), Some(stream_id)) => {
                         self.open(beside(stream_id, topic), client)
                     }
-                    // Someone who went on to read something else stays there.
+                    // Open the new post only if the user is still in the
+                    // channel and has not opened something else.
                     (Some(forum::Instruction::Published { stream_id, title }), Some(open))
                         if stream_id == open
                             && self.chat.selected_topic.is_none()
@@ -473,7 +481,8 @@ impl App {
                             links.map(Message::Gallery)
                         });
                         let action = Action::task(Task::batch([task, links]));
-                        // Once it is known what fits, that stays while one looks.
+                        // Pick a list or a gallery once enough posts are
+                        // loaded, and keep it while the channel is open.
                         if self.streams.layouts.is_open(stream_id) && self.arrange(stream_id) {
                             return action.with_instruction(Instruction::Persist);
                         }
@@ -509,8 +518,8 @@ impl App {
                         let Some(stream_id) = self.streams.channel() else {
                             return Action::none();
                         };
-                        // It is written beside the chat, also where that was
-                        // not open.
+                        // The form for a new thread is beside the chat, so go
+                        // back to the chat if a topic fills the main pane.
                         let chat = if self.chat.topic(chat::Pane::Main).is_some() {
                             self.chat.go_up().map(Message::Chat)
                         } else {
@@ -537,7 +546,7 @@ impl App {
         }
     }
 
-    /// Take in a message of the sidebar.
+    /// Handle a message of the sidebar.
     fn hear_of_streams(
         &mut self,
         message: stream::Message,
@@ -559,7 +568,7 @@ impl App {
         }
     }
 
-    /// Take in a message of one of the conversations.
+    /// Handle a message of one of the two conversation panes.
     fn converse(
         &mut self,
         message: chat::Message,
@@ -654,7 +663,7 @@ impl App {
         out
     }
 
-    /// Take in a message of the card of a person.
+    /// Handle a message of the profile card.
     fn tell(
         &mut self,
         message: profile::Message,
@@ -704,8 +713,8 @@ impl App {
         }
     }
 
-    /// Lay out a forum the way that fits its posts. Returns whether that
-    /// changed something.
+    /// Choose a list or a gallery for the posts of a channel, by whether the
+    /// posts have pictures. Returns whether the layout changed.
     fn arrange(&mut self, stream_id: i64) -> bool {
         let topics = self.streams.listing(stream_id).topics();
         let server = self.chat.server();
@@ -718,7 +727,7 @@ impl App {
         Action::none()
     }
 
-    /// Do what was chosen in a menu, or in what it asked.
+    /// Handle a message of a context menu or of the dialog that it opened.
     fn command(
         &mut self,
         message: context::Message,
@@ -752,18 +761,20 @@ impl App {
         }
     }
 
-    /// Whether the posts of the open channel are listed in the main pane, in
-    /// place of a conversation.
+    /// Whether the main pane shows the list of posts of the channel and not a
+    /// conversation.
     pub fn lists(&self, org: &org::Org, stream: &Stream) -> bool {
         self.chat.topic(chat::Pane::Main).is_none()
             && stream::Shape::of(&self.streams, org, stream) == stream::Shape::Posts
     }
 
-    /// Take in what the open channel opens to, and load that if it is a
-    /// conversation in sight. With a chat of its own come the threads that
-    /// started there.
+    /// Apply the [`Front`] of the open channel, and load its messages if it
+    /// opens to a conversation. For a channel with its own chat, also load the
+    /// first messages of the threads that may have started near the visible
+    /// messages.
     pub fn settle(&mut self, front: &Front, client: &Client) -> Task<Message> {
-        // What is being written for a new thread or post stays in sight.
+        // A new thread or post that is being written stays open if the channel
+        // changes between a chat and posts.
         if let Some(stream_id) = self.streams.channel() {
             if *front == Front::Posts {
                 self.threads.close();
@@ -798,19 +809,19 @@ impl App {
         Task::batch([settled, threads.map(Message::Forum)])
     }
 
-    /// Whether a thread is beside the channel, or a new one is written there.
+    /// Whether a topic or the form for a new thread is open beside the channel.
     pub fn has_beside(&self) -> bool {
         self.chat.pane() == chat::Pane::Beside || self.threads.is_composing()
     }
 
-    /// Close what is beside the channel. What was written there stays.
+    /// Close the topic or the form beside the channel. The drafts are kept.
     fn close_beside(&mut self) {
         self.chat.close_beside();
         self.threads.leave();
     }
 
-    /// Where a place opens for someone who comes from elsewhere: a thread
-    /// beside its chat if that is what is open, and all else in the window.
+    /// The pane for a place that is opened from outside the sidebar. A thread
+    /// of the open chat opens beside it, everything else in the main pane.
     fn pane_for(&self, place: &chat::Place) -> chat::Pane {
         let is_here = self.chat.is_home() && self.streams.channel() == place.stream_id();
         let is_home = || self.main_place().as_ref() == Some(place);
@@ -828,8 +839,9 @@ impl App {
         }
     }
 
-    /// Whether the members are in this room, or whom a direct conversation is
-    /// with. A thread beside the channel or an open search has their place.
+    /// Whether the member list, or the user profile in a direct conversation,
+    /// is shown in this `room`. A topic beside the channel or an open search
+    /// hides it.
     pub fn shows_members(&self, room: window::Room) -> bool {
         !self.has_beside()
             && !self.search.is_shown(room)
@@ -839,14 +851,14 @@ impl App {
             }
     }
 
-    /// What is open in the main pane.
+    /// The place that is open in the main pane.
     fn main_place(&self) -> Option<chat::Place> {
         let selected = self.streams.selected.as_ref();
         selected.map(|it| self.chat.place_in(chat::Pane::Main, it))
     }
 
-    /// The conversation in a pane, unless posts are listed there or nothing is
-    /// open.
+    /// The conversation in a pane. `None` if the pane lists posts, is closed or
+    /// has nothing open.
     pub fn conversation_in(&self, pane: chat::Pane) -> Option<chat::Place> {
         let open = self.streams.selected.as_ref()?;
         let is_there = pane == chat::Pane::Main || self.chat.pane() == pane;
@@ -855,14 +867,15 @@ impl App {
         (!is_whole || self.chat.is_unrolled()).then_some(place)
     }
 
-    /// Where the person is, and where that is in the window.
+    /// The open place and its pane. With a topic beside the channel, that is
+    /// the topic.
     pub fn spot(&self) -> Option<chat::Spot> {
         let pane = self.chat.pane();
         self.place().map(|place| chat::Spot { place, pane })
     }
 
-    /// Where the person is among the channels, which can be below a direct
-    /// conversation.
+    /// The open channel or topic and its pane. While a direct conversation is
+    /// open, that is the channel to return to.
     pub fn channel_spot(&self) -> Option<chat::Spot> {
         match self.streams.people() {
             Some(_) => self.below.clone(),
@@ -870,13 +883,14 @@ impl App {
         }
     }
 
-    /// Where the person is.
+    /// The open place. With a topic beside the channel, that is the topic.
     pub fn place(&self) -> Option<chat::Place> {
         let selected = self.streams.selected.as_ref();
         selected.map(|it| self.chat.place(it))
     }
 
-    /// What is open, if it is there.
+    /// The open channel or direct conversation with its data. `None` if the
+    /// channel is not in the sidebar.
     pub fn opened<'a>(&'a self, org: &'a org::Org) -> Option<chat::Open<'a>> {
         Some(match self.streams.selected.as_ref()? {
             chat::Base::Channel(id) => {
@@ -892,8 +906,9 @@ impl App {
         })
     }
 
-    /// Where the text goes that the last key was pressed in, if there is any
-    /// left, that is known and the conversation is still open.
+    /// Who receives the text that the last key was typed into, for typing
+    /// notices. `None` if the text is empty, the recipient is not known or the
+    /// conversation is no longer open.
     pub fn writes_to(&self, org: &org::Org) -> Option<delivery::To> {
         let chat::Spot { place, pane } = self.typing.at()?;
         let open = self.opened(org)?;
@@ -901,14 +916,15 @@ impl App {
         is_there.then(|| self.chat.writes_to(open, *pane))?
     }
 
-    /// Whether the person is still in the channel where they were put after a
-    /// restart.
+    /// Whether the open channel or topic is still the one that was opened after
+    /// a restart.
     pub fn is_restored(&self) -> bool {
         let place = self.channel_spot().map(|spot| spot.place);
         self.restored.is_some() && self.restored == place
     }
 
-    /// Go where the person was before a restart.
+    /// Open the place that was open before the restart. An open direct
+    /// conversation stays on top of it.
     pub fn restore(&mut self, spot: chat::Spot, client: &Client) -> Task<Message> {
         self.restored = Some(spot.place.clone());
         self.is_unsure = true;
@@ -919,7 +935,7 @@ impl App {
         self.open(spot, Some(client))
     }
 
-    /// Leave the channels, as there is none.
+    /// Close the open channel, because the sidebar has none.
     pub fn close_channel(&mut self) {
         self.below = None;
         if self.streams.people().is_none() {
@@ -927,7 +943,7 @@ impl App {
         }
     }
 
-    /// Leave what is open.
+    /// Close the open channel or direct conversation.
     pub fn close(&mut self) {
         self.streams.selected = None;
         self.search.enter(Scope::Channels);
@@ -935,9 +951,10 @@ impl App {
         self.chat.leave();
     }
 
-    /// Go up to the channel if the topic that was opened after a restart is
-    /// gone by now, unless something was written there since. The first list of
-    /// the topics in its channel, `stream_id`, tells: later it can have moved.
+    /// Go up to the channel if the topic that was opened after a restart no
+    /// longer exists, unless something is written in it. Only the first topic
+    /// list of the channel, `stream_id`, is used for that: a topic that is
+    /// missing in a later one can have been renamed.
     fn leave_missing_topic(&mut self, stream_id: i64) {
         let is_told = self
             .restored
@@ -965,7 +982,7 @@ impl App {
         }
     }
 
-    /// Go to a place, from wherever the person is.
+    /// Open a place in a pane.
     pub fn open(&mut self, spot: chat::Spot, client: Option<&Client>) -> Task<Message> {
         let chat::Spot { place, pane } = spot;
         self.threads.close();
@@ -1001,7 +1018,8 @@ impl App {
         }
     }
 
-    /// Whether something lies over the window, or over a message.
+    /// Whether a menu, a dialog, a card or a picture is open on top of the
+    /// window or of a message.
     pub fn is_covered(&self) -> bool {
         self.context.is_open()
             || self.card.is_some()
@@ -1014,7 +1032,7 @@ impl App {
             || self.chat.reactions.is_open()
     }
 
-    /// The message whose reactions are listed, while it has any.
+    /// The message in the reactions dialog, as long as it has reactions.
     pub fn reacted(&self) -> Option<(&Reacted, &message::Message)> {
         let reacted = self.reacted.as_ref()?;
         let id = reacted.message_id;
@@ -1023,7 +1041,8 @@ impl App {
         (!message.reactions.is_empty()).then_some((reacted, message))
     }
 
-    /// Follow what became of the reactions that are listed.
+    /// Update the reactions dialog after a change: select another emoji if the
+    /// open one is gone, and close it if no reactions are left.
     fn keep_reacted(&mut self) {
         let open = self.reacted().and_then(|(it, message)| it.open(message));
         match (open, &mut self.reacted) {
@@ -1036,7 +1055,8 @@ impl App {
         }
     }
 
-    /// Close what lies over the window.
+    /// Close the menus, cards, pictures and settings that are on top of the
+    /// window.
     pub fn uncover(&mut self) {
         self.context.close();
         self.card = None;
@@ -1046,10 +1066,11 @@ impl App {
         let _ = self.threads.update(thread::Message::List(false));
     }
 
-    /// Go to a message, wherever the person is.
+    /// Open the place of a message, and scroll to the message.
     fn go_to(&mut self, place: chat::Place, id: i64, client: Option<&Client>) -> Task<Message> {
         let pane = self.pane_for(&place);
-        // The conversation that is open stays as it is, but for its place.
+        // If the conversation is open already, only its scroll position
+        // changes.
         let opened = if self.conversation_in(pane).as_ref() == Some(&place) {
             Task::none()
         } else {
@@ -1064,8 +1085,9 @@ impl App {
     /// Handle a real-time event from the Zulip event queue.
     ///
     /// Realm-scoped events (e.g. Presence, Subscription) are handled by the
-    /// parent [`crate::org::Org`]; this method sees only the events that
-    /// affect UI state owned by `App`. The person is in these `channels`.
+    /// parent [`crate::org::Org`]; this method sees only the events that affect
+    /// UI state owned by `App`. `channels` are the ones that the signed-in user
+    /// is subscribed to.
     pub fn handle_event(
         &mut self,
         event: event_queue::Event,
@@ -1108,7 +1130,8 @@ impl App {
                 ..
             } => {
                 if let Some(html) = &rendered_content {
-                    // Also when the server finished looking at a link.
+                    // The server also sends this event when it has fetched the
+                    // previews of links.
                     self.gallery
                         .links
                         .learn(message_id, html, client.base_url());
@@ -1132,7 +1155,8 @@ impl App {
                     .follow(search::Change::Deleted(message_ids.clone()));
                 let (shown, cards) = self.forum.delete_messages(&message_ids, client);
                 let topics = self.chat.delete_messages(&message_ids);
-                // Some may have lost their last message.
+                // Topics that lost their last message are gone, so load the
+                // lists again.
                 let channels = topics.iter().map(|it| it.stream_id).chain(shown);
                 let topics = self.reload_topics(channels.collect::<HashSet<i64>>(), client);
                 Task::batch([cards.map(Message::Forum), topics])
@@ -1157,8 +1181,9 @@ impl App {
         }
     }
 
-    /// Follow topics that moved while the connection was gone, and then load
-    /// what is open. The person is in these `channels`.
+    /// Apply the topics that were found to have moved while the connection was
+    /// lost, then load the open conversation. `channels` are the ones that the
+    /// signed-in user is subscribed to.
     fn follow(
         &mut self,
         mut moves: Vec<Relocation>,
@@ -1173,14 +1198,16 @@ impl App {
         }
         let elsewhere = self.elsewhere(&moves);
         if elsewhere.is_some() {
-            // Whoever reads it goes along, with what they write.
+            // The open topic moved to another channel. Close it here and open
+            // it there below, with its draft.
             self.close();
         }
         self.context.relocate(&moves);
         self.chat.find(&moves, self.streams.selected.as_ref());
         let mut tasks = Vec::new();
         for relocation in &mut moves {
-            // The cards have older messages, but the lists are asked for anew.
+            // The cards can hold older messages than the lists, which load
+            // again below.
             relocation.is_whole = false;
             let cards = self.forum.relocate(relocation, false, client);
             tasks.push(cards.map(Message::Forum));
@@ -1196,8 +1223,8 @@ impl App {
         Task::batch(tasks)
     }
 
-    /// Where the topic that is open is now, if that is in another channel of
-    /// the person.
+    /// The new place of the open topic, if it moved to another channel that the
+    /// signed-in user is subscribed to.
     fn elsewhere(&self, moves: &[Relocation]) -> Option<chat::Spot> {
         let chat::Spot { place, pane } = self.spot()?;
         let open = place.as_topic()?;
@@ -1206,14 +1233,16 @@ impl App {
         (!moved.stays() && !moved.is_lost).then_some(chat::Spot { place, pane })
     }
 
-    /// Follow messages to their new topic, in every pane.
+    /// Apply a move of messages to another topic in every pane.
     fn relocate(&mut self, relocation: &Relocation, client: &Client) -> Task<Message> {
-        // While topics are looked for, one can have the name of another.
+        // During the search for moved topics, another topic can already have
+        // the old name.
         let elsewhere = self
             .elsewhere(slice::from_ref(relocation))
             .filter(|_| !self.chat.is_catching_up());
         if elsewhere.is_some() {
-            // Whoever reads it goes along, with what they write.
+            // The open topic moved to another channel. Close it here and open
+            // it there below, with its draft.
             self.close();
         }
         let (from, to) = (&relocation.from, &relocation.to);
@@ -1234,18 +1263,20 @@ impl App {
             Some(spot) => self.open(spot, Some(client)),
             None => Task::none(),
         };
-        // There can be more in the topic that they came to.
+        // The new topic can have more messages than the ones that moved.
         let messages = self.chat.refresh(client, self.streams.selected.as_ref());
         let loads = Task::batch([cards, opened, messages.map(Message::Chat)]);
         if relocation.is_whole {
             return loads;
         }
-        // Which topics are left, and how new they are, only the server knows.
+        // Only the server knows which topics are left and what their newest
+        // messages are.
         let channels = HashSet::from([relocation.from.stream_id, relocation.to.stream_id]);
         Task::batch([loads, self.reload_topics(channels, client)])
     }
 
-    /// Load the topics of these channels again, where they are known.
+    /// Load the topic lists of these channels again, if they were loaded
+    /// before.
     fn reload_topics(
         &mut self,
         channels: impl IntoIterator<Item = i64>,
@@ -1260,15 +1291,16 @@ impl App {
         Task::batch(tasks)
     }
 
-    /// Ask for what the sidebar tells of these channels.
+    /// Load the topic lists of these channels, and the topics that the
+    /// signed-in user takes part in, for the sidebar.
     pub fn prefetch(&mut self, user_id: i64, channels: Vec<i64>, client: &Client) -> Task<Message> {
         self.streams
             .prefetch(user_id, channels, client)
             .map(Message::Stream)
     }
 
-    /// Catch up after the connection was gone. The person is in these
-    /// `channels`.
+    /// Load what was missed while the connection was lost. `channels` are the
+    /// ones that the signed-in user is subscribed to.
     pub fn resume(&mut self, client: &Client, channels: Vec<i64>) -> Task<Message> {
         let topics = self.streams.resume(client).map(Message::Stream);
         let messages = self
@@ -1280,7 +1312,7 @@ impl App {
     }
 }
 
-/// Where the messages of a pane go.
+/// The message variant that wraps the chat messages of a pane.
 pub fn route(pane: chat::Pane) -> fn(chat::Message) -> Message {
     match pane {
         chat::Pane::Main => Message::Chat,
@@ -1288,7 +1320,8 @@ pub fn route(pane: chat::Pane) -> fn(chat::Message) -> Message {
     }
 }
 
-/// The open organization, with its menu and its channels.
+/// The sidebar of the open organization: its name with the menu, and its
+/// channels.
 pub fn sidebar<'a>(app: &'a App, org: &'a org::Org, now: i64) -> Element<'a, Message> {
     let topic = app.chat.selected_topic.as_deref();
     let open = topic.map(|topic| (topic, app.chat.pane()));
@@ -1302,8 +1335,8 @@ pub fn sidebar<'a>(app: &'a App, org: &'a org::Org, now: i64) -> Element<'a, Mes
     window::sidebar(heading.into(), rows)
 }
 
-/// The signed-in person and their settings, once the server has said who they
-/// are.
+/// The bar with the signed-in user and the settings button. `None` if the
+/// server has not said yet who the user is.
 pub fn user_bar<'a>(
     app: &'a App,
     org: &'a org::Org,
@@ -1316,9 +1349,8 @@ pub fn user_bar<'a>(
     Some(bar.map(Message::Settings).boxed())
 }
 
-/// What is open: its messages, or the posts of a channel while none is open.
-/// Beside it are the members of the organization or of a group, or else the
-/// one person that a direct conversation is with.
+/// The open conversation, or the list of posts of a channel. On its right is a
+/// topic, the search results, the member list or the user profile.
 pub fn conversation<'a>(
     app: &'a App,
     org: &'a org::Org,
@@ -1446,7 +1478,7 @@ mod tests {
         text_editor::Action::Edit(Edit::Insert('a'))
     }
 
-    /// The app with a post on its way to the server.
+    /// The app while a new post is being sent.
     fn publishing() -> App {
         let mut app = fixture::org().app.unwrap();
         update(&mut app, Message::Stream(stream::Message::Select(FORUM)));
@@ -1602,7 +1634,8 @@ mod tests {
             listed(&mut app, names[0]);
             let is_there = names[0] == "tide";
             assert_eq!(app.place() == Some(tide.clone()), is_there);
-            // Much later it is resolved, say, which the list tells first.
+            // Later the topic is renamed, for example because it is resolved,
+            // and the list shows that before the event arrives.
             listed(&mut app, names[1]);
             assert_eq!(app.place() == Some(tide), is_there);
         }
@@ -1628,7 +1661,8 @@ mod tests {
             topic: "boats".into(),
         };
         update(&mut app, Message::Stream(stream::Message::Select(GENERAL)));
-        // With one at first it is no forum.
+        // The first list has one topic, so the channel does not count as a
+        // forum.
         update(&mut app, Message::Stream(topics(&["lunch"])));
         update(&mut app, Message::Stream(topics(&["boats", "lunch"])));
         update(&mut app, Message::Stream(open));
@@ -1656,7 +1690,7 @@ mod tests {
             previews: true,
         };
         let mut ui = testing::view(conversation(&app, &org, look), (1000.0, 800.0));
-        // The header names it, and its messages are gone.
+        // The header still shows the topic, and its deleted message is gone.
         assert!(ui.find("boats").is_ok());
         assert!(ui.find("lunch").is_err());
         testing::click(&mut ui, 300.0, 764.0);
@@ -1682,18 +1716,20 @@ mod tests {
         assert_eq!(topic(&app), None);
         update(&mut app, Message::Beside(key()));
         assert_eq!(topic(&app).as_deref(), Some("night shift"));
-        // The topic beside the channel still has its draft.
+        // The topic beside the channel still has its draft, but the last key
+        // was in the main pane.
         update(&mut app, Message::Chat(key()));
         assert_eq!(topic(&app).as_deref(), Some(""));
 
-        // What was pasted for another place says nothing of this one.
+        // Text that was pasted for another place does not count for this one.
         let pasted = chat::composer::Message::TextPasted {
             place: chat::Place::topic(OPEN, "timetable"),
             text: "late".to_owned().into(),
         };
         update(&mut app, Message::Chat(chat::Message::Composer(pasted)));
         assert_eq!(topic(&app), None);
-        // Neither does a key from before the person went elsewhere.
+        // Neither does a key that was pressed before the user opened another
+        // topic.
         update(&mut app, Message::Beside(key()));
         let other = chat::Message::SelectTopic("timetable".into());
         update(&mut app, Message::Chat(other));
@@ -1729,7 +1765,7 @@ mod tests {
         let (_, pictures) = chat::content::split(&sent.content, client.base_url());
         let shown = app.gallery.uploaded(&pictures[0].path);
         assert_eq!(shown.unwrap().pixels, (1, 1));
-        // What it takes is here at another place too.
+        // The uploaded picture stays in memory after leaving the place.
         app.gallery.leave();
         assert!(app.gallery.uploaded(&pictures[0].path).is_some());
     }

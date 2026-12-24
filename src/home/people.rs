@@ -1,4 +1,5 @@
-//! Those one talks to, and everyone else in the organizations to be found.
+//! The People page: the users with whom the signed-in user has direct messages,
+//! and a search for all users.
 
 use canard_model::people::People;
 use canard_model::user::User;
@@ -11,11 +12,11 @@ use crate::app::context::Target;
 use crate::app::direct::{portrait, presence};
 use crate::org::{self, Org};
 
-/// The name of the list.
+/// The id of the list.
 pub const LIST: &str = "people";
 
-/// Who is listed of those one has direct messages with. A search is for
-/// everyone, whatever is chosen here.
+/// Which of the users with direct messages are listed. A search always covers
+/// all users.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
@@ -23,7 +24,7 @@ pub enum Tab {
     All,
 }
 
-/// What happens on the page.
+/// A message of the page.
 #[derive(Debug, Clone)]
 pub enum Message {
     Show(Tab),
@@ -31,20 +32,20 @@ pub enum Message {
     Scrolled(f32),
     Open(Conversation),
     Menu(org::Id, i64),
-    /// This person came into view.
+    /// This user scrolled into view, so load the avatar.
     Seen(org::Id, i64),
 }
 
-/// What the parent has to do.
+/// An instruction for the parent.
 pub enum Instruction {
     Open(Conversation),
     Menu(org::Id, Target),
     RequestAvatar(org::Id, i64),
-    /// Go to the start of the list, which is another one now.
+    /// Scroll to the top, because the list has other content.
     Scroll,
 }
 
-/// What is shown of the people.
+/// The state of the page.
 #[derive(Debug, Default)]
 pub struct State {
     tab: Tab,
@@ -53,7 +54,7 @@ pub struct State {
 }
 
 impl State {
-    /// React to a message.
+    /// Handle a message.
     pub fn update(&mut self, message: Message) -> Option<Instruction> {
         match message {
             Message::Show(tab) => self.tab = tab,
@@ -70,13 +71,13 @@ impl State {
         Some(Instruction::Scroll)
     }
 
-    /// What is searched for, if anything is.
+    /// The search text in lowercase, or `None` if it is empty.
     fn sought(&self) -> Option<String> {
         let sought = self.query.trim().to_lowercase();
         (!sought.is_empty()).then_some(sought)
     }
 
-    /// Who is on the page, by name.
+    /// The users in the list, sorted by name.
     fn listed<'a>(&self, orgs: &'a [Org]) -> Vec<(&'a Org, &'a User)> {
         let sought = self.sought();
         let mut listed = Vec::new();
@@ -109,7 +110,7 @@ impl State {
     }
 }
 
-/// The page.
+/// Draw the page.
 pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
     let tab = |label, tab| (label, state.tab == tab, Message::Show(tab));
     let heading = people::heading("People", [tab("Online", Tab::Online), tab("All", Tab::All)]);

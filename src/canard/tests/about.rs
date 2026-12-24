@@ -1,10 +1,11 @@
-//! The page about the app, and what its logo does.
+//! Tests of the page about the app, and of what a click on its logo does.
 
 use ui::theme::scheme;
 
 use super::*;
 
-/// A window with the list of sections, and the smallest one.
+/// The size of a window that is wide enough for the list of sections, and the
+/// smallest size.
 const SIZES: [(f32, f32); 2] = [(1200.0, 860.0), (720.0, 480.0)];
 
 fn opened() -> Canard {
@@ -13,7 +14,7 @@ fn opened() -> Canard {
     canard
 }
 
-/// Where the middle of the logo is.
+/// The position of the center of the logo.
 fn logo(canard: &Canard, size: (f32, f32)) -> (f32, f32) {
     let mut ui = testing::view(canard.view(), size);
     let version = ui.find(concat!("Version ", env!("CARGO_PKG_VERSION")));
@@ -21,8 +22,8 @@ fn logo(canard: &Canard, size: (f32, f32)) -> (f32, f32) {
     (version.center_x(), version.y - 120.0)
 }
 
-/// Click the logo five times, faster than the window is laid out here, and
-/// return what follows from the last.
+/// Click the logo five times, without a new layout of the window in between.
+/// Returns the task of the last click.
 fn click(canard: &mut Canard, size: (f32, f32)) -> Task<Message> {
     let (x, y) = logo(canard, size);
     let mut ui = testing::view(canard.view(), size);
@@ -85,8 +86,8 @@ fn the_pointer_does_not_tell_that_the_logo_can_be_clicked() {
     assert_eq!(over, beside);
 }
 
-/// Draw the page: `PREVIEW=/some/folder cargo test about::previews --
-/// --ignored`.
+/// Saves pictures of the page: `PREVIEW=/some/folder cargo test about::previews
+/// -- --ignored`.
 #[test]
 #[ignore = "draws pictures"]
 fn previews() {

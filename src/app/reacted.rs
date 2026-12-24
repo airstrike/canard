@@ -17,9 +17,10 @@ use crate::org::Org;
 pub enum Message {
     /// Show who reacted with this emoji.
     Select(Emoji),
-    /// Someone scrolled into view.
+    /// The row of a user became visible.
     Seen(i64),
-    /// Someone was pressed, which reaches this far from the pointer.
+    /// A user was pressed, so open their card. `reach` is how far the row
+    /// extends around the pointer.
     Profile {
         id: i64,
         reach: Reach,
@@ -27,7 +28,7 @@ pub enum Message {
     Close,
 }
 
-/// The message whose reactions are shown, and the emoji that is open.
+/// The state of the dialog: the message, and the selected emoji.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reacted {
     pub message_id: i64,
@@ -35,8 +36,8 @@ pub struct Reacted {
 }
 
 impl Reacted {
-    /// The emoji that is open. If the last person took it back, that is the
-    /// first of the others. `None` if there are none.
+    /// The selected emoji. If it has no reactions left, the first of the
+    /// others. `None` if the message has no reactions.
     pub fn open(&self, message: &message::Message) -> Option<Emoji> {
         let mut all = message.reactions.iter().map(|it| it.emoji());
         let first = all.clone().next();
@@ -44,7 +45,8 @@ impl Reacted {
     }
 }
 
-/// Everyone who reacted to `message`, by emoji.
+/// The dialog with everyone who reacted to `message`, with a tab for each
+/// emoji.
 pub fn view<'a>(
     reacted: &Reacted,
     message: &message::Message,

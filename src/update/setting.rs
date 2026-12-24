@@ -1,4 +1,4 @@
-//! What is chosen about updates on this computer.
+//! The settings for updates on this computer.
 
 use std::path::PathBuf;
 
@@ -6,12 +6,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::{directory, storage};
 
-/// The choices, as they are on disk.
+/// The settings, as they are saved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Whether the app looks for new versions by itself, and says so if there is
-    /// one. Version 0.1.0 also downloaded it, and had another name for this.
+    /// Whether the app checks for new versions by itself and shows a notice. In
+    /// version 0.1.0, this setting had another name, and also downloaded the
+    /// new version.
     #[serde(alias = "is_automatic")]
     pub notifies: bool,
 }
@@ -23,7 +24,8 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// What was saved. Without a file, or with a damaged one, it is on.
+    /// Load the saved settings. If the file is missing or damaged, the default
+    /// is on.
     pub fn load() -> Self {
         let Ok(text) = std::fs::read_to_string(path()) else {
             return Self::default();
@@ -34,7 +36,7 @@ impl Settings {
         })
     }
 
-    /// Write it down.
+    /// Save the settings.
     pub fn save(&self) {
         let written = serde_json::to_vec_pretty(self)
             .map_err(Into::into)
@@ -45,7 +47,7 @@ impl Settings {
     }
 }
 
-/// Tests run side by side, and each keeps a file of its own.
+/// Tests run in parallel, so each thread uses its own file.
 fn path() -> PathBuf {
     let folder = directory::config();
     #[cfg(test)]

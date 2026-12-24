@@ -1,4 +1,5 @@
-//! What happens while the connection is gone, against a server.
+//! Tests of changes on the server while the app is disconnected, against a fake
+//! server.
 
 use canard_client::event_queue::{Event, Signal};
 use canard_client::{Client, api};
@@ -12,8 +13,8 @@ use crate::app::search;
 const GENERAL: i64 = 2;
 const HELP: i64 = 6;
 
-/// Someone who reads the only message of a topic in a pane, and has begun to
-/// answer it.
+/// An app with a topic open in a pane. The topic has one message, and a draft
+/// of an answer.
 async fn reading(pane: chat::Pane) -> (fake::Server, Canard, Client, i64) {
     let (server, mut canard) = harbor().await;
     let client = canard.orgs[0].client.clone();
@@ -45,7 +46,7 @@ fn typed(words: &str) -> chat::composer::Message {
     chat::composer::Message::Typed(text_editor::Action::Edit(paste))
 }
 
-/// Hear from the server again, after its queue was lost.
+/// Connect to the server again, after the event queue expired.
 async fn reconnect(canard: &mut Canard) {
     let org = &canard.orgs[0];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
@@ -56,7 +57,8 @@ fn state(canard: &Canard) -> &app::App {
     canard.orgs[0].app.as_ref().unwrap()
 }
 
-/// Move a message, or all of its topic, to another topic and perhaps channel.
+/// Move a message, or its whole topic, to another topic, which can be in
+/// another channel. `mode` is Zulip's `propagate_mode`.
 async fn move_to(client: &Client, id: i64, mode: &str, to: (i64, &str)) {
     let (channel, topic) = to;
     let channel = channel.to_string();
@@ -68,7 +70,7 @@ async fn move_to(client: &Client, id: i64, mode: &str, to: (i64, &str)) {
     patch(client, &format!("messages/{id}"), &fields).await;
 }
 
-/// The newest words in a topic, if it has any.
+/// The content of the newest message in a topic. `None` if the topic has none.
 async fn newest(client: &Client, stream_id: i64, topic: &str) -> Option<String> {
     let newest = api::message::newest_of_topic(client, stream_id, topic).await;
     newest.unwrap().map(|message| message.content)
@@ -174,14 +176,14 @@ async fn a_draft_follows_a_topic_that_is_not_open() {
     assert_eq!(draft.trim(), "an answer");
 }
 
-/// Write in a topic of the channel, which is open after that.
+/// Open a topic of the channel, and type a draft there.
 async fn write_in(canard: &mut Canard, topic: &str, words: &str) {
     let select = chat::Message::SelectTopic(topic.into());
     settle(canard, app(app::Message::Chat(select))).await;
     settle(canard, write(chat::Pane::Beside, typed(words))).await;
 }
 
-/// Someone who began to write in each of these topics, which have a message.
+/// An app with a draft in each of these topics, which have one message each.
 async fn writing(topics: &[&str]) -> (fake::Server, Canard, Client, Vec<i64>) {
     let (server, mut canard) = harbor().await;
     let client = canard.orgs[0].client.clone();
@@ -205,7 +207,8 @@ fn draft_in(canard: &Canard, topic: &str) -> String {
 
 #[tokio::test]
 async fn topics_that_took_the_names_of_others_meanwhile_keep_their_drafts() {
-    // The first makes room for the second, in either order of the names.
+    // The first topic is renamed, and the second one gets its name. This is
+    // tested with both alphabetical orders.
     for [first, second, free] in [["b", "a", "c"], ["b", "c", "a"]] {
         let (_server, mut canard, client, ids) = writing(&[first, second]).await;
         api::message::rename_topic(&client, ids[0], free)
@@ -235,7 +238,7 @@ async fn topics_that_changed_places_meanwhile_do_not_mix_their_drafts() {
             .unwrap();
     }
     reconnect(&mut canard).await;
-    // Whether all of one is gone can't be told, so nothing moves.
+    // The app can't tell whether the whole topic was moved, so the drafts stay.
     assert_eq!(draft_in(&canard, "boats"), "for boats");
     assert_eq!(draft_in(&canard, "ships"), "for ships");
     let open = state(&canard).place();
@@ -305,14 +308,15 @@ async fn a_message_that_failed_stays_when_its_topic_goes_out_of_reach() {
     let boats = chat::Place::topic(GENERAL, "boats");
     assert_eq!(state(&canard).place(), Some(boats));
     assert_eq!(draft_in(&canard, "boats"), "a draft");
-    // Both go where the header and the composer say, and nowhere else.
+    // Both messages are sent to the topic that the header and the composer
+    // show.
     server.set("sends", "ok").unwrap();
     push(&mut canard, "Retry").await;
     let sent = newest(&client, GENERAL, "boats").await;
     assert_eq!(sent.as_deref(), Some("an answer"));
 }
 
-/// Press a button, and wait for what follows.
+/// Click a button, and handle everything that follows.
 async fn push(canard: &mut Canard, words: &'static str) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
@@ -334,7 +338,7 @@ async fn a_retry_finds_what_arrived_before_its_topic_was_renamed() {
     api::message::rename_topic(&client, id, "ships")
         .await
         .unwrap();
-    // The app did not hear of that yet.
+    // The app doesn't know about the new name yet.
     push(&mut canard, "Retry").await;
     assert_eq!(newest(&client, GENERAL, "boats").await, None);
     assert_eq!(
@@ -343,8 +347,8 @@ async fn a_retry_finds_what_arrived_before_its_topic_was_renamed() {
     );
 }
 
-/// All of a topic goes from the forum to another channel, and the app hears of
-/// that. The person can have left that one.
+/// Move a whole topic from the forum to another channel, and let the app handle
+/// the event. If `is_lost`, the user is not subscribed to that channel.
 async fn move_live(canard: &mut Canard, client: &Client, id: i64, to: Topic, is_lost: bool) {
     move_to(client, id, "change_all", (to.stream_id, &to.name)).await;
     if is_lost {
@@ -366,8 +370,8 @@ async fn move_live(canard: &mut Canard, client: &Client, id: i64, to: Topic, is_
     hear(canard, Signal::Dispatch(moved)).await;
 }
 
-/// Someone who has a post of a forum open in a pane, with a message that
-/// failed and one that is being written.
+/// An app with a post of a forum open in a pane, with a message that failed to
+/// send and a draft.
 async fn in_a_post(pane: chat::Pane) -> (fake::Server, Canard, Client, i64) {
     let (server, mut canard) = harbor().await;
     let client = canard.orgs[0].client.clone();

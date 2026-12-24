@@ -1,4 +1,5 @@
-//! Forums whose posts are pictures, and what links lead to, against a server.
+//! Tests of forums with the gallery layout and of links to other messages,
+//! against a fake server.
 
 use std::path::PathBuf;
 
@@ -15,7 +16,7 @@ const HELP: i64 = 6;
 const READING: i64 = 9;
 const PAPER: &str = "Next paper";
 
-/// Go to the thread about a paper, in full.
+/// Open the thread about a paper in the main pane.
 async fn read_on(canard: &mut Canard) {
     let thread = stream::Message::SelectTopic {
         stream_id: READING,
@@ -29,7 +30,7 @@ fn layout(canard: &Canard, stream_id: i64) -> Layout {
     app.streams.layouts.of(stream_id)
 }
 
-/// The layout of a forum when the app starts again.
+/// The layout of a forum after a restart of the app.
 fn kept_layout(canard: &Canard, stream_id: i64) -> Layout {
     let org = org::Org::new(org::Id(0), canard.orgs[0].account.clone());
     org.app.unwrap().streams.layouts.of(stream_id)
@@ -45,7 +46,7 @@ async fn a_forum_of_pictures_is_a_gallery_and_one_of_questions_a_list() {
     look(&mut canard, WINDOW).await;
     assert_eq!(layout(&canard, PROJECTS), Layout::Gallery);
     assert_eq!(kept_layout(&canard, PROJECTS), Layout::Gallery);
-    // One of the posts has six pictures.
+    // One of the posts has six images.
     assert!(shows(&canard, "+2"));
     assert!(shows(&canard, "GIF"));
 }
@@ -88,7 +89,8 @@ async fn a_message_shows_where_its_link_leads() {
     let about = "A century of tide tables, retyped by volunteers.";
     assert!(shows(&canard, about));
 
-    // The server looks at a new link in its own time, and says so by an event.
+    // The server processes a new link later, and reports the result in an
+    // event.
     let client = canard.orgs[0].client.clone();
     let sent = api::message::send(&client, READING, PAPER, LINK).await;
     let id = sent.unwrap();
@@ -114,7 +116,7 @@ async fn a_message_shows_where_its_link_leads() {
     assert!(shows(&canard, TITLE));
 }
 
-/// Draw a gallery and the previews of links.
+/// Saves pictures of a gallery and of link previews.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

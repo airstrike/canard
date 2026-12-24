@@ -1,4 +1,4 @@
-//! All emoji to choose from, by category and by name.
+//! The emoji that users can choose, by category and by name.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -8,8 +8,8 @@ use canard_client::api::emoji::Names;
 use canard_model::emoji::{self, Custom, Emoji, Kind};
 use emojis::SkinTone;
 
-/// The emoji to offer where the server's list can't be had, as on servers
-/// before Zulip 6. All versions know them by these names.
+/// The emoji to offer if the server has no list of names, as before Zulip 6.
+/// All server versions know these names.
 const FALLBACK: &[(&str, &str)] = &[
     ("1f44d", "+1"),
     ("2764", "heart"),
@@ -55,7 +55,7 @@ const FALLBACK: &[(&str, &str)] = &[
     ("2728", "sparkles"),
 ];
 
-/// The categories, in the order they are shown.
+/// The categories, in display order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Category {
     People,
@@ -69,7 +69,7 @@ pub enum Category {
 }
 
 impl Category {
-    /// What people call the group.
+    /// The title of the category.
     pub fn title(self) -> &'static str {
         match self {
             Self::People => "People",
@@ -100,15 +100,15 @@ impl From<emojis::Group> for Category {
     }
 }
 
-/// An emoji to choose.
+/// An emoji that users can choose.
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub emoji: Emoji,
-    /// The name for people to read.
+    /// The name to display.
     pub label: String,
-    /// All its names, with spaces between their words.
+    /// All its names, with spaces instead of underscores.
     names: Vec<String>,
-    /// Its characters, unless it was drawn.
+    /// Its Unicode characters. `None` for emoji that are images.
     characters: Option<Cow<'static, str>>,
 }
 
@@ -122,7 +122,8 @@ impl Entry {
         }
     }
 
-    /// How well a search fits, with the best at zero.
+    /// How well the emoji matches a search. 0 is the best match, and `None`
+    /// means no match.
     fn rank(&self, query: &str) -> Option<u8> {
         let ranks = self.names.iter().filter_map(|name| {
             let start = name.find(query)?;
@@ -137,19 +138,20 @@ impl Entry {
     }
 }
 
-/// Unicode's emoji, as far as the server has names for them and the system
-/// has pictures.
+/// The standard emoji of Unicode, limited to those that the server has names
+/// for and the system can draw.
 #[derive(Debug, Clone)]
 pub struct Standard {
     entries: Vec<(Category, Entry)>,
-    /// The place of each code.
+    /// The index in `entries` by emoji code.
     places: HashMap<String, usize>,
-    /// The place of each name, as it is typed.
+    /// The index in `entries` by name, as written in messages.
     named: HashMap<String, usize>,
 }
 
 impl Standard {
-    /// Sort emoji into categories, without those that `can_draw` refuses.
+    /// Sort the emoji into categories. Those for which `can_draw` returns false
+    /// are left out.
     pub fn new(names: Names, can_draw: impl Fn(&str) -> bool) -> Self {
         let order: HashMap<&str, usize> = emojis::iter()
             .enumerate()
@@ -214,17 +216,17 @@ impl Default for Standard {
     }
 }
 
-/// The emoji to choose from.
+/// All emoji that users can choose.
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
     pub standard: Arc<Standard>,
-    /// The organization's own, and Zulip's.
+    /// The custom emoji, and the one that comes with Zulip.
     drawn: Vec<Entry>,
 }
 
 impl Catalog {
-    /// Offer what the organization drew, and what comes with Zulip unless
-    /// something else has its name.
+    /// Set the custom emoji. `extra` is the emoji that comes with Zulip. It is
+    /// left out if a custom one has the same name.
     pub(super) fn set_drawn(&mut self, custom: &[Custom], extra: Emoji) {
         let mut drawn: Vec<Entry> = custom
             .iter()
@@ -246,18 +248,19 @@ impl Catalog {
         self.drawn = drawn;
     }
 
-    /// The emoji that somebody drew.
+    /// The custom emoji, and the one that comes with Zulip.
     pub fn drawn(&self) -> impl Iterator<Item = &Entry> {
         self.drawn.iter()
     }
 
-    /// Unicode's, with the category of each. Those of one stand together.
+    /// The standard emoji with their categories. Emoji of the same category are
+    /// next to each other.
     pub fn standard(&self) -> impl Iterator<Item = (Category, &Entry)> {
         let entries = self.standard.entries.iter();
         entries.map(|(category, entry)| (*category, entry))
     }
 
-    /// The entry of an emoji, by any of its names.
+    /// The entry of an emoji, identified by its code.
     pub fn find(&self, emoji: &Emoji) -> Option<&Entry> {
         match emoji.kind {
             Kind::Unicode => {
@@ -268,13 +271,13 @@ impl Catalog {
         }
     }
 
-    /// Whether people can react with it here.
+    /// Whether users can choose this emoji for a reaction.
     pub fn is_offered(&self, emoji: &Emoji) -> bool {
         self.find(emoji).is_some()
     }
 
-    /// The emoji with these names, the best fit first. It makes no difference
-    /// whether their words have spaces or underscores between.
+    /// The emoji that match a search, best matches first. Spaces and
+    /// underscores are treated the same.
     pub fn search(&self, query: &str) -> Vec<&Entry> {
         let query = plain(query.trim().trim_matches(':'));
         let standard = self.standard.entries.iter().map(|(_, entry)| entry);
@@ -288,13 +291,13 @@ impl Catalog {
         found.into_iter().map(|(_, entry)| entry).collect()
     }
 
-    /// The characters of an emoji, also of one that is not offered.
+    /// The characters of an emoji, even if users can't choose it.
     pub fn characters(&self, emoji: &Emoji) -> Option<Cow<'static, str>> {
         let known = self
             .find(emoji)
             .and_then(|entry| entry.characters.clone())
             .or_else(|| characters(emoji));
-        // Some old reactions have no code.
+        // Some old reactions have no emoji code, only a name.
         known.or_else(|| {
             let named = self.standard.spelled(&emoji.name);
             let named = named.filter(|_| emoji.kind == Kind::Unicode)?;
@@ -303,8 +306,8 @@ impl Catalog {
     }
 }
 
-/// The characters of an emoji in the form that asks for a picture. Codes leave
-/// out the character that does.
+/// The characters of an emoji, including the variation selector that requests a
+/// color image. Zulip's codes leave it out.
 fn characters(emoji: &Emoji) -> Option<Cow<'static, str>> {
     let characters = match emoji.kind {
         Kind::Unicode => emoji::characters(&emoji.code)?,
@@ -316,12 +319,12 @@ fn characters(emoji: &Emoji) -> Option<Cow<'static, str>> {
     })
 }
 
-/// A name or a search in the form that both are compared in.
+/// Normalize a name or a search text, so that they can be compared.
 fn plain(name: &str) -> String {
     name.to_lowercase().replace('_', " ")
 }
 
-/// The name of an emoji for people to read.
+/// The name of an emoji for display.
 pub fn label(name: &str) -> String {
     match name {
         "+1" => "Thumbs up".to_owned(),

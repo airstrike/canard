@@ -1,5 +1,5 @@
-//! The conversation that is open, in a channel or with some people: its messages
-//! and what is being written.
+//! The open conversation, in a channel or a direct conversation: its messages
+//! and the composer.
 
 mod absence;
 pub mod composer;
@@ -62,99 +62,103 @@ pub use passage::Part;
 pub use place::{Base, Pane, Place, Spot};
 pub use post::Look;
 
-/// What happens in a conversation.
+/// The messages of an open conversation.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The newest messages of a place were loaded, or not.
+    /// The newest messages of a place were loaded, or that failed.
     HistoryLoaded {
         place: Place,
         page: Result<Page, Error>,
     },
-    /// What came before the message `from` in a place was loaded, or not.
+    /// The messages before the message `from` in a place were loaded, or that
+    /// failed.
     OlderLoaded {
         place: Place,
         from: i64,
         page: Result<Page, Error>,
     },
-    /// Messages around the one that was gone to were loaded, or not.
+    /// Messages around the message to jump to were loaded, or that failed.
     PassageLoaded {
         id: u64,
         part: Part,
         page: Result<Page, Error>,
     },
-    /// The first or the last of them came into view.
+    /// The first or the last message of the passage became visible, so more are
+    /// loaded.
     Near(Part),
-    /// The message that was gone to is not marked any longer.
+    /// Remove the highlight from the message that was jumped to.
     Unmark(u64),
-    /// Go to the message again that could not be reached.
+    /// Try again to jump to the message that could not be loaded.
     SeekAgain,
-    /// Say no longer that this passage could not be loaded.
+    /// Hide the notice that this passage could not be loaded.
     GiveUp(u64),
     /// Load the open conversation again after that failed.
     Reload,
     Composer(composer::Message),
     Reactions(reactions::Message),
-    /// A message was sent, or not.
+    /// A message was sent, or that failed.
     Sent {
         id: u64,
         result: Result<i64, Box<Failure>>,
     },
-    /// Send a message again that failed.
+    /// Send a failed message again.
     Retry(u64),
-    /// Put a message that failed back into the composer.
+    /// Put a failed message back into the composer.
     Edit(u64),
-    /// The server was asked whether a message arrived that is to go back to
-    /// the composer of this place.
+    /// The server answered whether a message arrived. If it did not, it goes
+    /// back into the composer of this place.
     Sought {
         id: u64,
         place: Place,
         found: Result<Option<i64>, Error>,
     },
-    /// Drop a message that failed.
+    /// Discard a failed message.
     Discard(u64),
     /// Open a thread beside the channel.
     SelectTopic(String),
-    /// Write to a topic of the channel, which is unrolled.
+    /// Choose the topic that new messages go to, in an unrolled channel.
     WriteTo(String),
     /// Show all threads of the channel.
     ShowThreads,
-    /// The server said where some messages are that were known before the
-    /// connection was gone. The person is in these `channels`.
+    /// The server said which topics some messages are in that were known before
+    /// the connection was lost. The signed-in user is subscribed to these
+    /// `channels`.
     Located {
-        /// Which absence this is about.
+        /// The [`Absence::number`] that this answer belongs to.
         number: u64,
         channels: Vec<i64>,
         answer: Result<absence::Answer, Error>,
     },
-    /// Something else of the messages is in view.
+    /// The message list was scrolled, or its content changed.
     Scrolled {
         sight: Sight,
         /// The newest message in the list.
         last: Option<i64>,
     },
-    /// The latest message is now far below what is in view, or not any longer.
+    /// The list was scrolled far up from the latest message, or back near it.
     Strayed(bool),
-    /// Go to where the new messages start.
+    /// Jump to the first new message.
     JumpToNew,
-    /// Mark what is open as read.
+    /// Mark the open conversation as read.
     MarkAsRead,
-    /// Return to the latest message.
+    /// Scroll to the latest message.
     ScrollToEnd,
-    /// Start answering a message.
+    /// Start a reply to a message.
     StartReply(Reply),
     Pictures(gallery::Message),
     /// A link in a markdown message was clicked.
     LinkClicked(markdown::Uri),
-    /// Someone was pressed, which reaches this far from the pointer.
+    /// The avatar or name of a user was clicked. The profile opens next to it,
+    /// at this distance from the pointer.
     Profile {
         id: i64,
         reach: Reach,
     },
     /// Request loading an avatar (triggered by sensor visibility).
     RequestAvatar(i64),
-    /// Open a menu.
+    /// Open a context menu.
     Context(Target),
-    /// Remove the previews from a message. Someone who `is_sure` is not asked.
+    /// Remove the link previews from a message. Asks first, unless `is_sure`.
     Strip {
         id: i64,
         is_sure: bool,
@@ -187,77 +191,81 @@ impl From<post::Message> for Message {
 pub enum Instruction {
     /// Request avatar fetch for a user. The org owns the cache + user list.
     RequestAvatar(i64),
-    /// Messages in here were loaded, which other panes can learn from.
+    /// Messages of this conversation were loaded. Other panes can use them too.
     Loaded(Base),
-    /// These topics moved while the connection was gone. After that is taken
-    /// in, [`State::catch_up`] goes on.
+    /// These topics moved while the connection was lost. The app applies the
+    /// moves and then calls [`State::catch_up`].
     Located {
         relocations: Vec<Relocation>,
         channels: Vec<i64>,
     },
-    /// What the cache holds of the chat changed.
+    /// Something changed that the cache saves.
     Persist,
-    /// Something happened to a picture. The other panes show them too.
+    /// A message of a picture. Other panes show the same pictures.
     Pictures(gallery::Message),
-    /// This picture was uploaded, and need not be downloaded.
+    /// This picture was uploaded from here, so it need not be downloaded.
     Uploaded(composer::Uploaded),
-    /// Open a menu.
+    /// Open a context menu.
     Context(Target),
-    /// Remove the previews from a message. Someone who `is_sure` is not asked.
+    /// Remove the link previews from a message. Asks first, unless `is_sure`.
     Strip { id: i64, is_sure: bool },
     /// Show all threads of the channel.
     ShowThreads,
-    /// Tell of a person beside where they were pressed.
+    /// Open the profile of a user next to the avatar or name that was clicked.
     Profile { id: i64, reach: Reach },
-    /// Show everyone who reacted to a message, this emoji first.
+    /// Show everyone who reacted to a message, with this emoji selected.
     Reactions { message_id: i64, emoji: Emoji },
-    /// Go where a link leads.
+    /// Open a link.
     Follow(markdown::Uri),
     /// Mark this place as read.
     Read(Place),
-    /// Edit the last message of one's own in a pane. The org knows whether
+    /// Edit the signed-in user's last message in a pane. The org knows whether
     /// that is allowed.
     EditLast(Pane),
 }
 
-/// The conversations of an organization, and how one is seen.
+/// The conversations of an organization, and what the chat panes show of them.
 pub struct State {
-    /// Who is signed in, once that is known.
+    /// The id of the signed-in user, once it is known.
     pub me: Option<i64>,
     history: History,
     pub composer: composer::State,
     pub reactions: reactions::State,
     outbox: Outbox,
-    /// The topic that is the open channel's own chat, if it has one and that
-    /// is known.
+    /// The topic that is the open channel's own chat. `None` if the channel has
+    /// none, or it is not known yet.
     home: Option<String>,
-    /// The open channel as a whole, if it is unrolled.
+    /// Set while the open channel is unrolled: it shows the messages of all
+    /// topics.
     feed: Option<Feed>,
-    /// Where the person writes to from there.
+    /// The topic that new messages go to, for each unrolled channel.
     aims: Aims,
-    /// The open thread or post, or `None` while only the channel is.
+    /// The open thread or post. `None` if only the channel is open.
     pub selected_topic: Option<String>,
-    /// Whether that is beside the channel and not in its place.
+    /// Whether that thread is open beside the channel, and not in the main
+    /// pane.
     is_beside: bool,
-    /// How far what is open was read.
+    /// The unread messages and the scroll position of the open conversations.
     pub reading: reading::State,
-    /// The message that someone went to, with the number of that mark.
+    /// The highlighted message that was jumped to, as the number of the
+    /// highlight and the message id.
     marked: Option<(u64, i64)>,
-    /// How many marks there were.
+    /// The number of the last highlight.
     marks: u64,
-    /// How many passages were opened.
+    /// The id of the last passage.
     passages: u64,
-    /// What is looked for since the connection is back.
+    /// The search for topics that moved while the connection was lost, while it
+    /// runs.
     absence: Option<Absence>,
-    /// How often the connection was back.
+    /// The number of the last absence.
     absences: u64,
-    /// The newest message of any channel when that was last asked for, if it
-    /// was since the connection is back.
+    /// The newest message id in any channel, as far as the server told since
+    /// the last reconnect. `None` if it did not yet.
     newest: Option<i64>,
 }
 
 impl State {
-    /// The chat with the people of this server.
+    /// An empty chat state for the server at this address.
     pub fn new(server: &str) -> Self {
         Self {
             me: None,
@@ -280,7 +288,7 @@ impl State {
         }
     }
 
-    /// The pane that the open thread is in, or the only one.
+    /// The pane that the open thread is in. The main pane if none is open.
     pub fn pane(&self) -> Pane {
         if self.is_beside {
             Pane::Beside
@@ -295,21 +303,22 @@ impl State {
         self.selected_topic.as_deref().filter(|_| is_there)
     }
 
-    /// The conversation that is open in a pane while `base` is. Unless it is
-    /// unrolled, the channel as a whole stands for one that has none, or where
-    /// that is not known yet.
+    /// The conversation that is open in a pane while `base` is open. This is
+    /// the channel as a whole if the channel is unrolled, has no chat of its
+    /// own, or if that is not known yet.
     pub fn place_in(&self, pane: Pane, base: &Base) -> Place {
         let home = self.home.as_deref().filter(|_| pane == Pane::Main);
         base.narrowed(self.topic(pane).or(home))
     }
 
-    /// Where the person is while `base` is open: in a thread, or in the
-    /// channel as such.
+    /// What is open while `base` is open: a thread or post, or the channel
+    /// itself.
     pub fn place(&self, base: &Base) -> Place {
         base.narrowed(self.selected_topic.as_deref())
     }
 
-    /// Whether the open channel shows its own chat, or all of its topics.
+    /// Whether the main pane shows the open channel's own chat or all of its
+    /// topics, and not a thread or a list.
     pub fn is_home(&self) -> bool {
         (self.home.is_some() || self.feed.is_some()) && self.topic(Pane::Main).is_none()
     }
@@ -319,13 +328,13 @@ impl State {
         self.feed.is_some() && self.topic(Pane::Main).is_none()
     }
 
-    /// Whether this pane does.
+    /// Whether this pane shows the messages of all topics.
     fn unrolls(&self, pane: Pane) -> bool {
         pane == Pane::Main && self.is_unrolled()
     }
 
-    /// Unroll the open channel, or no longer. Its messages need no topic if it
-    /// has one for them that is `unnamed`.
+    /// Unroll the open channel, or stop that with `None`. `unnamed` is the
+    /// topic for messages without a chosen topic, if the channel has one.
     pub fn unroll(&mut self, unnamed: Option<Option<&str>>) {
         let Some(unnamed) = unnamed else {
             self.feed = None;
@@ -338,9 +347,9 @@ impl State {
         }
     }
 
-    /// What is written in while `base` is open in a pane. In an unrolled
-    /// channel that is one of its topics, or the channel as a whole if a topic
-    /// has to be chosen.
+    /// Where the composer of a pane writes to while `base` is open. In an
+    /// unrolled channel that is one of its topics, or the channel as a whole if
+    /// a topic has to be chosen first.
     pub fn written_in(&self, pane: Pane, base: &Base) -> Place {
         let place = self.place_in(pane, base);
         let (Place::Channel(stream_id), Some(feed)) = (&place, &self.feed) else {
@@ -366,8 +375,9 @@ impl State {
         topic.map_or(whole, |name| Place::topic(stream_id, name))
     }
 
-    /// Write to this topic of an unrolled channel, with what was being written
-    /// to another. Returns whether that is so: an edit with new words stays.
+    /// Choose the topic that new messages go to in an unrolled channel. The
+    /// draft for the previous topic moves along. Returns false if the topic
+    /// can't change because an edit with changed text is open.
     fn aim(&mut self, stream_id: i64, topic: String) -> bool {
         let Some(feed) = &self.feed else {
             return false;
@@ -383,7 +393,8 @@ impl State {
         true
     }
 
-    /// Stay with the topic that something is written to, whatever arrives.
+    /// Keep the topic of a draft in an unrolled channel, even when newer
+    /// messages arrive in other topics.
     fn keep_aim(&mut self, base: &Base) {
         let (Some(stream_id), Some(feed)) = (base.channel(), &self.feed) else {
             return;
@@ -397,8 +408,8 @@ impl State {
         }
     }
 
-    /// Take in which topic is the open channel's own chat, and load that if it
-    /// is in sight.
+    /// Set which topic is the open channel's own chat, and load it if it is
+    /// visible.
     pub fn settle(
         &mut self,
         base: &Base,
@@ -409,25 +420,27 @@ impl State {
             self.home = home.map(str::to_owned);
         }
         self.keep_aim(base);
-        // While topics are looked for, one can have the name of another.
+        // While moved topics are looked for, one of them can have the old name
+        // of another.
         if self.is_catching_up() && home.is_some_and(|home| !home.is_empty()) {
             return Task::none();
         }
         if self.home.is_some() && self.selected_topic == self.home {
-            // It needs no other pane, and no way back to itself.
+            // The channel's own chat shows in the main pane, not as a thread
+            // beside it.
             self.close_beside();
             self.selected_topic = None;
         }
         let place = self.place_in(Pane::Main, base);
-        // One that failed waits for the person.
+        // After a failure the user has to retry.
         if self.history.load(&place).is_some() {
             return Task::none();
         }
         self.load(place, client)
     }
 
-    /// The part of a conversation that is shown without gaps, by the ids that
-    /// messages of any time in it can have. `None` while it loads.
+    /// The range of message ids in which a conversation is loaded without gaps.
+    /// `None` while it loads.
     pub fn span(&self, place: &Place) -> Option<RangeInclusive<i64>> {
         if let Some(passage) = self.apart(place) {
             let is_whole = passage.load(Part::Older) == passage::Load::Done;
@@ -443,11 +456,10 @@ impl State {
         Some(from..=i64::MAX)
     }
 
-    /// The part of the chat in `place` that is near what is in view, by the ids
-    /// that messages in it can have, and how many of its messages are there or
-    /// below.
+    /// The range of message ids in the chat of `place` that is near the visible
+    /// part, and how many loaded messages are in that range or below it.
     pub fn near(&self, place: &Place) -> Option<(RangeInclusive<i64>, usize)> {
-        /// How many messages before the first in view are near.
+        /// How many messages before the first visible one count as near.
         const AHEAD: usize = 20;
 
         let span = self.span(place)?;
@@ -460,13 +472,14 @@ impl State {
         Some((from..=*span.end(), below))
     }
 
-    /// Whether something is being written in a place.
+    /// Whether the composer of a place has a draft or an edit.
     pub fn is_writing(&self, place: &Place) -> bool {
         !self.composer.draft(place).is_empty() || self.composer.is_editing(place)
     }
 
-    /// Where the text goes that is written in a pane, if there is any and that
-    /// is known. An edit is not for anyone to wait for.
+    /// Where the draft in a pane will be sent, for the typing notice. `None` if
+    /// there is no text or the address is not known. An edit does not count, as
+    /// nobody waits for it.
     pub fn writes_to(&self, open: Open<'_>, pane: Pane) -> Option<To> {
         let place = self.written_in(pane, &open.base());
         let is_written = !self.composer.draft(&place).text.is_empty();
@@ -474,8 +487,9 @@ impl State {
         place.address().filter(|_| is_written)
     }
 
-    /// The topics of a channel that something is written for and that no list
-    /// has: they went out of reach, or did not come to be.
+    /// The topics of a channel that have a draft or a failed message but are
+    /// missing from its list of topics: the user lost access to them, or they
+    /// were never created.
     pub fn strays<'a>(
         &'a self,
         stream_id: i64,
@@ -489,27 +503,27 @@ impl State {
         names.into_iter().collect()
     }
 
-    /// A known message.
+    /// A loaded message, by id.
     pub fn message(&self, id: i64) -> Option<&message::Message> {
         self.history.message(id)
     }
 
-    /// Whether the server has not answered about a message that was sent.
+    /// Whether a sent message is still waiting for the server's answer.
     pub fn is_sending(&self) -> bool {
         self.outbox.is_busy()
     }
 
-    /// The messages that did not arrive, as drafts of where they were to go.
+    /// The failed messages, as drafts for the places they were written to.
     pub fn failed(&self) -> impl Iterator<Item = composer::unsent::Written> {
         self.outbox.written()
     }
 
-    /// A message on its way.
+    /// A message in the outbox.
     pub fn outgoing(&self, id: u64) -> Option<&Outgoing> {
         self.outbox.get(id)
     }
 
-    /// Start editing a message, where that is open in a pane while `base` is.
+    /// Start editing a message, if a pane shows it while `base` is open.
     pub fn edit(&mut self, id: i64, pane: Pane, base: &Base) -> Task<Message> {
         let place = self.place_in(pane, base);
         let message = self.history.message(id).filter(|it| place.shows(it));
@@ -521,7 +535,7 @@ impl State {
             Place::Channel(stream_id) => {
                 let written = self.written_in(pane, base);
                 let place = Place::topic(stream_id, &topic);
-                // Another edit has the composer as long as it has new words.
+                // An edit with changed text keeps the composer.
                 if written != place && !self.composer.make_way(&written) {
                     return component::composer::focus(pane.text());
                 }
@@ -536,7 +550,7 @@ impl State {
         edited.map(Message::Composer)
     }
 
-    /// Put words into what is being written, in the pane where the person is.
+    /// Insert text into the composer of the pane that is in use.
     pub fn insert(&mut self, words: &str, base: &Base) -> Task<Message> {
         let pane = self.pane();
         let place = self.written_in(pane, base);
@@ -545,14 +559,13 @@ impl State {
             .map(Message::Composer)
     }
 
-    /// The direct conversations that something is being written in, or was not
-    /// sent to.
+    /// The direct conversations that have a draft or a failed message.
     pub fn people(&self) -> impl Iterator<Item = &People> {
         self.composer.people().chain(self.outbox.people())
     }
 
-    /// Take in a message of one of the panes. Answers of the server say
-    /// themselves where they belong.
+    /// Handle a message from one of the panes. Server answers carry the place
+    /// they belong to.
     pub fn update(
         &mut self,
         message: Message,
@@ -560,7 +573,8 @@ impl State {
         open: Option<&Base>,
         pane: Pane,
     ) -> Action<Instruction, Message> {
-        // Answers of the server arrive whatever is open.
+        // Server answers can arrive for any conversation, not only the open
+        // one.
         let message = match message {
             Message::HistoryLoaded { place, page } => {
                 if let Ok(page) = &page {
@@ -650,7 +664,7 @@ impl State {
                 channels,
                 answer,
             } => {
-                // An answer from before another absence says nothing of that.
+                // Ignore an answer from before another loss of the connection.
                 let is_awaited = |absence: &Absence| absence.number == number;
                 if !self.absence.as_ref().is_some_and(is_awaited) {
                     return Action::none();
@@ -660,7 +674,7 @@ impl State {
                         let absence = self.absence.take();
                         absence.map_or_else(Vec::new, |absence| absence.moved(&answer))
                     }
-                    // What is known stays for the next time.
+                    // The absence stays, so the next reconnect tries again.
                     Err(err) => {
                         tracing::error!("Failed to look for topics that moved: {err}");
                         Vec::new()
@@ -690,7 +704,8 @@ impl State {
                 };
             }
             Message::Composer(msg) => {
-                // A topic that was closed does not stand for its channel.
+                // Without a pane beside the channel, a message for it is
+                // outdated. It must not apply to the channel.
                 let is_open = pane == Pane::Main || self.is_beside;
                 let open = open.filter(|_| is_open);
                 let open = open.map(|base| self.written_in(pane, base));
@@ -761,7 +776,7 @@ impl State {
                 };
                 Action::task(self.deliver(id, letter, client))
             }
-            // What is being written stays as it is.
+            // Don't replace a draft.
             Message::Edit(_) if self.is_writing(&self.written_in(pane, base)) => Action::none(),
             Message::Edit(id) => {
                 let to = self.outbox.get(id).map(|it| &it.letter.to);
@@ -773,7 +788,8 @@ impl State {
                 let Some((_, letter)) = uncertain else {
                     return Action::task(self.take_back(id, place, pane));
                 };
-                // It is not written again if it did arrive.
+                // If the message did arrive, it must not go back into the
+                // composer. So ask the server first.
                 let Some(client) = client else {
                     return Action::none();
                 };
@@ -802,7 +818,8 @@ impl State {
             Message::ShowThreads => Action::instruction(Instruction::ShowThreads),
             Message::Scrolled { sight, last } => {
                 if sight.is_at_end {
-                    // The newest message is in view, so the list follows it.
+                    // The newest message is visible, so the list shows and
+                    // follows the regular history.
                     let is_over = |it: &mut Passage| it.place == place && it.is_complete();
                     self.history.passage.take_if(is_over);
                 }
@@ -834,7 +851,8 @@ impl State {
                 self.reading.stray(pane, false);
                 Action::task(conversation::scroll_to_end(pane.list()))
             }
-            // It is answered where it is.
+            // A message is answered in its own conversation, so ignore a reply
+            // from another one.
             Message::StartReply(reply)
                 if self
                     .message(reply.message_id)
@@ -878,7 +896,7 @@ impl State {
         }
     }
 
-    /// Put a message that failed back into the composer of a place.
+    /// Put a failed message back into the composer of a place.
     fn take_back(&mut self, id: u64, place: Place, pane: Pane) -> Task<Message> {
         let Some(outgoing) = self.outbox.take(id) else {
             return Task::none();
@@ -890,7 +908,7 @@ impl State {
         restored.map(Message::Composer)
     }
 
-    /// Send words that were not written in a pane.
+    /// Send text that was not written in a composer.
     pub fn say(&mut self, to: To, words: &str, client: &Client) -> Task<Message> {
         let draft = Draft {
             text: text_editor::Content::with_text(words),
@@ -899,12 +917,13 @@ impl State {
         self.send(draft, to, Pane::Main, client)
     }
 
-    /// Send what was written in a pane.
+    /// Send a draft from the composer of a pane.
     fn send(&mut self, draft: Draft, to: To, pane: Pane, client: &Client) -> Task<Message> {
         self.history.leave(|it| it.place.has(&to));
         self.reading.dismiss(pane);
         let mut letter = Letter::new(to, draft.content());
-        // Without that, the server is asked first.
+        // Without `after`, the server is asked for the newest message before
+        // sending.
         let known = self.history.newest();
         letter.after = self
             .newest
@@ -923,16 +942,17 @@ impl State {
         ])
     }
 
-    /// Attempt to deliver a letter that has this `id` in the outbox.
+    /// Send a letter that has this `id` in the outbox.
     fn deliver(&self, id: u64, letter: Letter, client: &Client) -> Task<Message> {
         let others = self.outbox.arrived().clone();
         let sent = letter.deliver(client.clone(), others);
         Task::perform(sent, move |result| Message::Sent { id, result })
     }
 
-    /// Load the messages of a place, unless they are here or on their way.
+    /// Load the messages of a place, unless they are loaded or loading.
     fn load(&mut self, place: Place, client: Option<&Client>) -> Task<Message> {
-        // A channel as a whole is no conversation, unless it is unrolled.
+        // A channel as a whole has no messages of its own, unless it is
+        // unrolled.
         let is_conversation = self.feed.is_some() || !matches!(place, Place::Channel(_));
         let Some(client) = client.filter(|_| is_conversation) else {
             return Task::none();
@@ -944,7 +964,8 @@ impl State {
         Task::perform(page, move |page| Message::HistoryLoaded { place, page })
     }
 
-    /// Load what came before in a place, unless it is here or on its way.
+    /// Load older messages of a place, unless there are none or they are
+    /// loading.
     fn load_older(&mut self, place: Place, client: Option<&Client>) -> Task<Message> {
         let Some(client) = client else {
             return Task::none();
@@ -956,12 +977,13 @@ impl State {
         Task::perform(page, move |page| Message::OlderLoaded { place, from, page })
     }
 
-    /// Go to a message of a place that is open in a pane, and mark it for a
-    /// moment. One that shows there is only scrolled to. Otherwise the messages
-    /// around it are loaded, and what shows stays in sight up to then.
+    /// Jump to a message of the place that is open in a pane, and highlight it
+    /// for a moment. If the message is in the list already, only scroll to it.
+    /// Otherwise load the messages around it. The current messages stay visible
+    /// until then.
     pub fn go_to(&mut self, spot: Spot, id: i64, client: Option<&Client>) -> Task<Message> {
         let Spot { place, pane } = spot;
-        // Who goes elsewhere does not want to go there any more.
+        // This replaces an earlier jump that still loads.
         self.history.sought = None;
         if self.shown(&place).any(|it| it.id == id) {
             let row = key(Row::Message, id);
@@ -978,14 +1000,14 @@ impl State {
         self.load_passage(Part::Around, client)
     }
 
-    /// Scroll to a row of a pane that has it, unless it is in view.
+    /// Scroll to a row in a pane's list, unless it is visible.
     fn scroll_to(&self, pane: Pane, row: u64) -> Task<Message> {
         let has_bar = self.reading.unseen(pane).is_some();
         conversation::scroll_to_row(pane.list(), row, has_bar)
     }
 
-    /// Load a part of the open passage, or what is around the message that is
-    /// sought, unless it is here or on its way.
+    /// Load a part of the open passage, or the messages around the one to jump
+    /// to. Does nothing if that part is loaded or loading.
     fn load_passage(&mut self, part: Part, client: Option<&Client>) -> Task<Message> {
         let sought = self
             .history
@@ -1011,7 +1033,7 @@ impl State {
         Task::perform(page, move |page| Message::PassageLoaded { id, part, page })
     }
 
-    /// Mark a message that someone went to, for a moment.
+    /// Highlight a message that was jumped to, for a moment.
     fn mark(&mut self, id: i64) -> Task<Message> {
         const MOMENT: Duration = Duration::from_millis(2_500);
 
@@ -1024,33 +1046,33 @@ impl State {
         })
     }
 
-    /// What is around a message that could not be reached, if that is to be
-    /// said in this place, or in any.
+    /// The passage around a message that could not be loaded, while the notice
+    /// about it shows. Only for this place, or for any with `None`.
     fn unreached(&self, place: Option<&Place>) -> Option<&Passage> {
         let sought = self.history.sought.as_ref();
         let sought = sought.filter(|it| it.load(Part::Around) == passage::Load::Failed);
         sought.filter(|it| place.is_none_or(|place| it.place == *place))
     }
 
-    /// The messages around the one that someone went to, if they are in this
-    /// place.
+    /// The open passage, if it is in this place: the messages around the one
+    /// that was jumped to.
     fn passage(&self, place: &Place) -> Option<&Passage> {
         let passage = self.history.passage.as_ref();
         passage.filter(|it| it.place == *place)
     }
 
-    /// The same, as long as it is not known what is between them and the
-    /// newest.
+    /// The open passage of this place, while messages between it and the newest
+    /// ones are missing.
     fn apart(&self, place: &Place) -> Option<&Passage> {
         self.passage(place).filter(|it| !it.is_complete())
     }
 
-    /// The message that is marked, as someone just went to it.
+    /// The highlighted message that was just jumped to.
     pub fn marked(&self) -> Option<i64> {
         self.marked.map(|(_, id)| id)
     }
 
-    /// The messages that a pane shows of a place.
+    /// The messages of a place that a pane shows.
     fn shown(&self, place: &Place) -> impl Iterator<Item = &message::Message> {
         let (apart, known) = match self.apart(place) {
             Some(passage) => (passage.messages.as_slice(), &[][..]),
@@ -1062,7 +1084,7 @@ impl State {
         apart.iter().chain(known)
     }
 
-    /// How far they go.
+    /// How far the shown messages of a place reach.
     pub fn extent(&self, place: &Place) -> reading::Shown {
         let passage = self.passage(place);
         reading::Shown {
@@ -1071,7 +1093,7 @@ impl State {
         }
     }
 
-    /// Whether the oldest message of a place is among those that show.
+    /// Whether the oldest message of a place is among the shown ones.
     fn has_oldest(&self, place: &Place) -> bool {
         match self.apart(place) {
             Some(passage) => passage.load(Part::Older) == passage::Load::Done,
@@ -1079,8 +1101,8 @@ impl State {
         }
     }
 
-    /// The message that the new ones start at, if `first` is the oldest of
-    /// them. `None` while it is not known which come before it.
+    /// The message that the "new messages" line goes above, where `first` is
+    /// the oldest unread message. `None` while messages before it are missing.
     fn starts_at(&self, place: &Place, first: i64) -> Option<i64> {
         let mut is_after = self.has_oldest(place);
         for message in self.shown(place) {
@@ -1092,13 +1114,14 @@ impl State {
         None
     }
 
-    /// Those messages, wherever they are.
+    /// The messages of the open passage, in any place.
     pub fn passage_messages(&self) -> &[message::Message] {
         let passage = self.history.passage.as_ref();
         passage.map_or(&[], |passage| &passage.messages)
     }
 
-    /// Open a thread or a post of a channel in its place, or beside it.
+    /// Open a thread or a post of a channel in the main pane, or beside the
+    /// channel.
     pub fn narrow(
         &mut self,
         stream_id: i64,
@@ -1116,20 +1139,21 @@ impl State {
         Task::batch([conversation::scroll_to_end(pane.list()), messages])
     }
 
-    /// Go up to the channel, in the pane that is left.
+    /// Close the thread or the post, so that only the channel is open.
     pub fn close_topic(&mut self) {
         self.close_beside();
         self.selected_topic = None;
         self.history.leave(|_| true);
     }
 
-    /// Go from a thread or a post to its channel.
+    /// Go from a thread or a post to its channel, and scroll to the latest
+    /// message.
     pub fn go_up(&mut self) -> Task<Message> {
         self.close_topic();
         conversation::scroll_to_end(Pane::Main.list())
     }
 
-    /// Close the thread beside the channel, which stays as it is.
+    /// Close the thread beside the channel. The channel stays as it is.
     pub fn close_beside(&mut self) {
         if self.is_beside {
             let closed = self.selected_topic.take();
@@ -1141,16 +1165,16 @@ impl State {
         }
     }
 
-    /// Load the messages of a direct conversation, unless they are here or on
-    /// their way. A channel waits for [`settle`](Self::settle).
+    /// Load the messages of a direct conversation, unless they are loaded or
+    /// loading. A channel waits for [`settle`](Self::settle).
     pub fn request_history(&mut self, base: &Base, client: Option<&Client>) -> Task<Message> {
         self.load(base.narrowed(None), client)
     }
 
-    /// Catch up after the connection was gone: load what is open again, and
-    /// the rest when it is opened. Topics can have another name by now, so
-    /// those that matter are looked for first. The person is in these
-    /// `channels`.
+    /// Catch up after a reconnect: reload what is open, and mark the rest to be
+    /// reloaded when it is opened. Topics can have been renamed in the
+    /// meantime, so first ask the server where the open ones and those with
+    /// drafts are. The signed-in user is subscribed to these `channels`.
     pub fn resume(
         &mut self,
         client: &Client,
@@ -1169,7 +1193,8 @@ impl State {
             .chain(self.composer.topics().cloned())
             .chain(self.aims.iter().map(|(id, name)| Topic::new(id, name)));
         let topics: BTreeSet<Topic> = topics.chain(self.outbox.topics()).collect();
-        // A channel's own chat is where it was, so it does not have to wait.
+        // A channel's own chat (the topic with the empty name) can't be
+        // renamed, so it does not have to wait.
         let topics = topics.into_iter().filter(|topic| !topic.name.is_empty());
         let whole = base.map(|base| self.place_in(Pane::Main, base));
         let whole = whole.filter(|place| place.name().is_none_or(str::is_empty));
@@ -1193,7 +1218,7 @@ impl State {
         Task::batch([whole, located])
     }
 
-    /// Load what is open, unless it is here or on its way.
+    /// Load what is open, unless it is loaded or loading.
     pub fn refresh(&mut self, client: &Client, base: Option<&Base>) -> Task<Message> {
         let Some(base) = base else {
             return Task::none();
@@ -1204,13 +1229,14 @@ impl State {
         }))
     }
 
-    /// Load the open topic, and look for messages that may have arrived.
+    /// Load the open conversation, and ask the server whether uncertain
+    /// messages of the outbox arrived.
     pub fn catch_up(&mut self, client: &Client, base: Option<&Base>) -> Task<Message> {
         let open = self.refresh(client, base);
         let uncertain: Vec<_> = self.outbox.uncertain().collect();
         let mut others = self.outbox.arrived().clone();
         let client = client.clone();
-        // One after the other, as two can say the same.
+        // One after the other, as two messages can have the same text.
         let confirmed = async move {
             let mut arrived = Vec::new();
             for (id, letter) in uncertain {
@@ -1230,7 +1256,7 @@ impl State {
         Task::batch([open, confirmed])
     }
 
-    /// Read emoji in messages by these names.
+    /// Render emoji shortcodes in messages with this catalog.
     pub fn spell(&mut self, emoji: &Arc<Standard>) {
         self.history.spell(emoji);
         self.outbox.read(|content| self.history.read(content));
@@ -1252,12 +1278,12 @@ impl State {
         self.history.insert(message);
     }
 
-    /// Take in the new text of a message.
+    /// Apply the edited text of a message.
     pub fn edit_message(&mut self, id: i64, text: String) {
         self.history.edit(id, text);
     }
 
-    /// Mark messages with a star, or take it off.
+    /// Star messages, or remove their star.
     pub fn star_messages(&mut self, ids: &[i64], is_starred: bool) {
         self.history.star(ids, is_starred);
     }
@@ -1272,26 +1298,26 @@ impl State {
         self.history.react(message_id, reaction, op);
     }
 
-    /// Delete messages. Returns the topics that lost some.
+    /// Delete messages. Returns the topics they were in.
     pub fn delete_messages(&mut self, ids: &[i64]) -> Vec<Topic> {
         self.outbox.forget(ids);
         self.composer.forget(ids);
         self.history.delete(ids).into_iter().collect()
     }
 
-    /// Take in which message is the newest of all channels. From here on
-    /// they are heard of as they are sent.
+    /// Set the newest message id of all channels. From then on, new messages
+    /// arrive as events.
     pub fn learn_newest(&mut self, id: i64) {
         self.newest = self.newest.max(Some(id));
     }
 
-    /// Whether topics that moved while the connection was gone are still
-    /// looked for.
+    /// Whether the app is still looking for topics that moved while the
+    /// connection was lost.
     pub fn is_catching_up(&self) -> bool {
         self.absence.is_some()
     }
 
-    /// Follow messages to their new topic, while `base` is open.
+    /// Apply a move of messages to another topic, while `base` is open.
     pub fn relocate(&mut self, relocation: &Relocation, base: Option<&Base>) {
         self.history.relocate(relocation);
         let absence = self.absence.as_mut();
@@ -1300,13 +1326,13 @@ impl State {
         }
     }
 
-    /// Take in where topics are that moved while the connection was gone.
+    /// Apply the moves that were found after the connection was lost.
     pub fn find(&mut self, moves: &[Relocation], base: Option<&Base>) {
         self.history.find(moves);
         self.follow(moves, base);
     }
 
-    /// Bring what is written and what is open to where its topic is now.
+    /// Apply moves to drafts, edits and the open conversation.
     fn follow(&mut self, moves: &[Relocation], base: Option<&Base>) {
         self.outbox.relocate(moves);
         self.reading.relocate(moves);
@@ -1335,14 +1361,15 @@ impl State {
         if moved.stays() {
             self.selected_topic = Some(moved.to.name.clone());
         } else if !self.is_writing(&Place::Topic(moved.from.clone())) {
-            // What is written for it stays in sight, and goes nowhere else.
+            // A thread that moved to another channel closes, unless it has a
+            // draft. The draft stays visible and is not sent anywhere else.
             self.close_topic();
         }
     }
 
-    /// Leave the channel or the direct conversation that is open.
+    /// Close the open channel or direct conversation.
     pub fn leave(&mut self) {
-        // Where something is written stays, and all else starts over.
+        // Keep the chosen topic of channels with a draft, and reset the rest.
         let aims = self.aims.iter();
         let aims = aims.map(|(id, name)| (id, Place::topic(id, name)));
         let left = aims.filter(|(_, place)| !self.is_writing(place));
@@ -1360,7 +1387,7 @@ impl State {
     }
 }
 
-/// Say for a while that a passage could not be loaded.
+/// Hide the notice about a passage that could not be loaded after some seconds.
 fn give_up(id: u64) -> Task<Message> {
     const WHILE: Duration = Duration::from_secs(8);
 
@@ -1370,11 +1397,11 @@ fn give_up(id: u64) -> Task<Message> {
     })
 }
 
-/// Messages by one person within this many seconds share a heading.
+/// Messages by the same sender within this many seconds share a heading.
 const GROUP_SECONDS: i64 = 300;
 
-/// The messages of a pane with the `threads` that started between them, and the
-/// composer below.
+/// The message list of a pane, with cards for the `threads` started from it,
+/// and the composer.
 #[expect(clippy::too_many_arguments, reason = "each is state of its own")]
 pub fn view<'a>(
     state: &'a State,
@@ -1393,7 +1420,7 @@ pub fn view<'a>(
     let place = state.place_in(pane, &base);
     let is_unrolled = state.unrolls(pane);
     if matches!(place, Place::Channel(_)) && !is_unrolled {
-        // It is not known yet which conversation it is.
+        // It is not known yet which topic is the channel's own chat.
         return conversation::loading();
     }
     let span = state.span(&place);
@@ -1431,7 +1458,7 @@ pub fn view<'a>(
         conversation::unreached(words, Message::SeekAgain)
     });
     let messages = conversation::under(messages, unreached);
-    // One who may not write here can still change what they wrote before.
+    // Users who may not post here can still edit their earlier messages.
     let written = state.written_in(pane, &base);
     let is_editing = state.composer.is_editing(&written);
     match open.is_read_only().filter(|_| !is_editing) {
@@ -1457,8 +1484,8 @@ pub fn view<'a>(
     }
 }
 
-/// The keys of the rows that come with a message or a channel, which share a
-/// list with the messages themselves.
+/// The kinds of rows in the message list. Each is part of the row's key, since
+/// the ids of messages and channels can be equal.
 #[derive(Clone, Copy)]
 enum Row {
     Message = 0,
@@ -1469,21 +1496,21 @@ enum Row {
     Outgoing = 5,
     Newer = 6,
     New = 7,
-    /// The topic that the messages below are in.
+    /// The topic heading above messages of an unrolled channel.
     Topic = 8,
-    /// The same above messages on their way.
+    /// The topic heading above messages that are being sent.
     Goal = 9,
 }
 
-/// How many bits of a key say which row it is.
+/// How many bits of a key hold the kind of row.
 const BITS: u32 = 4;
 
 fn key(row: Row, id: i64) -> u64 {
     (id.unsigned_abs() << BITS) | row as u64
 }
 
-/// The row that a key is for, if it tells which messages are in view, and the
-/// id in it.
+/// The kind of row and the id in a key. The kind is `None` for rows that don't
+/// show which messages are visible.
 fn row(key: u64) -> (Option<Row>, i64) {
     let kind = key & ((1 << BITS) - 1);
     let mut rows = [Row::Message, Row::Thread, Row::Welcome].into_iter();
@@ -1491,22 +1518,23 @@ fn row(key: u64) -> (Option<Row>, i64) {
     (row, i64::try_from(key >> BITS).unwrap_or_default())
 }
 
-/// The key of a row at the start of a chat, for a test to say it is in view.
+/// The key of the welcome row at the start of a chat. Tests use it to report
+/// that row as visible.
 #[cfg(test)]
 pub const START: u64 = Row::Welcome as u64;
 
-/// What happened in a chat.
+/// An entry in the message list.
 #[derive(Clone, Copy)]
 enum Event<'a> {
     Said(&'a message::Message),
     Began(Thread<'a>),
-    /// It is on its way, and below all that arrived.
+    /// A message in the outbox. These come below all messages that arrived.
     Sent(&'a Outgoing),
 }
 
 impl<'a> Event<'a> {
-    /// The message, or the one that a thread began with. Their ids are in the
-    /// order of time.
+    /// The message, or the first message of the thread. Their ids are ordered
+    /// by time.
     fn message(self) -> &'a message::Message {
         match self {
             Self::Said(message) => message,
@@ -1515,8 +1543,8 @@ impl<'a> Event<'a> {
         }
     }
 
-    /// The topic that it is in, or on its way to. That can have another name
-    /// since the message was written.
+    /// The topic of the message, or the one it is being sent to. That topic can
+    /// have been renamed since the message was written.
     fn topic(self) -> &'a str {
         match self {
             Self::Sent(outgoing) => outgoing.letter.to.topic().map_or("", |it| &it.name),
@@ -1543,7 +1571,8 @@ fn transcript<'a>(
     let base = open.base();
     let place = state.place_in(pane, &base);
     let waiting = state.outbox.shown_in(&place).map(Event::Sent);
-    // Tells the rows apart that there is one of from those of other places.
+    // The id for rows that exist once in a list, so that their keys differ
+    // between conversations.
     let whole = match &base {
         Base::Channel(id) => *id,
         Base::Direct(people) => people.ids().iter().sum(),
@@ -1554,7 +1583,8 @@ fn transcript<'a>(
     let can_write = open.is_read_only().is_none();
     let answering = state.composer.answered(&written).filter(|_| can_write);
     let passage = state.passage(&place);
-    // What is between a passage and the newest messages is not here yet.
+    // Messages between the passage and the newest ones are missing, so messages
+    // in the outbox don't show below it.
     let apart = state.apart(&place);
     if apart.is_none() {
         events.extend(waiting);
@@ -1583,15 +1613,16 @@ fn transcript<'a>(
             conversation::problem(words, on_retry),
         ));
     }
-    // Where more are loaded when it comes into view.
+    // The message at the edge of the passage. More messages load when it
+    // becomes visible.
     let edge = |part, message: Option<&&message::Message>| {
         let has_more = apart.is_some_and(|it| it.load(part) == passage::Load::More);
         message.filter(|_| has_more).map(|it| it.id)
     };
     let first = edge(Part::Older, messages.first());
     let last = edge(Part::Newer, messages.last());
-    // Messages from before a gap can be known as well, so more are loaded both
-    // at the gap and at the first of all.
+    // Messages from before a gap can be loaded as well. So more load both at
+    // the gap and at the first message.
     let has_more = |it: &history::Reach| it.older == passage::Load::More;
     let gap = reach.filter(has_more).and_then(|reach| {
         let mut messages = messages.iter();
@@ -1607,7 +1638,8 @@ fn transcript<'a>(
         let target = Target::Topic(Place::topic(whole, topic));
         context::target(line, Message::Context(target))
     };
-    // Even the first day of a thread is told, as it says when that began.
+    // A thread shows the date above its first message too, to say when it
+    // began.
     let is_thread = open.channel().is_some_and(|it| it.thread(&place).is_some());
     let mut previous: Option<&message::Message> = None;
     let mut last_thread = None;
@@ -1730,7 +1762,7 @@ fn transcript<'a>(
     conversation::under(list, Some(bar))
 }
 
-/// Where a thread started, with what was said in it last.
+/// The card of a thread in the message list, with its latest message.
 fn began<'a>(
     thread: Thread<'a>,
     state: &'a State,
@@ -1771,7 +1803,7 @@ fn began<'a>(
         .boxed()
 }
 
-/// What is above the `first` message of a place.
+/// The welcome text above the `first` message of a place.
 fn welcome<'a>(
     open: Open<'a>,
     place: &Place,
@@ -1817,7 +1849,7 @@ mod tests {
     /// A channel of the fake server.
     const GENERAL: i64 = 2;
 
-    /// Apply a message, and then all that its tasks publish.
+    /// Apply a message, and then every message that its tasks produce.
     async fn settle(chat: &mut State, client: &Client, message: Message) {
         let mut messages = vec![message];
         while let Some(message) = messages.pop() {
@@ -1840,12 +1872,12 @@ mod tests {
         Message::Composer(composer::Message::Submit(place))
     }
 
-    /// The conversation that one writes in.
+    /// The conversation that the composer writes to.
     fn here(chat: &State) -> Place {
         chat.place_in(chat.pane(), &Base::Channel(GENERAL))
     }
 
-    /// Load the channel, of which this topic is the chat.
+    /// Load the channel, with this topic as its own chat.
     async fn enter(chat: &mut State, client: &Client, home: &str) {
         let loaded = chat.settle(&Base::Channel(GENERAL), Some(home), Some(client));
         for message in testing::finish(loaded).await {
@@ -1869,7 +1901,7 @@ mod tests {
         }
     }
 
-    /// The only topic of a channel, "boats", with message 1 by someone.
+    /// A channel whose only topic is "boats", with message 1 by another user.
     fn chat() -> State {
         let mut chat = State::new("https://harbor.example");
         chat.home = Some("boats".into());
@@ -1905,7 +1937,7 @@ mod tests {
         Message::HistoryLoaded { place, page }
     }
 
-    /// How often the server has a message with these words.
+    /// How many messages with this text the server has.
     async fn count(client: &Client, words: &str) -> usize {
         use canard_client::api::message;
         let narrow = message::channel_narrow(GENERAL);
@@ -1928,7 +1960,7 @@ mod tests {
         let newest = api::message::newest_of_topic(&client, GENERAL, "").await;
         assert_eq!(newest.unwrap().unwrap().content, "a **new** one");
 
-        // The app hears of its own message from the event queue.
+        // The app receives its own message through the event queue.
         let reload = loaded(&client, place.clone()).await;
         settle(&mut chat, &client, reload).await;
         assert_eq!(chat.outbox.shown_in(&place).count(), 0);
@@ -1961,7 +1993,7 @@ mod tests {
         let whole = Place::channel(GENERAL);
         let base = Base::Channel(GENERAL);
         let mut chat = State::new("https://harbor.example");
-        // An old thread is known already.
+        // Messages of an old thread are loaded already.
         let boats = loaded(&client, Place::topic(GENERAL, "boats")).await;
         settle(&mut chat, &client, boats).await;
         chat.unroll(Some(Some("")));
@@ -1982,7 +2014,7 @@ mod tests {
         let ids: Vec<i64> = chat.shown(&whole).map(|it| it.id).collect();
         assert!(ids.is_sorted());
 
-        // Going to a message leads there among all of them.
+        // Jumping to a message shows it among the messages of all topics.
         let mut chat = State::new("https://harbor.example");
         chat.unroll(Some(Some("")));
         let went = chat.go_to(spot(&whole), first, Some(&client));
@@ -2053,7 +2085,7 @@ mod tests {
             let text = chat.composer.text(&here(chat)).text();
             text.trim().to_owned()
         };
-        // Nothing is lost as long as nothing changed.
+        // An edit without changes can be replaced.
         let _ = chat.edit(other.id, Pane::Main, &Base::Channel(GENERAL));
         assert_eq!(edited(&chat), "another");
         let _ = chat.edit(id, Pane::Main, &Base::Channel(GENERAL));
@@ -2082,7 +2114,7 @@ mod tests {
             command: Command::Cut,
         };
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
-        // Another can be open there by then.
+        // Another thread can be open by then.
         for next in [None, Some("lunch")] {
             let mut chat = chat();
             chat.home = Some(String::new());
@@ -2131,7 +2163,7 @@ mod tests {
         (chat, id)
     }
 
-    /// The words that are in sight where one writes.
+    /// The text in the visible composer.
     fn in_sight(chat: &State) -> String {
         let text = chat.composer.text(&here(chat)).text();
         text.trim().to_owned()
@@ -2157,7 +2189,7 @@ mod tests {
             assert_eq!(text(&chat), "a draft");
             assert_eq!(count(&client, "a draft").await, 0);
 
-            // Someone who goes on to write means it.
+            // Enter sends the draft once the user has typed again.
             settle(&mut chat, &client, typed(" of mine")).await;
             settle(&mut chat, &client, submit("boats")).await;
             assert_eq!(count(&client, "a draft of mine").await, 1);
@@ -2289,7 +2321,7 @@ mod tests {
             }
             let to = Topic::new(GENERAL, "ships");
             chat.relocate(&moved(vec![ids[0]], to), Some(&Base::Channel(GENERAL)));
-            // The one that was in sight stays there.
+            // The visible edit stays in the composer.
             assert_eq!(in_sight(&chat), format!("{open}!"));
             settle(&mut chat, &client, save()).await;
             assert_eq!(in_sight(&chat), format!("{other}!"));
@@ -2312,7 +2344,8 @@ mod tests {
             let place = here(&chat);
             let id = chat.outbox.shown_in(&place).next().unwrap().id;
             if outcome == "unknown" {
-                // Nobody answers, so it stays as it is.
+                // The server can't be reached, so the message stays in the
+                // outbox.
                 let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
                 settle(&mut chat, &nowhere, Message::Edit(id)).await;
                 assert_eq!(text(&chat), "");
@@ -2321,14 +2354,14 @@ mod tests {
                     outbox::Progress::Failed(reason)
                         if reason == "Couldn't check if this was sent. Check your connection."
                 ));
-                // The words come back once there is an answer.
+                // The text goes back into the composer once the server answers.
                 assert!(chat.outbox.uncertain().next().is_some());
                 continue;
             }
             settle(&mut chat, &client, Message::Edit(id)).await;
             assert_eq!(text(&chat), "", "it did arrive");
             assert_eq!(count(&client, "ahoy").await, 1);
-            // One that did not is changed.
+            // A message that did not arrive goes back into the composer.
             let own = api::message::newest_of_topic(&client, GENERAL, "boats").await;
             let own = own.unwrap().unwrap().id;
             server.set("sends", "lost").unwrap();
@@ -2361,7 +2394,7 @@ mod tests {
 
     #[tokio::test]
     async fn two_messages_with_the_same_words_do_not_stand_for_each_other() {
-        // The last one did not arrive, or else both did.
+        // The last message did not arrive, or both did.
         for (topics, is_whole) in [
             (["boats", "lunch"], false),
             (["boats", "boats"], false),
@@ -2405,14 +2438,14 @@ mod tests {
 
         let (server, client) = fixture::server().await;
         let mut chat = chat();
-        // Sent on another device, where the app has not looked yet.
+        // Sent on another device, in a channel the app has not loaded yet.
         api::message::send(&client, HELP, "boats", "ok")
             .await
             .unwrap();
         server.set("sends", "lost").unwrap();
         settle(&mut chat, &client, typed("ok")).await;
         settle(&mut chat, &client, submit("boats")).await;
-        // It did not arrive after all.
+        // Delete it, as if it had not arrived.
         let own = api::message::newest_of_topic(&client, GENERAL, "boats").await;
         let own = own.unwrap().unwrap().id;
         api::message::delete(&client, own).await.unwrap();
@@ -2466,7 +2499,7 @@ mod tests {
             }
             let mut chat = State::new("https://harbor.example");
             let narrowed = chat.narrow(GENERAL, "boats".into(), Pane::Main, Some(&client));
-            // The answer can also come after the topic has its new name.
+            // The answer can also arrive after the topic was renamed.
             let mut answers = testing::finish(narrowed).await;
             if is_answered {
                 for answer in std::mem::take(&mut answers) {
@@ -2501,7 +2534,7 @@ mod tests {
         }
     }
 
-    /// All of a topic moved.
+    /// A move of the whole topic.
     fn moved(ids: Vec<i64>, to: Topic) -> Relocation {
         Relocation {
             ids,
@@ -2565,7 +2598,7 @@ mod tests {
             );
             let answers = testing::finish(sent.task).await;
             if is_moved {
-                // Before the topic got its new name, or else after that.
+                // The topic is renamed before this, or after it.
                 let own = api::message::newest_of_topic(&client, GENERAL, "boats").await;
                 let id = own.unwrap().unwrap().id;
                 api::message::rename_topic(&client, id, "ships")
@@ -2613,7 +2646,7 @@ mod tests {
         settle(&mut chat, &client, submit("boats")).await;
         let id = chat.outbox.shown_in(&place).next().unwrap().id;
 
-        // An answer to another message.
+        // A reply to another message.
         let other = Message::StartReply(Reply {
             message_id: 2,
             sender: "Teo".into(),
@@ -2631,7 +2664,8 @@ mod tests {
         assert_eq!(answered(&chat), Some(2));
         assert_eq!(chat.outbox.shown_in(&place).count(), 1);
 
-        // Once that is on its way the first can be changed, with its quote.
+        // Once that reply is sent, the first message can be edited, with its
+        // quote.
         settle(&mut chat, &client, submit("boats")).await;
         settle(&mut chat, &client, Message::Edit(id)).await;
         assert_eq!(text(&chat), "first");
@@ -2661,7 +2695,7 @@ mod tests {
         );
     }
 
-    /// A chat with message 2, which has a thread with message 1.
+    /// A chat with message 2, and a thread with message 1.
     fn with_thread() -> State {
         let mut chat = chat();
         chat.home = Some(String::new());
@@ -2672,7 +2706,7 @@ mod tests {
         chat
     }
 
-    /// Answer the message in the chat.
+    /// Reply to the message in the chat.
     fn answer() -> Message {
         Message::StartReply(Reply {
             message_id: 2,
@@ -2692,7 +2726,7 @@ mod tests {
         assert!(text(&chat).is_empty());
         assert!(chat.composer.draft(&here(&chat)).reply.is_none());
         update(&mut chat, typed("for the thread"));
-        // Another channel has a chat and a thread with these names too.
+        // Another channel can have a chat and a thread with the same names.
         chat.leave();
         chat.home = Some(String::new());
         for topic in [None, Some("boats".to_owned())] {
@@ -2721,7 +2755,7 @@ mod tests {
             (draft.text.text().trim().to_owned(), draft.reply.is_some())
         };
         main(&mut chat, typed("to all"));
-        // A message is answered where it is.
+        // A reply is written in the conversation of the message.
         main(&mut chat, reply());
         assert_eq!(written(&chat, Pane::Main), ("to all".into(), false));
         main(&mut chat, answer());
@@ -2732,7 +2766,7 @@ mod tests {
             ("to the thread".into(), false)
         );
 
-        // A picker opens where it was asked for.
+        // The emoji picker opens only in the pane where it was requested.
         let toggle = || Message::Reactions(reactions::Message::TogglePicker(1));
         let emoji = fixture::emoji();
         let is_open =
@@ -2742,7 +2776,7 @@ mod tests {
         update(&mut chat, toggle());
         assert!(!is_open(&chat, Pane::Main) && is_open(&chat, Pane::Beside));
 
-        // Each has its own way back to the latest message.
+        // Each pane has its own button to the latest message.
         main(&mut chat, Message::Strayed(true));
         assert!(chat.reading.is_far(Pane::Main) && !chat.reading.is_far(Pane::Beside));
 
@@ -2764,7 +2798,7 @@ mod tests {
             [Pane::Main, Pane::Beside].map(|pane| chat.place_in(pane, &Base::Channel(GENERAL)));
         assert_eq!(chat.outbox.shown_in(&main).count(), 0);
         let id = chat.outbox.shown_in(&beside).next().unwrap().id;
-        // The chat can't take it either.
+        // The composer of the chat does not take it either.
         let _ = chat.update(
             Message::Edit(id),
             Some(&client),
@@ -2780,7 +2814,7 @@ mod tests {
     fn an_upload_ends_in_the_draft_it_was_started_from() {
         let mut chat = with_thread();
         let boats = Place::topic(GENERAL, "boats");
-        // The person goes on to the chat before the picture is read.
+        // The user goes to the chat before the picture is read.
         let pasted = Message::Composer(composer::Message::ImagePasted {
             place: boats.clone(),
             image: testing::bitmap(),
@@ -2853,7 +2887,7 @@ mod tests {
             "leaks"
         );
 
-        // It takes them to another channel, and the chat is left.
+        // The thread moves to another channel, so it closes.
         let gone = Relocation {
             from: Topic::new(GENERAL, "leaks"),
             ..renamed(Topic::new(6, "leaks"))
@@ -2906,7 +2940,7 @@ mod tests {
         assert_eq!(open, Place::topic(GENERAL, "leaks"));
         assert_eq!(chat.history.load(&open), Some(Load::Loading));
 
-        // The answer is from before that.
+        // This answer is from before the rename.
         {
             let place = Place::topic(GENERAL, "boats");
             let page = Page {
@@ -2924,7 +2958,7 @@ mod tests {
         assert_eq!(chat.history.load(&open), ready);
         assert_eq!(chat.history.load(&Place::topic(GENERAL, "boats")), None);
 
-        // One that goes to another channel does not come back either.
+        // A thread that moves to another channel is not reopened either.
         let _ = chat.narrow(GENERAL, "rope".into(), pane, Some(&client));
         let gone = Relocation {
             ids: vec![5],
@@ -3193,7 +3227,7 @@ mod tests {
         org.users[1].role = canard_model::user::Role::Owner;
         let mut ui = shown(&org);
         let name = ui.find("Imke Brandt").unwrap().bounds();
-        // Where a mark would be, with its hint.
+        // Where a role badge with a tooltip would be.
         testing::hover(&mut ui, name.x + name.width + 12.0, name.center_y());
         testing::settle(&mut ui);
         assert!(ui.find("Owner").is_err());

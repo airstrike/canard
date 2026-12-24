@@ -1,4 +1,4 @@
-//! Where new versions come from: the files of the releases on GitHub.
+//! The source of new versions: the files of the releases on GitHub.
 
 use std::fs::File;
 use std::io::Write;
@@ -12,23 +12,24 @@ use velopack::bundle::Manifest;
 use velopack::sources::UpdateSource;
 use velopack::{VelopackAsset, VelopackAssetFeed};
 
-/// The page with the releases. A build that tries out updates names another
-/// place, which has the same files under the same names.
+/// The page with the releases. For tests of the updater, a build can set
+/// another address that has the same files.
 pub(super) const RELEASES: &str = match option_env!("CANARD_RELEASES") {
     Some(place) => place,
     None => concat!(env!("CARGO_PKG_REPOSITORY"), "/releases"),
 };
 
-/// No list of releases is longer than this, in bytes.
+/// The largest size of the list of releases, in bytes.
 const LONGEST_LIST: usize = 1024 * 1024;
 
-/// The releases of Canard. The requests say nothing about whose they are.
+/// Downloads the releases of Canard. The requests contain nothing that
+/// identifies the user.
 pub struct Releases {
     client: Client,
 }
 
 impl Releases {
-    /// Get ready to ask for them.
+    /// Create the HTTP client.
     pub fn new() -> Result<Self, reqwest::Error> {
         let client = Client::builder()
             .user_agent("Canard")
@@ -45,7 +46,7 @@ impl Releases {
     }
 }
 
-/// Velopack asks from threads that may wait.
+/// Velopack calls this on threads that can block.
 impl UpdateSource for Releases {
     fn get_release_feed(
         &self,
@@ -76,7 +77,8 @@ impl UpdateSource for Releases {
         file: &Path,
         progress: Option<mpsc::Sender<i16>>,
     ) -> Result<(), velopack::Error> {
-        // Not from the latest release, which can be another one by now.
+        // Use the address of this version, because there can be a newer release
+        // than the one in the list.
         let path = format!("download/v{}/{}", asset.Version, asset.FileName);
         let mut file = File::create(file)?;
         Handle::current().block_on(async {
@@ -91,7 +93,8 @@ impl UpdateSource for Releases {
                 let next = percentage(asset.Size - left, asset.Size);
                 if next != percent {
                     percent = next;
-                    // Nobody may care any more, and the download goes on.
+                    // The download continues even if nobody receives the
+                    // progress.
                     let _ = progress.as_ref().map(|it| it.send(percent));
                 }
             }
@@ -100,14 +103,14 @@ impl UpdateSource for Releases {
     }
 }
 
-/// How much of `all` is `done`, in whole percents.
+/// The share of `done` in `all`, in whole percent.
 fn percentage(done: u64, all: u64) -> i16 {
     let percent = done.saturating_mul(100).checked_div(all);
     percent.map_or(0, |it| it.min(100) as i16)
 }
 
-/// Whether an entry of the list can be used. Velopack makes a path from the
-/// name of the file, and checks the weaker SHA-1 if there is nothing better.
+/// Whether an entry of the list is safe to use. Velopack uses the file name in
+/// a path, and only checks the weaker SHA-1 hash if there is no SHA-256.
 fn is_sound(asset: &VelopackAsset, id: &str) -> bool {
     let is_plain = |name: &str| {
         let is_allowed = |byte: u8| byte.is_ascii_alphanumeric() || b"-._+".contains(&byte);

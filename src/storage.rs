@@ -1,4 +1,4 @@
-//! Writing files so that a crash leaves the earlier one whole.
+//! Writes files in a way that keeps the old content intact if the app crashes.
 
 use std::io::Write;
 use std::path::Path;
@@ -8,21 +8,22 @@ use std::{fs, io, process};
 /// How a file is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Care {
-    /// Who may read it stays as it was.
+    /// The permissions of an existing file are kept.
     Plain,
-    /// Only its owner can read it.
+    /// Only the owner can read it.
     Private,
-    /// The same, and it can't be had again from anywhere.
+    /// Like `Private`, and the write waits until the data is on disk, because
+    /// it can't be loaded again.
     Precious,
 }
 
-/// Turn `text` into the name of a file, without what separates folders and
-/// what Windows allows in no name.
+/// Convert `text` to a file name. Path separators and characters that Windows
+/// doesn't allow become underscores.
 pub fn file_name(text: &str) -> String {
     text.replace(['/', '\\', ':', '<', '>', '"', '|', '?', '*'], "_")
 }
 
-/// Write a file next to its place, then move it there.
+/// Write to a temporary file in the same folder, then rename it to `path`.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace(path, bytes, Care::Plain)
 }
@@ -32,13 +33,13 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace(path, bytes, Care::Private)
 }
 
-/// Write a file that only its owner can read, and wait for it to be on the
-/// disk.
+/// Write a file that only its owner can read, and wait until it is on disk.
 pub fn write_precious(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace(path, bytes, Care::Precious)
 }
 
-/// Let nobody but its owner read a file, where the system knows owners.
+/// Set the permissions of a file so that only its owner can read it. Does
+/// nothing on systems without Unix permissions.
 pub fn make_private(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -56,7 +57,8 @@ pub fn make_private(path: &Path) -> io::Result<()> {
 }
 
 fn replace(path: &Path, bytes: &[u8], care: Care) -> io::Result<()> {
-    // Two can write the same file at once, and each needs a draft of its own.
+    // The same file can be written twice at the same time, so each temporary
+    // file has its own name.
     static DRAFTS: AtomicU64 = AtomicU64::new(0);
 
     if let Some(folder) = path.parent() {
@@ -76,7 +78,7 @@ fn replace(path: &Path, bytes: &[u8], care: Care) -> io::Result<()> {
         })
 }
 
-/// Write a file that is not there yet.
+/// Create a file and write its content.
 fn write_new(path: &Path, bytes: &[u8], care: Care) -> io::Result<()> {
     let is_private = care != Care::Plain;
     let mut options = fs::OpenOptions::new();

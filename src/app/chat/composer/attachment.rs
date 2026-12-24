@@ -1,4 +1,4 @@
-//! Pictures waiting to be sent with the next message.
+//! Pictures in a draft.
 
 use std::sync::Arc;
 
@@ -31,12 +31,12 @@ pub enum Upload {
 }
 
 impl Attachment {
-    /// Whether the picture is still on its way to the server.
+    /// Whether the picture is still uploading.
     pub fn is_uploading(&self) -> bool {
         matches!(self.state, Upload::Uploading)
     }
 
-    /// Whether the picture can be sent.
+    /// Whether the picture is uploaded and can be sent.
     pub fn is_ready(&self) -> bool {
         matches!(self.state, Upload::Ready { .. })
     }
@@ -53,14 +53,14 @@ pub enum Error {
     Encoding(#[source] Arc<::image::ImageError>),
     #[error("Couldn't read the image")]
     Interrupted,
-    /// It failed before the app started again, for this reason.
+    /// The upload failed before the app restarted, for this reason.
     #[error("{0}")]
     Earlier(String),
     #[error("{}", reason(.0))]
     Upload(#[from] canard_client::error::Error),
 }
 
-/// What the server said, or that it said nothing.
+/// The error message of the server, or advice if there was no answer.
 fn reason(error: &canard_client::Error) -> &str {
     match error {
         canard_client::Error::Api { msg, .. } => msg,
@@ -68,7 +68,7 @@ fn reason(error: &canard_client::Error) -> &str {
     }
 }
 
-/// A picture as rows of red, green, blue and opacity.
+/// A picture as rows of RGBA pixels.
 pub struct Pixels {
     pub rgba: Vec<u8>,
     pub width: u32,
@@ -97,24 +97,24 @@ impl Pixels {
         Ok(png)
     }
 
-    /// The picture as messages show it.
+    /// A small version of the picture, for the message list.
     fn thumbnail(self) -> Result<Bitmap, Error> {
         let picture = RgbaImage::from_raw(self.width, self.height, self.rgba).ok_or(Error::Size)?;
         Ok(Bitmap::small(picture.into()))
     }
 }
 
-/// A picture that is on the server now.
+/// A picture that was uploaded.
 #[derive(Debug, Clone)]
 pub struct Uploaded {
     pub url: String,
-    /// The picture as messages show it.
+    /// A small version of the picture, for the message list.
     pub thumbnail: Bitmap,
 }
 
 /// Upload a picture.
 pub async fn upload(client: Client, filename: String, pixels: Pixels) -> Result<Uploaded, Error> {
-    // Encoding takes long enough to hold up everything else.
+    // Encoding is slow, so it must not block the async runtime.
     let prepared = tokio::task::spawn_blocking(move || Ok((pixels.encode()?, pixels.thumbnail()?)));
     let (png, thumbnail) = prepared.await.unwrap_or(Err(Error::Interrupted))?;
     let url = api::upload::post(&client, &filename, png).await?;

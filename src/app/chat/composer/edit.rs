@@ -1,30 +1,32 @@
-//! Changing a message that was sent.
+//! The edit of a sent message.
 
 use canard_client::error::Error;
 use canard_client::{Client, api};
 use ui::content::text_editor::{Action, Content, Motion};
 use ui::runtime::Task;
 
-/// A message whose words are being changed.
+/// An unfinished edit of a message.
 pub struct Edit {
-    /// Tells it from others of the same message.
+    /// Tells this edit from other edits of the same message.
     pub number: u64,
-    /// The message.
+    /// The id of the message.
     pub id: i64,
     pub text: Content,
-    /// What it says so far.
+    /// The current text of the message on the server.
     original: String,
-    /// The words that are on their way.
+    /// The text that is being saved.
     saving: Option<String>,
-    /// Whether the message was deleted. The words stay, to be copied.
+    /// Whether the message was deleted. The edited text stays, so it can be
+    /// copied.
     is_gone: bool,
-    /// Whether something else was to be written before this is done.
+    /// Whether the user tried to start another edit or reply, so that an error
+    /// shows.
     is_in_the_way: bool,
     error: Option<String>,
 }
 
 impl Edit {
-    /// Start with the words that the message has.
+    /// Start with the current text of the message.
     pub fn new(number: u64, id: i64, original: String) -> Self {
         let mut text = Content::with_text(&original);
         text.perform(Action::Move(Motion::DocumentEnd));
@@ -40,18 +42,19 @@ impl Edit {
         }
     }
 
-    /// Take in what was typed. Words that are on their way stay as they are.
+    /// Apply an action to the text. A save in progress keeps the text it
+    /// started with.
     pub fn perform(&mut self, action: Action) {
         self.is_in_the_way = false;
         self.text.perform(action);
     }
 
-    /// Say that this has to be finished before something else is written.
+    /// Show the error that this edit has to be finished first.
     pub fn block(&mut self) {
         self.is_in_the_way = true;
     }
 
-    /// What is wrong, if anything is.
+    /// The error to show below the composer, if there is one.
     pub fn error(&self) -> Option<&str> {
         let waits = self
             .is_in_the_way
@@ -59,32 +62,32 @@ impl Edit {
         self.error.as_deref().or(waits)
     }
 
-    /// Whether the message would say the same.
+    /// Whether the text is the same as on the server.
     pub fn is_unchanged(&self) -> bool {
         self.text.text().trim() == self.original.trim()
     }
 
-    /// What the message says so far.
+    /// The current text of the message on the server.
     pub fn original(&self) -> &str {
         &self.original
     }
 
-    /// Whether its words are on their way.
+    /// Whether the edit is being saved.
     pub fn is_saving(&self) -> bool {
         self.saving.is_some()
     }
 
-    /// Whether nothing is lost without it.
+    /// Whether the edit can be dropped without losing text.
     pub fn is_settled(&self) -> bool {
         self.saving.is_none() && self.is_unchanged()
     }
 
-    /// Whether there is something to save. A message can't be empty.
+    /// Whether the edit can be saved. A message can't be empty.
     pub fn is_ready(&self) -> bool {
         self.saving.is_none() && !self.is_gone && !self.text.text().trim().is_empty()
     }
 
-    /// Give the message its new words.
+    /// Save the text to the server.
     pub fn save(&mut self, client: &Client) -> Task<Result<(), Error>> {
         let content = self.text.text().trim().to_owned();
         self.saving = Some(content.clone());
@@ -94,8 +97,8 @@ impl Edit {
         Task::future(async move { api::message::edit(&client, id, &content).await })
     }
 
-    /// Take in that it was saved. Returns whether that is all: more can have
-    /// been typed since then.
+    /// The edit was saved. Returns whether it is finished: the user can have
+    /// typed more in the meantime.
     pub fn settle(&mut self) -> bool {
         if let Some(saved) = self.saving.take() {
             self.original = saved;
@@ -103,14 +106,14 @@ impl Edit {
         self.is_unchanged()
     }
 
-    /// Take in that the message was deleted.
+    /// The message was deleted.
     pub fn lose(&mut self) {
         self.is_gone = true;
         self.saving = None;
         self.error = Some("This message was deleted.".into());
     }
 
-    /// Say why it was not saved.
+    /// Saving failed. Show the reason.
     pub fn fail(&mut self, error: &Error) {
         if self.is_gone {
             return;

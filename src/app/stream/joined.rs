@@ -1,4 +1,4 @@
-//! The topics that the signed-in person takes part in.
+//! The topics that the signed-in user takes part in.
 
 use canard_model::message;
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ pub const MAX_AGE: i64 = 7 * 24 * 60 * 60;
 /// How many topics a channel shows at most, besides the open one.
 pub const MAX_TOPICS: usize = 5;
 
-/// A topic the signed-in person wrote in.
+/// A topic the signed-in user wrote in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Topic {
     stream_id: i64,
@@ -19,22 +19,22 @@ struct Topic {
     activity: i64,
 }
 
-/// Who wrote a message, as far as joining its topic goes.
+/// Whether the signed-in user wrote a message, which adds its topic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Author {
-    /// The signed-in person.
+    /// The signed-in user.
     Oneself,
     Other,
 }
 
-/// Every topic the signed-in person is known to have written in.
+/// Every topic the signed-in user is known to have written in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Topics(Vec<Topic>);
 
 impl Topics {
-    /// Take in a new message. The signed-in person joins the topics of their
-    /// own. Returns whether that changed anything.
+    /// Add a new message. A message by the signed-in user adds its topic.
+    /// Returns whether anything changed.
     pub fn record(&mut self, message: &message::Message, author: Author) -> bool {
         let Some(stream_id) = message.stream_id else {
             return false;
@@ -61,12 +61,12 @@ impl Topics {
         }
     }
 
-    /// Whether any topic of a channel is known here.
+    /// Whether the signed-in user takes part in any topic of a channel.
     pub fn has_channel(&self, stream_id: i64) -> bool {
         self.0.iter().any(|topic| topic.stream_id == stream_id)
     }
 
-    /// Follow a topic that was renamed, or went to another channel.
+    /// Apply a rename of a topic, or its move to another channel.
     pub fn relocate(&mut self, relocation: &Relocation) {
         let Relocation { from, to, .. } = relocation;
         let position = |topics: &[Topic], place: &relocation::Topic| {
@@ -91,11 +91,11 @@ impl Topics {
         }
     }
 
-    /// Take in what the server has: messages by the signed-in person, and
-    /// the `recent` ones by everyone, oldest first.
+    /// Update the topics from the messages that the server sent: the user's
+    /// `own`, and the `recent` ones by everyone, oldest first.
     pub fn refresh(&mut self, own: &[message::Message], recent: &[message::Message]) {
-        // A topic that should be among the recent ones and is not was renamed
-        // or deleted.
+        // If a topic was active in the time span of the recent messages but has
+        // none of them, it was renamed or deleted.
         if let (Some(first), Some(last)) = (recent.first(), recent.last()) {
             self.0.retain(|topic| {
                 !(first.timestamp..=last.timestamp).contains(&topic.activity)
@@ -112,8 +112,8 @@ impl Topics {
         }
     }
 
-    /// The topics of a channel that are still going at the time `now`, the
-    /// most recently active first.
+    /// The topics of a channel that were active within [`MAX_AGE`] before the
+    /// time `now`, the most recently active first.
     pub fn recent(&self, stream_id: i64, now: i64) -> Vec<&str> {
         let mut topics: Vec<&Topic> = self
             .0

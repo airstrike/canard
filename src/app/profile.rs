@@ -1,5 +1,5 @@
-//! What an organization knows of a person: beside the conversation with them,
-//! and on a card over the window.
+//! The profile of a user: beside the direct conversation with them, and on a
+//! card over the window.
 
 use canard_model::people::People;
 use canard_model::profile::{Field, Kind};
@@ -17,20 +17,20 @@ use super::direct::portrait;
 use super::name;
 use crate::org::Org;
 
-/// The name of someone the server told nothing of.
+/// The name shown for a user that the server did not send.
 pub const UNKNOWN: &str = "Unknown User";
 
-/// Who is told of on the card over the window, and what is written to them
-/// there.
+/// The open profile card, with the message that is typed on it.
 pub struct Card {
     id: i64,
-    /// How far what was pressed for it goes on.
+    /// How far the pressed element extends around the pointer. The card opens
+    /// next to it.
     reach: Reach,
     words: String,
 }
 
 impl Card {
-    /// The card of the person with this id.
+    /// A card for the user with this id.
     pub fn new(id: i64, reach: Reach) -> Self {
         Self {
             id,
@@ -39,44 +39,44 @@ impl Card {
         }
     }
 
-    /// Who it is about.
+    /// The id of the user.
     pub fn id(&self) -> i64 {
         self.id
     }
 
-    /// Take in what is written.
+    /// Set the text of the message field.
     pub fn write(&mut self, words: String) {
         self.words = words;
     }
 
-    /// What was written and to whom, unless there is nothing to send.
+    /// The recipient and the text of the message, unless it is empty.
     pub fn letter(&self) -> Option<(i64, &str)> {
         let words = self.words.trim();
         (!words.is_empty()).then_some((self.id, words))
     }
 }
 
-/// What happens on the card.
+/// The messages of the profile card.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// Someone was pressed.
+    /// A user was pressed, so open their card.
     Open {
         id: i64,
         reach: Reach,
     },
     Close,
-    /// Close it, and go on with what is written in the conversation.
+    /// Close the card and focus the text field of the conversation.
     Escape,
-    /// Something is written to them.
+    /// The text of the message field changed.
     Write(String),
-    /// Send that.
+    /// Send the message in the field.
     Send,
-    /// Something was chosen in their menu.
+    /// An item was chosen in the menu of the card.
     Context(context::Message),
 }
 
-/// What is known of a person at the time `now`, to fill the place beside the
-/// conversation. It has nothing that the server does not tell.
+/// The profile that fills the pane beside a direct conversation, at the time
+/// `now`. Fields that the server did not send are left out.
 pub fn view<'a, Message: Clone + 'static>(org: &'a Org, id: i64, now: i64) -> Element<'a, Message> {
     let (profile, user) = start(org, id);
     let Some(user) = user else {
@@ -95,8 +95,9 @@ pub fn view<'a, Message: Clone + 'static>(org: &'a Org, id: i64, now: i64) -> El
         .into()
 }
 
-/// The same in short, for the card that is open, with how far it is from the
-/// last press. The person is also in these `other` organizations.
+/// The compact profile on the open card, with how far the pressed element
+/// extends around the pointer. `other` are the names of the other organizations
+/// that the user is in.
 pub fn card<'a>(
     app: &'a App,
     org: &'a Org,
@@ -151,12 +152,13 @@ pub fn card<'a>(
     Some((card.reach, profile.card().boxed()))
 }
 
-/// What is told of a person everywhere, and all that is known of them.
+/// The parts that the profile and the card share, and the user if they are
+/// known.
 fn start<'a, Message>(
     org: &'a Org,
     id: i64,
 ) -> (component::profile::Profile<'a, Message>, Option<&'a User>) {
-    // In the conversation with oneself there is nobody else.
+    // In a direct conversation with oneself, both ids are the same.
     let people = People::new([org.me(), id]);
     let name = org.name_of(id).unwrap_or(UNKNOWN);
     let mut profile = component::profile(id, portrait(org, &people), name);
@@ -174,7 +176,7 @@ fn start<'a, Message>(
     (profile, user)
 }
 
-/// What the person gave for the fields of the organization.
+/// The custom profile fields that the user filled in.
 fn fields<'a>(org: &'a Org, user: &'a User) -> impl Iterator<Item = (&'a Field, String)> {
     org.fields.iter().filter_map(|field| {
         let value = user.profile.get(&field.id)?;
@@ -186,7 +188,7 @@ fn local_time(user: &User, now: i64) -> Option<String> {
     clock(user.timezone.as_deref()?, now)
 }
 
-/// The start of a long text.
+/// The start of a long text, cut at the end of a word.
 fn short(words: String) -> String {
     /// About as many characters as fit in four lines.
     const MOST: usize = 140;
@@ -196,7 +198,7 @@ fn short(words: String) -> String {
     if start.chars().count() == words.chars().count() {
         return words;
     }
-    // Up to the end of a word.
+    // Cut at the last space.
     let end = start.rfind(char::is_whitespace).unwrap_or(start.len());
     format!("{}\u{2026}", start[..end].trim_end())
 }
@@ -220,14 +222,15 @@ fn joined(time: &str) -> Option<String> {
     Some(day.strftime("%b %-d, %Y").to_string())
 }
 
-/// The time in a zone, when it is `now` everywhere.
+/// The time of day in a time zone at the time `now`.
 fn clock(zone: &str, now: i64) -> Option<String> {
     let zone = TimeZone::get(zone).ok()?;
     let now = Timestamp::from_second(now).ok()?.to_zoned(zone);
     Some(now.strftime("%-I:%M %p").to_string())
 }
 
-/// What someone gave for a field, unless it stands for something unknown.
+/// The value of a profile field as text. `None` if it can't be read or refers
+/// to an unknown choice or user.
 fn words(org: &Org, field: &Field, value: &str) -> Option<String> {
     match &field.kind {
         Kind::Choice(choices) => choices.get(value).cloned(),

@@ -1,4 +1,5 @@
-//! Going somewhere by its name, in any organization.
+//! The quick switcher: a dialog to go to a channel, topic, person or
+//! organization by name.
 
 mod finder;
 
@@ -19,51 +20,52 @@ use crate::org::{self, Org};
 use crate::visit::Visits;
 use finder::{Entry, Kind, Query};
 
-/// How many places are listed at most. The others are found by more of their
-/// names.
+/// The most results in the list. The user finds the others by typing more.
 const MOST: usize = 50;
 
-/// Somewhere to go: a place in an organization, or what was open there last.
+/// Where to go: a conversation in an organization. If `place` is `None`, it is
+/// what was last open there.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Goal {
     pub org: org::Id,
     pub place: Option<Place>,
 }
 
-/// What happens in the dialog.
+/// A message of the dialog.
 #[derive(Debug, Clone)]
 pub enum Message {
     Find(String),
-    /// Choose the row above or below.
+    /// Select the previous or next result.
     Step(Step),
-    /// Go to what is chosen.
+    /// Go to the selected result.
     Enter,
     Go(Goal),
     Scrolled(f32),
-    /// This person came into view.
+    /// This user scrolled into view, so load the avatar.
     Seen(org::Id, i64),
     Close,
 }
 
-/// What the parent has to do. The dialog is over after the first two.
+/// An instruction for the parent. The first two close the dialog.
 pub enum Instruction {
     Go(Goal),
     Close,
-    /// Load the picture of a person.
+    /// Load the avatar of a user.
     RequestAvatar(org::Id, i64),
 }
 
-/// A place in the list.
+/// A result in the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Found {
     goal: Goal,
     title: String,
-    /// The channel of a topic, or what tells a person apart from another with
-    /// their name.
+    /// The channel of a topic, or what distinguishes a person from others with
+    /// the same name.
     detail: Option<String>,
 }
 
-/// What the names were read from. They are read again once it changes.
+/// What the entries of an organization were created from. When it changes, they
+/// are created again.
 #[derive(Debug, PartialEq, Eq)]
 struct Source {
     org: org::Id,
@@ -72,7 +74,8 @@ struct Source {
     channels: usize,
 }
 
-/// What was typed and found. The names are read once, as there can be many.
+/// The state of the dialog. The entries are only created once, because there
+/// can be many.
 #[derive(Default)]
 pub struct State {
     query: String,
@@ -86,21 +89,21 @@ pub struct State {
 }
 
 impl State {
-    /// Start with what is unread and where the person was last. They are at
-    /// `open` now.
+    /// Open with the unread and recent conversations. `open` is the
+    /// conversation that is open, which is left out.
     pub fn new(orgs: &[Org], visits: &Visits, open: Option<&Goal>) -> Self {
         let mut state = Self::default();
         state.follow(orgs, visits, open);
         state
     }
 
-    /// What was typed.
+    /// The search text.
     #[cfg(test)]
     pub fn query(&self) -> &str {
         &self.query
     }
 
-    /// React to a message.
+    /// Handle a message.
     pub fn update(
         &mut self,
         message: Message,
@@ -137,8 +140,8 @@ impl State {
         }
     }
 
-    /// Take in what became known since: an organization that connected, or the
-    /// topics of a channel. What was chosen stays chosen.
+    /// Add what was loaded since then, such as a new connection or the topics
+    /// of a channel. The selected result stays selected.
     pub fn follow(&mut self, orgs: &[Org], visits: &Visits, open: Option<&Goal>) {
         let sources: Vec<Source> = orgs
             .iter()
@@ -169,7 +172,8 @@ impl State {
                     continue;
                 }
                 let parent = format!("{} {}", channel.name, org.name());
-                // The channel itself leads to its own chat.
+                // The topic that is the channel's own chat is left out, because
+                // the entry of the channel leads to it.
                 let home = Shape::of(&app.streams, org, channel).home();
                 let topics = topics.iter().filter(|topic| Some(&*topic.name) != home);
                 self.entries.extend(topics.map(|topic| {
@@ -193,7 +197,8 @@ impl State {
         }
         let chosen = self.found.get(self.active).map(|it| it.goal.clone());
         self.search(orgs, visits, open);
-        // The first one is only chosen as long as nothing is better.
+        // If the first result is selected, the selection stays at the top, even
+        // if a better result appears there.
         let chosen = chosen.filter(|_| self.active > 0);
         let position = self
             .found
@@ -218,7 +223,7 @@ impl State {
     }
 }
 
-/// When someone was at each place of an organization.
+/// When the user was last in each conversation of an organization.
 fn recent(org: &Org, visits: &Visits) -> HashMap<Place, i64> {
     let recent = visits.recent(&org.account);
     recent
@@ -226,7 +231,7 @@ fn recent(org: &Org, visits: &Visits) -> HashMap<Place, i64> {
         .collect()
 }
 
-/// All there is to find in an organization, without the topics.
+/// The entries for an organization, without its topics.
 fn entries(org: &Org, visits: &Visits) -> Vec<Entry<Goal>> {
     let recent = recent(org, visits);
     let time = |place: &Place| recent.get(place).copied().unwrap_or_default();
@@ -258,10 +263,11 @@ fn entries(org: &Org, visits: &Visits) -> Vec<Entry<Goal>> {
         let email = user.delivery_email.as_deref().unwrap_or(&user.email);
         let entry = Entry::new(Kind::Person, &user.full_name, goal(Some(place)));
         let entry = entry.alias(email).parent(org.name()).recent(time);
-        // Nobody has written at the end of time: that one is not known.
+        // `dated` returns the largest time if no time is known.
         Some(entry.recent(last.filter(|time| *time < i64::MAX).unwrap_or_default()))
     }));
-    // Only those between several people are left.
+    // The conversations with one person were removed above, so only groups are
+    // left.
     entries.extend(written.into_iter().filter_map(|(people, last)| {
         if !people.is_group() || !org.is_in(&people) {
             return None;
@@ -276,9 +282,9 @@ fn entries(org: &Org, visits: &Visits) -> Vec<Entry<Goal>> {
     entries
 }
 
-/// Where there is something unread, and then where the person was last. Those
-/// who wrote to them come first, then what mentions them. They are at `open`
-/// now, so that needs no row.
+/// What the dialog shows without a search text: unread conversations, then
+/// recent ones. Unread direct messages come first, then mentions, then other
+/// unread messages. `open` is the conversation that is open, which is left out.
 fn overview(orgs: &[Org], visits: &Visits, open: Option<&Goal>) -> Vec<Goal> {
     let mut unread = Vec::new();
     for (position, org) in orgs.iter().enumerate() {
@@ -301,7 +307,7 @@ fn overview(orgs: &[Org], visits: &Visits, open: Option<&Goal>) -> Vec<Goal> {
             }
             let shape = Shape::of(&app.streams, org, channel);
             let has_topics = shape.has_topics();
-            // The channel stands for its own chat.
+            // For the channel's own chat, the entry is the channel.
             let place = |name: &str| match shape.home() {
                 Some(home) if home == name => whole.clone(),
                 _ => Place::topic(channel.id, name),
@@ -321,7 +327,7 @@ fn overview(orgs: &[Org], visits: &Visits, open: Option<&Goal>) -> Vec<Goal> {
                     0 => 2,
                     _ => 1,
                 };
-                // Ids tell which is newer only within an organization.
+                // Message ids are only ordered within an organization.
                 unread.push(((rank, Reverse(-(position as i64)), -id), goal(place)));
             }
         }
@@ -349,7 +355,8 @@ fn overview(orgs: &[Org], visits: &Visits, open: Option<&Goal>) -> Vec<Goal> {
         .collect()
 }
 
-/// The channel for a topic that is its own chat by now, or else the same place.
+/// Convert a topic to its channel, if the topic is now the channel's own chat.
+/// Other places are returned unchanged.
 fn whole(org: &Org, place: &Place) -> Place {
     let id = place.stream_id();
     let channel = org.streams.iter().find(|channel| Some(channel.id) == id);
@@ -361,7 +368,7 @@ fn whole(org: &Org, place: &Place) -> Place {
     }
 }
 
-/// Whether a place where the person was is still there.
+/// Whether a recent conversation still exists.
 fn is_there(org: &Org, place: &Place) -> bool {
     match place.base() {
         Base::Direct(people) => org.is_in(&people),
@@ -378,7 +385,7 @@ fn is_there(org: &Org, place: &Place) -> bool {
     }
 }
 
-/// What to call a place, unless it is gone.
+/// The title and detail of a result. `None` if it no longer exists.
 fn describe(org: &Org, goal: Goal) -> Option<Found> {
     let (title, detail) = match &goal.place {
         None => (org.name().to_owned(), None),
@@ -410,7 +417,7 @@ fn describe(org: &Org, goal: Goal) -> Option<Found> {
     })
 }
 
-/// The dialog.
+/// Draw the dialog.
 pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
     let hint = |kind: Kind, words| (kind.prefix(), words);
     Switcher {
@@ -489,10 +496,10 @@ fn row<'a>(state: &'a State, orgs: &'a [Org], index: usize) -> Element<'a, Messa
     }
 }
 
-/// Load the topics of channels where they are not known, so that they can be
-/// found. Zulip lets a person ask only so often.
+/// Load the topics of channels where they are not known yet, so that the search
+/// finds them. This is limited because Zulip has a rate limit.
 pub fn load(orgs: &mut [Org]) -> Task<(org::Id, stream::Message)> {
-    /// How many channels of an organization are asked about at a time.
+    /// The most channels per organization that are loaded at the same time.
     const CHANNELS: usize = 50;
 
     let mut tasks = Vec::new();

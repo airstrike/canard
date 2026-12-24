@@ -1,4 +1,4 @@
-//! How a channel opens.
+//! What a channel opens to.
 
 use canard_client::api;
 use canard_model::stream::{Stream, topics};
@@ -7,30 +7,31 @@ use super::layouts::{Common, View};
 use super::{State, kind};
 use crate::org;
 
-/// What there is to see of a channel.
+/// What a channel opens to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape<'a> {
-    /// It opens to a list of posts, one for each topic.
+    /// A list of posts, one for each topic.
     Posts,
-    /// It opens to its own chat.
+    /// The channel's own chat.
     Chat {
-        /// The topic that is this chat. It has no name, but where the channel
-        /// has a single topic and allows no other chat, that is its chat.
+        /// The topic that is this chat. Usually it has an empty name. If the
+        /// channel needs topics but has only one, it is that topic.
         home: &'a str,
-        /// Whether there can be other topics, which are threads.
+        /// Whether the channel can have other topics, which are its threads.
         has_threads: bool,
     },
-    /// It opens to the messages of all its topics, which are threads.
+    /// The messages of all its topics in one list. The topics are its threads.
     Unrolled {
-        /// The topic for messages without one, where it allows them.
+        /// The topic for messages without a topic, if the channel allows them.
         unnamed: Option<&'a str>,
     },
-    /// The topics are still loading.
+    /// Not known, because the topics are still loading.
     Unknown,
 }
 
 impl<'a> Shape<'a> {
-    /// Work out how `stream` opens: as the person chose, if it can.
+    /// What `stream` opens to: the view that the user chose for it, if the
+    /// channel supports that, or else the default.
     pub fn of(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
         let own = state.layouts.chosen(stream.id);
         match own {
@@ -51,7 +52,7 @@ impl<'a> Shape<'a> {
         }
     }
 
-    /// How `stream` opens where nothing was chosen for it.
+    /// What `stream` opens to without a choice for this channel.
     pub fn by_default(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
         match state.layouts.common {
             Common::Posts if kind::allows_topics(org, stream) => Self::Posts,
@@ -67,12 +68,11 @@ impl<'a> Shape<'a> {
         Self::Unrolled { unnamed }
     }
 
-    /// How `stream` opens where nobody chose anything.
+    /// What `stream` opens to without any choice by the user.
     ///
-    /// The policy for topics decides whether a channel has a chat of its own.
-    /// A server without policies is an older one. There, a channel opens to
-    /// posts once it has several topics, going by how many it had when it was
-    /// opened.
+    /// The topics policy decides whether a channel has a chat of its own. Older
+    /// servers have no policies. There, a channel opens to posts if it had
+    /// several topics when it was opened.
     fn unasked(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
         let chat = |has_threads| Self::Chat {
             home: "",
@@ -115,18 +115,18 @@ impl<'a> Shape<'a> {
         }
     }
 
-    /// Whether its topics are called threads here, as they are beside a
-    /// conversation. Otherwise they are posts.
+    /// Whether its topics are called threads. Topics are threads if the channel
+    /// opens to a conversation, and posts otherwise.
     pub fn is_threaded(self) -> bool {
         matches!(self, Self::Chat { .. } | Self::Unrolled { .. })
     }
 
-    /// What its topics are called here.
+    /// Pick the word for a topic of this channel.
     pub fn word(self, thread: &'static str, post: &'static str) -> &'static str {
         if self.is_threaded() { thread } else { post }
     }
 
-    /// Whether the channel can have topics to open one by one.
+    /// Whether the channel can have topics that open on their own.
     pub fn has_topics(self) -> bool {
         match self {
             Self::Posts | Self::Unrolled { .. } => true,
@@ -136,8 +136,8 @@ impl<'a> Shape<'a> {
     }
 }
 
-/// The topic for messages without one. Older servers have words for it, which
-/// are its name in their lists.
+/// The topic for messages without a topic. Older servers have a name for it,
+/// such as "(no topic)", which is then in their topic lists.
 fn unnamed(state: &State, stream_id: i64) -> &str {
     let mut names = state.listing(stream_id).topics().iter();
     let unnamed = names.find(|topic| api::message::is_unnamed(&topic.name));
@@ -155,7 +155,7 @@ mod tests {
         shown(names, change, |_| {})
     }
 
-    /// The same once the person `chose`.
+    /// The same after `chose` changed the layouts.
     fn shown(
         names: Option<&[&str]>,
         change: impl Fn(&mut Stream),
@@ -184,7 +184,7 @@ mod tests {
         it.topics_policy = Some(topics::Policy::AllowEmptyTopic);
     }
 
-    /// Where news is told, by topic.
+    /// An announcements channel where messages need a topic.
     fn news(it: &mut Stream) {
         it.is_announcements = true;
         it.topics_policy = Some(topics::Policy::DisableEmptyTopic);

@@ -1,5 +1,5 @@
-//! "Check for Updates…" in the menu that macOS shows under the name of the
-//! app. The windowing library makes that menu, and leaves no way to add to it.
+//! Adds "Check for Updates…" to the app menu of macOS. The windowing library
+//! creates that menu, and has no way to add items to it.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +13,8 @@ use tokio::sync::mpsc;
 
 const TITLE: &str = "Check for Updates\u{2026}";
 
-/// What the item needs to know and to tell.
+/// What the item is connected to: `chosen` receives the clicks, and
+/// `is_enabled` says whether it can be clicked.
 pub struct Wires {
     chosen: mpsc::UnboundedSender<()>,
     is_enabled: Arc<AtomicBool>,
@@ -29,11 +30,11 @@ define_class!(
     impl Target {
         #[unsafe(method(checkForUpdates:))]
         fn check(&self, _sender: Option<&AnyObject>) {
-            // Nobody listens any longer when the app closes.
+            // Sending fails when the app is quitting. That doesn't matter.
             let _ = self.ivars().chosen.send(());
         }
 
-        /// macOS asks this each time before it shows the menu.
+        /// macOS calls this every time before it shows the menu.
         #[unsafe(method(validateMenuItem:))]
         fn validate(&self, _item: &NSMenuItem) -> bool {
             self.ivars().is_enabled.load(Ordering::Relaxed)
@@ -46,8 +47,8 @@ impl Wires {
         Self { chosen, is_enabled }
     }
 
-    /// Put the item below the one about the app. The menu is there once the
-    /// app has started.
+    /// Add the item below "About". The menu only exists after the app has
+    /// started.
     pub fn install(self) {
         let menu = MainThreadMarker::new().and_then(|main| {
             let bar = NSApplication::sharedApplication(main).mainMenu()?;
@@ -61,13 +62,13 @@ impl Wires {
 
     fn add_to(self, menu: &NSMenu, main: MainThreadMarker) {
         let target = Target::alloc().set_ivars(self);
-        // SAFETY: this is how every `NSObject` starts.
+        // SAFETY: `init` is the initializer of `NSObject`.
         let target: Retained<Target> = unsafe { msg_send![super(target), init] };
         let item = NSMenuItem::new(main);
         item.setTitle(&NSString::from_str(TITLE));
         // SAFETY: the target has a method with this name, which takes the
-        // sender. An item does not keep its target alive, but it does so with
-        // the object that it represents.
+        // sender. A menu item doesn't keep its target alive, but it does keep
+        // its represented object alive, so the target is set as that too.
         unsafe {
             item.setAction(Some(sel!(checkForUpdates:)));
             item.setTarget(Some(&target));

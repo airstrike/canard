@@ -1,4 +1,4 @@
-//! Messages that answer others, against a server.
+//! Tests of replies to messages, against a fake server.
 
 use canard_client::api;
 
@@ -25,7 +25,7 @@ async fn a_press_on_a_reply_leads_to_what_it_answers() {
     };
     let quote = draft.content();
     assert!(quote.starts_with("@_**Wren Halloway|8** [said](http"));
-    // An earlier Canard only wrote a name.
+    // Earlier versions of Canard only wrote the name.
     let bare = format!("@_**Wren Halloway** said:\n```quote\n{words}\n```");
     for quote in [quote, bare] {
         let mut canard = signed_in(&client).await;
@@ -55,7 +55,7 @@ async fn a_press_on_a_reply_leads_to_what_it_answers() {
     }
 }
 
-/// Answer the message with these words, where it is. Returns its id.
+/// Start a reply to the message with this text. Returns its id.
 async fn answer(canard: &mut Canard, words: &str) -> i64 {
     let org = &canard.orgs[0];
     let messages = org
@@ -71,8 +71,8 @@ async fn answer(canard: &mut Canard, words: &str) -> i64 {
     id
 }
 
-/// The messages that show as answered: whether each has these words, and how
-/// far from the left its edge is.
+/// The messages that are highlighted because a reply to them is being written:
+/// whether each contains these words, and the position of its left edge.
 fn answers(canard: &Canard, words: &'static str) -> Vec<(bool, u32)> {
     let theme = canard.theme();
     let picture = testing::picture(canard.view(), WINDOW, None, &theme, 1.0);
@@ -104,7 +104,7 @@ async fn the_message_that_is_answered_stands_out_for_as_long_as_that_goes_on() {
     answer(&mut canard, WORDS).await;
     assert!(is_one(&canard));
 
-    // It belongs to what is written there.
+    // The reply belongs to the draft in the other channel.
     visit(&mut canard, DESIGN).await;
     look(&mut canard, WINDOW).await;
     assert_eq!(answers(&canard), []);
@@ -166,8 +166,8 @@ async fn beside_its_channel_only_the_thread_with_the_reply_shows_what_it_answers
     );
 }
 
-/// Press the last of these words, such as those in the line above a reply, and
-/// do what follows at once. Returns what is still to come.
+/// Click the last text with these words, such as the quote above a reply, and
+/// handle the messages that follow at once. Returns the remaining tasks.
 fn press(canard: &mut Canard, words: &'static str) -> Vec<Task<Message>> {
     let pressed: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
@@ -187,8 +187,9 @@ fn reads(canard: &Canard, words: &str) -> bool {
     testing::words(&mut ui).iter().any(|it| it.contains(words))
 }
 
-/// The channel "design" with a message, some others after it and an answer to
-/// it, all by the signed-in person. Returns the id of the first.
+/// The channel "design" with a message, `others` more messages, and a reply to
+/// the first one. The signed-in user sent all of them. Returns the id of the
+/// first one.
 async fn answered(others: usize) -> (fake::Server, Canard, i64) {
     let (server, client) = fixture::server().await;
     let send = |words: String| {
@@ -233,7 +234,7 @@ async fn a_reply_to_a_message_that_is_here_leads_there_without_the_server() {
     let app = canard.orgs[0].app.as_ref().unwrap();
     assert!(app.chat.passage_messages().is_empty());
 
-    // A second press starts the moment over.
+    // A second click restarts the time for which the message is highlighted.
     let again = press(&mut canard, "Where is the ladder?");
     for message in testing::finish(Task::batch(tasks)).await {
         let _ = canard.update(message);
@@ -268,7 +269,7 @@ async fn the_conversation_stays_up_to_the_answer_about_an_older_message() {
     assert_eq!(marked(&canard), Some(id));
     assert!(reads(&canard, "Where is the ladder?") && !reads(&canard, "Behind the van"));
 
-    // It fails, and the messages that are here stay.
+    // If the request fails, the loaded messages stay.
     let place = chat::Place::topic(DESIGN, "");
     settle(&mut canard, chat(chat::Message::ScrollToEnd)).await;
     assert_eq!(
@@ -305,7 +306,7 @@ async fn one_who_goes_elsewhere_is_not_brought_back_by_a_late_answer() {
         let app = canard.orgs[0].app.as_ref().unwrap();
         app.chat.messages(&place.base()).last().unwrap().id
     };
-    // To one that is here, or to the present.
+    // Then the user goes to a message that is loaded, or to the end.
     for goes_on in [true, false] {
         let app = canard.orgs[0].app.as_mut().unwrap();
         let first = app.chat.go_to(spot.clone(), id, Some(&client));
@@ -322,8 +323,8 @@ async fn one_who_goes_elsewhere_is_not_brought_back_by_a_late_answer() {
     }
 }
 
-/// Draw a reply being written: `PREVIEW=/some/folder cargo test
-/// replies::previews -- --ignored`.
+/// Saves pictures of a reply that is being written: `PREVIEW=/some/folder cargo
+/// test replies::previews -- --ignored`.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

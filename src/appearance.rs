@@ -1,4 +1,4 @@
-//! Which theme the app is drawn in, for all organizations.
+//! The appearance settings, which are shared by all organizations.
 
 pub mod code;
 mod file;
@@ -12,12 +12,12 @@ use crate::app::name;
 
 pub use pair::{Pair, Pick};
 
-/// What the theme follows.
+/// How the theme is chosen.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Choice {
-    /// The device: one theme while it is light, and another while it is dark.
+    /// Follow the device: one theme in light mode and another in dark mode.
     Device,
-    /// Nothing. It is always this one.
+    /// Always use this theme.
     Fixed(Pick),
 }
 
@@ -27,70 +27,75 @@ impl Default for Choice {
     }
 }
 
-/// What is chosen about the looks.
+/// A change to the appearance settings.
 #[derive(Debug, Clone)]
 pub enum Message {
     Choose(Choice),
-    /// Use a theme while the device is set to the mode of that theme.
+    /// Use this theme when the device is in the theme's mode, light or dark.
     Pair(Pick),
-    /// Follow the device, or stay with how it looks now.
+    /// Turn on following the device, or turn it off and keep the current theme.
     FollowDevice(bool),
-    /// The device is set to this, if it says so.
+    /// The device changed to this mode. `None` if the system doesn't say.
     Device(Option<Mode>),
-    /// A color is dragged through this one.
+    /// A color of the custom theme is being dragged, and has this value now.
     Tint(Part, Tint),
-    /// It was let go.
+    /// The drag ended.
     Settled,
-    /// A color is being written, and counts once it is one.
+    /// The hex code of a color is being typed. It applies as soon as it is
+    /// valid.
     Hex(Part, String),
-    /// Give a theme of one's own a second color.
+    /// Give the custom theme a second color.
     Blend,
-    /// Go back to how a color starts, which for the second is not to be there.
+    /// Reset a color of the custom theme to its default. For the second color,
+    /// that means none.
     Reset(Part),
-    /// Go on from the colors of this theme in one's own.
+    /// Replace the custom theme with a copy of this theme.
     Customize(Pick),
-    /// Give people without a rank a color of their own, or not.
+    /// Set how the names of senders are colored.
     Names(name::Style),
-    /// Give the built-in themes a gradient, or not.
+    /// Turn the gradient of built-in themes on or off.
     Gradient(bool),
-    /// About the colors of code.
+    /// A change to the colors of code.
     Code(code::Message),
-    /// Visit the sites that messages link to for a preview, or not.
+    /// Turn previews of linked websites on or off.
     Previews(bool),
 }
 
-/// How it was before a color was dragged. Nothing that is passed on the way
-/// changes more than where it ends, and only that is saved.
+/// The state before a color was dragged. Every value during a drag is applied
+/// to this state, so only the final value has an effect, and only that is
+/// saved.
 #[derive(Clone)]
 struct Start {
     mode: Mode,
     pair: Pair,
 }
 
-/// How the app looks, and what was chosen for that.
+/// The appearance settings, and the theme that results from them.
 pub struct State {
     pub choice: Choice,
-    /// The themes for a light and for a dark device.
+    /// The themes for light mode and dark mode, for when the theme follows the
+    /// device.
     pub pair: Pair,
     pub custom: Custom,
     pub names: name::Style,
     /// Whether the built-in themes have a gradient.
     pub has_gradient: bool,
     pub code: code::State,
-    /// Whether no linked site is visited to show a preview of it.
+    /// Whether previews of linked websites are turned off, so that no website
+    /// is visited for them.
     pub hides_previews: bool,
-    /// The color that is being written.
+    /// The hex code that is being typed, with the color it is for.
     typed: Option<(Part, String)>,
-    /// Set while a color is dragged.
+    /// The state before the drag, while a color is being dragged.
     start: Option<Start>,
     device: Mode,
     theme: Theme,
-    /// The colors of code that go with it.
+    /// The code colors that go with the theme.
     inks: Inks,
 }
 
 impl State {
-    /// What was chosen before, or else the dark theme.
+    /// Load the saved settings. The default is the dark theme.
     pub fn load() -> Self {
         let saved = file::load();
         let mut state = Self {
@@ -116,18 +121,19 @@ impl State {
         &self.theme
     }
 
-    /// The colors of the words of code beside that theme.
+    /// The colors for syntax highlighting that go with the theme.
     pub fn inks(&self) -> &Inks {
         &self.inks
     }
 
-    /// How a built-in theme looks with what else was chosen.
+    /// A built-in theme with the gradient turned on or off by the setting.
     pub fn shown(&self, scheme: Scheme) -> Scheme {
         scheme.with_gradient(self.has_gradient)
     }
 
-    /// How the theme that was picked looks. One's own has a gradient if it has
-    /// a second color.
+    /// The colors of a chosen theme. A custom theme is not affected by the
+    /// gradient setting: it has a gradient if it has a second color. `None` if
+    /// this version doesn't know the theme.
     fn worn(&self, pick: &Pick) -> Option<Scheme> {
         let scheme = pick.scheme(self.custom)?;
         Some(match pick {
@@ -136,7 +142,7 @@ impl State {
         })
     }
 
-    /// The theme that was picked for how the device is set now.
+    /// The theme in use, given the current mode of the device.
     pub fn current(&self) -> &Pick {
         match &self.choice {
             Choice::Device => self.pair.get(self.device),
@@ -144,8 +150,9 @@ impl State {
         }
     }
 
-    /// The theme in use for this mode. While the theme follows the device there
-    /// is one for each, and otherwise only one.
+    /// The theme that is selected for this mode. If the theme follows the
+    /// device, each mode has one. Otherwise only the mode of the fixed theme
+    /// has.
     pub fn picked(&self, mode: Mode) -> Option<&Pick> {
         match &self.choice {
             Choice::Device => Some(self.pair.get(mode)),
@@ -156,7 +163,8 @@ impl State {
         }
     }
 
-    /// The message that takes a theme into use, for its mode or for good.
+    /// The message to select a theme: for its mode if the theme follows the
+    /// device, and as the fixed theme otherwise.
     pub fn choosing(&self, pick: Pick) -> Message {
         match self.choice {
             Choice::Device => Message::Pair(pick),
@@ -164,7 +172,7 @@ impl State {
         }
     }
 
-    /// What someone is writing as the color of a part.
+    /// The hex code that is being typed for a color, if any.
     pub fn typed(&self, part: Part) -> Option<&str> {
         self.typed
             .as_ref()
@@ -172,13 +180,14 @@ impl State {
             .map(|(_, text)| text.as_str())
     }
 
-    /// Take in a change. It shows at once, and is still there after a restart.
+    /// Apply a change and save it. The mode of the device and unfinished input,
+    /// such as a drag, are not saved.
     pub fn update(&mut self, message: Message) {
         self.typed = None;
         self.code.forget_typed();
         match message {
             Message::FollowDevice(true) | Message::Choose(Choice::Device) => {
-                // What is in use stays so for its own mode.
+                // The current theme becomes the one for its own mode.
                 if let Choice::Fixed(pick) = std::mem::replace(&mut self.choice, Choice::Device) {
                     self.pair.put(pick, self.custom);
                 }
@@ -221,7 +230,8 @@ impl State {
                 if let Some(scheme) = self.worn(&pick) {
                     let copy = Custom::of(&scheme);
                     self.change(|custom| *custom = copy);
-                    // It was picked for its mode, whatever that was before.
+                    // Use the custom theme for its mode, which can differ from
+                    // the one it had before.
                     if self.choice == Choice::Device {
                         self.pair.put(Pick::Custom, self.custom);
                     }
@@ -258,9 +268,10 @@ impl State {
         })
     }
 
-    /// Change the theme of one's own, which also chooses it. While the theme
-    /// follows the device, one that turns light or dark only leaves its place,
-    /// so that it doesn't take the place of what was picked for the other mode.
+    /// Change the custom theme and select it. If the theme follows the device
+    /// and the custom theme changes between light and dark, it is only removed
+    /// from its old mode. It doesn't replace the theme that is selected for the
+    /// new mode.
     fn change(&mut self, change: impl FnOnce(&mut Custom)) {
         let start = self.start();
         change(&mut self.custom);
@@ -276,7 +287,8 @@ impl State {
     }
 
     fn apply(&mut self) {
-        // An id that a later version saved may not be known here.
+        // The saved theme can be one from a later version that this one doesn't
+        // know.
         let scheme = self.worn(self.current()).unwrap_or_else(|| {
             self.shown(match self.choice {
                 Choice::Device => scheme::device(self.device),
@@ -332,13 +344,14 @@ mod tests {
             state.update(Message::Gradient(false));
             assert!(!state.shown(scheme).is_gradient() && look(&state) != blended);
             assert!(look(&State::load()) == look(&state));
-            // A copy looks as it does now, and can be replaced.
+            // The copy keeps the current look, without the gradient. It counts
+            // as untouched, so it can be replaced.
             state.update(Message::Customize(built_in(id)));
             assert!(state.custom.second.is_none() && state.custom.is_untouched());
             state.update(Message::Gradient(true));
             state.update(Message::Customize(built_in(id)));
             assert!(state.custom.second.is_some() && state.custom.is_untouched());
-            // The switch is not about colors of one's own.
+            // The gradient setting doesn't affect a custom theme.
             let own = look(&state);
             state.update(Message::Gradient(false));
             assert!(look(&state) == own);
@@ -355,7 +368,7 @@ mod tests {
 
         let tint = Tint::new(120.0, 0.25, 0.3);
         state.update(Message::Tint(Part::First, tint));
-        // It is on disk once it is let go.
+        // It is saved when the drag ends.
         assert_ne!(State::load().custom.first, tint);
         state.update(Message::Settled);
         assert_eq!(State::load().custom.first, tint);
@@ -393,10 +406,11 @@ mod tests {
         assert_eq!(state.choice, Choice::Fixed(Pick::Custom));
         assert_eq!(state.custom.mode, Mode::Light);
         assert!(state.custom.is_untouched() && state.custom.text.is_some());
-        // Nothing is rounded on the way to the disk and back.
+        // Saving doesn't round the colors.
         assert!(State::load().custom.is_untouched());
 
-        // Beside the device it takes the place of the theme it is a copy of.
+        // If the theme follows the device, the copy replaces the original in
+        // its mode.
         state.update(Message::FollowDevice(true));
         state.update(Message::Pair(built_in("lilac")));
         state.update(Message::Pair(built_in("embers")));
@@ -438,7 +452,7 @@ mod tests {
         state.update(Message::FollowDevice(true));
         assert_eq!(name(&state), "embers");
         assert_eq!(state.pair.get(Mode::Light), &built_in("light"));
-        // The one that is not showing is kept for later.
+        // The theme for the other mode is saved for later.
         state.update(Message::Pair(built_in("meadow")));
         assert_eq!(name(&state), "embers");
         state.update(Message::Device(Some(Mode::Light)));
@@ -450,7 +464,8 @@ mod tests {
         restarted.update(Message::Device(Some(Mode::Light)));
         assert_eq!(name(&restarted), "meadow");
 
-        // It stays with what is showing, which then has its place again.
+        // The current theme becomes the fixed one, and keeps its place in the
+        // pair.
         restarted.update(Message::FollowDevice(false));
         assert_eq!(restarted.choice, fixed("meadow"));
         restarted.update(Message::Choose(fixed("lilac")));
@@ -467,7 +482,8 @@ mod tests {
         state.update(Message::Pair(built_in("meadow")));
         assert_eq!(state.pair.get(Mode::Dark), &Pick::Custom);
 
-        // A color that is dragged past the middle takes no place on its way.
+        // If a color is dragged so far that the custom theme turns light, the
+        // theme for light mode is not replaced.
         let window = |lightness| {
             let mut custom = Custom::default();
             custom.reset(Part::Second);
@@ -487,8 +503,8 @@ mod tests {
         state.update(Message::Settled);
         assert_eq!(State::load().pair.get(Mode::Dark), &built_in("dark"));
 
-        // The next change picks it for the mode it has now, and it stays when
-        // the theme no longer follows the device.
+        // The next change selects it for the mode it has now. It stays selected
+        // when the theme no longer follows the device.
         state.update(window(0.92));
         state.update(Message::Settled);
         assert_eq!(state.pair.get(Mode::Light), &Pick::Custom);

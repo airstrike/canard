@@ -1,4 +1,4 @@
-//! The menu bar of the operating system.
+//! The menu bar of the system.
 
 #[cfg(all(not(test), target_os = "macos"))]
 mod app;
@@ -14,20 +14,20 @@ use ui::theme::scheme::{self, Family};
 use crate::appearance::{Choice, Pick};
 use crate::shortcut;
 
-/// Where people find the source and say what is wrong.
+/// The page of the project on GitHub.
 pub const PROJECT: &str = env!("CARGO_PKG_REPOSITORY");
 
-/// What is chosen in the menu bar.
+/// A message of the menu bar.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The app has started, and its menu is there.
+    /// The app has started, and macOS has created the app menu.
     Started,
     Settings,
-    /// See whether there is a new version.
+    /// Check for a new version.
     CheckForUpdates,
     AddOrganization,
     Theme(Choice),
-    /// Leave muted channels out of the sidebar, or show them again.
+    /// Hide muted channels in the sidebar, or show them.
     HideMuted(bool),
     CollapseGroups,
     Minimize,
@@ -36,10 +36,10 @@ pub enum Message {
     Project,
 }
 
-/// What the parent does for a message.
+/// An instruction for the parent.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Instruction {
-    /// Add what the system leaves out of its menu.
+    /// Add "Check for Updates…" to the app menu.
     Complete,
     Settings,
     CheckForUpdates,
@@ -47,35 +47,36 @@ pub enum Instruction {
     Theme(Choice),
     HideMuted(bool),
     CollapseGroups,
-    /// List the keyboard shortcuts.
+    /// Show the dialog with the keyboard shortcuts.
     Shortcuts,
 }
 
-/// What there is to act on.
+/// The state of the app that the menus depend on.
 #[derive(Debug, Clone, Copy)]
 pub struct Situation<'a> {
     pub theme: &'a Choice,
-    /// Whether the organizations are in view, rather than the login.
+    /// Whether the organizations are shown, instead of the login screen.
     pub is_signed_in: bool,
-    /// The organization in view, once something is known of it.
+    /// The organization that is shown. `None` if it isn't connected.
     pub organization: Option<Organization>,
 }
 
-/// What the menus show of the organization in view.
+/// The settings of the shown organization that the menus display.
 #[derive(Debug, Clone, Copy)]
 pub struct Organization {
     pub hides_muted: bool,
 }
 
-/// "Check for Updates…" in the menu that macOS makes for the app.
+/// The "Check for Updates…" item in the app menu of macOS.
 pub struct UpdateItem {
     is_enabled: Arc<AtomicBool>,
-    /// Used up when the item is added.
+    /// Sends when the user selects the item. `None` after the item was added.
     chosen: Option<mpsc::UnboundedSender<()>>,
 }
 
 impl UpdateItem {
-    /// Get ready to hear of it. The task goes on for as long as the app does.
+    /// Create the item, without adding it to the menu. The task reports each
+    /// click on it, and runs as long as the app.
     pub fn new() -> (Self, Task<Message>) {
         let (sender, receiver) = mpsc::unbounded_channel();
         let item = Self {
@@ -93,11 +94,11 @@ impl UpdateItem {
             |message| message,
             |never| match never {},
         );
-        // This arrives when the app has started, and with it the menu.
+        // This message arrives after the app has started, when the menu exists.
         (item, Task::batch([Task::done(Message::Started), heard]))
     }
 
-    /// Add it to the menu.
+    /// Add the item to the menu.
     pub fn install(&mut self) {
         let Some(chosen) = self.chosen.take() else {
             return;
@@ -108,13 +109,13 @@ impl UpdateItem {
         drop(chosen);
     }
 
-    /// Whether it can be chosen.
+    /// Enable or disable the item.
     pub fn enable(&self, is_enabled: bool) {
         self.is_enabled.store(is_enabled, Ordering::Relaxed);
     }
 }
 
-/// React to a message.
+/// Handle a message.
 pub fn update(message: Message) -> ui::Action<Instruction, Message> {
     use ui::Action;
     match message {
@@ -137,7 +138,7 @@ pub fn update(message: Message) -> ui::Action<Instruction, Message> {
     }
 }
 
-/// The menus beside the one that macOS makes for every app.
+/// The menus next to the app menu, which macOS creates itself.
 pub fn view(situation: Situation<'_>) -> Bar<Message> {
     let organization = situation.organization;
     let command = keyboard::Modifiers::COMMAND;

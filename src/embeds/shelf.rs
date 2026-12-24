@@ -1,5 +1,5 @@
-//! The files of the cache, of which there are only so many. The time that each
-//! was last used at is that of the file.
+//! The files of the preview cache, limited in size and number. The modification
+//! time of a file is the time when it was last used.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -9,36 +9,38 @@ use std::{fs, io};
 use super::entry::{self, Entry};
 use crate::storage;
 
-/// The most that is kept.
+/// The limits of a cache. When it exceeds one, the entries that weren't used
+/// for the longest time are deleted.
 #[derive(Debug, Clone, Copy)]
 pub struct Limit {
     pub bytes: u64,
     pub count: usize,
 }
 
-/// For files.
+/// The limits for files on disk.
 pub const FILES: Limit = Limit {
     bytes: 100 * 1024 * 1024,
     count: 4000,
 };
 
-/// For what sites want on no disk.
+/// The limits for entries that are only kept in memory.
 const FLEETING: Limit = Limit {
     bytes: 16 * 1024 * 1024,
     count: 200,
 };
 
-/// How long a draft of a file can be there before nobody is writing it.
+/// The age in seconds at which a temporary file counts as abandoned and is
+/// deleted.
 const DRAFT: i64 = 60 * 60;
 
-/// Something that takes room.
+/// The size and last use of an entry.
 #[derive(Debug, Clone, Copy)]
 struct Item {
     size: u64,
     used: i64,
 }
 
-/// What there is, by its name, and how much room it takes.
+/// The entries by name, with their total size.
 #[derive(Debug, Default)]
 struct Stock {
     items: HashMap<String, Item>,
@@ -64,8 +66,9 @@ impl Stock {
         item.is_some()
     }
 
-    /// Take out what was used the longest ago if there is too much, and a bit
-    /// more, so that this is seldom needed. Returns the names.
+    /// If a limit is exceeded, remove the entries that weren't used for the
+    /// longest time, down to 90 % of the limits, so that this is rarely needed.
+    /// Returns the names of the removed entries.
     fn shrink(&mut self, limit: Limit) -> Vec<String> {
         let is_over = |stock: &Self, limit: Limit| {
             stock.total > limit.bytes || stock.items.len() > limit.count
@@ -94,22 +97,22 @@ impl Stock {
     }
 }
 
-/// All that is kept. Its methods wait for the disk.
+/// The cache on disk and in memory. Its methods block on file access.
 #[derive(Debug)]
 pub struct Shelf {
     folder: PathBuf,
     limit: Limit,
-    /// The files, once they were looked at.
+    /// The files on disk. `None` until the folder has been read.
     files: Option<Stock>,
-    /// What is on no disk.
+    /// The entries that are only kept in memory.
     fleeting: HashMap<String, Entry>,
     held: Stock,
-    /// Counts how often everything was thrown away.
+    /// How often the cache was cleared.
     pub generation: u64,
 }
 
 impl Shelf {
-    /// Keep files in this folder, which need not be there yet.
+    /// A cache in this folder, which doesn't have to exist yet.
     pub fn new(folder: PathBuf, limit: Limit) -> Self {
         Self {
             folder,
@@ -121,7 +124,7 @@ impl Shelf {
         }
     }
 
-    /// What is known of an address.
+    /// The entry for an address, if there is one.
     pub fn get(&mut self, address: &str, now: i64) -> Option<Entry> {
         let name = entry::sum(address.as_bytes());
         if let Some(entry) = self.fleeting.get(&name) {
@@ -143,8 +146,8 @@ impl Shelf {
         Some(entry)
     }
 
-    /// Keep an entry that was asked for in this `generation`, unless all was
-    /// thrown away since then.
+    /// Save an entry. `generation` is the one from when its request started. If
+    /// the cache was cleared since then, the entry is dropped.
     pub fn put(&mut self, entry: Entry, generation: u64, now: i64) {
         if generation != self.generation {
             return;
@@ -180,17 +183,17 @@ impl Shelf {
         }
     }
 
-    /// The room that the files take.
+    /// The total size of the files, in bytes.
     pub fn size(&mut self, now: i64) -> u64 {
         self.files(now).total
     }
 
-    /// Throw everything away.
+    /// Delete everything.
     pub fn clear(&mut self) -> io::Result<()> {
         self.generation += 1;
         self.fleeting.clear();
         self.held = Stock::default();
-        // What can't be deleted is found again.
+        // Files that can't be deleted are found again when the folder is read.
         self.files = None;
         match fs::remove_dir_all(&self.folder) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -198,7 +201,7 @@ impl Shelf {
         }
     }
 
-    /// Keep an entry for as long as the app runs.
+    /// Keep an entry in memory only.
     fn hold(&mut self, name: String, entry: Entry, now: i64) {
         let size = entry.write().map_or(0, |file| file.len() as u64);
         self.held.put(name.clone(), size, now);
@@ -221,7 +224,7 @@ impl Shelf {
         }
     }
 
-    /// The files that there are. The folder is only looked through once.
+    /// The files on disk. The folder is only read the first time.
     fn files(&mut self, now: i64) -> &mut Stock {
         let (folder, limit) = (&self.folder, self.limit);
         self.files.get_or_insert_with(|| {
@@ -234,7 +237,7 @@ impl Shelf {
     }
 }
 
-/// Look through a folder, and delete what is of no use there any longer.
+/// Read the files in a folder, and delete those that are too old.
 fn list(folder: &Path, now: i64) -> Stock {
     let mut stock = Stock::default();
     let files = fs::read_dir(folder).into_iter().flatten().flatten();
@@ -245,7 +248,7 @@ fn list(folder: &Path, now: i64) -> Stock {
         let (Ok(name), true) = (file.file_name().into_string(), about.is_file()) else {
             continue;
         };
-        // One from the future would stay forever.
+        // A time in the future would keep the file forever.
         let used = about.modified().ok().map_or(0, seconds).min(now);
         let is_entry = name.len() == 64 && name.bytes().all(|it| it.is_ascii_hexdigit());
         let most = if is_entry { entry::LAST } else { DRAFT };
@@ -267,7 +270,8 @@ fn delete(path: &Path) {
     }
 }
 
-/// Note when a file was used. Without that it only goes earlier.
+/// Set the modification time of a file to the time of its use. If that fails,
+/// the file only gets deleted earlier.
 fn stamp(path: &Path, now: i64) {
     let time = UNIX_EPOCH + Duration::from_secs(u64::try_from(now).unwrap_or_default());
     let file = fs::OpenOptions::new().write(true).open(path);
@@ -289,7 +293,7 @@ mod tests {
 
     const NOW: i64 = 1_800_000_000;
 
-    /// A folder that no other test has.
+    /// A folder that no other test uses.
     fn folder() -> PathBuf {
         let thread = format!("shelf-{:?}", std::thread::current().id());
         crate::directory::cache().join(thread)
@@ -340,7 +344,7 @@ mod tests {
             }
             assert_eq!(shelf.size(NOW), size * 10);
             assert!(shelf.get("0", NOW + 10).is_some());
-            // The next start still knows what was used when.
+            // The times of use are still known after a restart.
             let mut shelf = Shelf::new(folder(), limit);
             put(&mut shelf, "a", NOW + 11);
             assert_eq!(shelf.size(NOW + 11), size * 9);
@@ -381,7 +385,7 @@ mod tests {
         }
         assert!(shelf.get("fine", NOW).is_some());
 
-        // A crash left a draft, and nobody saw the other for a month.
+        // A crash left a temporary file, and the entry wasn't used for a month.
         let draft = folder().join("a.1-2.new");
         fs::write(&draft, "").unwrap();
         stamp(&draft, NOW);

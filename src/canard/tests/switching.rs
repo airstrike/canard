@@ -1,4 +1,4 @@
-//! Going somewhere by its name.
+//! Tests of the quick switcher.
 
 use std::path::PathBuf;
 
@@ -30,7 +30,7 @@ fn step(step: Step) -> Message {
     Message::Switcher(switcher::Message::Step(step))
 }
 
-/// The words of the dialog alone.
+/// The texts in the dialog, without the window behind it.
 fn listed(canard: &Canard) -> Vec<String> {
     let state = canard.switcher.as_ref().unwrap();
     let mut ui = testing::view(switcher::view(state, &canard.orgs), (600.0, 9000.0));
@@ -38,10 +38,10 @@ fn listed(canard: &Canard) -> Vec<String> {
 }
 
 const GENERAL: i64 = 2;
-/// The signed-in person, and people they know.
+/// The ids of the signed-in user and of another one in the same organization.
 const WREN: i64 = 8;
 const INES: i64 = 9;
-/// Someone in the other community.
+/// A user in the other organization.
 const MAUD: i64 = 51;
 
 fn chosen(canard: &Canard) -> Option<Goal> {
@@ -55,7 +55,7 @@ fn direct(org: u64, other: i64) -> Goal {
     }
 }
 
-/// Type where to go, and go to the first that is found.
+/// Open the quick switcher, type this text, and go to the first result.
 async fn go(canard: &mut Canard, words: &str) {
     settle(canard, open()).await;
     settle(canard, find(words)).await;
@@ -69,7 +69,7 @@ fn draft(canard: &Canard, org: usize) -> String {
     app.chat.composer.text(&place).text().trim().to_owned()
 }
 
-/// Whatever the view publishes for these events.
+/// Handle all messages that the view publishes for these events.
 async fn send(
     canard: &mut Canard,
     frames: &mut testing::Frames,
@@ -137,7 +137,7 @@ async fn those_who_wrote_come_before_what_is_only_unread() {
     let at = |name: &str| words.iter().position(|it| it == name).unwrap();
     assert!(at("Ines Corvalho") < at("Forecast API"), "{words:?}");
     assert!(at("Forecast API") < at("showcase"), "{words:?}");
-    // The place before this one follows. This one needs no row.
+    // The recent conversations follow, without the one that is open.
     assert!(at("showcase") < at("announcements"), "{words:?}");
     assert!(!words.contains(&"rules".to_owned()));
     settle(&mut canard, open()).await;
@@ -151,7 +151,7 @@ async fn what_is_typed_never_reaches_the_message_below() {
     let name = chat::Pane::Main.text();
     let none = Modifiers::empty();
     let mut frames = testing::Frames::new(TALL);
-    // The box to write in is where the focus is.
+    // Give the composer the focus.
     let fields = (0..60).find(|at| {
         frames.focus(canard.view(), *at);
         frames.is_focused(canard.view(), name)
@@ -176,7 +176,7 @@ async fn what_is_typed_never_reaches_the_message_below() {
     send(&mut canard, &mut frames, []).await;
     assert!(frames.is_focused(canard.view(), name));
 
-    // The draft waits while the person is elsewhere.
+    // The draft is kept while another conversation is open.
     go(&mut canard, "maud").await;
     go(&mut canard, "#general").await;
     assert_eq!(draft(&canard, 0), "h");
@@ -230,7 +230,7 @@ async fn the_choice_goes_round_and_survives_what_arrives_later() {
     settle(&mut canard, open()).await;
     settle(&mut canard, find("*")).await;
     settle(&mut canard, step(Step::Up)).await;
-    // One more person makes the names be read again.
+    // A new user causes the entries to be created again.
     let maud = canard.orgs[1].person(MAUD).unwrap().clone();
     canard.orgs[1].users.push(canard_model::user::User {
         id: 1_000_001,
@@ -241,8 +241,8 @@ async fn the_choice_goes_round_and_survives_what_arrives_later() {
     assert_eq!(canard.active_org, 0);
 }
 
-/// Draw it: `PREVIEW=/some/folder THEME=dark cargo test switching::previews --
-/// --ignored`.
+/// Saves pictures of the dialog: `PREVIEW=/some/folder THEME=dark cargo test
+/// switching::previews -- --ignored`.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

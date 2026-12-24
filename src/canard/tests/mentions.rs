@@ -1,4 +1,4 @@
-//! People, channels and topics that messages name.
+//! Tests of mentions of users, channels and topics in messages.
 
 use canard_model::people::People;
 
@@ -9,7 +9,7 @@ const NAMES: &str = "@**Imke Brandt** the table moved to #**announcements>timeta
     `#**general**` is free again. @_**Teo Marchetti** has the key to #**boat repair**, \
     not #**secret plans**.";
 
-/// The fixture with a message that has these words.
+/// The test organization with an additional message with this text.
 fn saying(words: &str) -> Canard {
     let mut org = fixture::org();
     let message = fixture::message(20, 2, "", fixture::NOW - 60, words);
@@ -50,7 +50,8 @@ fn an_address_of_the_server_opens_within_the_app() {
             "#narrow/channel/1-announcements/topic/timetable",
             (topic("timetable"), None),
         ),
-        // The message is in the channel's own chat by now.
+        // The message was moved to the channel's own chat since the link was
+        // made.
         (
             "#narrow/channel/1-announcements/topic/old/near/7",
             (topic(""), Some(7)),
@@ -88,8 +89,8 @@ fn a_pressed_link_goes_to_the_topic() {
     );
 }
 
-/// Draw a message with each kind of name: `PREVIEW=/some/folder cargo test
-/// mentions::previews -- --ignored`.
+/// Saves pictures of a message with each type of mention: `PREVIEW=/some/folder
+/// cargo test mentions::previews -- --ignored`.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

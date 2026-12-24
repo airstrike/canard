@@ -1,4 +1,4 @@
-//! How the choice of a theme is kept on disk.
+//! Saves and loads the appearance settings, in `appearance.json`.
 
 use std::path::PathBuf;
 
@@ -10,10 +10,11 @@ use super::{Choice, Pair, Pick, code};
 use crate::app::name;
 use crate::storage;
 
-/// The first version had no lightness, and a strength of its own.
+/// The version of the format. In version 1, colors had no lightness, and their
+/// strength had another scale.
 const VERSION: u32 = 2;
 
-/// What is kept.
+/// The appearance settings that are saved.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Saved {
     pub choice: Choice,
@@ -39,25 +40,25 @@ impl Default for Saved {
     }
 }
 
-/// Named fields that may all be missing, so that older and newer versions
-/// read each other's files.
+/// The JSON format. Every field can be missing, so that older and newer
+/// versions can read each other's files.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct File {
     version: u32,
     /// `device`, `custom`, or the id of a built-in theme.
     theme: String,
-    /// The themes for a light and a dark device: `custom` or an id.
+    /// The themes for light mode and dark mode: `custom` or the id of a
+    /// built-in theme.
     light: String,
     dark: String,
     custom: Option<Custom>,
     colorful_names: bool,
-    /// Themes have a gradient unless this says otherwise. Another field,
-    /// `classic_gradient`, was always written by the first release, so what it
-    /// says was not chosen by anyone.
+    /// Whether built-in themes have a gradient. A missing value means yes.
+    /// Another field, `classic_gradient`, is ignored: the first release always
+    /// wrote it, so its value doesn't show what the user chose.
     gradient: Option<bool>,
-    /// Nothing for the colors of the theme, `custom`, or the id of a theme for
-    /// code.
+    /// Empty for the colors of the theme, `custom`, or the id of a code theme.
     code: String,
     custom_code: Code,
     hides_previews: bool,
@@ -69,10 +70,10 @@ struct Custom {
     light: bool,
     first: Color,
     second: Option<Color>,
-    /// Missing while it goes with the first color.
+    /// Missing if it is derived from the first color.
     #[serde(skip_serializing_if = "Option::is_none")]
     accent: Option<Color>,
-    /// Missing while they are the usual ones.
+    /// These are missing if they have their default.
     #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -83,11 +84,11 @@ struct Custom {
     red: Option<Color>,
 }
 
-/// The colors of code that were chosen. The others go with the theme.
+/// The custom colors of code. Missing ones come from the theme.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Code {
-    /// The theme they are a copy of.
+    /// The id of the code theme that they were copied from.
     #[serde(skip_serializing_if = "String::is_empty")]
     base: String,
     keywords: Option<Color>,
@@ -173,7 +174,8 @@ impl From<Custom> for scheme::Custom {
             Mode::Dark
         };
         let first = custom.first.tint(Part::First, mode);
-        // Earlier versions always wrote one, also where nobody had chosen it.
+        // Earlier versions always wrote an accent, even if the user hadn't
+        // chosen one. One that equals the derived accent is dropped.
         let tint = |color: Option<Color>, part| color.map(|color| color.tint(part, mode));
         let accent = tint(custom.accent, Part::Accent);
         let accent = accent.filter(|tint| *tint != Tint::accent_of(first, mode));
@@ -190,7 +192,7 @@ impl From<Custom> for scheme::Custom {
     }
 }
 
-/// Tests run side by side, and each keeps a file of its own.
+/// Tests run in parallel, so each thread uses its own file.
 fn path() -> PathBuf {
     let folder = crate::directory::config();
     #[cfg(test)]
@@ -198,7 +200,7 @@ fn path() -> PathBuf {
     folder.join("appearance.json")
 }
 
-/// What was saved. Anything missing or damaged gets its default.
+/// Load the settings. Missing or damaged values get their defaults.
 pub fn load() -> Saved {
     let path = path();
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -217,7 +219,7 @@ pub fn load() -> Saved {
     let mut colors = file.custom_code;
     let mut own_code = theme::code::Custom::default();
     for part in theme::code::Part::ALL {
-        // Whatever has no lightness gets a middle one.
+        // A color without a lightness gets a medium one.
         let tint = colors
             .slot(part)
             .map(|it| it.tint(Part::Accent, Mode::Dark));
@@ -260,8 +262,8 @@ fn word(pick: &Pick) -> String {
     }
 }
 
-/// Write the choice. It is a small file, and changes are written in the order
-/// they are made, which a task would not promise.
+/// Save the settings. This runs on the UI thread, because the file is small and
+/// background tasks could write changes in the wrong order.
 pub fn save(saved: &Saved) {
     let base = saved.code.custom.base();
     let mut custom_code = Code {
@@ -353,7 +355,7 @@ mod tests {
             assert_eq!(saved.choice, Choice::Device);
             ids.join(" ")
         };
-        // From before there was a choice.
+        // A file from a version that couldn't choose the two themes yet.
         assert_eq!(pair(r#"{"version": 2, "theme": "device"}"#), "light dark");
         for (text, expected) in [
             (

@@ -1,4 +1,4 @@
-//! What is open: a channel, or a direct conversation.
+//! The open conversation: a channel or a direct conversation.
 
 use canard_model::people::People;
 use canard_model::stream::Stream;
@@ -9,7 +9,7 @@ use super::place::{Base, Place};
 use crate::app::stream::{self, Shape};
 use crate::org::Org;
 
-/// What is open.
+/// The open channel or direct conversation, with what is needed to draw it.
 #[derive(Clone, Copy)]
 pub enum Open<'a> {
     Channel(Channel<'a>),
@@ -17,7 +17,7 @@ pub enum Open<'a> {
 }
 
 impl<'a> Open<'a> {
-    /// Which of them it is.
+    /// The [`Base`] of what is open.
     pub fn base(&self) -> Base {
         match self {
             Self::Channel(open) => Base::Channel(open.stream.id),
@@ -25,7 +25,7 @@ impl<'a> Open<'a> {
         }
     }
 
-    /// The channel, if it is one.
+    /// The channel. `None` for a direct conversation.
     pub fn channel(self) -> Option<Channel<'a>> {
         match self {
             Self::Channel(open) => Some(open),
@@ -33,7 +33,7 @@ impl<'a> Open<'a> {
         }
     }
 
-    /// Why nothing can be written here, if that is so.
+    /// Why the user can't write here. `None` if they can.
     pub fn is_read_only(&self) -> Option<&'static str> {
         match self {
             Self::Channel(open) => open.is_read_only(),
@@ -41,13 +41,13 @@ impl<'a> Open<'a> {
         }
     }
 
-    /// Whether what was written stays as it is for good.
+    /// Whether the channel is archived, so its messages can't be changed.
     pub fn is_archived(&self) -> bool {
         self.channel().is_some_and(|open| open.stream.is_archived)
     }
 }
 
-/// The direct conversation that is open.
+/// The open direct conversation.
 #[derive(Clone, Copy)]
 pub struct Direct<'a> {
     pub people: &'a People,
@@ -55,7 +55,7 @@ pub struct Direct<'a> {
 }
 
 impl Direct<'_> {
-    /// Whom a message is to, in the words of the box to write it in. It names
+    /// The recipient for the composer's placeholder, such as "@Ada". It names
     /// the organization if there are `several`.
     pub fn address(&self, several: bool) -> String {
         let title = self.org.title(self.people);
@@ -73,25 +73,25 @@ impl Direct<'_> {
     }
 }
 
-/// The channel that is open.
+/// The open channel.
 #[derive(Clone, Copy)]
 pub struct Channel<'a> {
     pub stream: &'a Stream,
     pub kind: conversation::Channel,
     pub shape: Shape<'a>,
-    /// The known topics.
+    /// The loaded topics.
     pub topics: &'a [Topic],
 }
 
 impl<'a> Channel<'a> {
-    /// The name of the thread or the post that a place is, unless it is the
-    /// channel's own chat.
+    /// The name of the thread or post at `place`. `None` for the channel's own
+    /// chat.
     pub fn thread<'b>(&self, place: &'b Place) -> Option<&'b str> {
         let name = place.name().filter(|name| self.shape.home() != Some(name));
         name.map(stream::topic_name)
     }
 
-    /// Why nothing can be written here, if that is so.
+    /// Why the user can't write here. `None` if they can.
     pub fn is_read_only(&self) -> Option<&'static str> {
         if self.stream.is_archived {
             Some("This channel is archived.")
@@ -125,7 +125,7 @@ mod tests {
         };
         assert_eq!(thread("", ""), None);
         assert_eq!(thread("", "boats").as_deref(), Some("boats"));
-        // This one goes by its only topic.
+        // The channel's own chat is its only topic, so it is not a thread.
         assert_eq!(thread("lunch", "lunch"), None);
         assert_eq!(thread("lunch", "boats").as_deref(), Some("boats"));
     }

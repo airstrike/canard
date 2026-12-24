@@ -1,4 +1,4 @@
-//! Which colors code has, whatever the theme around it.
+//! The colors of code, which can be chosen separately from the theme.
 
 use ui::theme::code::{self, Colors, Custom, Part};
 use ui::theme::scheme::Tint;
@@ -6,40 +6,40 @@ use ui::theme::scheme::Tint;
 /// Where the colors of code come from.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Choice {
-    /// The theme of the app.
+    /// The current theme.
     #[default]
     Match,
-    /// The published theme with this id.
+    /// The built-in code theme with this id.
     Published(String),
-    /// One's own colors.
+    /// The custom colors.
     Custom,
 }
 
-/// What is chosen about code.
+/// A change to the colors of code.
 #[derive(Debug, Clone)]
 pub enum Message {
     Choose(Choice),
-    /// A color is dragged through this one.
+    /// A color is being dragged, and has this value now.
     Tint(Part, Tint),
-    /// A color is being written, and counts once it is one. It starts from the
-    /// one that was there.
+    /// The hex code of a color is being typed. It applies as soon as it is
+    /// valid. The [`Tint`] is the color before the change.
     Hex(Part, Tint, String),
-    /// Have a color go with the theme again.
+    /// Reset a color to the one of the theme.
     Reset(Part),
 }
 
-/// What is kept.
+/// The code colors that are saved.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Saved {
     pub choice: Choice,
     pub custom: Custom,
 }
 
-/// What was chosen for code, and what is being changed about it.
+/// The code colors, and the change in progress.
 #[derive(Default)]
 pub struct State {
     pub saved: Saved,
-    /// The color that is being written.
+    /// The hex code that is being typed, with the color it is for.
     typed: Option<(Part, String)>,
     is_dragged: bool,
 }
@@ -54,7 +54,7 @@ impl From<Saved> for State {
 }
 
 impl State {
-    /// What someone is writing as the color of a part.
+    /// The hex code that is being typed for a color, if any.
     pub fn typed(&self, part: Part) -> Option<&str> {
         self.typed
             .as_ref()
@@ -66,7 +66,7 @@ impl State {
         self.typed = None;
     }
 
-    /// Whether a color was dragged and not let go yet.
+    /// Whether a color is being dragged.
     pub(super) fn is_dragged(&self) -> bool {
         self.is_dragged
     }
@@ -75,12 +75,13 @@ impl State {
         self.is_dragged = false;
     }
 
-    /// Take in a change, and tell whether it is one to keep.
+    /// Apply a change. Returns whether it is complete and should be saved.
     pub(super) fn update(&mut self, message: Message) -> bool {
         let Saved { choice, custom } = &mut self.saved;
         match message {
             Message::Choose(chosen) => {
-                // The first colors of one's own are those that were there.
+                // Custom colors that were never changed start as a copy of the
+                // current code theme.
                 if let (Choice::Custom, Choice::Published(id)) = (&chosen, &*choice)
                     && *custom == Custom::default()
                     && let Some(theme) = code::find(id)
@@ -108,8 +109,8 @@ impl State {
         true
     }
 
-    /// The colors that code has apart from the theme. One that is not known
-    /// here goes with the theme.
+    /// The colors that replace those of the theme. There are none for a code
+    /// theme that this version doesn't know.
     pub(super) fn colors(&self) -> Colors {
         match &self.saved.choice {
             Choice::Match => Colors::NONE,
@@ -137,7 +138,7 @@ mod tests {
         assert_eq!(restarted.code.saved.choice, dracula);
         assert!(look(&restarted) == look(&state));
 
-        // One's own start from there.
+        // The custom colors start as a copy of the code theme.
         state.update(appearance::Message::Code(Message::Choose(Choice::Custom)));
         let theme = code::find("dracula").unwrap();
         assert_eq!(state.code.saved.custom, Custom::from(theme));

@@ -1,4 +1,5 @@
-//! Going places and acting on the open one with keys.
+//! Tests of the keyboard shortcuts for navigation and for the open
+//! conversation.
 
 use ui::component::switcher::Step;
 use ui::runtime::event::Status;
@@ -12,7 +13,7 @@ fn press(action: shortcut::Action) -> Message {
     Message::Shortcut(action)
 }
 
-/// The names of the channels that the sidebar shows, in its order.
+/// The names of the channels in the sidebar, in the same order.
 fn channels(canard: &Canard) -> Vec<String> {
     let org = &canard.orgs[0];
     let mut names = Vec::new();
@@ -49,7 +50,7 @@ async fn the_arrows_go_through_the_channels_as_they_are_listed() {
     let mut ui = testing::view(canard.view(), (1200.0, 2400.0));
     let words = testing::words(&mut ui);
     drop(ui);
-    // They come in the order of the sidebar.
+    // The names appear in the window in the same order.
     let mut shown = words.iter();
     for name in &names {
         assert!(shown.any(|it| it == name), "{name} in {words:?}");
@@ -91,7 +92,7 @@ async fn a_number_opens_the_organization_in_that_position() {
     settle(&mut canard, Message::Home(home::Message::Enter)).await;
     settle(&mut canard, press(shortcut::Action::Organization(2))).await;
     assert!(canard.active_org == 1 && !canard.home.is_shown());
-    // There is no such one.
+    // There is no organization with this number.
     settle(&mut canard, press(shortcut::Action::Organization(9))).await;
     assert_eq!(canard.active_org, 1);
     settle(&mut canard, press(shortcut::Action::Organization(1))).await;
@@ -149,7 +150,7 @@ async fn the_field_to_search_in_is_there_in_any_window() {
     }
 }
 
-/// Press a key where the open conversation is written.
+/// Press a key while the composer has the focus.
 async fn type_key(canard: &mut Canard, key: ui::runtime::event::Event) {
     let name = chat::Pane::Main.text();
     let mut frames = testing::Frames::new((1300.0, 900.0));
@@ -206,7 +207,7 @@ async fn up_does_nothing_where_the_message_can_not_be_edited() {
     let sent = canard_client::api::message::send(&client, channel, "", "ahoy");
     sent.await.unwrap();
     visit(&mut canard, channel).await;
-    // Long after that.
+    // Much later, the message can't be edited any more.
     canard.now += 10 * 365 * 86_400;
     canard.orgs[0].rights.edit = event_queue::rights::Right::Within(600);
     let up = testing::press_named(Modifiers::empty(), Named::ArrowUp);
@@ -240,7 +241,7 @@ async fn escape_marks_the_open_place_as_read_once_nothing_is_left_to_close() {
     assert!(!unread(&canard, channel));
 }
 
-/// Whether an answer is written in the open place of a pane.
+/// Whether the draft in a pane is a reply.
 fn is_answering(canard: &Canard, pane: chat::Pane) -> bool {
     let app = canard.orgs[0].app.as_ref().unwrap();
     let place = app
@@ -309,7 +310,8 @@ async fn escape_beside_the_channel_cancels_the_answer_and_then_leaves_the_topic(
     assert_eq!(pane(&canard), chat::Pane::Main);
 }
 
-/// The keys that are left for the window while a message is written.
+/// The keys that the composer doesn't handle, so that they work as shortcuts of
+/// the window.
 #[tokio::test]
 async fn the_message_leaves_escape_and_the_arrows_with_alt_to_the_window() {
     let (_server, mut canard) = harbor().await;
@@ -322,7 +324,7 @@ async fn the_message_leaves_escape_and_the_arrows_with_alt_to_the_window() {
         status[0]
     };
     let none = Modifiers::empty();
-    // Up is only for an empty message that has the focus.
+    // The composer handles Up only if it has the focus and is empty.
     assert_eq!(hear(none, Named::ArrowUp), Status::Ignored);
     testing::click(&mut ui, 700.0, 860.0);
     let mut hear = |modifiers, name| {
@@ -337,7 +339,7 @@ async fn the_message_leaves_escape_and_the_arrows_with_alt_to_the_window() {
     assert_eq!(hear(none, Named::Escape), Status::Ignored);
 
     drop(ui);
-    // No letter of a shortcut is typed.
+    // Shortcuts don't type their letter into the composer.
     let mut ui = testing::view(canard.view(), (1300.0, 900.0));
     testing::click(&mut ui, 700.0, 860.0);
     for letter in ['k', 'f', '1', '/'] {

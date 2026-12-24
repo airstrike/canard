@@ -1,7 +1,7 @@
-//! The notification service of the desktop, on the session bus.
+//! Notifications on Linux, through the notification service on the session bus.
 //!
-//! It has no groups, so that a conversation has one notification, which its
-//! newest message takes over.
+//! The service has no groups. So each conversation has a single notification,
+//! which is replaced when a new message arrives.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
@@ -14,7 +14,8 @@ use super::{Event, Notice, Teller, Trouble};
 
 pub struct System {
     teller: Teller,
-    /// The thread that talks to the service, once there was something to say.
+    /// Sends to the thread that talks to the service. `None` before the first
+    /// notification.
     worker: Option<mpsc::Sender<Order>>,
 }
 
@@ -31,12 +32,12 @@ impl System {
         }
     }
 
-    /// It shows with the first notification whether there is a service.
+    /// Whether there is a service is only known after the first notification.
     pub fn trouble(&self) -> Option<Trouble> {
         None
     }
 
-    /// Nobody has to allow it.
+    /// Linux requires no permission.
     pub fn ask(&mut self) {}
 
     pub fn show(&mut self, notice: Notice) {
@@ -49,7 +50,7 @@ impl System {
         }
     }
 
-    /// Desktops have no common place for it.
+    /// Linux desktops have no common way to show a count.
     pub fn count(&mut self, _count: usize) {}
 
     fn order(&mut self, order: Order) {
@@ -65,13 +66,15 @@ impl System {
             sender
         });
         if worker.send(order).is_err() {
-            // The service is gone. The next one tries again.
+            // The thread has ended because the service failed. The next
+            // notification starts a new one.
             self.worker = None;
         }
     }
 }
 
-/// What is shown: the id that the service gave, its key and its group.
+/// The notifications that are shown: the id from the service, with the key and
+/// the group.
 type Shown = Arc<Mutex<HashMap<u32, (String, String)>>>;
 
 fn work(orders: &mpsc::Receiver<Order>, teller: &Teller) -> zbus::Result<()> {
@@ -114,7 +117,8 @@ fn work(orders: &mpsc::Receiver<Order>, teller: &Teller) -> zbus::Result<()> {
                     let mut shown = shown.iter();
                     shown.find_map(|(id, (_, group))| (*group == notice.group).then_some(*id))
                 };
-                // The action with this name is a click on the notification.
+                // A click on the notification invokes the action with this
+                // name.
                 let actions = ["default", "Open"];
                 let id: u32 = service.call(
                     "Notify",
@@ -140,7 +144,7 @@ fn work(orders: &mpsc::Receiver<Order>, teller: &Teller) -> zbus::Result<()> {
                     gone.map(|(id, _)| id).collect()
                 };
                 for id in gone {
-                    // It fails if the person closed it before.
+                    // This fails if the user already closed it.
                     let _: zbus::Result<()> = service.call("CloseNotification", &(id,));
                 }
             }
@@ -149,7 +153,7 @@ fn work(orders: &mpsc::Receiver<Order>, teller: &Teller) -> zbus::Result<()> {
     Ok(())
 }
 
-/// Hear of clicks on a thread of its own, since waiting blocks it.
+/// Listen for clicks, on a separate thread because waiting blocks it.
 fn listen(service: Proxy<'static>, shown: Shown, teller: Teller) {
     thread::spawn(move || {
         let Ok(signals) = service.receive_all_signals() else {
@@ -164,7 +168,7 @@ fn listen(service: Proxy<'static>, shown: Shown, teller: Teller) {
                         continue;
                     };
                     let shown = shown.lock().unwrap_or_else(PoisonError::into_inner);
-                    // Those of other apps are heard as well.
+                    // The signals of other apps arrive here too.
                     if let Some((key, _)) = shown.get(&id) {
                         teller.tell(Event::Opened(key.clone()));
                     }
@@ -181,7 +185,7 @@ fn listen(service: Proxy<'static>, shown: Shown, teller: Teller) {
     });
 }
 
-/// Keep a service that reads markup from finding any.
+/// Escape text for a service that interprets markup.
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

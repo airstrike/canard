@@ -1,4 +1,4 @@
-//! What a menu asks of the server.
+//! The requests to the server that menu items send.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -13,13 +13,13 @@ use crate::app::gallery::bitmap;
 use crate::app::relocation::Topic;
 use crate::{directory, storage};
 
-/// Something to do on the server.
+/// A request to the server.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
-    /// Mark a place as read, or everything.
+    /// Mark a place as read, or everything if it is `None`.
     Read(Option<Place>),
-    /// Mark a message as unread, with those that follow it in its topic or
-    /// direct conversation.
+    /// Mark a message and all later ones in its topic or direct conversation as
+    /// unread.
     Unread {
         place: Place,
         id: i64,
@@ -29,19 +29,19 @@ pub enum Request {
         is_starred: bool,
     },
     Delete(i64),
-    /// Remove the previews from a message, for everyone.
+    /// Remove the link previews from a message, for everyone.
     Strip(i64),
     Pin {
         id: i64,
         is_pinned: bool,
     },
-    /// Leave a channel. The name is what it is called to the person.
+    /// Unsubscribe from a channel. `name` is shown in the dialog.
     Leave {
         id: i64,
         name: String,
         is_private: bool,
     },
-    /// Give a thread another name, or a post.
+    /// Rename a thread or a post.
     Rename {
         place: Place,
         name: String,
@@ -51,7 +51,7 @@ pub enum Request {
     SavePicture(upload::Path),
 }
 
-/// Why it was not done.
+/// Why a request failed.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum Failure {
     #[error(transparent)]
@@ -65,7 +65,7 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// What to tell the person.
+    /// The error message to show to the user.
     pub fn reason(&self) -> String {
         match self {
             Self::Server(Error::Api { msg, .. }) => msg.clone(),
@@ -84,7 +84,7 @@ impl From<io::Error> for Failure {
 }
 
 impl Request {
-    /// What to say if it fails.
+    /// The title of the dialog that reports a failure.
     pub fn failure(&self) -> &'static str {
         match self {
             Self::Read(_) => "Couldn't mark as read",
@@ -107,7 +107,7 @@ impl Request {
         }
     }
 
-    /// Do it. A picture that is to be copied is returned.
+    /// Send the request. Returns the picture if the request copies one.
     pub async fn perform(self, client: Client) -> Result<Option<clipboard::Image>, Failure> {
         let client = &client;
         match self {
@@ -132,7 +132,8 @@ impl Request {
             Self::Star { id, is_starred } => api::flag::star(client, id, is_starred).await?,
             Self::Delete(id) => api::message::delete(client, id).await?,
             Self::Strip(id) => {
-                // It can have been edited elsewhere.
+                // The message can have been edited on another device, so load
+                // it first.
                 let found = api::message::by_ids(client, &[id]).await?;
                 let message = found.into_iter().find(|it| it.id == id);
                 let content = message.ok_or(Failure::Gone)?.content;
@@ -163,7 +164,8 @@ impl Request {
     }
 }
 
-/// Write a file, and leave those alone that have its name already.
+/// Write a file to a folder. If the name exists already, a number is added to
+/// it.
 fn save(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     const MOST: usize = 1000;
 
@@ -201,7 +203,7 @@ mod tests {
     use super::*;
     use crate::fixture;
 
-    /// Its channel for everyone.
+    /// A channel of the fake server.
     const GENERAL: i64 = 1;
 
     #[tokio::test]

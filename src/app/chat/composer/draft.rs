@@ -1,4 +1,4 @@
-//! What is being written in one place.
+//! The draft of a place.
 
 use canard_model::message;
 use serde::{Deserialize, Serialize};
@@ -9,22 +9,22 @@ use crate::app::chat::content;
 use crate::app::relocation::Relocation;
 use crate::org::Org;
 
-/// The message that a draft answers.
+/// The message that a draft replies to.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Reply {
     pub message_id: i64,
     pub sender: String,
-    /// Several people can have the same name.
+    /// Needed because several users can have the same name.
     #[serde(default)]
     pub sender_id: Option<i64>,
-    /// Where the message is.
+    /// The link to the message.
     #[serde(default)]
     pub link: Option<String>,
     pub content: String,
 }
 
 impl Reply {
-    /// Answer a `message` of an organization.
+    /// A reply to a `message` of an organization.
     pub fn to(message: &message::Message, org: &Org) -> Self {
         let sender = org.name_of(message.sender_id);
         Self {
@@ -36,7 +36,7 @@ impl Reply {
         }
     }
 
-    /// What Zulip puts before a message that is quoted, and the quote.
+    /// The quote of the message, after the line that Zulip puts above a quote.
     fn quote(&self) -> String {
         let quoted = content::quote(&self.content);
         let sender = match self.sender_id {
@@ -51,7 +51,7 @@ impl Reply {
     }
 }
 
-/// What is being written in one place.
+/// A message that is being written.
 #[derive(Default)]
 pub struct Draft {
     pub text: text_editor::Content,
@@ -60,19 +60,20 @@ pub struct Draft {
 }
 
 impl Draft {
-    /// Whether there is something to send, and all of it is ready.
+    /// Whether there is something to send and no picture is still uploading.
     pub fn is_ready(&self) -> bool {
         !self.attachments.iter().any(Attachment::is_uploading)
             && (!self.text.text().trim().is_empty()
                 || self.attachments.iter().any(Attachment::is_ready))
     }
 
-    /// Whether nothing is lost without it.
+    /// Whether the draft can be dropped without losing anything.
     pub fn is_empty(&self) -> bool {
         self.text.text().trim().is_empty() && self.attachments.is_empty() && self.reply.is_none()
     }
 
-    /// What to send: the quote of what it answers, the pictures and the text.
+    /// The Markdown to send: the quote of the message it replies to, the
+    /// pictures and the text.
     pub fn content(&self) -> String {
         let quote = self.reply.as_ref().map(Reply::quote);
         let links: Vec<String> = self
@@ -91,8 +92,7 @@ impl Draft {
         parts.join("\n").trim_end().to_owned()
     }
 
-    /// Take out what can be sent. Pictures that failed stay, for the next
-    /// message.
+    /// Take out what can be sent. Failed pictures stay for the next message.
     pub fn take(&mut self) -> Self {
         let (sent, failed): (Vec<Attachment>, Vec<Attachment>) =
             std::mem::take(&mut self.attachments)
@@ -108,7 +108,7 @@ impl Draft {
         }
     }
 
-    /// Add what another draft holds to this one.
+    /// Add the content of another draft to this one.
     pub fn absorb(&mut self, other: Self) {
         let (own, added) = (self.text.text(), other.text.text());
         if own.trim().is_empty() {
@@ -123,7 +123,8 @@ impl Draft {
         }
     }
 
-    /// Drop the answer to a message that went elsewhere. The words stay.
+    /// Remove the reply if its message moved to another topic without the rest.
+    /// The text stays.
     pub fn relocate(&mut self, moves: &[Relocation]) {
         let is_gone = |reply: &mut Reply| {
             let mut moves = moves.iter().filter(|it| !it.is_whole);

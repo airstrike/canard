@@ -1,5 +1,5 @@
-//! What Zulip's flavor of Markdown says beyond the text: replies, quotes and
-//! mentions.
+//! Parses Zulip's flavor of Markdown: replies, quotes, mentions, pictures and
+//! links.
 
 mod github;
 pub mod links;
@@ -24,22 +24,23 @@ use self::reference::Reference;
 use crate::org::Org;
 use crate::org::emoji::catalog::Standard;
 
-/// What a message says, ready to be drawn.
+/// The parsed content of a message.
 pub struct Content {
     markdown: markdown::Content,
-    /// Whom and what it names, in the order that the Markdown has them.
+    /// The mentions of users, groups, channels and topics, in the order they
+    /// appear in the Markdown.
     references: Vec<Reference>,
-    /// The pictures that belong below the text.
+    /// The uploaded pictures, which show below the text.
     pub pictures: Vec<Picture>,
-    /// The other sites that it links to.
+    /// The links to other sites.
     pub links: Vec<Link>,
-    /// The card that a message of the GitHub integration is shown as. The
-    /// Markdown is then that of its body.
+    /// The card, if this is a message of the GitHub integration. `markdown` is
+    /// then the body of the card.
     card: Option<github::Card>,
 }
 
 impl Content {
-    /// Draw the text or the card, with the names that everything has now.
+    /// Draw the text or the card. Mentions show the current names.
     pub fn view<'a, Message: Clone + 'static>(
         &'a self,
         org: &Org,
@@ -71,7 +72,7 @@ impl Content {
             .into()
     }
 
-    /// Whether it is shown as a card, which has no link previews below it.
+    /// Whether it shows as a card. A card has no link previews below it.
     pub fn is_card(&self) -> bool {
         self.card.is_some()
     }
@@ -84,11 +85,11 @@ pub struct Picture {
     pub path: upload::Path,
 }
 
-/// The quote that a message starts with.
+/// The quote at the start of a reply.
 pub(super) struct Quote<'a> {
-    /// Whom the line above it names, as in a mention.
+    /// The name in the line above the quote, in the form of a mention.
     sender: Option<&'a str>,
-    /// Where that line leads.
+    /// The link in that line, to the quoted message.
     pub link: Option<&'a str>,
     words: &'a str,
     /// The message below the quote.
@@ -96,8 +97,8 @@ pub(super) struct Quote<'a> {
 }
 
 impl<'a> Quote<'a> {
-    /// Take the quote from the start of a message, if one is there. A quote
-    /// further down belongs to the text.
+    /// Parse the quote at the start of a message, if there is one. A quote
+    /// further down is part of the text.
     pub fn parse(content: &'a str) -> Option<Self> {
         let (first, below) = content.split_once('\n')?;
         let named = first
@@ -129,7 +130,8 @@ impl<'a> Quote<'a> {
         None
     }
 
-    /// Whether it may be this message that is quoted.
+    /// Whether this message can be the quoted one: it has the same sender and
+    /// text.
     pub fn is_of(&self, message: &message::Message) -> bool {
         let is_sender = self.sender.map(Named::parse).is_some_and(|sender| {
             let is_named = message.sender_full_name == sender.name;
@@ -139,8 +141,8 @@ impl<'a> Quote<'a> {
     }
 }
 
-/// Put a message in a block that quotes it. The fence is longer than any in
-/// the message, which would end the quote.
+/// Put a message in a quote block. Its fence is longer than any in the message,
+/// as an equal one would end the quote.
 pub fn quote(content: &str) -> String {
     let mut longest = 2;
     let mut run = 0;
@@ -152,7 +154,7 @@ pub fn quote(content: &str) -> String {
     format!("{fence}quote\n{content}\n{fence}")
 }
 
-/// Keep as much of a text as fits above a reply.
+/// Cut a text to the length that fits above a reply.
 fn shorten(pieces: Vec<Piece>) -> Vec<Piece> {
     const MOST: usize = 80;
 
@@ -177,8 +179,8 @@ fn shorten(pieces: Vec<Piece>) -> Vec<Piece> {
     kept
 }
 
-/// Someone who is named in a message, as in `Ada Lovelace|7`. The number is
-/// only there where the name alone is not enough.
+/// A user in a mention, as in `Ada Lovelace|7`. The id is only there if several
+/// users have the name.
 #[derive(Debug, PartialEq, Eq)]
 struct Named<'a> {
     name: &'a str,
@@ -198,7 +200,7 @@ impl<'a> Named<'a> {
         }
     }
 
-    /// Whether this is the person, or everyone.
+    /// Whether the mention is for this user, or for everyone.
     fn is_for(&self, id: i64, name: &str) -> bool {
         self.id
             .map_or([name, "all", "everyone"].contains(&self.name), |own| {
@@ -207,20 +209,20 @@ impl<'a> Named<'a> {
     }
 }
 
-/// What a message answers or quotes.
+/// The message that a reply quotes.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Reply {
     pub sender: String,
-    /// It is only there where the message has it.
+    /// Only set if the mention contains the id.
     pub sender_id: Option<i64>,
-    /// Where the message is that it answers.
+    /// The link to the quoted message.
     pub link: Option<String>,
-    /// The start of what they said, on one line and without markup.
+    /// The start of the quoted text, on one line and without markup.
     pub preview: Vec<Piece>,
 }
 
 impl Reply {
-    /// Take it from the start of a message, if one is there.
+    /// Parse the quote from the start of a message, if there is one.
     pub fn parse(content: &str, emoji: &Standard) -> Option<Self> {
         let quote = Quote::parse(content)?;
         let sender = quote.sender.map(Named::parse);
@@ -233,8 +235,8 @@ impl Reply {
     }
 }
 
-/// Parse a message from `server`. One of the GitHub integration can become a
-/// card.
+/// Parse a message from `server`. A message of the GitHub integration can
+/// become a card.
 pub fn read(message: &message::Message, server: &str, emoji: &Standard) -> Content {
     let Some(mut card) = github::parse(message) else {
         return parse(&message.content, server, emoji);
@@ -254,7 +256,7 @@ pub fn read(message: &message::Message, server: &str, emoji: &Standard) -> Conte
     }
 }
 
-/// Parse the body of a message on `server`, without the message it replies to.
+/// Parse the body of a message from `server`, without the quote it replies to.
 pub fn parse(content: &str, server: &str, emoji: &Standard) -> Content {
     let (text, pictures) = split(content, server);
     let mut references = Vec::new();
@@ -268,7 +270,8 @@ pub fn parse(content: &str, server: &str, emoji: &Standard) -> Content {
     }
 }
 
-/// A link, after code, which comes first to be left as it is.
+/// A Markdown link or picture. The pattern matches code first, so that links in
+/// code are skipped.
 static LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r#"`+[^`]*`+|!?\[([^\]]*)\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)"#));
 
@@ -280,12 +283,12 @@ pub fn has_previews(message: &message::Message) -> bool {
     has_link && !github::is_card(message)
 }
 
-/// Whether a video that was uploaded to `server` is in a message.
+/// Whether a message has a video that was uploaded to `server`.
 pub fn has_video(content: &str, server: &str) -> bool {
     has_upload(content, server, upload::Path::is_video)
 }
 
-/// Whether a picture or a video that was uploaded to `server` is in a message.
+/// Whether a message has a picture or a video that was uploaded to `server`.
 pub fn has_media(content: &str, server: &str) -> bool {
     has_upload(content, server, |path| path.is_picture() || path.is_video())
 }
@@ -300,13 +303,13 @@ fn has_upload(content: &str, server: &str, is_it: impl Fn(&upload::Path) -> bool
 }
 
 /// Take the pictures that were uploaded to `server` out of a message. A line
-/// with nothing but pictures goes, and one with words keeps its links.
+/// with only pictures is removed. A line with other text keeps its links.
 pub fn split(content: &str, server: &str) -> (String, Vec<Picture>) {
     let mut pictures: Vec<Picture> = Vec::new();
     let mut kept = Vec::new();
     let mut open: Option<&str> = None;
     for line in content.lines() {
-        // What is quoted or code has its links as they were written.
+        // Links in quotes and code stay as they are.
         if let Some(marks) = open {
             if line.trim() == marks {
                 open = None;
@@ -341,7 +344,7 @@ pub fn split(content: &str, server: &str) -> (String, Vec<Picture>) {
     (kept.join("\n").trim_end().to_owned(), pictures)
 }
 
-/// The words of a message on one line, without markup.
+/// The text of a message on one line, without markup.
 pub fn snippet(content: &str, emoji: &Standard) -> String {
     let words = pieces(content, emoji).into_iter().map(|piece| match piece {
         Piece::Words(words) | Piece::Link(words) => words,
@@ -349,15 +352,16 @@ pub fn snippet(content: &str, emoji: &Standard) -> String {
     words.collect()
 }
 
-/// The same, with the links apart from the other words.
+/// The same as [`snippet`], but with links as separate pieces.
 fn pieces(content: &str, emoji: &Standard) -> Vec<Piece> {
-    // Around a link. No font has a letter for them.
+    // Markers around a link, from the private use area of Unicode. No font has
+    // a letter for them.
     const START: char = '\u{E000}';
     const END: char = '\u{E001}';
     static NAMED_RE: LazyLock<Regex> =
         LazyLock::new(|| pattern(r"!?\[([^\]]*)\]\([^)]*\)|<(https?:[^>]*)>"));
-    // A fence, the start of a quote, heading or list item, or marks around
-    // words.
+    // A code fence, the start of a quote, heading or list item, or marks for
+    // bold, italic, code or strikethrough.
     static MARK_RE: LazyLock<Regex> =
         LazyLock::new(|| pattern(r"(?m)^[\s>]*(?:```|~~~).*$|^\s*(?:>|#+|[-*])\s+|~~|[*`]"));
     let content = prepare(&conceal(content), emoji).replace([START, END], "");
@@ -383,8 +387,8 @@ fn pieces(content: &str, emoji: &Standard) -> Vec<Piece> {
     pieces
 }
 
-/// The [`snippet`] of a message, or the name of its first picture where it has
-/// no words.
+/// The [`snippet`] of a message, or the name of its first picture if it has no
+/// text.
 pub fn gist(content: &str, server: &str, emoji: &Standard) -> String {
     let (text, pictures) = split(content, server);
     let words = snippet(&text, emoji);
@@ -394,12 +398,12 @@ pub fn gist(content: &str, server: &str, emoji: &Standard) -> String {
     }
 }
 
-/// Leave out what is hidden in spoilers, and keep the words above it.
+/// Remove the hidden text of spoilers, and keep their titles.
 fn conceal(content: &str) -> String {
     let mut kept = Vec::new();
     let mut rest = content.lines();
     while let Some(line) = rest.next() {
-        // One can be within a quote.
+        // A spoiler can be inside a quote.
         let bare = |line: &str| line.trim_start_matches(['>', ' ', '\t']).to_owned();
         let opening = bare(line);
         let spoiler = fence(&opening).and_then(|(marks, language)| {
@@ -420,16 +424,16 @@ fn conceal(content: &str) -> String {
     kept.join("\n")
 }
 
-/// What becomes of the names in a text.
+/// What to do with the mentions in a text.
 enum Names<'a> {
-    /// They are plain words.
+    /// Write them as plain text.
     Plain,
-    /// They are marked as mentions, and collected here.
+    /// Mark them so that they are drawn as mentions, and collect them here.
     Marked(&'a mut Vec<Reference>),
 }
 
-/// Turn a message into standard Markdown, with names as plain words. What it
-/// replies to is left out.
+/// Convert a message to standard Markdown, with mentions as plain text. The
+/// quote of a reply is left out.
 pub fn prepare(content: &str, emoji: &Standard) -> String {
     standard(content, emoji, &mut Names::Plain)
 }
@@ -439,8 +443,8 @@ fn standard(content: &str, emoji: &Standard, names: &mut Names<'_>) -> String {
     lines(content, emoji, names).join("\n")
 }
 
-/// Turn what only Zulip has into standard Markdown, line by line: fences that
-/// hold a quote, addresses that are links without any markup, and names.
+/// Convert Zulip's extensions to standard Markdown, line by line: quote blocks,
+/// bare web addresses and mentions.
 fn lines(content: &str, emoji: &Standard, names: &mut Names<'_>) -> Vec<String> {
     let mut written = Vec::new();
     let mut rest = content.lines();
@@ -457,7 +461,7 @@ fn lines(content: &str, emoji: &Standard, names: &mut Names<'_>) -> Vec<String> 
         if language == "quote" {
             let quoted = lines(&inside, emoji, names);
             written.extend(quoted.iter().map(|line| format!("> {line}")));
-            // Without this, the next line would continue the quote.
+            // Without the empty line, the next line would continue the quote.
             written.push(String::new());
         } else {
             written.extend([line.to_owned(), inside, fence.to_owned()]);
@@ -466,7 +470,7 @@ fn lines(content: &str, emoji: &Standard, names: &mut Names<'_>) -> Vec<String> 
     written
 }
 
-/// The marks and the language of a line that opens a fence.
+/// The marks and the language of a line that opens a code fence.
 fn fence(line: &str) -> Option<(&str, &str)> {
     let line = line.trim();
     let mark = line.chars().next().filter(|mark| "`~".contains(*mark))?;
@@ -476,7 +480,7 @@ fn fence(line: &str) -> Option<(&str, &str)> {
     (marks.len() >= 3 && !language.contains('`')).then(|| (marks, language.trim()))
 }
 
-/// Put emoji in place of their names, and names in place of mentions.
+/// Replace emoji shortcodes with emoji, and mentions with names.
 pub fn spell<'a>(text: &'a str, emoji: &Standard) -> Cow<'a, str> {
     static NAME_RE: LazyLock<Regex> = LazyLock::new(|| {
         let reference = Reference::PATTERN;
@@ -495,16 +499,17 @@ pub fn spell<'a>(text: &'a str, emoji: &Standard) -> Cow<'a, str> {
     })
 }
 
-/// What is named in this part of a text, unless it is within a word.
+/// The mention at `range` of a text. `None` if it is inside a word.
 fn reference(text: &str, range: Range<usize>) -> Option<Reference> {
     let before = text[..range.start].chars().next_back();
     reference::can_follow(before).then(|| Reference::parse(&text[range]))?
 }
 
-/// Mark the bare web addresses of a line as links and put emoji in place of
-/// their names. What is mentioned becomes one of the `names`.
+/// Mark the bare web addresses of a line as links, and replace emoji shortcodes
+/// with emoji. Mentions are handled as `names` says.
 fn mark_up(line: &str, emoji: &Standard, names: &mut Names<'_>) -> String {
-    // Code, links and marked addresses come first, to be left as they are.
+    // Code, links and addresses in angle brackets are matched first, so that
+    // they stay as they are.
     static MARKS_RE: LazyLock<Regex> = LazyLock::new(|| {
         let reference = Reference::PATTERN;
         pattern(&format!(
@@ -538,7 +543,7 @@ fn mark_up(line: &str, emoji: &Standard, names: &mut Names<'_>) -> String {
         .into_owned()
 }
 
-/// Whether Zulip `content` mentions this person, or everyone.
+/// Whether Zulip `content` mentions this user, or everyone.
 pub fn mentions(content: &str, id: i64, name: &str) -> bool {
     let named = content.split("@**").skip(1);
     named
@@ -546,7 +551,7 @@ pub fn mentions(content: &str, id: i64, name: &str) -> bool {
         .any(|(written, _)| Named::parse(written).is_for(id, name))
 }
 
-/// A pattern of this file.
+/// Compile a pattern of this module.
 fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("the pattern is a constant that the tests compile")
 }
@@ -584,7 +589,7 @@ mod tests {
                 words(" - now")
             ]
         );
-        // The address is not among what is counted.
+        // The address of a link does not count towards the length.
         let address = "long/".repeat(40);
         let content = format!("[here](https://a.example/{address}) it is");
         assert_eq!(preview(&content), [link("here"), words(" it is")]);
@@ -625,7 +630,7 @@ mod tests {
         assert_eq!(read(preview), "Look \u{1F440}");
     }
 
-    /// The text and the names of the pictures of a message.
+    /// The text of a message, and the names of its pictures.
     fn parts(content: &str) -> (String, Vec<String>) {
         let (text, pictures) = split(content, SERVER);
         (text, pictures.into_iter().map(|it| it.name).collect())

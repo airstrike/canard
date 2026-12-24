@@ -1,5 +1,5 @@
-//! A forum with no topic open: a card for each of its topics, and the box
-//! that finds them and starts new ones.
+//! The list of posts of a channel: a card for each topic, and the field that
+//! searches them and starts new ones.
 
 pub mod cards;
 
@@ -30,29 +30,29 @@ use crate::app::stream::layouts::{Layout, View};
 use crate::app::stream::{self, Listing};
 use crate::org;
 
-/// How many cards are added each time the last one scrolls into view.
+/// How many more cards are shown each time the last one scrolls into view.
 const PAGE: usize = 40;
-/// The longest topic name that Zulip keeps whole.
+/// The longest topic name that Zulip doesn't cut off.
 const MAX_TITLE: usize = 60;
-/// How far outside the window a card starts to load.
+/// How far outside the window a card starts to load, in pixels.
 const AHEAD: f32 = 300.0;
 /// Posts without a message for this long are listed as older ones.
 const OLD: i64 = 30 * time::DAY;
 
-/// What happens in a forum.
+/// The messages of the list of posts.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The title to find or create changed.
+    /// The text of the title field changed. It also filters the posts.
     Title(String),
     /// The text of the new post was edited.
     Write(text_editor::Action),
     /// Start writing a new post.
     Compose,
-    /// Close the new post. What was written is dropped.
+    /// Close the new post and delete its draft.
     Discard,
     /// Send the new post.
     Publish,
-    /// A new post was sent, or not. The id is of the attempt.
+    /// An attempt to send the new post ended. `id` is that of the attempt.
     Published {
         id: u64,
         stream_id: i64,
@@ -64,19 +64,20 @@ pub enum Message {
     Show(Topic),
     /// The card of a topic left the view.
     Hide(String),
-    /// What a card shows was loaded, or not.
+    /// The messages for a card have loaded, or failed to load.
     Loaded(cards::Loaded),
     /// The last card scrolled into view.
     More,
-    /// Load the names of the posts again after that failed.
+    /// Load the topic list again after it failed.
     Reload,
     Pictures(gallery::Message),
-    /// Show a channel in another way, or as the organization does.
+    /// Change the view of a channel. `None` is the default of the organization.
     Arrange {
         stream_id: i64,
         view: Option<View>,
     },
-    /// Show everyone who reacted to a message, this emoji first.
+    /// Open the dialog with the reactions to a message, with this emoji
+    /// selected.
     Reactions {
         message_id: i64,
         emoji: Emoji,
@@ -89,51 +90,52 @@ pub enum Message {
 pub enum Instruction {
     /// Open this topic of the forum.
     Open(String),
-    /// A new post is there. Open it if its author still waits for that.
+    /// The new post was sent. Open it if the user is still waiting for it.
     Published { stream_id: i64, title: String },
     /// Load the topics of the forum again.
     Reload,
-    /// Something happened to a picture. The other panes show them too.
+    /// A message about a picture. The other panes show the same pictures.
     Pictures(gallery::Message),
-    /// The start of a post arrived.
+    /// The first message of a post has loaded.
     Loaded {
         stream_id: i64,
-        /// The first message, if it has a link to show.
+        /// The id of the first message, if it has links that can have previews.
         linked: Option<i64>,
     },
-    /// Show a channel in another way, or as the organization does.
+    /// Change the view of a channel. `None` is the default of the organization.
     Arrange { stream_id: i64, view: Option<View> },
-    /// Show everyone who reacted to a message, this emoji first.
+    /// Open the dialog with the reactions to a message, with this emoji
+    /// selected.
     Reactions { message_id: i64, emoji: Emoji },
     /// Open a menu.
     Context(Target),
 }
 
-/// The channel whose posts are listed.
+/// The data for the list of posts of a channel.
 #[derive(Clone, Copy)]
 pub struct List<'a> {
     pub stream: &'a Stream,
     pub topics: Listing<'a>,
     pub layout: Layout,
-    /// Whether the channel can be a chat instead.
+    /// Whether the channel can be shown as a chat.
     pub allows_chat: bool,
-    /// The pictures that its cards show.
+    /// The loaded pictures.
     pub gallery: &'a Gallery,
     /// The topic that is open beside it.
     pub open: Option<&'a str>,
 }
 
-/// The new post of a forum, whose title also filters its cards.
+/// The draft of a new post or thread. Its title also filters the posts.
 #[derive(Default)]
 pub struct Draft {
     title: String,
     content: text_editor::Content,
     is_open: bool,
-    /// Whether it was started as a thread, beside a chat.
+    /// Whether it is the draft of a thread, written beside a chat.
     is_thread: bool,
-    /// The attempt to send it that is under way.
+    /// The id of the attempt to send it that is running.
     sending: Option<u64>,
-    /// The letter of an attempt that may have arrived.
+    /// The message of an earlier attempt that may have arrived.
     uncertain: Option<Letter>,
     error: Option<String>,
 }
@@ -149,17 +151,18 @@ impl Draft {
         &self.content
     }
 
-    /// Why it was not sent.
+    /// The error message of the last attempt to send it.
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
 
-    /// Whether something is written below the title.
+    /// Whether it has any text below the title.
     pub fn has_words(&self) -> bool {
         !self.content.text().trim().is_empty()
     }
 
-    /// Whether one of these topics has the title, unless that is this one.
+    /// Whether a topic with this title exists. Always `false` while the post is
+    /// being sent, because the matching topic can be the post itself.
     pub fn is_taken(&self, topics: &[Topic]) -> bool {
         let title = self.title.trim().to_lowercase();
         self.sending.is_none()
@@ -170,7 +173,7 @@ impl Draft {
     }
 }
 
-/// A new post in the form that it has on disk while the app starts again.
+/// The draft of a new post, as it is saved on disk while the app restarts.
 #[derive(Serialize, Deserialize)]
 pub struct Unsent {
     stream_id: i64,
@@ -181,14 +184,14 @@ pub struct Unsent {
     uncertain: Option<Letter>,
 }
 
-/// The posts of every forum, and what is searched or written. The threads of
-/// other channels start and load in the same way.
+/// The state of all forums: the drafts, the search text and the cards. The
+/// threads of channels with a chat use the same drafts and cards.
 pub struct State {
     drafts: HashMap<i64, Draft>,
     pub cards: Cards,
-    /// The id of the next attempt to send a post.
+    /// The id for the next attempt to send a post.
     next_id: u64,
-    /// How many cards are laid out.
+    /// How many cards are shown.
     shown: usize,
 }
 
@@ -203,23 +206,23 @@ impl State {
         }
     }
 
-    /// Start at the top of another forum.
+    /// Reset the list when another channel is opened.
     pub fn enter(&mut self) {
         self.shown = PAGE;
         self.cards.leave();
     }
 
-    /// What is written for a new post or thread of a channel.
+    /// The draft of a new post or thread in a channel.
     pub fn draft(&self, stream_id: i64) -> Option<&Draft> {
         self.drafts.get(&stream_id)
     }
 
-    /// Whether a post is on its way.
+    /// Whether a post is being sent.
     pub fn is_sending(&self) -> bool {
         self.drafts.values().any(|draft| draft.sending.is_some())
     }
 
-    /// The posts that are written and not sent.
+    /// The drafts that have a title or text.
     pub fn unsent(&self) -> impl Iterator<Item = Unsent> {
         let drafts = self.drafts.iter();
         let drafts =
@@ -234,7 +237,7 @@ impl State {
         })
     }
 
-    /// Go on with posts that were written before the app started again.
+    /// Restore the drafts from before the restart.
     pub fn take_up(&mut self, posts: Vec<Unsent>) {
         for post in posts {
             let draft = Draft {
@@ -249,15 +252,15 @@ impl State {
         }
     }
 
-    /// Start a thread in a channel, or go on with the one that was started.
+    /// Start the draft of a thread in a channel, or continue the existing one.
     pub fn begin(&mut self, stream_id: i64) {
         let draft = self.drafts.entry(stream_id).or_default();
         draft.is_thread = true;
         draft.is_open = false;
     }
 
-    /// Have what was started as a thread of a channel be a new post, as it has
-    /// posts now.
+    /// Turn the draft of a thread into the draft of a post, because the channel
+    /// now opens to posts.
     pub fn post_drafts(&mut self, stream_id: i64) {
         let draft = self.drafts.get_mut(&stream_id);
         if let Some(draft) = draft.filter(|draft| draft.is_thread) {
@@ -266,8 +269,9 @@ impl State {
         }
     }
 
-    /// Have what was started as a post be a new thread, as the channel is a
-    /// chat now. Returns whether that is open. What was only searched is gone.
+    /// Turn the draft of a post into the draft of a thread, because the channel
+    /// now opens to a chat. Returns whether the draft was open. If it was only
+    /// used to search, it is deleted.
     pub fn thread_drafts(&mut self, stream_id: i64) -> bool {
         let draft = self.drafts.get(&stream_id);
         let Some(draft) = draft.filter(|draft| !draft.is_thread) else {
@@ -282,7 +286,7 @@ impl State {
         is_open
     }
 
-    /// Load where these topics of a channel start.
+    /// Load the first messages of these topics of a channel.
     pub fn seek<'a>(
         &mut self,
         stream_id: i64,
@@ -300,7 +304,7 @@ impl State {
         client: Option<&Client>,
         stream_id: Option<i64>,
     ) -> Action<Instruction, Message> {
-        // Answers of the server arrive whatever is open.
+        // Handle these first, because they don't depend on the open channel.
         let message = match message {
             Message::Loaded(loaded) => {
                 let first = loaded.result.as_ref().ok().and_then(|it| it.first.as_ref());
@@ -370,7 +374,7 @@ impl State {
                     return Action::none();
                 }
                 if api::message::is_unnamed(&title) {
-                    // It would go to the chat of the channel.
+                    // Zulip would send it to the channel's own chat.
                     draft.error = Some("This name can't be used. Choose another.".into());
                     return Action::none();
                 }
@@ -378,7 +382,8 @@ impl State {
                 self.next_id += 1;
                 draft.sending = Some(id);
                 draft.error = None;
-                // An attempt with the same words may have arrived.
+                // An earlier attempt with the same text may have arrived, so
+                // continue that one.
                 let to = To::Topic(relocation::Topic::new(stream_id, title));
                 let uncertain = draft
                     .uncertain
@@ -417,8 +422,8 @@ impl State {
         }
     }
 
-    /// Take in how an attempt to send a post went. A draft that was started
-    /// since then is left alone.
+    /// Handle the result of an attempt to send a post. A draft that was started
+    /// since then is not changed.
     fn settle(
         &mut self,
         id: u64,
@@ -445,18 +450,18 @@ impl State {
         }
     }
 
-    /// Learn from messages when their topics were last active.
+    /// Update the last activity of the topics of these messages.
     pub fn record<'a>(&mut self, messages: impl IntoIterator<Item = &'a message::Message>) {
         self.cards.record(messages);
     }
 
-    /// A message was edited.
+    /// Apply an edit of a message to the cards.
     pub fn edit_message(&mut self, id: i64, content: &str) {
         self.cards.edit(id, content);
     }
 
-    /// Follow messages to their new topic.
-    /// It `joins` another one that was there.
+    /// Apply a move of messages to another topic. `joins` says whether the new
+    /// topic existed before.
     pub fn relocate(
         &mut self,
         relocation: &Relocation,
@@ -467,20 +472,20 @@ impl State {
         cards.map(Message::Loaded)
     }
 
-    /// Someone reacted to a message, or took that back.
+    /// Apply an added or removed reaction to the cards.
     pub fn handle_reaction(&mut self, id: i64, reaction: Reaction, op: event_queue::reaction::Op) {
         self.cards.react(id, reaction, op);
     }
 
-    /// Messages were deleted. Returns the channels of the cards that showed
-    /// them.
+    /// Remove deleted messages from the cards. Returns the channels of the
+    /// cards that showed them.
     pub fn delete_messages(&mut self, ids: &[i64], client: &Client) -> (Vec<i64>, Task<Message>) {
         let (channels, cards) = self.cards.delete(ids, client);
         (channels, cards.map(Message::Loaded))
     }
 }
 
-/// The posts of a forum.
+/// The posts of a channel, with the search field and the new post above them.
 pub fn view<'a>(
     state: &'a State,
     list: List<'a>,
@@ -507,7 +512,7 @@ pub fn view<'a>(
             } else {
                 draft.error.as_deref().map(Into::into)
             };
-            // Before the titles are known, this one may be taken.
+            // While the topics are loading, the title may turn out to be taken.
             let can_post = matches!(list.topics, Listing::Known(_))
                 && !is_taken
                 && !is_sending
@@ -543,14 +548,14 @@ pub fn view<'a>(
         finder.switch(to, arrange)
     });
     match cards {
-        // A notice is as wide as the forum.
+        // A notice uses the list layout, because it is as wide as the pane.
         Ok(covers) if layout == Layout::Gallery => forum::gallery(finder, covers),
         Ok(cards) => forum::list(finder, cards),
         Err(notice) => forum::list(finder, vec![notice]),
     }
 }
 
-/// The posts, or why there are none.
+/// The cards of the posts, or a notice if there are none.
 type Posts<'a> = Result<Vec<Element<'a, Message>>, Element<'a, Message>>;
 
 fn cards<'a>(
@@ -590,11 +595,12 @@ fn cards<'a>(
         };
         return Err(forum::nothing(words));
     }
-    // Ids grow with time.
+    // Message ids grow with time, so this sorts by activity.
     topics.sort_by_key(|topic| std::cmp::Reverse(topic.max_id));
 
     let activity = |topic: &Topic| state.cards.activity(stream.id, &topic.name);
-    // The newest post known to be old, after which all are.
+    // The position of the first post that is known to be old. All that follow
+    // are older.
     let first_old = topics
         .iter()
         .position(|topic| activity(topic).is_some_and(|time| look.now.saturating_sub(time) > OLD));
@@ -625,8 +631,8 @@ fn cards<'a>(
     Ok(cards)
 }
 
-/// Load what a post shows while it is in sight or close to it, and give it
-/// its menu.
+/// Load the messages of a post while its card is visible or close to it, and
+/// add the context menu.
 fn attached<'a>(
     post: Element<'a, Message>,
     list: List<'a>,
@@ -643,8 +649,9 @@ fn attached<'a>(
         .boxed()
 }
 
-/// The pictures of a post that can be shown: its own, or else the one of the
-/// first page it links to that has any.
+/// The pictures to show for a post: its uploaded ones, or else the picture from
+/// the preview of its first link that has one. Pictures that failed to load are
+/// left out.
 fn pictures(gallery: &Gallery, first: &message::Message, own: &[content::Picture]) -> Vec<Source> {
     let own: Vec<Source> = own
         .iter()
@@ -662,8 +669,8 @@ fn pictures(gallery: &Gallery, first: &message::Message, own: &[content::Picture
         .collect()
 }
 
-/// What the server shows of the links of a post, but for those whose author
-/// did not want that.
+/// The link previews from the server for a post, without the links whose
+/// previews the author removed.
 fn linked<'a>(gallery: &'a Gallery, first: &message::Message) -> Vec<&'a Preview> {
     let previews = gallery.links.of(first.id);
     if previews.is_empty() || !content::has_previews(first) {
@@ -679,7 +686,7 @@ fn show_reactions(message_id: i64, emoji: Emoji) -> Message {
     Message::Reactions { message_id, emoji }
 }
 
-/// A post of a gallery.
+/// A post in the gallery layout.
 fn cover<'a>(
     state: &'a State,
     list: List<'a>,
@@ -777,7 +784,8 @@ fn card<'a>(
                 .map(|picture| picture.map(Message::Pictures).boxed());
             card.preview(name, look.names.tone(first.sender_id, user), words)
                 .picture(picture)
-                // They only tell: a press opens the post like the rest of its card.
+                // The reactions can't be pressed. A press opens the post, like
+                // the rest of the card.
                 .reactions(reactions::counts(first, org, look.theme, show_reactions))
         }
         Some(Post::Failed | Post::Ready(None)) => card.missing(),

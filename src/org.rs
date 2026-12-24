@@ -51,32 +51,33 @@ use crate::session;
 /// `Org` itself is oblivious to the parent's message shape.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// There is another picture of the organization, or else the kept one
-    /// stays.
+    /// The server has a new icon for the organization. `None` if the saved one
+    /// is still right or the download failed.
     IconLoaded(Option<image::Handle>),
     /// Avatar fetch task completed (handle on success, `None` on failure).
     AvatarLoaded {
         user_id: i64,
         handle: Option<image::Handle>,
     },
-    /// The server answered what was to be muted, or heard of.
+    /// The server responded to a change of what is muted.
     Muted(muting::Answer),
-    /// The server answered what is to be notified of.
+    /// The server responded to a change of the notification settings.
     Chosen(hearing::Answer),
-    /// The server was told of what was read, or is to be.
+    /// A message about marking messages as read.
     Unread(unread::Message),
-    /// The server took in what was seen, or not.
+    /// A message about marking single messages as read, which were seen among
+    /// those of other topics.
     Seen(seen::Message),
-    /// Something of the emoji was loaded.
+    /// The names or images of emoji were loaded.
     Emoji(emoji::Message),
-    /// The server said when the newest direct messages were sent.
+    /// The server responded with the times of the newest direct messages.
     Dated(direct::Times),
     /// A message from the running `App`.
     App(app::Message),
 }
 
-/// Which organization a message is for. It stays the same while others come
-/// and go.
+/// The id of an organization in the app. It stays the same when others are
+/// added or removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Id(pub u64);
 
@@ -89,11 +90,11 @@ pub struct Org {
     pub info: canard_model::org::Org,
     /// Decoded realm icon handle (separate because decoding is async).
     pub icon: Option<image::Handle>,
-    /// A newer icon that is on its way. Dropping this cancels it.
+    /// The running download of a newer icon. Dropping this cancels it.
     icon_load: Option<task::Handle>,
     pub account: session::Account,
     pub client: Client,
-    /// Keeps the event queue going for as long as the org is there.
+    /// The running event queue. Dropping this stops it.
     pub queue: Option<task::Handle>,
     /// `None` while the event queue is still connecting.
     pub app: Option<app::App>,
@@ -101,12 +102,12 @@ pub struct Org {
     pub self_user: Option<user::User>,
     /// All users in the realm. Empty until the register response arrives.
     pub users: Vec<user::User>,
-    /// Those who left, and programs of the server itself. They are in
-    /// conversations, but not among the members.
+    /// Deactivated users and system bots. They can appear in conversations, but
+    /// not in the list of members.
     pub others: Vec<user::User>,
-    /// What people are asked to say about themselves.
+    /// The custom profile fields of the organization.
     pub fields: Vec<profile::Field>,
-    /// The direct conversations.
+    /// The direct conversations, and who the user can write to.
     pub direct: direct::State,
     /// Streams this user is subscribed to. Empty until the register response
     /// arrives. Kept sorted by lowercased name.
@@ -116,29 +117,30 @@ pub struct Org {
     /// fallback for streams whose own `topics_policy` is `Inherit` or
     /// missing.
     pub realm_topics_policy: Option<stream::topics::Policy>,
-    /// The folders that channels are grouped in.
+    /// The folders that group channels in the sidebar.
     pub folders: Vec<folder::Folder>,
-    /// What people say they are up to, by who that is.
+    /// The status of each user who has one, by user id.
     pub statuses: HashMap<i64, status::Status>,
-    /// The groups that people can be mentioned by. The register response has
-    /// them.
+    /// The user groups that can be mentioned. They come with the register
+    /// response.
     pub groups: Vec<group::Group>,
-    /// What people can react with.
+    /// The emoji for reactions and messages.
     pub emoji: emoji::State,
-    /// What the person does not want to hear of.
+    /// The channels and topics that are muted.
     pub muting: muting::State,
-    /// What they want to be notified of.
+    /// The notification settings.
     pub hearing: hearing::State,
-    /// What they have not read.
+    /// The unread messages.
     pub unread: unread::State,
-    /// What of it they saw since then, one message at a time.
+    /// The messages that are marked as read one at a time, and not confirmed by
+    /// the server yet.
     seen: seen::State,
-    /// What they may do to messages and topics.
+    /// What the signed-in user is allowed to do with messages and topics.
     pub rights: Rights,
     /// Presence records keyed by user id.
     pub presence: HashMap<i64, presence::Status>,
-    /// Whether the event queue is up. The signed-in person counts as online
-    /// while it is, though the server is not told so.
+    /// Whether the event queue is connected. While it is, the signed-in user is
+    /// shown as online, although the app doesn't report that to the server.
     pub is_connected: bool,
     /// Cached avatar image states keyed by user id.
     pub avatar_cache: HashMap<i64, avatar::State>,
@@ -147,19 +149,19 @@ pub struct Org {
     /// vs Forums (2+ topics) before the prefetch completes. Updated as
     /// each `TopicsUpdated` instruction bubbles up from `App`.
     pub topic_counts: HashMap<i64, usize>,
-    /// Where the person was before the restart.
+    /// What was open before the restart.
     pub visited: Option<app::chat::Spot>,
-    /// Whether the server has said which channels there are.
+    /// Whether the server has sent the list of channels.
     is_settled: bool,
-    /// How channels are shown, as it is on disk.
+    /// The layouts of channels, as they are saved on disk.
     layouts: Layouts,
-    /// The newest message that was heard of. `None` before the first
-    /// connection.
+    /// The id of the newest message that the app knows of. `None` before the
+    /// first connection.
     pub last_heard: Option<i64>,
 }
 
 impl Org {
-    /// Start with what was kept of the account at the last start.
+    /// Create the organization from what is saved for the account.
     pub fn new(id: Id, account: session::Account) -> Self {
         let client = Client::new(&account.server_url, &account.email, account.api_key.clone());
 
@@ -205,7 +207,8 @@ impl Org {
         let start = kept::load(kept::UNREAD, &org.account);
         let start = start.unwrap_or_else(|| unread::fresh::Start::due(app::chat::time::now()));
         org.unread.fresh.restore(start);
-        // Before it connects, as the app may be closed by then.
+        // Save this before the connection is made, because the app can be
+        // closed before that.
         org.keep_unread();
         if let Some(cached) = cache::load(&org.account) {
             org.recall(cached);
@@ -216,20 +219,20 @@ impl Org {
             }
             org.layouts = kept;
         }
-        // The cache had them before.
+        // Earlier versions saved the layouts in the cache.
         org.keep_layouts();
         org
     }
 
-    /// Go on with another key, after the person signed in again.
+    /// Use a new API key, after the user signed in again.
     pub fn renew(&mut self, account: session::Account) {
         self.client = Client::new(&account.server_url, &account.email, account.api_key.clone());
         self.account = account;
         self.is_connected = false;
     }
 
-    /// Show what was kept at the last start, for as long as the server has not
-    /// answered. The names of topics are not kept, only how many there are.
+    /// Show the cached state until the server has responded. The names of
+    /// topics are not cached, only their number.
     fn recall(&mut self, cached: cache::Org) {
         let mut app = app::App::restored(&self.account.server_url, cached.app);
         take_up_unsent(&mut app, &self.account);
@@ -250,8 +253,8 @@ impl Org {
         self.emoji = emoji::State::new(cached.custom_emoji);
     }
 
-    /// The name of the organization. Its address stands in for one that is not
-    /// known yet.
+    /// The name of the organization, or its address if the name is not known
+    /// yet.
     pub fn name(&self) -> &str {
         if self.info.name.is_empty() {
             let url = &self.account.server_url;
@@ -261,17 +264,17 @@ impl Org {
         }
     }
 
-    /// The channel or the direct conversation that is open.
+    /// The open channel or direct conversation.
     pub fn base(&self) -> Option<&Base> {
         self.app.as_ref()?.streams.selected.as_ref()
     }
 
-    /// The name of a person, if the server told who they are.
+    /// The name of a user, if they are known.
     pub fn name_of(&self, id: i64) -> Option<&str> {
         self.person(id).map(|user| user.full_name.as_str())
     }
 
-    /// Where a message is, for a link. `None` if its channel is not known.
+    /// The link to a message. `None` if its channel is not known.
     pub fn address_of(&self, message: &message::Message) -> Option<String> {
         let server = self.client.base_url();
         let Some(stream_id) = message.stream_id else {
@@ -282,22 +285,24 @@ impl Org {
         Some(link::message(server, stream_id, channel, topic, message.id))
     }
 
-    /// Take in something of the emoji that was loaded.
+    /// Store names or images of emoji that were loaded.
     pub fn update_emoji(&mut self, message: emoji::Message) {
         self.emoji.update(message);
         self.spell();
     }
 
-    /// Have the messages read with the names that emoji have here.
+    /// Pass the emoji names of the server to the chat, which shows messages
+    /// with them.
     fn spell(&mut self) {
         if let Some(app) = &mut self.app {
             app.chat.spell(&self.emoji.catalog.standard);
         }
     }
 
-    /// Go where the person was before the restart, or else to the first
-    /// channel of the sidebar. Someone who opened a place stays there, and a
-    /// direct conversation stays on top of it.
+    /// Open what was open before the restart, or the first channel in the
+    /// sidebar. If the user already opened something else, that stays open. An
+    /// open direct conversation stays open too, and only the channel below it
+    /// changes.
     pub fn revisit(&mut self) -> Task<Message> {
         let Some(app) = &mut self.app else {
             return Task::none();
@@ -333,8 +338,9 @@ impl Org {
         }
     }
 
-    /// The channel to open at the next start. While the server has not said which
-    /// channels there are, another one may be open for lack of a better one.
+    /// The channel to open at the next start. `None` while the cached state is
+    /// shown and the server hasn't sent the list of channels, because the open
+    /// channel may only be a fallback.
     pub fn spot(&self) -> Option<app::chat::Spot> {
         let app = self.app.as_ref()?;
         app.channel_spot()
@@ -425,7 +431,7 @@ impl Org {
             Task::none()
         };
 
-        // What failed before may work now.
+        // Avatars that failed to load may work with the new connection.
         for state in self.avatar_cache.values_mut() {
             if matches!(state, avatar::State::Failed) {
                 *state = avatar::State::Wanted;
@@ -502,12 +508,12 @@ impl Org {
         )
     }
 
-    /// Whether something that the person wrote is on its way to the server.
+    /// Whether a message is being sent.
     pub fn is_sending(&self) -> bool {
         self.app.as_ref().is_some_and(app::App::is_sending)
     }
 
-    /// Write down what is written and not sent, for the next start.
+    /// Save drafts and unsent messages for the next start.
     pub fn keep_unsent(&self) -> std::io::Result<()> {
         match self.app.as_ref().map(app::App::unsent) {
             Some(unsent) if !unsent.is_empty() => {
@@ -517,28 +523,29 @@ impl Org {
         }
     }
 
-    /// Delete that again, as the app goes on. What was not taken up yet stays.
+    /// Delete the saved drafts, because the app keeps running. If they were not
+    /// restored yet, they stay saved.
     pub fn drop_unsent(&self) {
         if self.app.is_some() {
             kept::remove(kept::UNSENT, &self.account);
         }
     }
 
-    /// Open the settings, wherever the person is.
+    /// Open the settings, whatever else is open.
     pub fn open_settings(&mut self) {
         if let Some(app) = &mut self.app {
             app.settings.open();
         }
     }
 
-    /// Open the page about the app.
+    /// Open the page about the app in the settings.
     pub fn open_about(&mut self) {
         if let Some(app) = &mut self.app {
             app.settings.open_at(app::settings::Section::About);
         }
     }
 
-    /// Leave muted channels out of the sidebar, or show them again.
+    /// Hide muted channels in the sidebar, or show them.
     pub fn hide_muted(&mut self, hides_muted: bool) {
         if let Some(app) = &mut self.app {
             app.streams.hides_muted = hides_muted;
@@ -546,7 +553,8 @@ impl Org {
         self.persist();
     }
 
-    /// Collapse every group of channels that has a heading to open it by.
+    /// Collapse all channel groups that have a title, as only those can be
+    /// expanded again.
     pub fn collapse_groups(&mut self) {
         let groups = app::stream::group::groups(&self.streams, &self.folders, |_| true);
         let keys = groups.iter().filter(|group| group.title.is_some());
@@ -557,7 +565,7 @@ impl Org {
         self.persist();
     }
 
-    /// Write down how channels are shown, if that changed.
+    /// Save the layouts of channels, if they changed.
     fn keep_layouts(&mut self) {
         let shown = self.app.as_ref().map(|app| &app.streams.layouts);
         if let Some(layouts) = shown.filter(|it| **it != self.layouts) {
@@ -626,7 +634,7 @@ impl Org {
                 for user in people.filter(|user| user.id == user_id) {
                     user.is_active = is_active;
                 }
-                // Those who left are no members any longer.
+                // Deactivated users are listed separately from the members.
                 let is_moved = |user: &mut user::User| user.id == user_id;
                 let (from, to) = if is_active {
                     (&mut self.others, &mut self.users)
@@ -772,7 +780,7 @@ impl Org {
                     self.persist();
                     return self.revisit();
                 }
-                // What else changes in a channel comes with an event of its own.
+                // Other changes to a channel come as separate events.
                 _ => {}
             },
             other => {
@@ -804,7 +812,7 @@ impl Org {
         Task::none()
     }
 
-    /// Keep what is unread right as messages come, move and go.
+    /// Update the unread messages when messages are sent, moved or deleted.
     fn follow_messages(&mut self, event: &event_queue::Event) {
         match event {
             event_queue::Event::Message(message) => {
@@ -830,7 +838,7 @@ impl Org {
         }
     }
 
-    /// Whether this conversation is open, and nothing lies over it.
+    /// Whether this conversation is open, and not covered by the settings.
     pub fn is_open(&self, place: &event_queue::unread::Place) -> bool {
         let Some(app) = &self.app else {
             return false;
@@ -844,8 +852,8 @@ impl Org {
                 .any(|open| open.holds(&place))
     }
 
-    /// Have the open channel show its own chat, all of it, or its posts. What it
-    /// has can change with its topics.
+    /// Choose what the open channel shows: its own chat, all messages or its
+    /// posts. That can change when its topics change.
     pub fn settle_channel(&mut self) -> Task<Message> {
         let Some(app) = &self.app else {
             return Task::none();
@@ -861,8 +869,8 @@ impl Org {
         settled.map(Message::App)
     }
 
-    /// Mark what the person sees as read. They only look at this organization
-    /// if they are `watching`.
+    /// Mark the messages that the user sees as read. `watching` says whether
+    /// this organization is shown in the focused window.
     pub fn look(&mut self, watching: bool) -> Task<Message> {
         let Some(app) = &self.app else {
             return Task::none();
@@ -885,7 +893,8 @@ impl Org {
                 .reading
                 .follow(pane, place.clone(), shown, watching, &self.unread);
             if matches!(place, Some(app::chat::Place::Channel(_))) {
-                // Each topic is only read as far as it was seen.
+                // Here messages of several topics are mixed, so each message is
+                // marked on its own when it was visible.
                 seen.extend(app.chat.reading.seen(pane, shown.last, watching));
             } else {
                 read.extend(place.zip(last));
@@ -898,8 +907,8 @@ impl Org {
         Task::batch(told)
     }
 
-    /// What goes where a `link` leads, if that is a place of this organization
-    /// that the person can see.
+    /// The message that opens what a `link` leads to. `None` if that is not in
+    /// this organization, or the user can't see it.
     pub fn destination(&self, link: &str) -> Option<app::Message> {
         let has = |id: i64| self.streams.iter().any(|stream| stream.id == id);
         let go = |place, message| match message {
@@ -913,7 +922,7 @@ impl Org {
                 name,
                 message,
             } => {
-                // Its topic can have another name by now.
+                // The topic may have been renamed since the link was made.
                 let known = message.zip(self.app.as_ref());
                 let known = known.and_then(|(id, app)| Topic::of(app.chat.message(id)?));
                 let topic = known.unwrap_or(Topic { stream_id, name });
@@ -935,8 +944,9 @@ impl Org {
         }
     }
 
-    /// Edit the last message that the person sent to the open place, if there
-    /// is one that they may still edit at the time `now`.
+    /// Edit the last message that the signed-in user sent in the open
+    /// conversation. Does nothing if there is none, or if it is too old to be
+    /// edited at the time `now`.
     pub fn edit_last(&mut self, pane: app::chat::Pane, now: i64) -> Task<Message> {
         let me = self.me();
         let Some(app) = &mut self.app else {
@@ -964,7 +974,7 @@ impl Org {
         edited.map(app::route(pane)).map(Message::App)
     }
 
-    /// Let others know whether the person types what goes to them.
+    /// Tell the server whether the signed-in user is typing.
     pub fn follow_typing(&mut self) -> Task<Message> {
         let to = match &self.app {
             Some(app) if app.typing.is_due() => app.writes_to(self),
@@ -1003,7 +1013,7 @@ impl Org {
         )
     }
 
-    /// Ask for the avatars that were wanted before it was known whose they are.
+    /// Load the avatars that were requested before their users were known.
     fn request_wanted_avatars(&mut self) -> Task<Message> {
         let wanted: Vec<i64> = self
             .avatar_cache
@@ -1024,7 +1034,7 @@ impl Org {
         self.avatar_cache.insert(user_id, state);
     }
 
-    /// Take another picture, if there is one.
+    /// Replace the icon, if there is a new one.
     pub fn set_icon(&mut self, handle: Option<image::Handle>) {
         if handle.is_some() {
             self.icon = handle;
@@ -1032,7 +1042,8 @@ impl Org {
     }
 }
 
-/// The tiles of the organizations. One of them can be `active`.
+/// The tiles of the organizations in the rail. `active` is the position of the
+/// selected one.
 pub fn tiles<'a, Message: Clone + 'static>(
     orgs: &'a [Org],
     active: Option<usize>,
@@ -1051,8 +1062,8 @@ pub fn tiles<'a, Message: Clone + 'static>(
     })
 }
 
-/// Go on with what was written before the app started again. From then on it is
-/// only in memory, as anything that is written.
+/// Restore drafts and unsent messages from before the restart, and delete their
+/// file. From then on, they are only kept in memory, like other drafts.
 fn take_up_unsent(app: &mut app::App, account: &session::Account) {
     if let Some(unsent) = kept::load(kept::UNSENT, account) {
         app.take_up(unsent);
@@ -1093,7 +1104,7 @@ mod tests {
             let _ = org.handle_avatar_request(id);
             assert!(!is_loading(&org, id));
         }
-        // One joins, and the other is there after a reconnect.
+        // One user joins, and the other one is known after a reconnect.
         let joined = event_queue::user::Change::Added(newcomer(90));
         let _ = org.handle_event(event_queue::Event::User(joined));
         assert!(is_loading(&org, 90) && !is_loading(&org, 91));

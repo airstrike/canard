@@ -1,4 +1,4 @@
-//! Choosing the topic of a message in an unrolled channel.
+//! The list of topics to choose from when writing in an unrolled channel.
 
 use std::cmp::Reverse;
 
@@ -9,18 +9,18 @@ use ui::component::destination::{Choice, Kind, Row};
 use crate::app::chat::open;
 use crate::app::stream::{self, Shape};
 
-/// The name of the field to find a topic in.
+/// The widget id of the search field.
 pub const FIELD: &str = "message topic";
-/// How many topics are listed at most. The others are found by their names.
+/// How many topics the list shows at most. The others are found by searching.
 const MOST: usize = 50;
-/// The longest name of a topic that Zulip keeps whole.
+/// The longest topic name that Zulip does not cut.
 const MAX_NAME: usize = 60;
 
-/// How far someone is with finding a topic.
+/// The state of the topic search.
 #[derive(Debug, Default)]
 pub struct Search {
     query: String,
-    /// The topic that the keyboard went to, if it was used.
+    /// The topic that was reached with the arrow keys, if they were used.
     pub reached: Option<String>,
 }
 
@@ -33,8 +33,8 @@ impl Search {
     }
 }
 
-/// The topics that a message can go to, given what was done to find one. It
-/// goes to the `current` one so far.
+/// The list of topics for a message, filtered by the search. `current` is the
+/// topic chosen so far.
 pub fn view<'a>(
     open: open::Channel<'a>,
     search: &'a Search,
@@ -53,7 +53,8 @@ pub fn view<'a>(
     let sought = search.query.trim().to_lowercase();
     let title = |name: &str| stream::topic_name(name).to_lowercase();
     let is_known = names.iter().any(|name| title(name) == sought);
-    // A channel can be without the one that has no name.
+    // A name that stands for "no topic" is not offered as a new topic, since
+    // the channel may not allow messages without one.
     let is_new = !is_known && !api::message::is_unnamed(&sought);
     let new = is_new.then(|| {
         search

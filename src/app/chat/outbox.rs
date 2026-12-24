@@ -1,4 +1,4 @@
-//! Messages that were sent and are not in the conversation yet.
+//! Messages that were sent but are not in the conversation yet.
 
 use std::collections::HashSet;
 
@@ -12,34 +12,34 @@ use super::place::Place;
 use crate::app::delivery::{Failure, Letter, To};
 use crate::app::relocation::{self, Relocation, Topic};
 
-/// How far a message got.
+/// The state of a message in the outbox.
 #[derive(Debug)]
 pub enum Progress {
     Sending,
-    /// It has this id on the server, and will come back as an event.
+    /// The server gave it this id. It will also arrive as an event.
     Arrived(i64),
-    /// It is not known to have arrived. The words say why.
+    /// It may not have arrived. The text is the reason to show.
     Failed(String),
 }
 
-/// A message on its way, with the draft that it was sent from.
+/// A message in the outbox, with the draft it was sent from.
 pub struct Outgoing {
     pub id: u64,
     pub draft: Draft,
     pub letter: Letter,
     pub progress: Progress,
-    /// The message as it will be in the conversation, though without an id.
+    /// The message as it will be in the conversation, but without an id.
     pub message: message::Message,
-    /// The same, ready to be drawn.
+    /// Its parsed content.
     pub content: Content,
-    /// When the last attempt to send it began.
+    /// When the last attempt to send it began, in Unix seconds.
     pub since: i64,
 }
 
 impl Outgoing {
-    /// Whether it is on its way for so long that this has to be said.
+    /// Whether sending takes so long that the user should be told.
     pub fn is_late(&self, now: i64) -> bool {
-        /// The seconds in which most messages arrive.
+        /// Most messages arrive within this many seconds.
         const PATIENCE: i64 = 10;
 
         self.is_sending() && now.saturating_sub(self.since) >= PATIENCE
@@ -65,27 +65,27 @@ impl Outgoing {
             && message.content.trim_end() == self.letter.content.trim_end()
     }
 
-    /// Whether sending it did not work.
+    /// Whether sending failed.
     pub fn is_failed(&self) -> bool {
         matches!(self.progress, Progress::Failed(_))
     }
 }
 
-/// All messages on their way, the oldest first.
+/// All messages in the outbox, the oldest first.
 #[derive(Default)]
 pub struct Outbox {
     outgoing: Vec<Outgoing>,
     next_id: u64,
-    /// The messages known to have come from here, so that none of them is
-    /// taken for another with the same words.
+    /// The ids of messages known to be sent from here, so that none of them is
+    /// matched to another outgoing message with the same text.
     arrived: HashSet<i64>,
-    /// Those of them that were heard of before the server answered, so that
-    /// only their words say which they are.
+    /// Those that arrived as events before the server answered the request.
+    /// They were matched by their text only.
     heard: HashSet<i64>,
 }
 
 impl Outbox {
-    /// Put a message in, and return its id here.
+    /// Add a message. Returns its id in the outbox.
     pub fn push(
         &mut self,
         draft: Draft,
@@ -108,48 +108,48 @@ impl Outbox {
         id
     }
 
-    /// The message with this id here.
+    /// The message with this id in the outbox.
     pub fn get(&self, id: u64) -> Option<&Outgoing> {
         self.outgoing.iter().find(|it| it.id == id)
     }
 
-    /// The messages known to have come from here.
+    /// The ids of messages known to be sent from here.
     pub fn arrived(&self) -> &HashSet<i64> {
         &self.arrived
     }
 
-    /// Whether the server has not answered about some message.
+    /// Whether a message is still waiting for the server's answer.
     pub fn is_busy(&self) -> bool {
         self.outgoing.iter().any(Outgoing::is_sending)
     }
 
-    /// Read all messages again.
+    /// Parse all messages again with `read`.
     pub fn read(&mut self, read: impl Fn(&str) -> Content) {
         for outgoing in &mut self.outgoing {
             outgoing.content = read(&outgoing.letter.content);
         }
     }
 
-    /// The messages that belong to a place.
+    /// The messages in the outbox that a place shows.
     pub fn shown_in(&self, place: &Place) -> impl Iterator<Item = &Outgoing> {
         self.outgoing
             .iter()
             .filter(move |outgoing| place.has(&outgoing.letter.to))
     }
 
-    /// The topics that messages are on their way to.
+    /// The topics of all messages in the outbox.
     pub fn topics(&self) -> impl Iterator<Item = Topic> {
         let letters = self.outgoing.iter().map(|it| &it.letter);
         letters.filter_map(|it| it.to.topic().cloned())
     }
 
-    /// The topics that a message to did not arrive in.
+    /// The topics that have a failed message.
     pub fn failed(&self) -> impl Iterator<Item = &Topic> {
         let failed = self.outgoing.iter().filter(|it| it.is_failed());
         failed.filter_map(|it| it.letter.to.topic())
     }
 
-    /// The messages that did not arrive, as drafts of where they were to go.
+    /// The failed messages, as drafts for the places they were written to.
     pub fn written(&self) -> impl Iterator<Item = Written> {
         let failed = self.outgoing.iter().filter(|it| it.is_failed());
         failed.map(|it| Written {
@@ -160,7 +160,7 @@ impl Outbox {
         })
     }
 
-    /// The direct conversations that a message to did not arrive in.
+    /// The direct conversations that have a failed message.
     pub fn people(&self) -> impl Iterator<Item = &People> {
         let failed = self.outgoing.iter().filter(|it| it.is_failed());
         failed.filter_map(|it| match &it.letter.to {
@@ -169,7 +169,7 @@ impl Outbox {
         })
     }
 
-    /// Send a message that failed once more. Returns its letter.
+    /// Mark a failed message as sending again. Returns its letter.
     pub fn retry(&mut self, id: u64, now: i64) -> Option<Letter> {
         let outgoing = self
             .outgoing
@@ -189,7 +189,7 @@ impl Outbox {
             .map(|it| (it.id, it.letter.clone()))
     }
 
-    /// Take out a message that failed.
+    /// Remove a failed message and return it.
     pub fn take(&mut self, id: u64) -> Option<Outgoing> {
         let index = self
             .outgoing
@@ -198,30 +198,32 @@ impl Outbox {
         Some(self.outgoing.remove(index))
     }
 
-    /// Take in how an attempt went. `is_known` says whether the conversation
-    /// has a message already.
+    /// Apply the result of an attempt to send. `is_known` tells whether the
+    /// conversation has a message already.
     pub fn settle(
         &mut self,
         id: u64,
         result: Result<i64, Box<Failure>>,
         is_known: impl Fn(i64) -> bool,
     ) {
-        // An event told of it before, and was taken for the first with these
-        // words. It is the last answer about this message.
+        // The message already arrived as an event and was matched by its text,
+        // maybe to another outgoing message. This was the last answer about it,
+        // so this entry is done.
         if let Ok(message_id) = &result
             && self.heard.remove(message_id)
         {
             self.outgoing.retain(|it| it.id != id);
             return;
         }
-        // Two can look for a message at once, and the first answer counts.
+        // Two requests can look for the same message. The first answer counts.
         let is_open = |it: &Outgoing| !matches!(it.progress, Progress::Arrived(_));
         let position = self.outgoing.iter().position(|it| it.id == id);
         let Some(index) = position.filter(|index| is_open(&self.outgoing[*index])) else {
             return;
         };
         match result {
-            // Another attempt with the same words found this message first.
+            // Another attempt with the same text was matched to this message
+            // first.
             Ok(message_id) if !self.arrived.insert(message_id) => {
                 self.outgoing[index].progress =
                     Progress::Failed("This may not have been sent.".into());
@@ -242,7 +244,8 @@ impl Outbox {
         }
     }
 
-    /// Nobody could say whether a message that failed did arrive.
+    /// Set the error for a failed message when the server could not say whether
+    /// it arrived.
     pub fn doubt(&mut self, id: u64) {
         let outgoing = self.outgoing.iter_mut().find(|it| it.id == id);
         if let Some(outgoing) = outgoing.filter(|it| it.is_failed()) {
@@ -251,9 +254,9 @@ impl Outbox {
         }
     }
 
-    /// These messages are in the conversation now. Those that came from here
-    /// are often heard of before the server answers. `is_new` says that they
-    /// were just sent, and otherwise they can be from any time.
+    /// Remove outgoing messages that these messages of the conversation match.
+    /// Events often arrive before the server answers the request. `is_new`
+    /// means that they were just sent. Otherwise they can be from any time.
     pub fn receive(&mut self, messages: &[message::Message], is_new: bool) {
         for message in messages {
             self.forget(&[message.id]);
@@ -274,14 +277,16 @@ impl Outbox {
         }
     }
 
-    /// These messages were deleted, or are shown by the conversation.
+    /// Remove the sent messages with these ids, which were deleted or show in
+    /// the conversation.
     pub fn forget(&mut self, ids: &[i64]) {
         self.outgoing
             .retain(|it| !matches!(it.progress, Progress::Arrived(id) if ids.contains(&id)));
     }
 
-    /// Follow threads to where they are now. A message for one that went out of
-    /// reach stays with its old name, and one for a channel's own chat there.
+    /// Apply moves of topics. If a topic moved out of the user's reach, its
+    /// messages keep the old name. Messages for a channel's own chat stay
+    /// there.
     pub fn relocate(&mut self, moves: &[Relocation]) {
         for outgoing in &mut self.outgoing {
             let Letter { to, others, .. } = &mut outgoing.letter;

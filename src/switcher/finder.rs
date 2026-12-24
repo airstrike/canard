@@ -1,26 +1,26 @@
-//! Finding places by their names, also by a part of one or with letters left
-//! out. This knows nothing of the app.
+//! The search of the quick switcher. It finds entries by their name, by a part
+//! of it, or with letters left out. It doesn't depend on the rest of the app.
 
 use std::cmp::Reverse;
 
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-/// How many letters may be left out between two that are typed.
+/// The most letters that can be skipped between two typed ones.
 const GAP: usize = 2;
 
-/// What a place is. What fits equally well comes in this order.
+/// The type of an entry. Equally good matches are sorted in this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Channel,
-    /// People, and the conversations with them.
+    /// A person or a group conversation.
     Person,
     Organization,
     Topic,
 }
 
 impl Kind {
-    /// The letter that is typed first to find only these.
+    /// The character that limits the search to this type if it is typed first.
     pub fn prefix(self) -> char {
         match self {
             Self::Channel => '#',
@@ -31,14 +31,16 @@ impl Kind {
     }
 }
 
-/// A place that can be found.
+/// An entry that can be found.
 #[derive(Debug, Clone)]
 pub struct Entry<T> {
     kind: Kind,
     name: Name,
-    /// Another name of it, of which only the start of a word counts.
+    /// Another name, such as an email address. It only matches at the start of
+    /// a word.
     alias: String,
-    /// What it is in, which helps to find it but is not enough.
+    /// What contains the entry, such as the channel of a topic. It can match
+    /// some of the words, but at least one has to match the name.
     parent: String,
     recent: i64,
     newest: i64,
@@ -46,7 +48,7 @@ pub struct Entry<T> {
 }
 
 impl<T> Entry<T> {
-    /// The place with this name.
+    /// Create an entry with this name.
     pub fn new(kind: Kind, name: &str, target: T) -> Self {
         Self {
             kind,
@@ -59,37 +61,39 @@ impl<T> Entry<T> {
         }
     }
 
-    /// Set another name of it, such as an email.
+    /// Set another name, such as an email address.
     pub fn alias(mut self, alias: &str) -> Self {
         self.alias = fold(alias);
         self
     }
 
-    /// Set what it is in.
+    /// Set the name of what contains the entry.
     pub fn parent(mut self, parent: &str) -> Self {
         self.parent = fold(parent);
         self
     }
 
-    /// Say when someone was there last. The most recent ones come first.
+    /// Set the last time that the user was there or got a message, if it is
+    /// later than the one already set. Recent entries are listed first.
     pub fn recent(mut self, time: i64) -> Self {
         self.recent = self.recent.max(time);
         self
     }
 
-    /// Say what its newest message is, which tells the topics of one
-    /// organization apart.
+    /// Set the id of the newest message, which sorts the topics of an
+    /// organization.
     pub fn newest(mut self, id: i64) -> Self {
         self.newest = id;
         self
     }
 }
 
-/// A name without capitals and accents.
+/// A name in lowercase and without accents.
 #[derive(Debug, Clone)]
 struct Name {
     text: String,
-    /// Where it starts, after emoji and other marks.
+    /// The position of the first letter or digit, after emoji and other
+    /// symbols.
     start: usize,
 }
 
@@ -101,7 +105,7 @@ impl Name {
     }
 }
 
-/// What someone typed.
+/// The parsed search text.
 #[derive(Debug, Clone, Default)]
 pub struct Query {
     kind: Option<Kind>,
@@ -109,7 +113,7 @@ pub struct Query {
 }
 
 impl Query {
-    /// Read what was typed.
+    /// Parse the search text.
     pub fn read(typed: &str) -> Self {
         const KINDS: [Kind; 4] = [Kind::Channel, Kind::Person, Kind::Organization, Kind::Topic];
 
@@ -130,13 +134,13 @@ impl Query {
     }
 }
 
-/// How well a name fits, the best first.
+/// How well a name matches, from best to worst.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Fit {
     Whole,
-    /// It starts with it.
+    /// The name starts with the text.
     Start,
-    /// One of its words does.
+    /// A word in the name starts with the text.
     Word,
     Middle,
     /// Letters are left out.
@@ -144,8 +148,8 @@ enum Fit {
 }
 
 impl Fit {
-    /// What fits about as well as another. Among those, the most recent place
-    /// is the best.
+    /// Groups matches that are about equally good. Within a group, recent
+    /// entries come first.
     fn rank(self) -> u8 {
         match self {
             Self::Whole => 0,
@@ -156,7 +160,7 @@ impl Fit {
     }
 }
 
-/// Find up to `most` places, the best first.
+/// The best `most` matches, best first.
 pub fn find<'a, T>(entries: &'a [Entry<T>], query: &Query, most: usize) -> Vec<&'a Entry<T>> {
     let words: Vec<&str> = query.text.split(' ').collect();
     let letters: Vec<char> = query.text.chars().filter(|it| *it != ' ').collect();
@@ -175,7 +179,7 @@ pub fn find<'a, T>(entries: &'a [Entry<T>], query: &Query, most: usize) -> Vec<&
         } else {
             continue;
         };
-        // Without words, a short name is no better than a long one.
+        // Without a search text, the length of the name doesn't matter.
         let length = if query.text.is_empty() {
             0
         } else {
@@ -200,8 +204,8 @@ pub fn find<'a, T>(entries: &'a [Entry<T>], query: &Query, most: usize) -> Vec<&
     found.into_iter().map(|(_, entry)| entry).collect()
 }
 
-/// How a place fits without letters left out: as a whole, or by each of the
-/// `words`, in any order.
+/// How well an entry matches without skipped letters: with the whole text, or
+/// with each of the `words` in any order.
 fn fit<T>(entry: &Entry<T>, text: &str, words: &[&str]) -> Option<Fit> {
     if let Some(fit) = locate(text, &entry.name) {
         return Some(fit);
@@ -228,7 +232,7 @@ fn fit<T>(entry: &Entry<T>, text: &str, words: &[&str]) -> Option<Fit> {
     worst.filter(|_| is_named)
 }
 
-/// Where a word is in a name, at its best.
+/// The best match of a word in a name.
 fn locate(word: &str, name: &Name) -> Option<Fit> {
     let mut best = None;
     for (index, _) in name.text.match_indices(word) {
@@ -249,21 +253,21 @@ fn locate(word: &str, name: &Name) -> Option<Fit> {
     best
 }
 
-/// Whether one of the words in `text` starts with this.
+/// Whether a word in `text` starts with `word`.
 fn starts_word(word: &str, text: &str) -> bool {
     text.match_indices(word)
         .any(|(index, _)| is_start(text, index))
 }
 
-/// Whether a word starts at this place.
+/// Whether a word starts at this position.
 fn is_start(text: &str, index: usize) -> bool {
     let before = text[..index].chars().next_back();
     before.is_none_or(|before| !before.is_alphanumeric())
 }
 
-/// Whether these letters are in a name in their order. The first starts a
-/// word. Each of the others comes soon after the one before it, or starts the
-/// next word.
+/// Whether a name contains these letters in this order. The first one has to
+/// start a word. Between each of the others and the one before it, at most
+/// [`GAP`] letters can be skipped, unless it starts the next word.
 fn has_letters(letters: &[char], name: &str, buffer: &mut Vec<char>) -> bool {
     let [first, rest @ ..] = letters else {
         return false;
@@ -276,7 +280,7 @@ fn has_letters(letters: &[char], name: &str, buffer: &mut Vec<char>) -> bool {
     let name = buffer.as_slice();
     let starts = |index: usize| index == 0 || !name[index - 1].is_alphanumeric();
     let is_first = |index: &usize| name[*index] == *first && starts(*index);
-    // All places where the letters so far can end.
+    // All positions where a match of the letters so far can end.
     let mut ends: Vec<usize> = (0..name.len()).filter(is_first).collect();
     for letter in rest {
         let mut next = Vec::new();
@@ -297,8 +301,8 @@ fn has_letters(letters: &[char], name: &str, buffer: &mut Vec<char>) -> bool {
     !ends.is_empty()
 }
 
-/// Leave out what one can type in more than one way: capitals, accents and
-/// spaces that are too many.
+/// Normalize text for the search: lowercase, without accents and without extra
+/// spaces.
 fn fold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
     for word in text.split_whitespace() {
@@ -320,7 +324,7 @@ fn fold(text: &str) -> String {
                 'ł' => folded.push('l'),
                 'đ' | 'ð' => folded.push('d'),
                 'ı' => folded.push('i'),
-                // A capital can turn into a letter and an accent.
+                // The lowercase form of a letter can be a letter and an accent.
                 _ if is_combining_mark(letter) => {}
                 _ => folded.push(letter),
             }
@@ -401,7 +405,7 @@ mod tests {
             found(&entries, "ferr")[3..],
             ["lost ferries", "the referral"]
         );
-        // Letters are left out only in the last of these.
+        // These only match if a letter is skipped.
         assert_eq!(
             found(&entries, "fery"),
             ["ferry", "ferryman", "ferns every day"]
@@ -493,7 +497,7 @@ mod tests {
         assert_eq!(found, [499, 498, 497]);
     }
 
-    /// Print how long it takes: `cargo test finder::tests::thousands --
+    /// Prints how long a search takes: `cargo test finder::tests::thousands --
     /// --nocapture`.
     #[test]
     fn thousands_of_people_and_topics_are_searched_at_once() {
@@ -559,7 +563,8 @@ mod tests {
             let count = find(&entries, &query, 100).len();
             let took = start.elapsed();
             println!("{typed:?} finds {count} in {took:?}");
-            // A test runs without optimizations, and beside others.
+            // The limit is generous, because tests run without optimizations
+            // and in parallel.
             assert!(took.as_millis() < 1_000, "{typed}: {took:?}");
         }
     }

@@ -1,4 +1,4 @@
-//! What is unread, and how it is read, against a server.
+//! Tests of unread messages and of marking them as read, against a fake server.
 
 use std::path::PathBuf;
 
@@ -16,7 +16,7 @@ const HELP: i64 = 6;
 const PROJECTS: i64 = 20;
 const ME: &str = "@**Wren Halloway**";
 
-/// The places in these tests are those of the open organization.
+/// The unread state in the first organization, which is the one that is open.
 fn tally(canard: &Canard, place: &chat::Place) -> (bool, usize) {
     let tally = canard.orgs[0].tally(place);
     (tally.is_unread, tally.mentions)
@@ -26,7 +26,7 @@ fn channel(canard: &Canard, id: i64) -> (bool, usize) {
     tally(canard, &chat::Place::channel(id))
 }
 
-/// Whether the server has the newest message of a topic as read.
+/// Whether the newest message of a topic is read on the server.
 async fn is_read(canard: &Canard, stream_id: i64, topic: &str) -> bool {
     let client = &canard.orgs[0].client;
     let newest = api::message::newest_of_topic(client, stream_id, topic).await;
@@ -34,7 +34,7 @@ async fn is_read(canard: &Canard, stream_id: i64, topic: &str) -> bool {
     newest.flags.iter().any(|flag| flag == "read")
 }
 
-/// Have someone else write, and hear of it.
+/// The server reports a new message from another user.
 async fn arrive(canard: &mut Canard, id: i64, stream_id: i64, topic: &str, words: &str) {
     let mut message = fixture::message(id, 9, topic, canard.now, words);
     message.stream_id = Some(stream_id);
@@ -44,14 +44,14 @@ async fn arrive(canard: &mut Canard, id: i64, stream_id: i64, topic: &str, words
     hear(canard, Signal::Dispatch(Event::Message(message))).await;
 }
 
-/// An id that the server does not have.
+/// A message id that is higher than any on the server.
 const LATER: i64 = 1_000_000;
 
 #[tokio::test]
 async fn a_channel_is_read_once_someone_looks_at_its_end() {
     let (_server, mut canard) = harbor().await;
     assert_eq!(channel(&canard, GENERAL), (true, 1));
-    // The window is not in front.
+    // The window has no focus, so nothing is marked as read.
     visit(&mut canard, GENERAL).await;
     look(&mut canard, WINDOW).await;
     assert_eq!(channel(&canard, GENERAL), (true, 1));
@@ -60,14 +60,15 @@ async fn a_channel_is_read_once_someone_looks_at_its_end() {
     settle(&mut canard, Message::Focused(true)).await;
     assert_eq!(channel(&canard, GENERAL), (false, 0));
     assert!(is_read(&canard, GENERAL, "").await);
-    // The others are as they were, and the line stays.
+    // The other channels are still unread, and the line above the new messages
+    // is still shown.
     assert_eq!(channel(&canard, ENGINEERING), (true, 1));
     assert!(shows(&canard, "NEW"));
     settle(&mut canard, app(app::Message::Escape)).await;
     look(&mut canard, WINDOW).await;
     assert!(!shows(&canard, "NEW"));
 
-    // Settings cover what arrives.
+    // A new message stays unread while the settings cover the channel.
     let open = settings::Message::Open;
     settle(&mut canard, app(app::Message::Settings(open))).await;
     arrive(&mut canard, LATER, GENERAL, "", "ahoy").await;
@@ -178,7 +179,7 @@ async fn new_messages_out_of_view_have_a_way_there() {
     let (_server, mut canard) = harbor().await;
     visit(&mut canard, GENERAL).await;
     look(&mut canard, WINDOW).await;
-    // More than fits.
+    // More messages than the window can show.
     let first = canard.orgs[0].unread.first(&chat::Place::channel(GENERAL));
     for number in 0..60 {
         arrive(&mut canard, LATER + number, GENERAL, "", "ahoy").await;
@@ -188,7 +189,8 @@ async fn new_messages_out_of_view_have_a_way_there() {
     let line = app.chat.reading.line(chat::Pane::Main).unwrap();
     assert_eq!(Some(line.id), first);
     let words = testing::words(&mut testing::view(canard.view(), WINDOW));
-    // It was in view before they came.
+    // The line above the new messages was visible before they arrived, so there
+    // is no bar that leads to it.
     assert!(!words.iter().any(|it| it.contains("new messages since")));
 
     visit(&mut canard, DESIGN).await;
@@ -262,7 +264,8 @@ async fn everything_is_marked_as_read_after_a_question() {
     settle(&mut canard, app(app::Message::Context(confirm))).await;
     assert!(!shows(&canard, question));
     assert!(is_read(&canard, ENGINEERING, "Forecast API").await);
-    // The answer says nothing of what was read. An event does.
+    // The response doesn't contain the messages that were marked as read. They
+    // are reported in an event.
     let read = Signal::Dispatch(Event::Unread(unread::Change::AllRead));
     hear(&mut canard, read).await;
     assert_eq!(canard.orgs[0].total(), org::unread::Tally::default());
@@ -289,7 +292,7 @@ fn a_collapsed_group_shows_what_is_unread_in_it() {
     assert!(shows(&canard, "general") && !shows(&canard, "night crew"));
 }
 
-/// Draw what is unread.
+/// Saves pictures of unread messages.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {
@@ -364,7 +367,7 @@ async fn a_muted_organization_has_counts_and_no_other_marks() {
 
     arrive(&mut canard, LATER, DESIGN, "colors", ME).await;
     assert_eq!(canard.orgs[0].personal(), everyone + 1);
-    // Everyone is mentioned here, which is no more than what was muted.
+    // The organization is muted, so a mention of everyone doesn't count.
     let mut message = fixture::message(LATER + 1, 9, "colors", canard.now, "@**all**");
     message.stream_id = Some(DESIGN);
     message.flags = vec!["stream_wildcard_mentioned".into()];

@@ -1,6 +1,6 @@
-//! Where files are kept: in a `canard` folder where the platform has such
-//! files, such as `~/Library/Application Support/canard/...` on macOS. "Canard
-//! Dev" uses `canard-dev` instead.
+//! The folders for the app's files: a `canard` folder in the standard places of
+//! the platform, such as `~/Library/Application Support/canard/...` on macOS.
+//! "Canard Dev" uses `canard-dev` instead.
 //!
 //! Falls back to relative `./data` / `./config` / `./cache` when
 //! `BaseDirs::new()` returns `None`.
@@ -14,7 +14,8 @@ use crate::edition;
 #[cfg(not(test))]
 static BASE: LazyLock<Option<directories::BaseDirs>> = LazyLock::new(directories::BaseDirs::new);
 
-/// Tests must not read or change what the person running them has saved.
+/// Tests use a temporary folder, so that they don't read or change the real
+/// data of whoever runs them.
 #[cfg(test)]
 fn under(_: impl FnOnce(&directories::BaseDirs) -> &Path, fallback: &'static str) -> PathBuf {
     std::env::temp_dir()
@@ -47,22 +48,22 @@ static DOWNLOADS: LazyLock<PathBuf> = LazyLock::new(|| {
 static DOWNLOADS: LazyLock<PathBuf> =
     LazyLock::new(|| under(directories::BaseDirs::home_dir, "./downloads"));
 
-/// Where accounts are kept.
+/// The folder for accounts.
 pub fn data() -> &'static Path {
     &DATA
 }
 
-/// Where choices are kept.
+/// The folder for settings.
 pub fn config() -> &'static Path {
     &CONFIG
 }
 
-/// Where the person finds what they save.
+/// The user's Downloads folder, for files that they save.
 pub fn downloads() -> &'static Path {
     &DOWNLOADS
 }
 
-/// Where things are kept that can be loaded again.
+/// The folder for data that can be loaded again.
 pub fn cache() -> &'static Path {
     &CACHE
 }

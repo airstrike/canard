@@ -1,4 +1,4 @@
-//! The menu of the open organization, below its name.
+//! The menu of the open organization, which opens from its name.
 
 use ui::component::{menu, organization};
 use ui::{Element, icon};
@@ -13,9 +13,10 @@ use crate::org::hearing::Wish;
 pub enum Message {
     /// Leave muted channels out of the sidebar, or show them again.
     HideMuted(bool),
-    /// Choose what to be notified of.
+    /// Change a notification setting.
     Wish(Wish),
-    /// Show channels as this, where nothing else was chosen for one.
+    /// Set the default view of channels, for those without a choice of their
+    /// own.
     ShowAs(Common),
     /// Collapse every group of channels.
     CollapseGroups,
@@ -34,7 +35,7 @@ pub fn view<'a>(app: &App, org: &'a org::Org) -> Element<'a, Message> {
     organization::heading(&org.info.name, org.hearing.local.is_muted, groups)
 }
 
-/// What can be done with the organization.
+/// The items of the organization menu.
 pub fn groups<'a>(app: &App, org: &org::Org) -> Vec<Vec<menu::Item<'a, Message>>> {
     let hides_muted = app.streams.hides_muted;
     let muted = menu::item(

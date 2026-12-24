@@ -1,4 +1,4 @@
-//! What the app looks like in its themes.
+//! Tests of the themes and of the page to choose them.
 
 use std::path::PathBuf;
 
@@ -7,7 +7,7 @@ use ui::theme::scheme::{Family, Part};
 
 use super::*;
 
-/// The app in a theme.
+/// The app with a built-in theme.
 fn wearing(id: &str) -> Canard {
     let mut canard = canard(vec![fixture::org()]);
     let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(id.into()));
@@ -26,7 +26,7 @@ fn open_appearance(canard: &mut Canard) {
     }
 }
 
-/// Whether the theme with this name can be chosen.
+/// Whether the theme with this name is listed.
 fn offers(canard: &Canard, name: &'static str) -> bool {
     let mut ui = testing::view(canard.view(), WINDOW);
     ui.find(Id::new(name)).is_ok()
@@ -38,13 +38,14 @@ fn a_theme_of_the_other_tab_is_two_clicks_away() {
     open_appearance(&mut canard);
     assert!(offers(&canard, "Embers") && !offers(&canard, "Ferra"));
     press(&mut canard, "Classic");
-    // Nothing is marked here, so the heading names what is in use.
+    // The selected theme is not in this tab, so the heading shows its name.
     assert!(shows(&canard, "Dark Themes \u{b7} Embers"));
     assert!(offers(&canard, "Ferra") && !offers(&canard, "Embers"));
     press(&mut canard, "Canard");
     assert!(offers(&canard, "Embers"));
 
-    // The next visit starts where the theme in use is.
+    // When the settings are opened again, they show the tab with the selected
+    // theme.
     press(&mut canard, "Classic");
     let _ = canard.update(settings(settings::Message::Close));
     open_appearance(&mut canard);
@@ -81,7 +82,7 @@ fn one_switch_on_both_tabs_takes_the_gradient_from_all_themes() {
     assert!(canard.theme().design() != blended.design());
 }
 
-/// Click the theme or the color with this name.
+/// Click the theme or color with this name.
 fn click(canard: &mut Canard, name: &'static str) {
     let mut ui = testing::view(canard.view(), WINDOW);
     ui.click(Id::new(name)).unwrap();
@@ -102,7 +103,8 @@ fn escape(canard: &mut Canard) {
     take(canard, messages);
 }
 
-/// The parts whose color is there to be written, which is so in an open panel.
+/// The parts of the custom theme whose color panel is open. Only an open panel
+/// has a field with the hex code.
 fn picking(canard: &Canard) -> Vec<Part> {
     let mut ui = testing::view(canard.view(), WINDOW);
     let custom = canard.appearance.custom;
@@ -226,13 +228,14 @@ fn a_second_color_is_removed_and_added_again() {
     assert_eq!(picking(&canard), [Part::Second]);
 }
 
-/// Draw the app in every theme, and the page they
-/// are chosen on: `PREVIEW=/some/folder cargo test themes::previews --
-/// --ignored`. `ONLY=paper` draws those whose id starts with that, `WIDTH=720`
-/// in a window as wide, `HEIGHT=1800` in one as high, and `HOVER=Ferra` with the
-/// pointer on that theme. `CHATS=1` leaves out the settings, and `BLEND=0` takes
-/// the gradients away.
-/// `COLOR=ff8800` is the first color of one's own theme, being picked.
+/// Saves pictures of the app in every theme, and of the page to choose them:
+/// `PREVIEW=/some/folder cargo test themes::previews -- --ignored`.
+///
+/// `ONLY=paper` limits them to themes whose id starts with that. `WIDTH=720`
+/// and `HEIGHT=1800` set the size of the window. `HOVER=Ferra` hovers that
+/// theme. `CHATS=1` leaves out the settings, and `BLEND=0` turns the gradients
+/// off. `COLOR=ff8800` sets the first color of the custom theme, with its panel
+/// open.
 #[test]
 #[ignore = "draws pictures"]
 fn previews() {

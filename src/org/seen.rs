@@ -1,5 +1,5 @@
-//! Messages that were read one by one, as they came into view among those of
-//! other topics, and telling the server of them.
+//! Marks single messages as read when they become visible in a view with
+//! messages of several topics, and reports that to the server.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -11,27 +11,27 @@ use ui::runtime::Task;
 
 use super::Org;
 
-/// What comes of telling the server.
+/// A message about reporting to the server.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// It took in what was seen, or not.
+    /// The server responded.
     Told(Result<(), Error>),
-    /// Some time went by since it did not.
+    /// The pause after a failure is over.
     Retry,
 }
 
-/// What was seen, for as long as the server has not confirmed it.
+/// The messages that were marked as read, until the server has confirmed it.
 #[derive(Debug, Default)]
 pub struct State {
     unconfirmed: BTreeSet<i64>,
-    /// Those of them that it is being told of, or was last without success.
+    /// The ids in the last request, which is running or failed.
     told: Vec<i64>,
-    /// Whether it is, or will be again after a pause.
+    /// Whether a request is running or will be repeated after a pause.
     is_telling: bool,
 }
 
 impl State {
-    /// Take in what the server says is read or unread by now.
+    /// Remove messages that the server reported as read or unread.
     pub fn hear(&mut self, change: &Change) {
         match change {
             Change::Read(ids) => self.unconfirmed.retain(|id| !ids.contains(id)),
@@ -46,9 +46,11 @@ impl State {
 }
 
 impl Org {
-    /// Mark those of these messages as read that are not. It shows at once.
+    /// Mark the unread ones of these messages as read. It is shown at once,
+    /// before the server responds.
     pub fn see(&mut self, ids: &[i64]) -> Task<Message> {
-        // What is hidden since the account was added stays as it is.
+        // Messages that are hidden because they were unread when the account
+        // was added don't change.
         let ids = ids.iter().copied();
         let seen: Vec<i64> = ids.filter(|id| self.unread.is_unread(*id)).collect();
         if seen.is_empty() {
@@ -60,8 +62,9 @@ impl Org {
         self.tell_seen()
     }
 
-    /// Go on after the server said anew what is unread, which it can have done
-    /// before it was told.
+    /// Mark the unconfirmed messages as read again after a reconnect. The
+    /// server may have created its list of unread messages before it got the
+    /// report.
     pub(super) fn see_again(&mut self) -> Task<Message> {
         let seen = self.seen.unconfirmed.iter().copied().collect();
         self.unread.apply(Change::Read(seen));
@@ -69,7 +72,7 @@ impl Org {
         self.tell_seen()
     }
 
-    /// Go on once the server has answered, or it is time to try again.
+    /// Handle the response of the server, or repeat the request after a pause.
     pub fn update_seen(&mut self, message: Message) -> Task<Message> {
         const PAUSE: Duration = Duration::from_secs(5);
 
@@ -93,7 +96,7 @@ impl Org {
         }
     }
 
-    /// Tell the server what was seen, one request at a time.
+    /// Report the messages to the server, one request at a time.
     fn tell_seen(&mut self) -> Task<Message> {
         if self.seen.is_telling || self.seen.unconfirmed.is_empty() {
             return Task::none();

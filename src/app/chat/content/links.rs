@@ -1,5 +1,5 @@
-//! The web links in the Markdown of a message, and whether they ask for a
-//! preview. One in angle brackets does not: `<https://a.example>`, or
+//! The web links in the Markdown of a message, and whether they can have a
+//! preview. A link in angle brackets has none: `<https://a.example>`, or
 //! `[a](<https://a.example>)`.
 
 use std::ops::Range;
@@ -8,7 +8,7 @@ use canard_client::address::{self, Url};
 
 use super::fence;
 
-/// A link to another site. Each address is there once.
+/// A link to another site. A message lists each address once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
     pub url: Url,
@@ -16,18 +16,18 @@ pub struct Link {
 }
 
 impl Link {
-    /// Whether its author did not want a preview.
+    /// Whether the author turned off the preview.
     pub fn is_refused(&self) -> bool {
         self.preview == Preview::Refused
     }
 
-    /// Whether it leads to this address.
+    /// Whether it links to this address.
     pub fn is_to(&self, address: &str) -> bool {
         Url::parse(address).is_ok_and(|url| url == self.url)
     }
 
-    /// Whether it leads to a page that can say what it is about. The address
-    /// of a picture does not.
+    /// Whether it links to a web page, which can have a title and description.
+    /// A link to a picture does not.
     pub fn is_page(&self) -> bool {
         const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg"];
 
@@ -38,26 +38,27 @@ impl Link {
     }
 }
 
-/// Whether a link has a preview.
+/// Whether a link can have a preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Preview {
-    /// Its author did not want one.
+    /// The author turned it off.
     Refused,
-    /// It is in a spoiler, so Canard makes none. A server can have made one.
+    /// The link is in a spoiler, so Canard does not load a preview. The server
+    /// can still send one.
     Hidden,
     Wanted,
 }
 
-/// A link where it is written.
+/// A link at its position in the text.
 struct Written {
-    /// The address without what is around it.
+    /// The position of the address, without brackets or the text of the link.
     range: Range<usize>,
     preview: Preview,
 }
 
-/// The links of a message from `server` that lead to other sites, but for
-/// those in code and in quotes. An address that is there twice has a preview
-/// if one of them has.
+/// The links of a message from `server` to other sites, except those in code
+/// and in quotes. An address that appears twice can have a preview if one of
+/// its links can.
 pub fn parse(content: &str, server: &str) -> Vec<Link> {
     let mut links: Vec<Link> = Vec::new();
     for Written { range, preview } in elsewhere(content, server) {
@@ -72,8 +73,8 @@ pub fn parse(content: &str, server: &str) -> Vec<Link> {
     links
 }
 
-/// Put every link to another site in angle brackets, and leave the rest of the
-/// message as it is.
+/// Turn off the previews of a message: put every link to another site in angle
+/// brackets, and leave the rest as it is.
 pub fn refuse(content: &str, server: &str) -> String {
     let mut written = String::with_capacity(content.len());
     let mut last = 0;
@@ -92,8 +93,9 @@ pub fn refuse(content: &str, server: &str) -> String {
     written
 }
 
-/// The web address that `text` starts with. Punctuation at its end belongs to
-/// the sentence, and so does a bracket that the address did not open.
+/// The web address at the start of `text`. Punctuation at its end belongs to
+/// the sentence, and so does a closing bracket that has no opening one in the
+/// address.
 pub fn address(text: &str) -> &str {
     let end = text.find(|it: char| it.is_whitespace() || "<>`\"".contains(it));
     let mut address = &text[..end.unwrap_or(text.len())];
@@ -124,9 +126,9 @@ fn elsewhere(content: &str, server: &str) -> Vec<Written> {
     links
 }
 
-/// Find the links of a text that is `offset` into its message.
+/// Find the links in `text`, which starts at `offset` in the message.
 fn find(text: &str, offset: usize, preview: Preview, links: &mut Vec<Written>) {
-    // Code and links can go on over a line, but not over the end of a
+    // Code and links can continue on the next line, but not in the next
     // paragraph.
     let mut paragraph = 0..0;
     let mut lines = text.split_inclusive('\n');
@@ -175,7 +177,7 @@ fn find(text: &str, offset: usize, preview: Preview, links: &mut Vec<Written>) {
     );
 }
 
-/// Find the links of a paragraph.
+/// Find the links in a paragraph.
 fn scan(text: &str, offset: usize, preview: Preview, links: &mut Vec<Written>) {
     let mut at = 0;
     while let Some(next) = text[at..].find(['`', '\\', '[', '<', 'h']) {
@@ -228,7 +230,8 @@ fn is_web(text: &str) -> bool {
     text.starts_with("https://") || text.starts_with("http://")
 }
 
-/// How long the code is that `text` starts with, or else the marks alone.
+/// The length of the code at the start of `text`, or of the backticks alone if
+/// they are not closed.
 fn code(text: &str) -> usize {
     let marks = text.len() - text.trim_start_matches('`').len();
     let mut at = marks;
@@ -243,8 +246,8 @@ fn code(text: &str) -> usize {
     marks
 }
 
-/// Read a link as in `[words](address "title")`. Returns where its address is,
-/// whether that is in angle brackets, and how long the link is.
+/// Parse a link such as `[text](address "title")`. Returns the range of its
+/// address, whether that is in angle brackets, and the length of the link.
 fn named(text: &str) -> Option<(Range<usize>, bool, usize)> {
     let close = closing(text, '[', ']')?;
     let inside = text[close + 1..].strip_prefix('(')?;
@@ -274,7 +277,7 @@ fn named(text: &str) -> Option<(Range<usize>, bool, usize)> {
     Some((range, is_bracketed, text.len() - after.len()))
 }
 
-/// Where what `text` opens is closed again.
+/// The position of the bracket that closes the one at the start of `text`.
 fn closing(text: &str, open: char, close: char) -> Option<usize> {
     let mut depth = 0;
     let mut characters = text.char_indices();

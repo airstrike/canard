@@ -1,4 +1,4 @@
-//! How the sidebar groups channels.
+//! The groups of channels in the sidebar.
 
 use std::collections::BTreeSet;
 
@@ -6,21 +6,21 @@ use canard_model::folder::Folder;
 use canard_model::stream::Stream;
 use serde::{Deserialize, Serialize};
 
-/// Which group it is.
+/// Identifies a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Key {
-    /// The channels one keeps at the top.
+    /// The channels that the user pinned.
     Pinned,
     /// A folder of the organization.
     Folder(i64),
-    /// The channels in no folder.
+    /// The channels that are not in a folder.
     Other,
-    /// The channels that are closed for good.
+    /// The archived channels.
     Archived,
 }
 
-/// The groups that show only their open channel.
+/// The groups that are collapsed. The archived channels are at first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Collapsed(BTreeSet<Key>);
@@ -32,17 +32,17 @@ impl Default for Collapsed {
 }
 
 impl Collapsed {
-    /// Whether this group is collapsed.
+    /// Whether a group is collapsed.
     pub fn contains(&self, key: Key) -> bool {
         self.0.contains(&key)
     }
 
-    /// Collapse all of these.
+    /// Collapse these groups.
     pub fn extend(&mut self, keys: impl IntoIterator<Item = Key>) {
         self.0.extend(keys);
     }
 
-    /// Open a collapsed group, or collapse an open one.
+    /// Expand a collapsed group, or collapse an expanded one.
     pub fn toggle(&mut self, key: Key) {
         if !self.0.remove(&key) {
             self.0.insert(key);
@@ -50,19 +50,19 @@ impl Collapsed {
     }
 }
 
-/// Channels under one heading.
+/// A group of channels with its heading.
 #[derive(Debug)]
 pub struct Group<'a> {
     pub key: Key,
-    /// `None` for channels that need no heading, because no other group sets
-    /// them apart.
+    /// `None` if the channels need no heading, because no other group comes
+    /// before them.
     pub title: Option<&'a str>,
     pub streams: Vec<&'a Stream>,
 }
 
-/// Divide the `streams` that are shown into groups, none of them empty: pinned
-/// channels, folders in the order of the organization, other channels and
-/// archived ones.
+/// Divide the `streams` that are shown into groups: pinned channels, folders in
+/// the order of the organization, other channels and archived ones. Empty
+/// groups are left out.
 pub fn groups<'a>(
     streams: &'a [Stream],
     folders: &'a [Folder],

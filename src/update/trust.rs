@@ -1,15 +1,16 @@
-//! Whether a download is Canard, made by the same people as the one that runs.
+//! Checks whether a download is really Canard, from the same developers as the
+//! running app.
 //!
-//! The list of releases names a hash of each download, but whoever can change
-//! the one can change the other. What nobody else has is the certificate that
-//! the app is signed with, so its signature is what counts.
+//! The list of releases contains a hash of each download. But anyone who can
+//! replace a download can replace its hash too. Only the developers have the
+//! certificate that signs the app, so the signature is checked.
 
 use std::path::Path;
 
 #[cfg(target_os = "macos")]
 use velopack::bundle::BundleZip;
 
-/// Why a download is not to be used.
+/// Why a download can't be trusted.
 #[derive(Debug, thiserror::Error)]
 #[cfg_attr(
     not(target_os = "macos"),
@@ -33,8 +34,9 @@ pub enum Error {
     Io(#[from] std::io::Error),
 }
 
-/// Check the package of a `version` before it replaces the running `app`.
-/// It is unpacked into `folder` for that, which is not there before or after.
+/// Check the package of a `version` before it replaces the running `app`. For
+/// that, it is unpacked into `folder`, which must not exist before and is
+/// deleted after.
 #[cfg(target_os = "macos")]
 pub fn check(package: &Path, version: &str, app: &Path, folder: &Path) -> Result<(), Error> {
     use std::fs;
@@ -45,7 +47,8 @@ pub fn check(package: &Path, version: &str, app: &Path, folder: &Path) -> Result
     check_names(&bundle)?;
     let unpacked = folder.join("Canard.app");
     fs::create_dir_all(&unpacked)?;
-    // The same that puts it in place later unpacks it here.
+    // Velopack unpacks the package here in the same way as later, when it
+    // installs the update.
     let result = bundle
         .extract_lib_contents_to_path(&unpacked, |_| {})
         .map_err(Error::from)
@@ -55,14 +58,15 @@ pub fn check(package: &Path, version: &str, app: &Path, folder: &Path) -> Result
     result
 }
 
-/// Nothing is used that can't be checked. Windows and Linux have no signed
-/// packages yet.
+/// On Windows and Linux, packages aren't signed yet, so none of them is
+/// accepted.
 #[cfg(not(target_os = "macos"))]
 pub fn check(_: &Path, _: &str, _: &Path, _: &Path) -> Result<(), Error> {
     Err(Error::Unsupported)
 }
 
-/// Velopack writes every file to where its name says, even out of the folder.
+/// Reject file names that lead out of the folder, because Velopack writes files
+/// to wherever their names say.
 #[cfg(target_os = "macos")]
 fn check_names(bundle: &BundleZip<'_>) -> Result<(), Error> {
     let names = bundle.get_file_names()?;
@@ -74,22 +78,24 @@ fn check_names(bundle: &BundleZip<'_>) -> Result<(), Error> {
 
 #[cfg(any(target_os = "macos", test))]
 fn stays_inside(name: &str) -> bool {
-    /// The one link that Velopack makes. Another could lead anywhere.
+    /// The only link that Velopack creates. Others are rejected, because they
+    /// could lead anywhere.
     const LINK: &str = "Contents/MacOS/sq.version.__symlink";
 
-    // The name of a folder ends with a slash.
+    // The names of folders end with a slash.
     let path = name.strip_suffix('/').unwrap_or(name);
     let mut parts = path.split(['/', '\\']);
     let is_link = path.ends_with("__symlink");
     parts.all(|part| !["", ".", ".."].contains(&part)) && (!is_link || path.ends_with(LINK))
 }
 
-/// An old release is signed as well, and must not pass for a new one.
+/// Check the version, because the signature of an older release is valid too,
+/// and could be offered as a new one.
 #[cfg(target_os = "macos")]
 fn check_version(unpacked: &Path, expected: &str) -> Result<(), Error> {
     use velopack::bundle;
 
-    // The signature covers this file, unlike what is beside the app.
+    // The signature covers this file, but not the files next to the app.
     let text = std::fs::read_to_string(unpacked.join("Contents/Resources/sq.version"))?;
     let found = bundle::read_manifest_from_string(&text)?;
     let found = found.version.to_string();
@@ -109,7 +115,7 @@ mod signature {
 
     use super::Error;
 
-    /// Check that `unpacked` is whole, and that it meets what macOS calls the
+    /// Check that `unpacked` is complete and unchanged, and that it meets the
     /// designated requirement of `app`: the same identifier, signed with a
     /// Developer ID of the same team.
     pub fn check(unpacked: &Path, app: &Path) -> Result<(), Error> {
@@ -118,7 +124,7 @@ mod signature {
         let requirement = requirement
             .lines()
             .find_map(|line| line.strip_prefix("designated => "))
-            // What nobody signed is only equal to itself.
+            // Without a certificate, the requirement only matches the same app.
             .filter(|it| output.status.success() && it.contains("certificate leaf"))
             .ok_or_else(|| Error::Unsigned(words(&output)))?;
         let requirement = format!("-R={requirement}");
@@ -131,7 +137,7 @@ mod signature {
         }
     }
 
-    /// It is part of macOS.
+    /// `codesign` comes with macOS.
     fn codesign(options: &[&str], app: &Path) -> std::io::Result<Output> {
         let mut command = Command::new("/usr/bin/codesign");
         command.args(options).arg(app).output()
@@ -163,7 +169,8 @@ mod tests {
             "../canard",
             "lib/app/../../canard",
             "lib/app/..\\canard",
-            // Velopack takes the start away, and an absolute path is left.
+            // Velopack removes the prefix `lib/app/`, which leaves an absolute
+            // path.
             "lib/app//etc/hosts",
             "lib/app/./canard",
             "lib/app/Contents/MacOS/other.__symlink",

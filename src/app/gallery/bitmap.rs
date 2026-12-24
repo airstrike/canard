@@ -1,4 +1,4 @@
-//! Pictures as the renderer draws them.
+//! Decoding and shrinking pictures.
 
 use std::io::Cursor;
 
@@ -9,19 +9,20 @@ use ui::component::thumbnail::Pixels;
 use ui::content::image;
 use ui::runtime::clipboard;
 
-/// The largest size to keep a thumbnail at: twice what it is drawn at.
+/// The largest size of a thumbnail in memory: twice the size it is drawn at.
 pub const SMALL: Pixels = (800, 600);
 
-/// The largest size to look at a single picture.
+/// The largest size of an enlarged picture.
 pub const LARGE: Pixels = (3840, 2400);
 
-/// The longest side of a picture that is decoded.
+/// The longest side of a file that is decoded, in pixels.
 const LONGEST: u32 = 16_384;
 
-/// The most memory that decoding a picture can take.
+/// The most memory that decoding a picture may use, in bytes.
 const MEMORY: u64 = 256 * 1024 * 1024;
 
-/// Why a file is no picture. It is kept as words, to go into messages.
+/// Why a file could not be decoded. It is stored as text, because messages must
+/// be `Clone`.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("{0}")]
 pub struct Error(String);
@@ -32,42 +33,43 @@ impl From<::image::ImageError> for Error {
     }
 }
 
-/// A picture that was shrunk to keep it on disk.
+/// A picture that was shrunk to save it on disk.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Packed {
-    /// How large the site has it.
+    /// The size of the original picture.
     pub pixels: Pixels,
-    /// The file that it is now.
+    /// The shrunk picture as a PNG or JPEG file.
     #[serde(skip)]
     pub bytes: Vec<u8>,
 }
 
-/// A decoded picture, no larger than it is needed.
+/// A decoded picture, shrunk to the size that is needed.
 #[derive(Debug, Clone)]
 pub struct Bitmap {
     pub handle: image::Handle,
-    /// How large the file has it, which decides how large it is drawn.
+    /// The size in the file, which decides the size that it is drawn at.
     pub pixels: Pixels,
     weight: usize,
 }
 
 impl Bitmap {
-    /// Decode a file, away from the thread that draws, and shrink it to this
-    /// size.
+    /// Decode a file and shrink it to at most this size. It runs on another
+    /// thread, to not block the user interface.
     pub async fn decode(bytes: Vec<u8>, largest: Pixels) -> Result<Self, Error> {
         tokio::task::spawn_blocking(move || read(bytes, largest))
             .await
             .unwrap_or_else(|error| Err(Error(error.to_string())))
     }
 
-    /// Decode a picture that was kept, away from the thread that draws.
+    /// Decode a picture that was saved on disk. It runs on another thread, to
+    /// not block the user interface.
     pub async fn unpack(packed: Packed) -> Result<Self, Error> {
         let Packed { pixels, bytes } = packed;
         let bitmap = Self::decode(bytes, SMALL).await?;
         Ok(Self { pixels, ..bitmap })
     }
 
-    /// A picture as messages show it.
+    /// A picture at the size for messages.
     pub fn small(picture: DynamicImage) -> Self {
         Self::new(picture, SMALL)
     }
@@ -84,13 +86,13 @@ impl Bitmap {
         }
     }
 
-    /// The bytes it takes in memory.
+    /// The memory it uses, in bytes.
     pub fn weight(&self) -> usize {
         self.weight
     }
 }
 
-/// Decode a file as large as it is, to put it on the clipboard.
+/// Decode a file at its full size, to copy it to the clipboard.
 pub async fn copy(bytes: Vec<u8>) -> Result<clipboard::Image, Error> {
     let copied = tokio::task::spawn_blocking(move || {
         let picture = decode(bytes)?.into_rgba8();
@@ -104,9 +106,11 @@ pub async fn copy(bytes: Vec<u8>) -> Result<clipboard::Image, Error> {
         .unwrap_or_else(|error| Err(Error(error.to_string())))
 }
 
-/// Shrink a file to this size, to keep it. It takes a while.
+/// Shrink a file to at most this size, to save it on disk. This is slow, so
+/// don't call it on the thread of the user interface.
 pub fn pack(bytes: Vec<u8>, largest: Pixels) -> Result<Packed, Error> {
-    /// It is seldom told from the best, which takes several times the room.
+    /// It looks almost the same as the highest quality, which takes several
+    /// times the space.
     const QUALITY: u8 = 88;
 
     let picture = decode(bytes)?;
@@ -138,8 +142,8 @@ fn read(bytes: Vec<u8>, largest: Pixels) -> Result<Bitmap, Error> {
     Ok(Bitmap::new(decode(bytes)?, largest))
 }
 
-/// Animations show their first frame. Photos are turned the way they were
-/// taken.
+/// Decode a file. An animation becomes its first frame. A photo is rotated by
+/// the orientation in its metadata.
 pub(crate) fn decode(bytes: Vec<u8>) -> Result<DynamicImage, Error> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
@@ -188,7 +192,7 @@ mod tests {
             let packed = pack(file.into_inner(), SMALL).unwrap();
             assert_eq!(::image::guess_format(&packed.bytes).unwrap(), format);
             let bitmap = Bitmap::unpack(packed).await.unwrap();
-            // It is drawn as large as the site has it.
+            // It is drawn at the size of the original picture.
             assert_eq!(bitmap.pixels, (1600, 900));
             assert_eq!(bitmap.weight(), 800 * 450 * 4);
         }

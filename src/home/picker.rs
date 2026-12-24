@@ -1,4 +1,4 @@
-//! Choosing whom to write to.
+//! The dialog to start a new direct conversation.
 
 use canard_model::people::People;
 use canard_model::user::User;
@@ -10,30 +10,30 @@ use super::Conversation;
 use crate::app::direct::portrait;
 use crate::org::{self, Org};
 
-/// What happens in the dialog.
+/// A message of the dialog.
 #[derive(Debug, Clone)]
 pub enum Message {
     Find(String),
-    /// Choose someone of an organization, or take them out again.
+    /// Select a user of an organization, or deselect them.
     Toggle(org::Id, i64),
-    /// Go to this conversation.
+    /// Open this conversation.
     Done(Conversation),
     Cancel,
-    /// This person came into view.
+    /// This user scrolled into view, so load the avatar.
     Seen(org::Id, i64),
-    /// There is nothing to do.
+    /// Do nothing, for when Enter has no effect.
     Nothing,
 }
 
-/// What the parent has to do. The dialog is over after the first two.
+/// An instruction for the parent. The first two close the dialog.
 pub enum Instruction {
     Open(Conversation),
     Close,
-    /// Load the picture of a person.
+    /// Load the avatar of a user.
     RequestAvatar(org::Id, i64),
 }
 
-/// Who was chosen so far. They are all in one organization.
+/// The state of the dialog. All selected users are in the same organization.
 #[derive(Debug, Default)]
 pub struct State {
     query: String,
@@ -42,12 +42,13 @@ pub struct State {
 }
 
 impl State {
-    /// Start with nobody. The task moves the focus to where names are typed.
+    /// Create the dialog with nobody selected. The task focuses the search
+    /// field.
     pub fn new() -> (Self, Task<Message>) {
         (Self::default(), picker::focus())
     }
 
-    /// Take out the people of an organization that is gone.
+    /// Deselect the users of an organization that was removed.
     pub fn forget(&mut self, id: org::Id) {
         if self.org == Some(id) {
             self.org = None;
@@ -55,7 +56,7 @@ impl State {
         }
     }
 
-    /// React to a message.
+    /// Handle a message.
     pub fn update(&mut self, message: Message) -> Action<Instruction, Message> {
         match message {
             Message::Find(query) => self.query = query,
@@ -84,8 +85,10 @@ impl State {
         Action::none()
     }
 
-    /// The people that fit what was typed: those talked to last, and then all
-    /// by name. Once someone was chosen, only their organization is left.
+    /// The users that match the search text. Matches at the start of a word
+    /// come first, then the users of recent conversations, and then the others
+    /// by name. After the first user is selected, only users of the same
+    /// organization are listed.
     fn found<'a>(&self, orgs: &'a [Org]) -> Vec<(&'a Org, &'a User)> {
         let sought = self.query.trim().to_lowercase();
         let mut found = Vec::new();
@@ -119,9 +122,9 @@ impl State {
     }
 }
 
-/// The dialog.
+/// Draw the dialog.
 pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
-    /// How many people the list has at most. The others are found by name.
+    /// The most users in the list. The others can be found by name.
     const MOST: usize = 100;
 
     let org = orgs.iter().find(|org| state.org == Some(org.id));

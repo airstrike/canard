@@ -1,5 +1,5 @@
-//! Some messages of a conversation around one of them, which may be far from
-//! the newest.
+//! Loaded messages around one that was jumped to, which can be far from the
+//! newest messages.
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,48 +12,50 @@ use super::history;
 use super::place::Place;
 use crate::app::relocation::Relocation;
 
-/// Which messages of a passage.
+/// A part of a passage to load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    /// Those around the one it was opened at.
+    /// The messages around the target.
     Around,
-    /// Those before the first.
+    /// The messages before the first loaded one.
     Older,
-    /// Those after the last.
+    /// The messages after the last loaded one.
     Newer,
 }
 
-/// How far some of the messages are known.
+/// Whether a part of the messages is loaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Load {
-    /// There are more.
+    /// There are more to load.
     More,
     Loading,
     Failed,
-    /// They are all here.
+    /// All are loaded.
     Done,
 }
 
-/// Messages next to each other in a place, the oldest first.
+/// Messages of a place without a gap between them, the oldest first.
 #[derive(Debug, Clone)]
 pub struct Passage {
-    /// Tells its answers from those for another one.
+    /// Tells the server's answers for this passage from those for another one.
     pub id: u64,
     pub place: Place,
-    /// The message it was opened at.
+    /// The message that was jumped to.
     target: i64,
     pub messages: Vec<message::Message>,
     around: Load,
     older: Load,
     newer: Load,
-    /// Messages that left the place, which an older answer can still have.
+    /// Messages that were deleted or moved away. An answer from before that can
+    /// still contain them.
     gone: HashSet<i64>,
-    /// The new texts of messages, which an older answer does not have.
+    /// The new texts of edited messages. An answer from before the edit does
+    /// not have them.
     edits: HashMap<i64, String>,
 }
 
 impl Passage {
-    /// The messages of `place` around `target`, none of them known yet.
+    /// A passage of `place` around `target`, with nothing loaded.
     pub fn new(id: u64, place: Place, target: i64) -> Self {
         Self {
             id,
@@ -68,7 +70,7 @@ impl Passage {
         }
     }
 
-    /// What to ask for to get this part.
+    /// Whether this part is loaded.
     pub fn load(&self, part: Part) -> Load {
         match part {
             Part::Around => self.around,
@@ -85,18 +87,18 @@ impl Passage {
         }
     }
 
-    /// Whether it goes on to the newest message of the place.
+    /// Whether the passage reaches the newest message of the place.
     pub fn is_complete(&self) -> bool {
         self.newer == Load::Done
     }
 
-    /// The message it was opened at, or one near it if that is gone.
+    /// The message that was jumped to, or one near it if that was deleted.
     pub fn target(&self) -> i64 {
         self.target
     }
 
-    /// Note that a part is about to load. Returns the message to ask from,
-    /// unless there is nothing to ask for.
+    /// Mark a part as loading. Returns the message id to load from. `None` if
+    /// there is nothing to load or it is loading already.
     pub fn begin(&mut self, part: Part) -> Option<i64> {
         let anchor = match part {
             Part::Around => self.target,
@@ -111,12 +113,12 @@ impl Passage {
         })
     }
 
-    /// Take in that a part can't be asked for.
+    /// Mark a part as failed.
     pub fn fail(&mut self, part: Part) {
         *self.load_mut(part) = Load::Failed;
     }
 
-    /// Take in how loading a part went.
+    /// Apply the server's answer for a part.
     pub fn settle(&mut self, part: Part, page: Result<Page, Error>) {
         let page = match page {
             Ok(page) => page,
@@ -137,7 +139,7 @@ impl Passage {
         for mut message in page.messages {
             let is_known = self.messages.iter().any(|it| it.id == message.id);
             if !is_known && !self.gone.contains(&message.id) {
-                // The topic can have another name by now.
+                // The topic can have been renamed since the request.
                 if let Some(topic) = self.place.as_topic() {
                     message.topic.clone_from(&topic.name);
                 }
@@ -160,7 +162,8 @@ impl Passage {
         }
     }
 
-    /// Take in the new text of a message, also of one that is on its way.
+    /// Apply the edited text of a message, also if the message is still
+    /// loading.
     pub fn edit(&mut self, id: i64, text: &str) {
         self.edits.insert(id, text.to_owned());
         for message in self.messages.iter_mut().filter(|it| it.id == id) {
@@ -168,17 +171,17 @@ impl Passage {
         }
     }
 
-    /// Drop messages.
+    /// Remove messages.
     pub fn delete(&mut self, ids: &[i64]) {
         self.gone.extend(ids);
         self.messages.retain(|it| !ids.contains(&it.id));
     }
 
-    /// Follow its topic to a new name, and let go of messages that left it.
+    /// Apply a rename of the topic, and remove messages that moved away.
     pub fn relocate(&mut self, relocation: &Relocation) {
         let Relocation { ids, from, to, .. } = relocation;
         if self.place == Place::Channel(from.stream_id) {
-            // All of its topics are here.
+            // This passage has messages of all topics of the channel.
             if relocation.stays() {
                 for message in &mut self.messages {
                     relocation.apply(message);
@@ -202,7 +205,7 @@ impl Passage {
     }
 }
 
-/// Ask for a part of the messages of a place, from one of them.
+/// Load a part of a passage from the server, starting at the message `from`.
 pub async fn load(client: Client, place: Place, part: Part, from: i64) -> Result<Page, Error> {
     const COUNT: u32 = 50;
 

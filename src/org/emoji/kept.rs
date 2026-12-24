@@ -1,4 +1,4 @@
-//! What is on disk of the emoji of a server.
+//! The emoji names and images that are saved on disk for each server.
 
 use std::path::PathBuf;
 
@@ -10,18 +10,19 @@ use ui::content::image;
 use super::catalog::Standard;
 use crate::{cache, directory, picture, storage};
 
-/// The largest side of a picture in memory: twice what is shown.
+/// The largest side of an image in memory, in pixels: twice the size that is
+/// shown.
 const LARGEST: u32 = 96;
 
-/// The names, and where they came from. A server gives another address once
-/// they change.
+/// The names and the address that they came from. The server uses a new address
+/// when the names change.
 #[derive(Debug, Serialize, Deserialize)]
 struct File {
     url: String,
     names: Names,
 }
 
-/// The names that were kept for a server.
+/// The saved names for a server.
 pub async fn names(server: String) -> Option<(String, Standard)> {
     let read = move || {
         let bytes = std::fs::read(names_path(&server)).ok()?;
@@ -33,7 +34,8 @@ pub async fn names(server: String) -> Option<(String, Standard)> {
     tokio::task::spawn_blocking(read).await.ok().flatten()
 }
 
-/// The names at `url`, downloaded unless they were kept.
+/// The names at `url`. They are only downloaded if the saved ones came from
+/// another address.
 pub async fn refresh(client: Client, url: String) -> Option<(String, Standard)> {
     let server = client.base_url().to_owned();
     if let Some(kept) = names(server.clone()).await.filter(|(from, _)| *from == url) {
@@ -61,8 +63,8 @@ fn prepare(file: File) -> (String, Standard) {
     (file.url, standard)
 }
 
-/// The picture at `url`, downloaded unless it was kept. Another picture has
-/// another address.
+/// The image at `url`, from disk or downloaded. A changed image has a new
+/// address, so a saved one is always right.
 pub async fn picture(client: &Client, url: &str) -> Option<image::Handle> {
     let path = folder(client.base_url()).join(cache::filename_for(url));
     let decode = |bytes: &[u8]| picture::decode_unpadded(bytes, LARGEST);
@@ -82,7 +84,7 @@ pub async fn picture(client: &Client, url: &str) -> Option<image::Handle> {
     Some(picture)
 }
 
-/// Delete the emoji of a server that nobody is signed in to any longer.
+/// Delete the emoji of a server that no account uses any more.
 pub fn forget(server: &str) {
     match std::fs::remove_dir_all(folder(server)) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -94,7 +96,7 @@ pub fn forget(server: &str) {
 
 fn folder(server: &str) -> PathBuf {
     let folder = directory::cache().join("emoji");
-    // Each test runs in its own thread, and must not find what another saved.
+    // Each test runs in its own thread, and must not see the files of another.
     #[cfg(test)]
     let folder = folder.join(format!("{:?}", std::thread::current().id()));
     folder.join(cache::filename_for(server))

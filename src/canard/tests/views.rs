@@ -1,4 +1,4 @@
-//! Channels shown as a chat or as posts, as the person chooses, against a
+//! Tests of the setting to show channels as a chat or as posts, against a fake
 //! server.
 
 use std::path::PathBuf;
@@ -19,26 +19,27 @@ const HELP: i64 = 6;
 const COFFEE: i64 = 17;
 
 const LIST: View = View::Posts(Layout::List);
-/// What the chat of a channel is called among its posts.
+/// The name of a channel's own chat in the list of posts.
 const CHAT: &str = "general chat";
 
 pub fn state(canard: &Canard) -> &app::App {
     canard.orgs[0].app.as_ref().unwrap()
 }
 
-/// What is chosen for a channel.
+/// Set the view of a channel.
 pub async fn choose(canard: &mut Canard, stream_id: i64, view: Option<View>) {
     let arrange = forum::Message::Arrange { stream_id, view };
     settle(canard, app(app::Message::Forum(arrange))).await;
 }
 
-/// What goes for all channels.
+/// Set the default view for all channels.
 async fn choose_all(canard: &mut Canard, common: Common) {
     let message = menu::Message::ShowAs(common);
     settle(canard, app(app::Message::Menu(message))).await;
 }
 
-/// Someone else writes in a channel.
+/// Send a message to a channel as another user, and let the app handle the
+/// event.
 pub async fn say(canard: &mut Canard, stream_id: i64, topic: &str, words: &str) {
     let client = canard.orgs[0].client.clone();
     let key = format!("fa4e{:028x}", 11);
@@ -50,7 +51,7 @@ pub async fn say(canard: &mut Canard, stream_id: i64, topic: &str, words: &str) 
     hear(canard, Signal::Dispatch(sent)).await;
 }
 
-/// Someone in the chat of a channel that has a thread, "boats".
+/// An app with the chat of a channel open, which has the thread "boats".
 async fn boats() -> (fake::Server, Canard) {
     let (server, mut canard) = harbor().await;
     visit(&mut canard, GENERAL).await;
@@ -58,8 +59,8 @@ async fn boats() -> (fake::Server, Canard) {
     (server, canard)
 }
 
-/// Press these one after the other, each the last with its words, as menus
-/// appear.
+/// Click these items one after another, such as a menu item and one of its
+/// submenu. Each is the last text with its words.
 pub async fn press_on(canard: &mut Canard, items: &[&'static str]) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
@@ -80,7 +81,7 @@ pub async fn open_menu(canard: &mut Canard, stream_id: i64) {
     settle(canard, app(app::Message::Context(open))).await;
 }
 
-/// The words of the open menu, and of the one below "View As".
+/// The items of the open menu, and of its submenu "View As".
 fn items(canard: &Canard) -> Vec<String> {
     let mut ui = testing::view(canard.view(), WINDOW);
     let before = testing::words(&mut ui);
@@ -171,7 +172,7 @@ async fn the_list_of_threads_and_the_posts_lead_to_each_other() {
     assert!(!state(&canard).threads.is_listed());
     press_on(&mut canard, &[testing::symbol("message_square")]).await;
     assert!(!shows_posts(&canard));
-    // A channel that needs topics has no chat to go to.
+    // A channel that requires topics has no chat, so there is no button for it.
     visit(&mut canard, HELP).await;
     assert!(shows_posts(&canard));
     let mut ui = testing::view(canard.view(), WINDOW);
@@ -229,7 +230,8 @@ async fn the_person_stays_at_their_thread_and_every_draft_is_kept() {
     assert_eq!(draft(&canard, "boats"), "oarsoars");
     assert_eq!(draft(&canard, ""), "for all");
 
-    // The chat itself is a post like others, and the chat again.
+    // In the list of posts, the channel's own chat is a post too. After that,
+    // it is shown as the chat again.
     choose(&mut canard, GENERAL, Some(LIST)).await;
     let open = forum::Message::Open(String::new());
     settle(&mut canard, app(app::Message::Forum(open))).await;
@@ -266,7 +268,7 @@ async fn a_new_thread_that_is_being_written_is_a_new_post_and_back() {
     assert_eq!(draft.title(), "Oars");
     assert_eq!(draft.content().text().trim(), "Anyone?");
 
-    // What was only searched for is no thread.
+    // A search text doesn't become the name of a new thread.
     settle(
         &mut canard,
         app(app::Message::Forum(forum::Message::Discard)),
@@ -298,7 +300,7 @@ async fn showing_posts_marks_nothing_as_read() {
     visit(&mut canard, GENERAL).await;
     look(&mut canard, WINDOW).await;
     assert_eq!(unread(&canard), [true, true]);
-    // Both have a row below the channel, besides their cards.
+    // Both have a row below the channel in the sidebar and a card.
     let mut ui = testing::view(canard.view(), WINDOW);
     let words = testing::words(&mut ui);
     for name in [CHAT, "boats"] {
@@ -352,7 +354,7 @@ async fn a_restart_goes_on_with_what_was_chosen() {
     visit(&mut canard, ENGINEERING).await;
     assert!(!shows_posts(&canard));
 
-    // Someone was at the chat while that was a post.
+    // The chat was saved while it was shown as a post.
     choose_all(&mut canard, Common::Chats).await;
     let place = Place::topic(GENERAL, "");
     let restored = canard.orgs[0].app.as_mut().unwrap();
@@ -390,8 +392,8 @@ async fn the_switcher_leads_to_the_chat_by_what_it_is_now() {
     assert!(!found(&canard, "") && !found(&canard, CHAT));
 }
 
-/// Draw the choice in its places: `PREVIEW=/some/folder cargo test
-/// views::previews -- --ignored`.
+/// Saves pictures of the menus with this setting: `PREVIEW=/some/folder cargo
+/// test views::previews -- --ignored`.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {

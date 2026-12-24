@@ -1,4 +1,4 @@
-//! The pictures of people: where to get one that fits, and making it round.
+//! The avatars of users: downloads them in a fitting size and makes them round.
 
 use canard_client::{Client, api};
 use ui::content::image;
@@ -12,15 +12,15 @@ use crate::app::gallery::bitmap;
 /// skip the resize. Zulip's own uploads arrive at 100×100.
 const TARGET_PX: u32 = theme::AVATAR as u32 * 2;
 
-/// Download an avatar and make it round. Both have the limits that other
-/// pictures have.
+/// Download an avatar and make it round. The download and the decoding have the
+/// same limits as for other images.
 pub async fn load(client: Client, url: String) -> Option<image::Handle> {
     let tuned = source_url(&url, TARGET_PX);
     let bytes = api::user::avatar(&client, &tuned)
         .await
         .inspect_err(|err| tracing::debug!("Failed to fetch avatar: {err}"))
         .ok()?;
-    // Away from the thread that draws.
+    // Decoding takes long, so it runs on a thread for blocking work.
     tokio::task::spawn_blocking(move || draw(bytes))
         .await
         .ok()?

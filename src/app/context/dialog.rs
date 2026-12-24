@@ -1,5 +1,5 @@
-//! A question before something is done that can't be taken back, or what went
-//! wrong.
+//! The dialog that confirms an action that can't be undone, asks for a new
+//! name, or reports a failure.
 
 use canard_client::api;
 use ui::Element;
@@ -9,34 +9,34 @@ use ui::runtime::Task;
 use super::Request;
 use crate::app::relocation::Relocation;
 
-/// The field for the name of a thread or a post.
+/// The id of the text field for the name of a thread or a post.
 const NAME: &str = "new name";
-/// The longest topic name that Zulip keeps whole.
+/// The longest topic name that Zulip doesn't cut off.
 const MAX_NAME: usize = 60;
 
-/// What happens in the dialog.
+/// The messages of the dialog.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The new name of a topic was edited.
+    /// The text of the name field changed.
     Rename(String),
-    /// Go on with what was asked.
+    /// The button that confirms the action was pressed.
     Confirm,
-    /// Leave it, or go on after a failure.
+    /// Cancel, or close the dialog after a failure.
     Dismiss,
 }
 
-/// What is asked, and how that goes.
+/// The open dialog and the state of its request.
 #[derive(Debug, Clone)]
 pub struct Dialog {
     request: Request,
-    /// What was typed for it.
+    /// The text of the name field.
     name: String,
     is_sending: bool,
     error: Option<String>,
 }
 
 impl Dialog {
-    /// Ask before this is done.
+    /// A dialog that confirms a request.
     pub fn new(request: Request) -> Self {
         let name = match &request {
             Request::Rename { name, .. } => name.clone(),
@@ -50,7 +50,7 @@ impl Dialog {
         }
     }
 
-    /// Say that something was not done.
+    /// A dialog that reports a failed request.
     pub fn failed(request: Request, reason: String) -> Self {
         Self {
             error: Some(reason),
@@ -58,19 +58,20 @@ impl Dialog {
         }
     }
 
-    /// Whether this was asked for, and is on its way.
+    /// Whether the dialog is waiting for the result of this request.
     pub fn is_for(&self, request: &Request) -> bool {
         self.is_sending && self.request == *request
     }
 
-    /// Take in what was typed.
+    /// Set the text of the name field.
     pub fn rename(&mut self, name: String) {
         if !self.is_sending {
             self.name = name.chars().take(MAX_NAME).collect();
         }
     }
 
-    /// Follow a topic to where it is now. What was typed stays.
+    /// Apply moves of topics. The text of the name field is kept if the user
+    /// changed it.
     pub fn relocate(&mut self, moves: &[Relocation]) {
         if self.is_sending {
             return;
@@ -84,7 +85,7 @@ impl Dialog {
         }
     }
 
-    /// Take in the new name of a channel.
+    /// Apply the new name of a channel.
     pub fn rename_channel(&mut self, stream_id: i64, new: &str) {
         if let Request::Leave { id, name, .. } = &mut self.request
             && *id == stream_id
@@ -94,20 +95,22 @@ impl Dialog {
         }
     }
 
-    /// Whether there is something to go on with.
+    /// Whether the action can be confirmed.
     fn is_ready(&self) -> bool {
         !self.is_sending
             && match &self.request {
                 Request::Rename { place, .. } => {
                     let name = self.name.trim();
-                    // The chat of the channel is no thread.
+                    // The topic with an empty name is the channel's own chat,
+                    // not a thread.
                     !api::message::is_unnamed(name) && place.name() != Some(name)
                 }
                 _ => true,
             }
     }
 
-    /// Go on. Returns what to do, unless it is on its way already.
+    /// Confirm the action. Returns the request to send, or `None` if it can't
+    /// be sent or is being sent already.
     pub fn confirm(&mut self) -> Option<Request> {
         if !self.is_ready() {
             return None;
@@ -121,12 +124,12 @@ impl Dialog {
     }
 }
 
-/// Start with the field, if there is one.
+/// Focus the name field, if the dialog has one.
 pub fn focus() -> Task<Message> {
     form::focus(NAME)
 }
 
-/// What the dialog says, and the ways out.
+/// The dialog with its text and buttons.
 pub fn view(dialog: &Dialog) -> Element<'_, Message> {
     let on_confirm = dialog.is_ready().then_some(Message::Confirm);
     let cancel = button::secondary("Cancel").on_press(Message::Dismiss);

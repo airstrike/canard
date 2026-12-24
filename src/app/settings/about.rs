@@ -1,4 +1,4 @@
-//! What the app is, and who made it.
+//! The settings page about the app and its author.
 
 use std::time::{Duration, Instant};
 
@@ -10,37 +10,37 @@ use super::{Row, row};
 use crate::edition;
 use crate::menubar::PROJECT;
 
-/// Where to find who wrote the app.
+/// The website of the author.
 const AUTHOR: &str = "https://github.com/airstrike";
-/// So many presses on the logo make it quack.
+/// How many presses on the logo make it quack.
 const PRESSES: usize = 5;
-/// They count if they are this close together.
+/// The time within which the presses must happen.
 const SPAN: Duration = Duration::from_secs(2);
-/// How long a quack is there.
+/// How long the "Quack!" is shown.
 const QUACK: Duration = Duration::from_millis(1500);
 
-/// What happens on the page.
+/// The messages of the page.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// Show an address in the browser.
+    /// Open an address in the browser.
     Open(&'static str),
     /// The logo was pressed.
     Press,
-    /// The quack of this time is over.
+    /// Hide the "Quack!" that was shown at this time.
     Hush(Instant),
 }
 
-/// What the page shows.
+/// The state of the page.
 #[derive(Default)]
 pub struct State {
-    /// When the logo was pressed lately.
+    /// The times of the recent presses on the logo.
     presses: Vec<Instant>,
-    /// When it quacked, as long as that shows.
+    /// When the logo quacked, while the "Quack!" is shown.
     quack: Option<Instant>,
 }
 
 impl State {
-    /// React to a message that comes at the time `now`.
+    /// React to a message at the time `now`.
     pub fn update<I>(&mut self, message: Message, now: Instant) -> Action<I, Message> {
         match message {
             Message::Open(address) => {
@@ -66,7 +66,7 @@ impl State {
     }
 }
 
-/// The rows of the page, which is only one.
+/// The page as a single row.
 pub(super) fn rows(state: &State) -> Vec<Row<'_, Message>> {
     let link = |address: &'static str| {
         let shown = address.trim_start_matches("https://");

@@ -1,4 +1,4 @@
-//! Notifications, with a stand-in for the system.
+//! Tests of notifications, with a stand-in for the system.
 
 use canard_client::api;
 use canard_client::event_queue::setting::Name;
@@ -17,10 +17,10 @@ use crate::org::hearing::{Level, Wish};
 
 const GENERAL: i64 = 2;
 const DESIGN: i64 = 3;
-/// An id that the server does not have.
+/// A message id that is higher than any on the server.
 const LATER: i64 = 1_000_000;
 
-/// Someone else writes just now, with these flags.
+/// A new message from another user in a channel, with these flags.
 fn post(id: i64, stream_id: i64, topic: &str, words: &str, flags: &[&str]) -> message::Message {
     message::Message {
         stream_id: Some(stream_id),
@@ -30,7 +30,7 @@ fn post(id: i64, stream_id: i64, topic: &str, words: &str, flags: &[&str]) -> me
     }
 }
 
-/// Someone else writes to the person directly.
+/// A new direct message from another user.
 fn direct(canard: &Canard, id: i64, words: &str) -> message::Message {
     let me = canard.orgs[0].me();
     message::Message {
@@ -167,7 +167,7 @@ async fn an_open_conversation_is_told_of_only_without_the_focus() {
     arrive(&mut canard, mention(LATER + 1, DESIGN)).await;
     assert_eq!(shown(&canard).len(), 1, "another one is not in view");
 
-    // The settings lie over it.
+    // The settings cover the conversation.
     let settings = |message| app(app::Message::Settings(message));
     settle(&mut canard, settings(settings::Message::Open)).await;
     arrive(&mut canard, mention(LATER + 2, GENERAL)).await;
@@ -188,7 +188,7 @@ async fn what_is_read_is_taken_back() {
         arrive(&mut canard, hello).await;
     }
     let before = count(&canard);
-    // It was read with another client.
+    // The message is read in another client.
     let read = unread::Change::Read(vec![LATER]);
     hear(&mut canard, Signal::Dispatch(Event::Unread(read))).await;
     assert_eq!(shown(&canard).len(), 1);
@@ -230,7 +230,7 @@ async fn a_click_opens_the_message_in_its_organization() {
     assert!(shown(&canard).is_empty());
     assert!(!canard.orgs[0].unread.is_unread(message.id), "it is read");
 
-    // A key that is no longer good for anything does nothing.
+    // A click on a notification with an invalid key does nothing.
     let stale = Notice {
         key: "gone".into(),
         ..notice
@@ -271,7 +271,7 @@ async fn a_click_waits_for_an_organization_that_is_still_connecting() {
     assert_eq!(open, Some((GENERAL, Some("boats".to_owned()))));
 }
 
-/// Hear from the server again, after its queue was lost.
+/// Connect to the server again, after the event queue expired.
 async fn reconnect(canard: &mut Canard) {
     let org = &canard.orgs[0];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
@@ -300,7 +300,7 @@ async fn what_was_missed_comes_in_one_notification() {
         topic: "colors".into(),
     };
     initial.unread = vec![
-        // This one was there before.
+        // The app received this message before the connection was lost.
         unread(last, people.clone(), false),
         unread(last + 1, people.clone(), false),
         unread(last + 2, topic.clone(), true),
@@ -310,13 +310,13 @@ async fn what_was_missed_comes_in_one_notification() {
     assert_eq!(bodies(&canard), ["2 new messages"]);
     assert_eq!(shown(&canard)[0].title, canard.orgs[0].name());
 
-    // The computer slept, and much comes at once.
+    // Many messages arrive at once, for example after the computer was asleep.
     for id in 0..40 {
         let old = message::Message {
             timestamp: time::now() - 3_600,
             ..direct(&canard, LATER + id, "hello")
         };
-        // The summary waits for the last of them.
+        // The notification is only updated after the last of them.
         let event = Signal::Dispatch(Event::Message(old));
         let id = canard.orgs[0].id;
         let _ = canard.update(Message::EventQueue { id, signal: event });
@@ -451,7 +451,7 @@ fn logs_say_nothing_of_a_message() {
     }
 }
 
-/// Draw the page: `PREVIEW=/some/folder THEME=dark cargo test
+/// Saves pictures of the page: `PREVIEW=/some/folder THEME=dark cargo test
 /// notices::previews -- --ignored`.
 #[test]
 #[ignore = "draws pictures"]

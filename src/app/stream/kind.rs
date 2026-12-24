@@ -1,4 +1,4 @@
-//! What a channel is marked as.
+//! The kind of a channel, which decides its icon.
 
 use canard_model::stream;
 use ui::component::conversation::Channel;
@@ -35,12 +35,13 @@ pub fn allows_topics(org: &org::Org, stream: &stream::Stream) -> bool {
     policy != Some(stream::topics::Policy::EmptyTopicOnly)
 }
 
-/// Whether messages to a stream need a topic, so that it is a forum unless it
-/// is something more particular.
+/// Whether messages to a stream need a topic. Such a stream is a forum, unless
+/// it is a rules, announcements or private channel.
 ///
 /// The effective `topics_policy` (Zulip FL 392+) decides. When neither the
-/// stream nor the realm has one, a stream with two or more topics counts as
-/// a forum. That is decided when it opens, and holds while it is.
+/// stream nor the realm has one, a stream with two or more topics counts as a
+/// forum. The number of topics is taken when the channel is opened, so it does
+/// not change while the channel is open.
 pub(super) fn is_by_topic(state: &State, org: &org::Org, stream: &stream::Stream) -> bool {
     match effective_policy(stream, org.realm_topics_policy) {
         Some(stream::topics::Policy::DisableEmptyTopic) => true,
@@ -49,9 +50,9 @@ pub(super) fn is_by_topic(state: &State, org: &org::Org, stream: &stream::Stream
     }
 }
 
-/// The kind of channel that a stream is marked as. The first that fits wins.
-/// One that is something more particular can still open to a list of posts, see
-/// [`Shape`](super::Shape).
+/// The kind of a channel, which decides its icon. The first that fits wins. A
+/// rules, announcements or private channel can still open to a list of posts,
+/// see [`Shape`](super::Shape).
 pub fn kind(state: &State, org: &org::Org, stream: &stream::Stream) -> Channel {
     match particular(stream) {
         Some(kind) => kind,
@@ -60,7 +61,8 @@ pub fn kind(state: &State, org: &org::Org, stream: &stream::Stream) -> Channel {
     }
 }
 
-/// What a channel is marked as whether or not it has posts.
+/// The kinds that do not depend on how the channel is shown: rules,
+/// announcements and private.
 pub(super) fn particular(stream: &stream::Stream) -> Option<Channel> {
     if has_rules(&stream.name) {
         Some(Channel::Rules)
@@ -71,8 +73,8 @@ pub(super) fn particular(stream: &stream::Stream) -> Option<Channel> {
     }
 }
 
-/// Whether a stream that is nothing more particular shows posts: as the person
-/// wants that, or as its messages need a topic.
+/// Whether a public stream shows posts: because the user chose that, or because
+/// its messages need a topic.
 fn shows_posts(state: &State, org: &org::Org, stream: &stream::Stream) -> bool {
     match state.layouts.wanted(stream.id) {
         Some(View::Posts(_)) => allows_topics(org, stream),
@@ -82,7 +84,7 @@ fn shows_posts(state: &State, org: &org::Org, stream: &stream::Stream) -> bool {
     }
 }
 
-/// Whether a channel is where the rules are, going by its name. Zulip has no
+/// Whether a channel is a rules channel, judging by its name. Zulip has no
 /// setting for that.
 fn has_rules(name: &str) -> bool {
     const NAMES: [&str; 4] = [

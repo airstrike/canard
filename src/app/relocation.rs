@@ -1,4 +1,4 @@
-//! Messages that went to another topic, or all of a topic that was renamed.
+//! Messages that were moved to another topic, and topics that were renamed.
 
 use canard_client::event_queue::Event;
 use canard_model::message;
@@ -21,7 +21,7 @@ impl Topic {
         }
     }
 
-    /// The topic of a message, unless it is a direct one.
+    /// The topic of a message. `None` for a direct message.
     pub fn of(message: &message::Message) -> Option<Self> {
         let stream_id = message.stream_id?;
         Some(Self::new(stream_id, &message.topic))
@@ -34,14 +34,14 @@ pub struct Relocation {
     pub ids: Vec<i64>,
     pub from: Topic,
     pub to: Topic,
-    /// Whether nothing is left behind, so that the topic has another name now.
+    /// Whether all messages of the topic moved, so that the topic was renamed.
     pub is_whole: bool,
-    /// Whether the person is not in the channel where they went.
+    /// Whether the signed-in user is not subscribed to the new channel.
     pub is_lost: bool,
 }
 
 impl Relocation {
-    /// What an event says about messages that moved, if any did.
+    /// The move that an event describes. `None` if no messages moved.
     pub fn from_event(event: &Event) -> Option<Self> {
         let Event::UpdateMessage {
             message_ids,
@@ -69,16 +69,16 @@ impl Relocation {
         })
     }
 
-    /// Whether a message is one of these, and still where they were. A new
-    /// topic can have the old name.
+    /// Whether a message is one of these and still in the old topic. The topic
+    /// is compared too, because a new topic can have the old name.
     pub fn takes(&self, message: &message::Message) -> bool {
         self.ids.contains(&message.id)
             && message.topic == self.from.name
             && message.stream_id == Some(self.from.stream_id)
     }
 
-    /// Move a message that the server described before this, if it is one of
-    /// these.
+    /// Move a message to the new topic, if it is one of these and still in the
+    /// old one.
     pub fn apply(&self, message: &mut message::Message) {
         if self.takes(message) {
             message.topic.clone_from(&self.to.name);
@@ -86,21 +86,22 @@ impl Relocation {
         }
     }
 
-    /// Whether what is open and written goes along: all of a thread moved to
-    /// where the person can follow. A channel's own chat, which has no name,
-    /// is still there without its messages.
+    /// Whether the open topic and its draft move along: the whole topic moved,
+    /// and the user is subscribed to the new channel. The topic with an empty
+    /// name, a channel's own chat, still exists without its messages, so it
+    /// does not move along.
     pub fn brings_along(&self) -> bool {
         self.is_whole && !self.is_lost && !self.from.name.is_empty()
     }
 
-    /// Whether the messages stay in their channel.
+    /// Whether the messages stay in the same channel.
     pub fn stays(&self) -> bool {
         self.from.stream_id == self.to.stream_id
     }
 }
 
-/// Which of these moved all of a topic. They happened at once, so that one
-/// can have the name that another had before.
+/// The move of the whole topic with this name. The moves happened at once, so
+/// one topic can have the name that another had before.
 pub fn of_topic<'a>(moves: &'a [Relocation], stream_id: i64, name: &str) -> Option<&'a Relocation> {
     let is_from = |from: &Topic| from.stream_id == stream_id && from.name == name;
     moves.iter().find(|it| it.is_whole && is_from(&it.from))

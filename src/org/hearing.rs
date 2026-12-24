@@ -1,10 +1,10 @@
-//! What the signed-in person wants to be notified of, in an organization and
-//! in its channels.
+//! The notification settings for an organization and its channels.
 //!
-//! Most of it is a setting of Zulip, which other clients know as well. Two
-//! choices are not, and are kept on this computer: to be notified of nothing,
-//! and to have a channel do what the whole organization does after it did
-//! something else. The server takes no way back to that.
+//! Most of them are settings on the Zulip server, which other clients use too.
+//! Two choices don't exist there and are saved on this computer: to get no
+//! notifications at all, and to make a channel follow the organization again
+//! after it had its own setting. The server has no way to clear the setting of
+//! a channel.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -22,19 +22,19 @@ use crate::app::chat::Place;
 use crate::notification::decision::Wishes;
 use crate::session::Account;
 
-/// Which messages in channels are worth a notification.
+/// Which messages in channels cause notifications.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
-    /// Every one.
+    /// Every message.
     All,
-    /// Those that mention the person.
+    /// Messages that mention the user.
     Mentions,
-    /// None at all.
+    /// No message.
     Nothing,
 }
 
 impl From<bool> for Level {
-    /// What a setting of Zulip comes to.
+    /// Convert the setting of Zulip.
     fn from(notifies_all: bool) -> Self {
         if notifies_all {
             Self::All
@@ -44,61 +44,64 @@ impl From<bool> for Level {
     }
 }
 
-/// What the person chooses.
+/// A change that the user makes to the notification settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wish {
-    /// To hear nothing of the whole organization, or to hear of it again.
+    /// Mute or unmute the whole organization.
     Mute(bool),
-    /// What goes for all channels.
+    /// Set the level for all channels.
     Level(Level),
-    /// What goes for one channel. `None` is what goes for all.
+    /// Set the level for one channel. `None` follows the level for all
+    /// channels.
     LevelOf(i64, Option<Level>),
-    /// A setting that is on or off.
+    /// Turn a setting on or off.
     Setting(Name, bool),
 }
 
-/// What the server is asked to change.
+/// A setting on the server that can be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Subject {
     /// A setting for the whole organization.
     Setting(Name),
-    /// Whether every message in a channel is worth a notification.
+    /// Whether every message in this channel causes a notification.
     Channel(i64),
 }
 
-/// What the server said to a choice.
+/// The response of the server to a change.
 #[derive(Debug, Clone)]
 pub struct Answer {
     subject: Subject,
     result: Result<(), Error>,
 }
 
-/// What was chosen, and what is on its way to the server.
+/// The notification settings, and the changes that are being sent to the
+/// server.
 #[derive(Default)]
 pub struct State {
-    /// The settings that the server has. Without a connection there are none.
+    /// The settings on the server. Empty before the first connection.
     settings: Settings,
-    /// What the server does not know.
+    /// The choices that are only saved on this computer.
     pub local: Local,
     pending: HashMap<Subject, Pending>,
-    /// What of it is on disk.
+    /// The local choices as they are on disk.
     saved: Local,
 }
 
-/// The choices that are kept on this computer.
+/// The choices that are only saved on this computer.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Local {
     /// Whether the whole organization is muted.
     pub is_muted: bool,
-    /// What goes for all channels, if that is not what the server has.
+    /// The local choice for all channels, if it replaces the setting on the
+    /// server.
     all: Option<Kept>,
     channels: BTreeMap<i64, Kept>,
 }
 
-/// A choice in place of a setting of the server. It holds for as long as the
-/// server has the value it had then: another value was chosen later, with
-/// another client.
+/// A local choice that replaces a setting on the server. It is valid while the
+/// server has the value `beside`. If the server has another value, the user
+/// chose that later in another client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct Kept {
     choice: Choice,
@@ -109,25 +112,27 @@ struct Kept {
 #[serde(rename_all = "snake_case")]
 enum Choice {
     Nothing,
-    /// What goes for the whole organization.
+    /// Follow the level of the organization.
     Default,
 }
 
-/// A choice that the server has not answered yet. What is chosen meanwhile
-/// waits, so that the server gets one after the other.
+/// A change that the server hasn't responded to yet. If the user makes another
+/// change in the meantime, it is sent after the response, so that the server
+/// gets them in order.
 struct Pending {
     sent: bool,
     wanted: bool,
-    /// What the server has, as far as it said.
+    /// The last value that the server is known to have.
     known: Option<bool>,
-    /// Whether the server said so since it was asked.
+    /// Whether the server reported that value after the request was sent.
     is_heard: bool,
-    /// What was kept here before.
+    /// The local choice from before the change, which is restored if the server
+    /// refuses.
     kept: Option<Kept>,
 }
 
 impl State {
-    /// Start with what was chosen on this computer.
+    /// Load the choices that are saved on this computer.
     pub fn load(account: &Account) -> Self {
         let local: Local = kept::load(kept::HEARING, account).unwrap_or_default();
         Self {
@@ -137,19 +142,20 @@ impl State {
         }
     }
 
-    /// Start over with what the server says at the start of a connection.
+    /// Replace the settings with those that the server sends when a connection
+    /// starts.
     pub fn reset(&mut self, settings: Settings) {
         self.pending.clear();
         self.settings = settings;
     }
 
-    /// One of the settings, if the server has it.
+    /// The value of a setting, if the server has it.
     pub fn get(&self, name: Name) -> Option<bool> {
         self.settings.get(name)
     }
 
-    /// What goes for the channels that have no choice of their own. `None` if
-    /// the server has no setting for it.
+    /// The level for channels without their own level. `None` if the server has
+    /// no setting for it.
     pub fn level(&self) -> Option<Level> {
         let value = self.settings.get(Name::AllMessages)?;
         let kept = self.local.all.filter(|it| it.beside == Some(value));
@@ -159,7 +165,8 @@ impl State {
         })
     }
 
-    /// What was chosen for a channel itself. `None` is what goes for all.
+    /// The level that was set for this channel. `None` if it follows the level
+    /// for all channels.
     pub fn level_of(&self, stream: &Stream) -> Option<Level> {
         let kept = self.local.channels.get(&stream.id);
         match kept.filter(|it| it.beside == stream.notifies_all) {
@@ -195,7 +202,7 @@ impl State {
 }
 
 impl Org {
-    /// What the person wants to be notified of in a conversation.
+    /// The notification settings that apply to a conversation.
     pub fn wishes(&self, place: &unread::Place) -> Wishes {
         let is_on = |name| self.hearing.get(name).unwrap_or(true);
         let topic = match place {
@@ -224,7 +231,8 @@ impl Org {
         }
     }
 
-    /// Start over with what the server says at the start of a connection.
+    /// Replace the settings with those that the server sends when a connection
+    /// starts.
     pub fn reset_hearing(&mut self, settings: Settings) {
         self.hearing.reset(settings);
         self.settle(Subject::Setting(Name::AllMessages));
@@ -235,7 +243,8 @@ impl Org {
         self.save_choices();
     }
 
-    /// Do what the person chose. It shows at once.
+    /// Apply a change that the user made. It is shown at once, before the
+    /// server responds.
     pub fn grant(&mut self, wish: Wish) -> Task<Answer> {
         let asked = match wish {
             Wish::Mute(is_muted) => {
@@ -257,7 +266,9 @@ impl Org {
             Some(Level::Mentions) => (None, Some(false)),
             Some(Level::Nothing) => (Some(Choice::Nothing), now),
             None if now.is_none() => (None, None),
-            // Other clients do the same for now, as Zulip's own does.
+            // The server can't clear the setting of a channel. So the channel
+            // gets the current value of the organization, as in Zulip's own
+            // client, and other clients behave the same for now.
             None => {
                 let all = self.hearing.get(Name::AllMessages);
                 (Some(Choice::Default), Some(all.unwrap_or_default()))
@@ -275,8 +286,9 @@ impl Org {
         }
     }
 
-    /// Drop what was kept in place of another value than the server has now,
-    /// so that it does not come back with that value.
+    /// Remove a local choice if the server has another value than the one it
+    /// belongs to. Otherwise, it would apply again when the server gets back to
+    /// that value.
     fn settle(&mut self, subject: Subject) {
         let value = self.value(subject);
         if self
@@ -295,8 +307,8 @@ impl Org {
         }
     }
 
-    /// Have the server take a value, which shows at once. If it refuses, what
-    /// was `kept` before comes back.
+    /// Send a value to the server, and show it at once. `kept` is the local
+    /// choice from before, which is restored if the server refuses.
     fn ask(&mut self, subject: Subject, value: bool, kept: Option<Kept>) -> Task<Answer> {
         let known = self.value(subject);
         self.show_value(subject, Some(value));
@@ -307,7 +319,8 @@ impl Org {
         self.send_value(subject, value, known, kept)
     }
 
-    /// Go on once the server has answered a choice.
+    /// Handle the response of the server to a change. Sends the next change if
+    /// there is one.
     pub fn finish_choice(&mut self, Answer { subject, result }: Answer) -> Task<Answer> {
         let Some(pending) = self.hearing.pending.remove(&subject) else {
             return Task::none();
@@ -328,7 +341,8 @@ impl Org {
             Err(error) => {
                 tracing::warn!("Failed to change what is notified of: {error}");
                 let kept = match self.hearing.kept(subject) {
-                    // The server was not asked for this one.
+                    // "Nothing" is a local choice that the server can't refuse,
+                    // so it stays.
                     Some(it) if it.choice == Choice::Nothing => Some(Kept {
                         beside: known,
                         ..it
@@ -345,12 +359,12 @@ impl Org {
         Task::none()
     }
 
-    /// Take in that a setting has another value now.
+    /// The server reported a new value for a setting.
     pub fn hear_setting(&mut self, name: Name, value: bool) {
         self.hear_value(Subject::Setting(name), Some(value));
     }
 
-    /// Take in that a channel has another value now.
+    /// The server reported a new value for a channel.
     pub fn hear_level_of(&mut self, id: i64, value: Option<bool>) {
         self.hear_value(Subject::Channel(id), value);
     }
@@ -456,7 +470,7 @@ mod tests {
         let _ = org.finish_choice(Answer { subject, result });
     }
 
-    /// Someone chose something in another client.
+    /// The setting of the channel is changed in another client.
     fn elsewhere(org: &mut Org, value: Option<bool>) {
         let change = channel::Change::AllMessages(value);
         let stream_id = OPEN;
@@ -494,13 +508,13 @@ mod tests {
         assert_eq!(org.hearing.level(), Some(Level::Nothing));
         assert_eq!(level(&org), Some(Level::Nothing));
 
-        // It is the same after a restart.
+        // The choices are still there after a restart.
         let _ = org.grant(Wish::Mute(true));
         let restarted = State::load(&org.account);
         assert_eq!(restarted.local, org.hearing.local);
         assert!(restarted.local.is_muted);
 
-        // Another client chose later than that.
+        // Then the setting is changed in another client.
         let event = Event::Setting {
             name: Name::AllMessages,
             value: true,
@@ -509,7 +523,8 @@ mod tests {
         assert_eq!(org.hearing.level(), Some(Level::All));
         elsewhere(&mut org, Some(false));
         assert_eq!(level(&org), Some(Level::Mentions));
-        // It does not come back with the value it was chosen beside.
+        // The local choice doesn't return when the server gets back to the
+        // earlier value.
         elsewhere(&mut org, None);
         assert_eq!(level(&org), None);
 
@@ -526,7 +541,7 @@ mod tests {
 
         let _ = org.grant(Wish::LevelOf(OPEN, None));
         assert_eq!(level(&org), None);
-        // The server gets what that comes to now.
+        // The server gets the current value of the organization.
         assert!(!org.hearing.pending[&CHANNEL].sent);
         answer(&mut org, CHANNEL, true);
         assert_eq!(level(&org), None);
@@ -548,7 +563,8 @@ mod tests {
         answer(&mut org, CHANNEL, false);
         assert_eq!(level(&org), Some(Level::Nothing));
 
-        // What was chosen meanwhile and needs no server stays.
+        // The second choice is only local, so the refusal of the first one
+        // doesn't affect it.
         let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::All)));
         let _ = org.grant(Wish::LevelOf(OPEN, Some(Level::Nothing)));
         answer(&mut org, CHANNEL, false);

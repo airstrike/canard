@@ -1,4 +1,4 @@
-//! The menus of a right press, and what they do.
+//! Tests of the context menus and their actions.
 
 use canard_client::event_queue::rights::{Right, Rights};
 use canard_client::event_queue::{Event, subscription};
@@ -7,7 +7,7 @@ use canard_model::topic::Visibility;
 use super::*;
 use crate::app::context::{self, Part, Request, Target};
 
-/// Someone who may do everything.
+/// The rights of a user who is allowed to do everything.
 fn rights() -> Rights {
     let mut rights = Rights::default();
     rights.edit = Right::Granted;
@@ -27,7 +27,7 @@ fn context(message: context::Message) -> Message {
     app(app::Message::Context(message))
 }
 
-/// Press the right button on the last text with these words.
+/// Right-click the last text with these words.
 fn press_right(canard: &mut Canard, words: &str) {
     let mut ui = testing::view(canard.view(), WINDOW);
     testing::click_right(&mut ui, words);
@@ -37,7 +37,7 @@ fn press_right(canard: &mut Canard, words: &str) {
     }
 }
 
-/// Choose an item of the open menu, or press a button of what it asks.
+/// Click an item of the open menu, or a button of a dialog.
 fn choose_last(canard: &mut Canard, words: &str) {
     let mut ui = testing::view(canard.view(), WINDOW);
     testing::click_last(&mut ui, words);
@@ -56,7 +56,7 @@ fn post(id: i64, part: Part) -> Target {
     Target::Post { id, pane, part }
 }
 
-/// The words of the open menu.
+/// The items of the open menu.
 fn items(canard: &Canard) -> Vec<String> {
     let org = &canard.orgs[0];
     let app = org.app.as_ref().unwrap();
@@ -68,7 +68,7 @@ fn items(canard: &Canard) -> Vec<String> {
     );
     let mut ui = testing::view(menu, WINDOW);
     let words = testing::words(&mut ui).into_iter();
-    // Icons and emoji are characters too.
+    // Icons and emoji are characters too, so they are left out.
     let is_item = |words: &String| words.chars().any(|c| c.is_ascii_alphabetic());
     words.filter(is_item).collect()
 }
@@ -79,7 +79,7 @@ fn draft(canard: &Canard) -> String {
     app.chat.composer.text(&place).text()
 }
 
-/// Draw the menus, and what they ask.
+/// Saves pictures of the menus and their dialogs.
 pub fn previews(folder: &std::path::Path, only: Option<&str>, mut canard: Canard) {
     canard.orgs[0].rights = rights();
     canard.orgs[0].emoji = fixture::emoji();
@@ -126,7 +126,7 @@ pub fn previews(folder: &std::path::Path, only: Option<&str>, mut canard: Canard
             save(path(name, scale), picture);
         }
     }
-    // Under the pointer, with the menu in the corner of the window.
+    // Hovered items, with the menu in the corner of the window.
     open(&mut opened, Target::Channel(fixture::OPEN));
     for (name, y) in [("menu-hover", 133.0), ("menu-danger", 206.0)] {
         if is_wanted(name) {
@@ -137,7 +137,7 @@ pub fn previews(folder: &std::path::Path, only: Option<&str>, mut canard: Canard
             );
         }
     }
-    // The settings, opened while the pointer rests on a message.
+    // The settings, opened while a message is hovered.
     if is_wanted("above") {
         let main = harbor();
         let point = Some((700.0, 940.0));
@@ -199,7 +199,7 @@ fn only_what_a_person_may_do_is_offered() {
         open(canard, post(id, Part::Whole));
         items(canard).iter().any(|it| it == item)
     };
-    // One's own, and that of another.
+    // The signed-in user wrote message 7, and another user wrote message 5.
     assert!(has(&mut canard, 7, "Edit Message"));
     assert!(has(&mut canard, 7, "Delete Message"));
     assert!(!has(&mut canard, 5, "Edit Message"));
@@ -207,13 +207,13 @@ fn only_what_a_person_may_do_is_offered() {
     assert!(has(&mut canard, 5, "Reply"));
     canard.orgs[0].rights.delete_any = true;
     assert!(has(&mut canard, 5, "Delete Message"));
-    // Too long ago.
+    // The time limit for edits is over.
     canard.orgs[0].rights = rights();
     canard.orgs[0].rights.edit = Right::Within(60);
     canard.orgs[0].rights.delete = Right::Denied;
     assert!(!has(&mut canard, 7, "Edit Message"));
     assert!(!has(&mut canard, 7, "Delete Message"));
-    // Nothing changes in an archived channel.
+    // Messages in an archived channel can't be changed.
     canard.orgs[0].rights = rights();
     canard.orgs[0].streams[0].is_archived = true;
     for item in ["Edit Message", "Delete Message", "Reply", "Add Reaction"] {
@@ -268,7 +268,7 @@ fn a_message_is_edited_in_place_of_what_is_written() {
     let _ = canard.update(typed("!"));
     assert!(draft(&canard).ends_with("anyway.!"));
 
-    // The server refuses, and what was typed stays.
+    // The server refuses the edit, and the text stays.
     let failed = |number| {
         let result = Err(canard_client::error::Error::Api {
             msg: "Too late".into(),
@@ -283,7 +283,7 @@ fn a_message_is_edited_in_place_of_what_is_written() {
     assert!(shows(&canard, "Couldn't save. Too late"));
     assert!(draft(&canard).ends_with("anyway.!"));
 
-    // Once it is saved, the draft is back.
+    // After the edit is saved, the earlier draft is restored.
     let _ = canard.update(save());
     let saved = chat::composer::Message::EditSaved {
         number: 1,
@@ -387,7 +387,7 @@ fn an_open_menu_and_a_question_follow_their_topic() {
     let asked = |canard: &Canard| {
         let app = canard.orgs[0].app.as_ref().unwrap();
         let mut dialog = app.context.dialog().unwrap().clone();
-        // As it is, there is nothing to change.
+        // Without a change, the dialog can't be confirmed.
         assert_eq!(dialog.confirm(), None);
         dialog.rename("early shift".into());
         dialog.confirm().unwrap()
@@ -433,12 +433,12 @@ fn a_person_is_mentioned_where_one_writes() {
         choose_last(&mut canard, "Mention");
         assert_eq!(draft(&canard), expected);
     }
-    // Two with the same name are told apart.
+    // If two users have the same name, the mention contains the id.
     canard.orgs[0].users[1].full_name = "Noor Haddad".into();
     open(&mut canard, Target::Person(5));
     choose_last(&mut canard, "Mention");
     assert!(draft(&canard).ends_with("@**Noor Haddad|5** "));
-    // The posts of a forum are no place to write in.
+    // A forum that shows its posts has no composer for the mention.
     let select = stream::Message::Select(fixture::FORUM);
     let _ = canard.update(app(app::Message::Stream(select)));
     open(&mut canard, Target::Person(5));
@@ -543,7 +543,7 @@ fn the_menu_of_another_organization_acts_on_that_one() {
     assert_eq!(canard.active_org, 1);
     assert!(shows(&canard, "Sign out of Quarry Lake?"));
     assert!(shows(&canard, "Signed in as imke@harbor.example"));
-    // Its address stands in for a name.
+    // Without a name, the dialog shows the address.
     canard.orgs[1].info.name.clear();
     assert!(shows(&canard, "Sign out of harbor.example?"));
 }

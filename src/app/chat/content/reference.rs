@@ -1,5 +1,5 @@
-//! What a message names with asterisks: a person, a group, a channel or a
-//! topic, as in `@**Ada**` or `#**boats>A leak**`.
+//! Mentions in a message: of a user, a group, a channel or a topic, as in
+//! `@**Ada**` or `#**boats>A leak**`.
 
 use canard_client::link;
 use ui::content::markdown::Mention;
@@ -7,17 +7,17 @@ use ui::content::markdown::Mention;
 use crate::app::stream;
 use crate::org::Org;
 
-/// The names that stand for everyone who reads along.
+/// The names that mention everyone.
 const EVERYONE: [&str; 5] = ["all", "everyone", "channel", "stream", "topic"];
 
-/// Someone or something that is named.
+/// The user, group, channel or topic of a mention.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reference {
     Person {
         name: String,
-        /// It is only there where the name alone is not enough.
+        /// Only set if several users have the name.
         id: Option<i64>,
-        /// Whether they are not told of it.
+        /// Whether the user gets no notification.
         is_silent: bool,
     },
     Everyone {
@@ -34,22 +34,22 @@ pub enum Reference {
     Topic {
         channel: String,
         name: String,
-        /// One of its messages.
+        /// The id of a message in the topic, if it is a link to one.
         message: Option<i64>,
     },
 }
 
-/// Whether something can be named after this character. In the middle of a word
-/// the marks are what they are.
+/// Whether a mention can start after this character. Inside a word the marks
+/// are plain text.
 pub fn can_follow(before: Option<char>) -> bool {
     before.is_none_or(|it| it.is_whitespace() || "'\"({[/<".contains(it))
 }
 
 impl Reference {
-    /// The marks around a name, as a part of a pattern.
+    /// The regex pattern for a mention.
     pub const PATTERN: &'static str = r"#\*\*[^*]+\*\*|@_?\*\*[^*]+\*\*|@_?\*[^*]+\*";
 
-    /// Read what the pattern found.
+    /// Parse the text that the pattern matched.
     pub fn parse(written: &str) -> Option<Self> {
         if let Some(inside) = written.strip_prefix("#**") {
             let inside = inside.strip_suffix("**")?;
@@ -92,7 +92,7 @@ impl Reference {
         })
     }
 
-    /// The name alone, with what it is the name of.
+    /// The mention as plain text, with its `@` or `#`.
     pub fn words(&self) -> String {
         match self {
             Self::Person {
@@ -105,8 +105,8 @@ impl Reference {
         }
     }
 
-    /// What to draw for it: what has a place here leads there, and has the name
-    /// that it has now.
+    /// How to draw the mention. If the user, channel or topic is known, it is a
+    /// link with the current name.
     pub fn resolve(&self, org: &Org) -> Mention {
         let server = org.client.base_url();
         let find = |name: &str| org.streams.iter().find(|stream| stream.name == name);
@@ -164,7 +164,7 @@ impl Reference {
     }
 }
 
-/// A name that is spoken to, unless that is silent.
+/// A name with an `@`, unless the mention is silent.
 fn at(name: &str, is_silent: bool) -> String {
     if is_silent {
         name.to_owned()

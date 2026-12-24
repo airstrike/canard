@@ -37,7 +37,7 @@ pub enum Message {
     Converse(People),
     /// Open or collapse a group of channels.
     Toggle(group::Key),
-    /// Open a topic of any channel, in place of that.
+    /// Open a topic of any channel in the main pane.
     SelectTopic {
         stream_id: i64,
         topic: String,
@@ -51,7 +51,8 @@ pub enum Message {
         stream_id: i64,
         topics: Result<Vec<topic::Topic>, Error>,
     },
-    /// The topics that the signed-in person is part of were asked for.
+    /// The messages that tell which topics the signed-in user takes part in
+    /// have loaded.
     JoinedLoaded(Joined),
     /// Open a menu.
     Context(Target),
@@ -61,26 +62,27 @@ pub enum Message {
 pub enum Instruction {
     /// Go to a channel, to one of its topics or to a direct conversation.
     Open(Spot),
-    /// These messages arrived, which other panes can learn from.
+    /// Messages that loaded for the sidebar. Other panes use them too, for
+    /// example to show when a topic was last active.
     Learn(Vec<message::Message>),
     /// The topics of a channel were loaded.
     TopicsUpdated { stream_id: i64, count: usize },
-    /// What the cache holds of the channels changed.
+    /// Something changed that the cache saves for the sidebar.
     Persist,
     /// Open a menu.
     Context(Target),
 }
 
-/// The messages that say which topics the signed-in person is part of.
+/// The messages that tell which topics the signed-in user takes part in.
 #[derive(Debug, Clone)]
 pub struct Joined {
-    /// Their own.
+    /// The messages that the user sent.
     pub own: Vec<message::Message>,
-    /// The recent ones by everyone.
+    /// The recent messages by everyone.
     pub recent: Vec<message::Message>,
 }
 
-/// What is known of the topics of a channel.
+/// The loading state of the topics of a channel.
 #[derive(Debug, Clone, Copy)]
 pub enum Listing<'a> {
     Loading,
@@ -89,7 +91,7 @@ pub enum Listing<'a> {
 }
 
 impl<'a> Listing<'a> {
-    /// The known topics, or none.
+    /// The loaded topics, or an empty slice.
     pub fn topics(self) -> &'a [topic::Topic] {
         match self {
             Self::Known(topics) => topics,
@@ -98,21 +100,21 @@ impl<'a> Listing<'a> {
     }
 }
 
-/// What is open and collapsed in the sidebar.
+/// The state of the sidebar.
 pub struct State {
     /// The channel or the direct conversation that is open.
     pub selected: Option<Base>,
     pub topics: HashMap<i64, Vec<topic::Topic>>,
     topics_requested: HashSet<i64>,
-    /// How many topics each channel had when it was opened, or when they were
-    /// first known.
+    /// How many topics each channel had when it was last opened, or when its
+    /// topics first loaded.
     counts: HashMap<i64, usize>,
-    /// The topic that all messages in the open channel went to, before there
-    /// was a second one.
+    /// The topic that all messages in the open channel went to, from before a
+    /// second topic was created.
     sole: Option<String>,
     /// The channels whose topics could not be loaded.
     failed: HashSet<i64>,
-    /// The topics the signed-in person takes part in.
+    /// The topics the signed-in user takes part in.
     pub joined: joined::Topics,
     pub collapsed: group::Collapsed,
     /// Whether muted channels are left out, except for the open one.
@@ -137,8 +139,8 @@ impl State {
         !(self.hides_muted && stream.is_muted) || self.channel() == Some(stream.id)
     }
 
-    /// The channel at the top of the sidebar. One in a collapsed group counts
-    /// only while no other is in sight, and an archived one never.
+    /// The first channel in the sidebar. A channel in a collapsed group is used
+    /// only if every group is collapsed, and an archived channel never.
     pub fn first(&self, streams: &[Stream], folders: &[Folder]) -> Option<i64> {
         let groups: Vec<_> = group::groups(streams, folders, |stream| self.is_shown(stream))
             .into_iter()
@@ -168,8 +170,8 @@ impl State {
         }
     }
 
-    /// Take in a new message, which may start a topic. Returns whether the
-    /// topics that the signed-in person takes part in changed.
+    /// Add a new message, which may start a topic. Returns whether the topics
+    /// that the signed-in user takes part in changed.
     pub fn record(&mut self, message: &message::Message, author: joined::Author) -> bool {
         if let Some(stream_id) = message.stream_id
             && let Some(topics) = self.topics.get_mut(&stream_id)
@@ -191,8 +193,9 @@ impl State {
         self.joined.record(message, author)
     }
 
-    /// Before the topics of the open channel change, remember which one its
-    /// messages went to, so that they still do.
+    /// Call this before the topics of the open channel change. If the channel
+    /// has a single topic, it is remembered as the channel's chat, so that new
+    /// messages in the channel still go to it.
     fn remember_sole(&mut self, stream_id: i64) {
         if self.channel() != Some(stream_id) {
             return;
@@ -211,7 +214,7 @@ impl State {
         sole.filter(|_| self.channel() == Some(stream_id))
     }
 
-    /// What is known of the topics of a channel.
+    /// The loading state of the topics of a channel.
     pub fn listing(&self, stream_id: i64) -> Listing<'_> {
         match self.topics.get(&stream_id) {
             Some(topics) => Listing::Known(topics),
@@ -221,14 +224,14 @@ impl State {
     }
 
     /// Whether the topics of a channel should be loaded for the sidebar: the
-    /// signed-in person takes part in some, and only their number is known.
+    /// signed-in user takes part in some, and the list was not requested yet.
     pub fn lacks_topics(&self, stream_id: i64) -> bool {
         !self.topics.contains_key(&stream_id)
             && !self.topics_requested.contains(&stream_id)
             && self.joined.has_channel(stream_id)
     }
 
-    /// Load the topics of a channel, also when they are known.
+    /// Load the topics of a channel, even if they are loaded already.
     pub fn reload(&mut self, stream_id: i64, client: &Client) -> Task<Message> {
         self.topics_requested.insert(stream_id);
         self.failed.remove(&stream_id);
@@ -239,8 +242,8 @@ impl State {
         })
     }
 
-    /// Load the topics of up to `most` of these channels, of those that were
-    /// not asked for yet.
+    /// Load the topics of up to `most` of these channels, skipping those that
+    /// were requested before.
     pub fn complete(
         &mut self,
         channels: impl IntoIterator<Item = i64>,
@@ -254,8 +257,8 @@ impl State {
         Task::batch(unknown.into_iter().map(|id| self.reload(id, client)))
     }
 
-    /// Catch up after the connection was gone: load the topics of the open
-    /// channel again, and of the others when they are opened.
+    /// Catch up after the connection was lost: load the topics of the open
+    /// channel again. The other channels load theirs when they are opened.
     pub fn resume(&mut self, client: &Client) -> Task<Message> {
         self.topics_requested.clear();
         match self.channel() {
@@ -264,7 +267,7 @@ impl State {
         }
     }
 
-    /// Follow a topic that was renamed, or went to another channel.
+    /// Apply a rename of a topic, or its move to another channel.
     pub fn relocate(&mut self, relocation: &Relocation) {
         self.joined.relocate(relocation);
         let Relocation { from, to, .. } = relocation;
@@ -296,8 +299,8 @@ impl State {
         }
     }
 
-    /// How many topics a channel had when it was opened, or else was last
-    /// known to have.
+    /// How many topics a channel had when it was last opened. If it was not
+    /// opened, the number that was last known.
     fn count(&self, org: &org::Org, stream_id: i64) -> usize {
         let cached = || org.topic_counts.get(&stream_id);
         self.counts
@@ -307,9 +310,9 @@ impl State {
             .unwrap_or_default()
     }
 
-    /// Ask for the topics of these channels, and for the ones that the
-    /// signed-in person takes part in. A channel that is opened meanwhile does
-    /// not ask again.
+    /// Load the topics of these channels and the topics that the signed-in user
+    /// takes part in. A channel that is opened in the meantime does not request
+    /// its topics again.
     pub fn prefetch(&mut self, user_id: i64, channels: Vec<i64>, client: &Client) -> Task<Message> {
         let topics: Vec<Task<Message>> = channels
             .into_iter()
@@ -385,11 +388,11 @@ impl State {
     }
 }
 
-/// The groups of the sidebar, with the channels that have a row. A collapsed
-/// group has only the one that is open and those with something unread.
+/// The groups of the sidebar with the channels to show. A collapsed group shows
+/// only the open channel and those with unread messages.
 fn groups<'a>(state: &State, org: &'a org::Org) -> Vec<group::Group<'a>> {
     let is_unread = |stream: &Stream| is_unread(org, stream.id);
-    // A mention is told of even where nothing else is.
+    // A channel with a mention is shown even if muted channels are hidden.
     let is_shown = |stream: &Stream| {
         state.is_shown(stream) || org.unread.mentions(&Place::channel(stream.id)) > 0
     };
@@ -407,9 +410,9 @@ fn is_unread(org: &org::Org, stream_id: i64) -> bool {
     org.tally(&Place::channel(stream_id)) != org::unread::Tally::default()
 }
 
-/// The channel above or below the open one in the sidebar, or the next with
-/// something unread if `only_unread`. Where that is only in its threads, it is
-/// the newest of them. The person is at `open` now.
+/// The channel above or below the open one in the sidebar, or the next one with
+/// unread messages if `only_unread`. If the unread messages are only in
+/// threads, the thread with the newest one. `open` is the place that is open.
 pub fn next(
     state: &State,
     org: &org::Org,
@@ -425,7 +428,8 @@ pub fn next(
     let at = ids.iter().position(|id| state.channel() == Some(*id));
     let wanted = ids.iter().map(|id| !only_unread || is_unread(org, *id));
     let next = shortcut::next(&wanted.collect::<Vec<_>>(), at, step);
-    // Once round, there can be more in the channel where the person is.
+    // After going through all channels, the open channel itself can have more
+    // unread threads.
     let next = next
         .or(at.filter(|_| only_unread))
         .and_then(|it| ids.get(it));
@@ -437,8 +441,8 @@ pub fn next(
     (place.stream_id() != state.channel() || (only_unread && Some(&place) != open)).then_some(place)
 }
 
-/// The thread of a channel where the newest unread message is, if its own chat
-/// has none.
+/// The thread of a channel with the newest unread message. `None` if the
+/// channel's own chat has unread messages.
 fn unread_thread(state: &State, org: &org::Org, channel: &Place) -> Option<Place> {
     let id = channel.stream_id()?;
     let stream = org.streams.iter().find(|stream| stream.id == id)?;
@@ -455,8 +459,9 @@ fn unread_thread(state: &State, org: &org::Org, channel: &Place) -> Option<Place
         .map(|(_, place)| place)
 }
 
-/// What stands on the row of a channel: what its own chat has, and mentions in
-/// threads that have no row, as it may be `listed` below.
+/// The unread state and mention count on the row of a channel. The unread state
+/// is that of its own chat. The mentions also include threads that have no row
+/// of their own, so not the `listed` ones.
 fn mark(org: &org::Org, stream_id: i64, home: Option<&str>, listed: &[&str]) -> org::unread::Tally {
     let whole = Place::channel(stream_id);
     let Some(home) = home else {
@@ -472,9 +477,9 @@ fn mark(org: &org::Org, stream_id: i64, home: Option<&str>, listed: &[&str]) -> 
 }
 
 /// The rows of the sidebar: channels, each with the topics below it that the
-/// signed-in person takes part in, at the time `now`. A topic that is `open`
-/// or that something is written for in the `chat` has a row in any case, but
-/// only one that fills the window is selected.
+/// signed-in user takes part in, at the time `now`. The `open` topic and topics
+/// with a draft in the `chat` always have a row. The row of the open topic is
+/// selected only if the topic is in the main pane.
 pub fn rows<'a>(
     state: &'a State,
     chat: &'a chat::State,
@@ -523,9 +528,9 @@ pub fn rows<'a>(
     rows
 }
 
-/// The topics below a channel, but for its own chat: the recent ones that the
-/// signed-in person takes part in, others with something unread, those that
-/// something is written for and that are nowhere else, and the `open` one.
+/// The topics to list below a channel, without its own chat: the recent ones
+/// that the signed-in user takes part in, others with unread messages, those
+/// with a draft that are missing in the topic list, and the `open` one.
 fn listed<'a>(
     state: &'a State,
     chat: &'a chat::State,
@@ -545,7 +550,7 @@ fn listed<'a>(
         .filter(|(topic, _)| Some(*topic) != home)
         .filter(|(topic, _)| tally(topic) != org::unread::Tally::default())
         .filter(|(topic, _)| {
-            // It is the same topic however it is capitalized.
+            // Topic names are case-insensitive.
             let name = topic.to_lowercase();
             !topics.iter().any(|known| known.to_lowercase() == name)
         })
@@ -590,8 +595,8 @@ fn topics<'a>(
     })
 }
 
-/// What to call a post or a thread. Zulip has a topic without a name, which can
-/// also be among the posts.
+/// The title of a post or a thread. The topic with an empty name gets the name
+/// "general chat".
 pub fn topic_name(name: &str) -> &str {
     if name.is_empty() {
         "general chat"
@@ -600,8 +605,8 @@ pub fn topic_name(name: &str) -> &str {
     }
 }
 
-/// Where a topic is, with a `separator` after its channel. The one without a
-/// name is the channel's own chat.
+/// The channel and the topic as text, with a `separator` between them. A topic
+/// with an empty name is the channel's own chat, so only the channel is shown.
 pub fn path(channel: &str, separator: char, topic: &str) -> String {
     if topic.is_empty() {
         format!("#{channel}")
@@ -610,10 +615,10 @@ pub fn path(channel: &str, separator: char, topic: &str) -> String {
     }
 }
 
-/// Ask which topics this person takes part in, and which are recent at the
-/// time `now`.
+/// Load the messages that tell which topics this user takes part in, and which
+/// topics are recent at the time `now`. `None` if a request failed.
 pub async fn load_joined(client: Client, user_id: i64, now: i64) -> Option<Joined> {
-    /// How many of their own messages to look through.
+    /// How many of the user's own messages to look through.
     const OWN: u32 = 1000;
 
     let own = api::message::sent_by(&client, user_id, OWN).await;
@@ -644,7 +649,7 @@ mod tests {
         sidebar_at(org, None)
     }
 
-    /// The sidebar while the topic `open` is.
+    /// The sidebar while the topic `open` fills the main pane.
     fn sidebar_at<'a>(org: &'a org::Org, open: Option<&'a str>) -> testing::View<'a, Message> {
         let app = org.app.as_ref().unwrap();
         let open = open.map(|topic| (topic, Pane::Main));
@@ -662,7 +667,7 @@ mod tests {
         }
         let mut ui = sidebar(&org);
         assert!(ui.find("Lost oars").is_ok());
-        // This one is there already, however it is written.
+        // This topic has a row already, in another capitalization.
         assert!(ui.find("night shift").is_ok() && ui.find("NIGHT SHIFT").is_err());
     }
 
@@ -718,7 +723,7 @@ mod tests {
             };
             org.app.as_mut().unwrap().streams.update(loaded);
             assert!(sidebar(&org).find(topic_name(topic)).is_err());
-            // Somebody starts another one.
+            // Another user starts a second topic.
             record(&mut org, elsewhere("found keys"), joined::Author::Other);
             assert!(sidebar(&org).find(topic_name(topic)).is_ok());
         }

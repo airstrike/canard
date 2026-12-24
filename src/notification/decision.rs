@@ -1,73 +1,73 @@
-//! Whether a message is worth a notification.
+//! Decides whether a message gets a notification.
 
 use crate::org::hearing::Level;
 
-/// What a person wants of the place that a message is in.
+/// The notification settings that apply to the conversation of a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wishes {
-    /// Whether it is a direct conversation, and no channel.
+    /// Whether it is a direct conversation instead of a channel.
     pub is_direct: bool,
-    /// Whether the place or its whole organization is muted.
+    /// Whether the conversation or its whole organization is muted.
     pub is_muted: bool,
-    /// Whether it is a topic that the person follows.
+    /// Whether it is a topic that the user follows.
     pub is_followed: bool,
-    /// Which messages of the channel count.
+    /// Which messages in the channel cause notifications.
     pub level: Level,
-    /// Whether what is to the person counts: direct messages and mentions.
+    /// Whether direct messages and mentions of the user cause notifications.
     pub wants_personal: bool,
-    /// Whether mentions of everyone count as well.
+    /// Whether mentions of everyone do so too.
     pub wants_everyone: bool,
-    /// Whether the topics that they follow count.
+    /// Whether messages in followed topics cause notifications.
     pub wants_followed: bool,
 }
 
-/// Whom a message mentions, as far as it matters to the person.
+/// Whether a message mentions the signed-in user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mention {
-    /// Not them.
+    /// It doesn't mention them.
     Nobody,
-    /// Them, by name or as one of a group.
+    /// It mentions them by name or as a member of a group.
     Person,
-    /// Everyone there, with @all or @topic.
+    /// It mentions everyone there, with @all or @topic.
     Everyone,
 }
 
-/// How a message got here.
+/// When a message was sent, compared to when the app received it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arrival {
-    /// It was sent just now.
+    /// It was just sent.
     New,
-    /// It was sent while there was no connection, or the computer slept.
+    /// It was sent while the app had no connection or the computer was asleep.
     Missed,
-    /// It was there before the app started, or was loaded to be read.
+    /// It is older than the start of the app, or was loaded as part of the
+    /// history.
     History,
 }
 
-/// A message, as far as it matters here.
+/// The properties of a message that the decision depends on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Post {
-    /// Whether the person sent it, here or elsewhere.
+    /// Whether the signed-in user sent it, in this app or another one.
     pub is_own: bool,
     pub is_read: bool,
-    /// Whether its conversation is on the screen, and the window has the
-    /// focus.
+    /// Whether its conversation is open in the focused window.
     pub is_in_view: bool,
     pub mention: Mention,
     pub arrival: Arrival,
 }
 
-/// What comes of a message.
+/// The result of the decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
-    /// Nothing.
+    /// No notification.
     Silence,
-    /// A notification of its own.
+    /// Its own notification.
     Notice,
-    /// It counts in the one notification for all that was missed.
+    /// It is included in the one notification for missed messages.
     Summary,
 }
 
-/// Decide what comes of a message.
+/// Decide whether a message gets a notification.
 pub fn decide(post: Post, wishes: Wishes) -> Outcome {
     let is_known = post.is_own || post.is_read || post.is_in_view;
     if is_known || wishes.is_muted {
@@ -79,7 +79,7 @@ pub fn decide(post: Post, wishes: Wishes) -> Outcome {
         Mention::Everyone => wishes.is_direct || wishes.wants_everyone,
     };
     let is_wanted = match wishes.level {
-        // These choices are about channels.
+        // The levels only apply to channels.
         _ if wishes.is_direct => wishes.wants_personal,
         Level::All => true,
         Level::Mentions => {
@@ -115,7 +115,7 @@ mod tests {
         mention: Mention::Everyone,
         ..POST
     };
-    /// A channel of someone who changed nothing.
+    /// A channel with the default settings.
     const CHANNEL: Wishes = Wishes {
         is_direct: false,
         is_muted: false,
@@ -181,7 +181,7 @@ mod tests {
             ("by name beside that", MENTION, SUPPRESSED, Notice),
             ("a direct message", POST, DIRECT, Notice),
             ("in a followed topic", POST, FOLLOWED, Notice),
-            // Nothing muted ever notifies.
+            // Muted conversations never cause a notification.
             ("muted", POST, MUTED, Silence),
             ("muted, by name", MENTION, MUTED, Silence),
             ("muted, @all", EVERYONE, MUTED, Silence),
@@ -195,7 +195,7 @@ mod tests {
                 },
                 Silence,
             ),
-            // What was chosen for the channel or the organization.
+            // The level of the channel or the organization.
             ("all", POST, at(Level::All, CHANNEL), Notice),
             (
                 "all, @all suppressed",
@@ -217,20 +217,21 @@ mod tests {
                 Silence,
             ),
             ("nothing, direct", POST, at(Level::Nothing, DIRECT), Notice),
-            // What the person did, or has seen.
+            // Messages that the user sent, read or is looking at.
             ("one's own", own, CHANNEL, Silence),
             ("one's own, direct", own, DIRECT, Silence),
             ("read elsewhere", read, CHANNEL, Silence),
             ("on the screen", in_view, CHANNEL, Silence),
             ("on the screen, direct", in_view, DIRECT, Silence),
-            // How it got here.
+            // The arrival: just sent, missed or history.
             ("missed", missed(MENTION), CHANNEL, Summary),
             ("missed, direct", missed(POST), DIRECT, Summary),
             ("missed, not wanted", missed(POST), CHANNEL, Silence),
             ("missed, muted", missed(MENTION), MUTED, Silence),
             ("from history", old(MENTION), CHANNEL, Silence),
             ("from history, direct", old(POST), DIRECT, Silence),
-            // What was turned off with another client.
+            // Settings that were turned off, for example in another Zulip
+            // client.
             ("impersonal", MENTION, impersonal(CHANNEL), Silence),
             ("impersonal, direct", POST, impersonal(DIRECT), Silence),
             ("impersonal, followed", POST, impersonal(FOLLOWED), Silence),

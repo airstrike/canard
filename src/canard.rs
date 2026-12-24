@@ -1,4 +1,5 @@
-//! The whole app: its organizations, and what is on the screen.
+//! The root of the app: its state, updates and view, with all organizations and
+//! the open screen.
 
 use std::time::Duration;
 
@@ -45,35 +46,40 @@ pub struct Canard {
     screen: Screen,
     orgs: Vec<org::Org>,
     active_org: usize,
-    /// The direct messages of all organizations.
+    /// The Direct Messages page, with the conversations of all organizations.
     home: home::State,
-    /// Where it is typed where to go, while that is open.
+    /// The quick switcher, while it is open.
     switcher: Option<switcher::State>,
-    /// Whether the keyboard shortcuts are listed.
+    /// Whether the dialog with the keyboard shortcuts is open.
     is_listing: bool,
-    /// The id of the next organization.
+    /// The id that the next added organization gets.
     next_id: u64,
-    /// The time, to the minute, for what a view tells about it.
+    /// The current Unix time, updated every minute. Views use it for relative
+    /// times.
     now: i64,
-    /// Whether the window has the keyboard, so that someone looks at it.
+    /// Whether the window has the keyboard focus. New messages are only marked
+    /// as read then.
     is_focused: bool,
     appearance: appearance::State,
     visits: visit::Visits,
-    /// Where the window is.
+    /// The saved position and size of the window.
     placement: placement::State,
     notification: notification::State,
     update: update::State,
-    /// The item that looks for updates, in the menu of the app.
+    /// The "Check for Updates" item in the macOS app menu.
     update_item: menubar::UpdateItem,
-    /// What was clicked, for as long as its organization can not show it.
+    /// The target of a clicked notification whose organization is still
+    /// connecting. It is opened after that.
     sought: Option<notification::target::Target>,
-    /// What went wrong with the saved accounts, as long as it is told.
+    /// The error about the saved accounts that is shown above the page, until
+    /// the user closes it.
     trouble: Option<&'static str>,
-    /// The accounts of those who signed out that are still saved.
+    /// Accounts that signed out but couldn't be removed from the accounts file
+    /// yet.
     gone: Vec<session::Account>,
 }
 
-/// What happens in the app.
+/// A message of the root app.
 #[derive(Debug, Clone)]
 #[expect(
     clippy::large_enum_variant,
@@ -91,33 +97,35 @@ pub enum Message {
     },
     SelectOrg(usize),
     Home(home::Message),
-    /// Someone pressed a shortcut.
+    /// The user pressed a keyboard shortcut.
     Shortcut(shortcut::Action),
     Switcher(switcher::Message),
-    /// List the shortcuts no longer.
+    /// Close the dialog with the keyboard shortcuts.
     CloseShortcuts,
-    /// Open the menu of an organization.
+    /// Open the menu of the organization at this position.
     OpenMenu(usize),
     AddAccount,
-    /// The system opened an address for the app. There can be a key in it.
+    /// The system opened a `zulip://` address with the app. It is a [`Secret`]
+    /// because it can contain an API key.
     UrlReceived(Secret),
     Appearance(appearance::Message),
     Notification(notification::Message),
-    /// About new versions of the app.
+    /// A message of the updater.
     Update(update::Message),
     Menu(menubar::Message),
-    /// A minute went by.
+    /// A minute passed, or 2 seconds while a message is being sent.
     Tick,
-    /// The window has the keyboard now, or not any longer.
+    /// The window got or lost the keyboard focus.
     Focused(bool),
-    /// The window was moved, or opens or closes.
+    /// The window was opened, moved, resized or closed.
     Placement(placement::Message),
-    /// What went wrong with the saved accounts was read.
+    /// Close the error about the saved accounts.
     CloseTrouble,
 }
 
 impl Canard {
-    /// Start with the accounts that are saved.
+    /// Start the app with the saved accounts, or with the login screen if there
+    /// are none.
     pub fn new() -> (Self, Task<Message>) {
         let session::Saved { accounts, trouble } = session::open();
         let trouble = trouble.map(|trouble| match trouble {
@@ -127,7 +135,8 @@ impl Canard {
         let (notification, heard) = notification::State::start();
         let (update, waited) = update::State::start();
         let (update_item, listed) = menubar::UpdateItem::new();
-        // Where something else brings the updates, there is no use for it.
+        // If something else installs updates, such as a package manager, the
+        // item stays hidden.
         let listed = match update.obstacle() {
             Some(Obstacle::Unmanaged) => Task::none(),
             _ => listed,
@@ -212,10 +221,10 @@ impl Canard {
         (canard, Task::batch(tasks))
     }
 
-    /// Add the org of a saved account and start its event queue. An org that
-    /// already uses that account goes on with the new key, and with all that
-    /// is written or on its way in it. Does NOT touch `self.active_org` or
-    /// `self.screen`; callers handle those.
+    /// Add the org of a saved account and start its event queue. If an org
+    /// already uses that account, it gets the new API key and keeps its drafts
+    /// and the messages that are being sent. Does NOT touch `self.active_org`
+    /// or `self.screen`; callers handle those.
     fn add_org(&mut self, account: session::Account) -> Task<Message> {
         let (org, restored) = if let Some(position) = self.position(&account) {
             let org = &mut self.orgs[position];
@@ -238,14 +247,14 @@ impl Canard {
         Task::batch([task, restored])
     }
 
-    /// Where the org is that uses this account.
+    /// The position of the org that uses this account.
     fn position(&self, account: &session::Account) -> Option<usize> {
         self.orgs
             .iter()
             .position(|org| org.account.is_same(account))
     }
 
-    /// Remember an account, and open its org.
+    /// Save an account and open its org.
     fn sign_in(&mut self, account: session::Account) -> Task<Message> {
         self.active_org = self.position(&account).unwrap_or(self.orgs.len());
         let mut held = self.accounts();
@@ -267,8 +276,8 @@ impl Canard {
         self.orgs.iter().map(|org| org.account.clone()).collect()
     }
 
-    /// Save the accounts that are `held`, and not those that are gone. If that
-    /// does not work, `failure` says so.
+    /// Save the accounts in `held`, and remove those in `self.gone` from the
+    /// file. Shows `failure` as the error if that fails.
     fn keep_accounts(&mut self, held: &[session::Account], failure: &'static str) {
         self.trouble = match session::keep(held, &self.gone) {
             Ok(trouble) => {
@@ -282,12 +291,12 @@ impl Canard {
         };
     }
 
-    /// Forget the account of an org, and leave it.
+    /// Remove an org with its account and everything that is saved for it.
     fn sign_out(&mut self, id: org::Id) {
         let Some(position) = self.orgs.iter().position(|org| org.id == id) else {
             return;
         };
-        // Its event queue ends with it, and so does what it loads.
+        // Removing the org also stops its event queue and its downloads.
         let org::Org {
             account, client, ..
         } = self.orgs.remove(position);
@@ -299,7 +308,8 @@ impl Canard {
         );
         cache::forget(&account);
         org::kept::forget(&account);
-        // Others on the server have the same pictures.
+        // Images and emoji are saved per server, so other accounts on it still
+        // need them.
         let is_same = |one: &str, other: &str| {
             cache::filename_for(one).eq_ignore_ascii_case(&cache::filename_for(other))
         };
@@ -322,9 +332,10 @@ impl Canard {
         }
     }
 
-    /// The organization whose parts are in view. That of the open direct
-    /// conversation comes first, and the page of all people belongs to none,
-    /// so that any will do that has said who is signed in.
+    /// The position of the organization whose panes are shown. If a direct
+    /// conversation is open, it is the organization of that conversation. The
+    /// People page belongs to no organization, so there it is any one that is
+    /// connected and knows its signed-in user.
     fn here(&self) -> usize {
         if let Some(open) = self.home.shown() {
             let position = self.orgs.iter().position(|org| org.id == open.org);
@@ -338,7 +349,7 @@ impl Canard {
         known.unwrap_or(self.active_org)
     }
 
-    /// The place in view, which is none on the page of all people.
+    /// The open conversation with its organization. `None` on the People page.
     fn place(&self) -> Option<(&org::Org, chat::Place)> {
         if self.home.is_shown() && self.home.shown().is_none() {
             return None;
@@ -348,7 +359,7 @@ impl Canard {
         Some((org, place))
     }
 
-    /// The same, to leave it out of where one can go.
+    /// The open conversation as a goal, so that the switcher can leave it out.
     fn goal(&self) -> Option<switcher::Goal> {
         let (org, place) = self.place()?;
         Some(switcher::Goal {
@@ -357,8 +368,9 @@ impl Canard {
         })
     }
 
-    /// Make room for a dialog on top of what is there. Returns whether there
-    /// is any: it waits while something else is asked.
+    /// Close menus and dialogs so that another dialog can open. Returns `false`
+    /// if that isn't possible: on the login screen, or while a dialog waits for
+    /// an answer.
     fn make_room(&mut self) -> bool {
         let is_asking = |app: &app::App| app.context.dialog().is_some() || app.settings.is_asking();
         let mut apps = self.orgs.iter().filter_map(|org| org.app.as_ref());
@@ -374,13 +386,13 @@ impl Canard {
         true
     }
 
-    /// List the shortcuts, or stop that.
+    /// Open or close the dialog with the keyboard shortcuts.
     fn list(&mut self) {
         let is_listing = self.is_listing;
         self.is_listing = self.make_room() && !is_listing;
     }
 
-    /// Ask where to go, or stop asking.
+    /// Open or close the quick switcher.
     fn switch(&mut self) -> Task<Message> {
         let is_asking = self.switcher.take().is_some();
         if is_asking || !self.make_room() {
@@ -399,8 +411,8 @@ impl Canard {
         })
     }
 
-    /// Go somewhere as with a press in the sidebar, and to where one writes
-    /// there. What lies over the window makes way.
+    /// Go to a conversation or an organization, as a click in the sidebar does,
+    /// and focus the composer. Closes whatever covers the conversation.
     fn go(&mut self, goal: switcher::Goal) -> Task<Message> {
         let switcher::Goal { org: id, place } = goal;
         let Some(position) = self.orgs.iter().position(|org| org.id == id) else {
@@ -430,7 +442,8 @@ impl Canard {
         Task::batch([opened, window::reveal_open(), write(pane)])
     }
 
-    /// Whether something lies over the place in view, or that is the login.
+    /// Whether a dialog or another overlay covers the conversation, or the
+    /// login screen is shown.
     fn is_covered(&self) -> bool {
         let mut apps = self.orgs.iter().filter_map(|org| org.app.as_ref());
         !matches!(self.screen, Screen::Main)
@@ -440,7 +453,8 @@ impl Canard {
             || apps.any(app::App::is_covered)
     }
 
-    /// Go to the place above or below this one in the sidebar.
+    /// Go to the previous or next conversation in the sidebar. With
+    /// `only_unread`, skips those without unread messages.
     fn step(&mut self, step: Step, only_unread: bool) -> Task<Message> {
         let goal = if self.home.is_shown() {
             let next = home::next(&self.home, &self.orgs, step, only_unread);
@@ -460,7 +474,7 @@ impl Canard {
         })
     }
 
-    /// Keep what is open for the next start.
+    /// Save which places are open, so that the next start restores them.
     fn remember(&mut self) {
         let mut visits = self.visits.clone();
         if let Some(org) = self.orgs.get(self.active_org) {
@@ -482,7 +496,7 @@ impl Canard {
             if let Some(spot) = org.spot() {
                 visits.open(&org.account, spot);
             }
-            // These are the same in every organization.
+            // These settings are shared by all organizations.
             if let Some(app) = &mut org.app {
                 app.settings.section = visits.section;
                 app.profile.is_hidden = visits.hides_profile;
@@ -494,7 +508,8 @@ impl Canard {
         }
     }
 
-    /// React to a message, and keep what is open for the next start.
+    /// Handle a message, and then update everything that depends on the open
+    /// conversation: the read state, the notifications and the saved places.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let before: Vec<_> = self
             .orgs
@@ -520,8 +535,9 @@ impl Canard {
         Task::batch([task, went, aligned, settled, read, left])
     }
 
-    /// Quit for a new version if the person wants that, once nothing is on its
-    /// way any more. What is written goes on after the start.
+    /// Quit to install an update if the user asked for that, as soon as no
+    /// message is being sent. Drafts are saved first and restored after the
+    /// restart.
     fn leave(&mut self) -> Task<Message> {
         if !self.update.is_leaving() || self.orgs.iter().any(org::Org::is_sending) {
             return Task::none();
@@ -538,9 +554,10 @@ impl Canard {
         Task::none()
     }
 
-    /// Go along if an organization went from a channel to a direct
-    /// conversation or back, as with "Message" in the menu of a person. This
-    /// is what was open `before`.
+    /// Switch between the Direct Messages page and an organization if a message
+    /// opened a direct conversation or left one for a channel, as "Message" in
+    /// the menu of a user does. `before` has the open conversation of each
+    /// organization before that message.
     fn follow(&mut self, before: &[(org::Id, Option<Base>)]) -> Task<Message> {
         for (position, org) in self.orgs.iter().enumerate() {
             let Some((_, old)) = before.iter().find(|(id, _)| *id == org.id) else {
@@ -567,8 +584,8 @@ impl Canard {
         Task::none()
     }
 
-    /// Have the organization in view show what is open: the direct
-    /// conversation, or else its channel.
+    /// Make the shown organization open the selected direct conversation, or
+    /// return to its channel if none is selected.
     fn align(&mut self) -> Task<Message> {
         let open = self.home.shown().cloned();
         let position = match &open {
@@ -587,7 +604,7 @@ impl Canard {
         aligned.map(move |msg| Message::Org { id, msg })
     }
 
-    /// Have the open channels show their own chats, or their posts.
+    /// Switch each open channel to its own layout, chat or forum.
     fn settle(&mut self) -> Task<Message> {
         let settled = self.orgs.iter_mut().map(|org| {
             let id = org.id;
@@ -597,11 +614,11 @@ impl Canard {
         Task::batch(settled)
     }
 
-    /// Mark what is in view as read, if someone looks at it, and tell others
-    /// of what is being written.
+    /// Mark the messages in the open conversation as read if the window has the
+    /// focus, and send typing notifications.
     fn look(&mut self) -> Task<Message> {
         let is_looking = self.is_focused && matches!(self.screen, Screen::Main);
-        // Nothing can be read on the page of all people.
+        // The People page shows no messages.
         let is_page = self.home.is_shown() && self.home.shown().is_none();
         let here = self.here();
         let mut tasks = Vec::new();
@@ -614,7 +631,8 @@ impl Canard {
         Task::batch(tasks)
     }
 
-    /// Tell of what is new in an organization, unless the person sees it.
+    /// Show notifications for new messages in an organization. Each is marked
+    /// with whether its conversation is open in the focused window.
     fn tell(&mut self, id: org::Id, news: Vec<notification::News>) -> Task<Message> {
         let is_looking = self.is_focused && matches!(self.screen, Screen::Main);
         let is_page = self.home.is_shown() && self.home.shown().is_none();
@@ -631,8 +649,9 @@ impl Canard {
         Task::batch(told).map(Message::Notification)
     }
 
-    /// Open what a notification is about. It waits for an organization that is
-    /// still connecting, and is forgotten with one that is gone.
+    /// Open the conversation and message of a clicked notification. If the
+    /// organization is still connecting, that happens after it has connected.
+    /// Does nothing if the organization was removed.
     fn seek(&mut self, target: notification::target::Target) -> Task<Message> {
         let position = self.orgs.iter().position(|org| target.is_of(&org.account));
         let Some(org) = position.and_then(|position| self.orgs.get(position)) else {
@@ -658,7 +677,7 @@ impl Canard {
         Task::batch([went, self.handle(Message::Org { id, msg })])
     }
 
-    /// Open a menu, and close every other.
+    /// Open a menu in an organization, and close the menus of all others.
     fn open_menu(&mut self, id: org::Id, target: app::context::Target) {
         for org in &mut self.orgs {
             if let Some(app) = &mut org.app {
@@ -671,7 +690,7 @@ impl Canard {
         }
     }
 
-    /// Load the picture of a person.
+    /// Load the avatar of a user.
     fn request_avatar(&mut self, id: org::Id, user_id: i64) -> Task<Message> {
         let org = self.orgs.iter_mut().find(|org| org.id == id);
         org.map_or_else(Task::none, |org| {
@@ -873,7 +892,8 @@ impl Canard {
                             Some(app::Instruction::SignOut) => {
                                 self.sign_out(id);
                                 if let Screen::Auth(auth) = &self.screen {
-                                    // Nobody is left who saw these links.
+                                    // No account is left, so delete the cached
+                                    // previews of links in its messages.
                                     let cleared = Task::future(forget_previews()).discard();
                                     return Task::batch([auth.focus().map(Message::Auth), cleared]);
                                 }
@@ -913,7 +933,8 @@ impl Canard {
                     self.list();
                     Task::none()
                 }
-                // The others are for what is below a dialog.
+                // The other shortcuts don't work while a dialog covers the
+                // page.
                 _ if self.is_covered() => Task::none(),
                 shortcut::Action::Go(step) => self.step(step, false),
                 shortcut::Action::GoUnread(step) => self.step(step, true),
@@ -996,7 +1017,7 @@ impl Canard {
                 self.screen = Screen::Auth(auth);
                 focus
             }
-            // It is for nobody else.
+            // Only the login screen uses this address.
             Message::UrlReceived(url) => self.update(Message::Auth(auth::Message::Returned(url))),
             Message::Appearance(msg) => {
                 self.appearance.update(msg);
@@ -1004,7 +1025,8 @@ impl Canard {
             }
             Message::Menu(msg) => {
                 let action = menubar::update(msg);
-                // An item can act a moment after the organization it was for is gone.
+                // The organization can be removed between the click on a menu
+                // item and its message.
                 let here = self.here();
                 let org = match self.screen {
                     Screen::Main => self.orgs.get_mut(here),
@@ -1128,16 +1150,17 @@ impl Canard {
             (org.info.name.as_str(), org.icon.as_ref())
         };
         let content = self.with_trouble(content.unwrap_or_else(connecting));
-        // It comes last, so that it lies over all others.
+        // The dialogs are added last, so that they cover everything else.
         let content = self.with_dialogs(content);
         let frame = window::frame(title, icon, content);
-        // The list of reactions has the card on top of itself.
+        // The dialog with the reactions shows the profile card itself, on top
+        // of the dialog.
         let has_reactions = org.app.as_ref().is_some_and(|it| it.reacted().is_some());
         let frame = self.with_card(frame, org, !has_reactions);
         self.with_menu(frame, org)
     }
 
-    /// What decides how messages are drawn.
+    /// The settings that decide how messages are drawn.
     fn manner(&self) -> app::chat::Look<'_> {
         app::chat::Look {
             theme: self.appearance.theme(),
@@ -1149,8 +1172,8 @@ impl Canard {
         }
     }
 
-    /// Lay what is asked over the window. Among the direct messages that can
-    /// come from an organization other than the one that is `open`.
+    /// Show the open dialog over the window. On the Direct Messages page, it
+    /// can belong to an organization other than `open`.
     fn with_question<'a>(
         &'a self,
         base: Element<'a, Message>,
@@ -1179,8 +1202,8 @@ impl Canard {
         modal::ask(base, Some(view), route(dialog::Message::Dismiss))
     }
 
-    /// Lay everyone who reacted to a message over the window, and on top of that
-    /// the card of whom was pressed there.
+    /// Show the dialog with everyone who reacted to a message, and over that
+    /// the profile card of the user who was clicked in it.
     fn with_reactions<'a>(
         &'a self,
         base: Element<'a, Message>,
@@ -1201,7 +1224,7 @@ impl Canard {
         modal::over(modal::Size::Medium, base, view, on_close)
     }
 
-    /// Lay what asks where to go over the window, or the list of shortcuts.
+    /// Show the quick switcher or the keyboard shortcuts over the window.
     fn with_dialogs<'a>(&'a self, content: Element<'a, Message>) -> Element<'a, Message> {
         let view = self.switcher.as_ref().map(|state| {
             move || {
@@ -1215,14 +1238,14 @@ impl Canard {
         shortcuts::over(content, sections, Message::CloseShortcuts)
     }
 
-    /// Tell what went wrong with the saved accounts above `content`.
+    /// Show the error about the saved accounts above `content`.
     fn with_trouble<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
         let trouble = self.trouble.map(|words| (words, Message::CloseTrouble));
         notice::above(trouble, content)
     }
 
-    /// Lay the card of a person over the window, beside where they were pressed.
-    /// It `is_here` unless something else has it.
+    /// Show the open profile card next to where the user was clicked. It is
+    /// left out if `is_here` is `false`, because the reactions dialog shows it.
     fn with_card<'a>(
         &'a self,
         frame: Element<'a, Message>,
@@ -1242,8 +1265,8 @@ impl Canard {
         anchor::beside(frame, card, route(close), route(escape))
     }
 
-    /// The names of the other organizations here that someone is in as well,
-    /// which only an email that both show can tell.
+    /// The names of the other organizations that a user is in too. Users are
+    /// matched by email address, so both organizations have to show it.
     fn mutual(&self, org: &org::Org, id: i64) -> Vec<&str> {
         let email = org.person(id).and_then(|it| it.delivery_email.as_deref());
         let Some(email) = email.filter(|_| id != org.me()) else {
@@ -1259,8 +1282,8 @@ impl Canard {
         others.map(org::Org::name).collect()
     }
 
-    /// Lay the open menu over the window. It can be that of an organization
-    /// other than the one that is `open`.
+    /// Show the open menu over the window. It can belong to an organization
+    /// other than `open`.
     fn with_menu<'a>(
         &'a self,
         frame: Element<'a, Message>,
@@ -1283,7 +1306,7 @@ impl Canard {
         context::area(frame, groups, route(app::context::Message::Close))
     }
 
-    /// The menu bar, on a system that has one.
+    /// The menu bar, on systems that have one.
     pub fn menu(&self) -> menu::Bar<Message> {
         menubar::view(menubar::Situation {
             theme: &self.appearance.choice,
@@ -1293,7 +1316,8 @@ impl Canard {
         .map(Message::Menu)
     }
 
-    /// What the menus show of the organization in view.
+    /// The state of the shown organization that the menu bar needs. `None` if
+    /// it isn't connected.
     fn organization(&self) -> Option<menubar::Organization> {
         let is_signed_in = matches!(self.screen, Screen::Main);
         let org = self.orgs.get(self.here());
@@ -1304,14 +1328,15 @@ impl Canard {
         })
     }
 
-    /// Put the mark of a new version over a page without the bar of a person,
-    /// which has it otherwise.
+    /// Show the update button in the corner of a page without the user bar,
+    /// which normally contains it.
     fn with_update<'a>(&'a self, content: Element<'a, Message>) -> Element<'a, Message> {
         let mark = app::settings::updates::mark(&self.update);
         component::update::corner(mark.map(|it| it.map(Message::Update).boxed()), content)
     }
 
-    /// Hear of what happens outside of the widgets.
+    /// Listen to events that don't come from widgets, such as shortcuts and
+    /// window events.
     pub fn subscription(&self) -> Subscription<Message> {
         let url_sub = Subscription::batch([
             event::listen_url().map(|url| Message::UrlReceived(url.into())),
@@ -1333,7 +1358,8 @@ impl Canard {
                 Subscription::batch([auth.subscription().map(Message::Auth), url_sub])
             }
             Screen::Main => {
-                // A message that is late says so.
+                // Tick faster while a message is being sent, to show when it
+                // takes long.
                 let apps = self.orgs.iter().filter_map(|org| org.app.as_ref());
                 let is_sending = apps.into_iter().any(|app| app.chat.is_sending());
                 let seconds = if is_sending { 2 } else { 60 };
@@ -1353,12 +1379,12 @@ fn device_mode(mode: Option<Mode>) -> Message {
     Message::Appearance(appearance::Message::Device(mode))
 }
 
-/// Go to where the conversation in a pane is written.
+/// Focus the composer of a pane.
 fn write(pane: chat::Pane) -> Task<Message> {
     composer::focus(pane.text())
 }
 
-/// Forget the previews of all websites.
+/// Delete the cached previews of all websites.
 async fn forget_previews() {
     if let Err(error) = embeds::Cache::shared().clear().await {
         tracing::warn!("The previews of websites were not deleted: {error}");
@@ -1454,7 +1480,7 @@ mod tests {
         app(app::Message::Chat(message))
     }
 
-    /// Press what `target` finds, and apply what that asks for.
+    /// Click what `target` finds, and handle the messages that follow.
     fn press(canard: &mut Canard, target: &'static str) {
         let mut ui = testing::view(canard.view(), WINDOW);
         ui.click(target).unwrap();
@@ -1464,7 +1490,7 @@ mod tests {
         }
     }
 
-    /// Choose `item` in the menu below the name of the organization.
+    /// Click `item` in the menu below the name of the organization.
     fn choose(canard: &mut Canard, item: &'static str) {
         let mut ui = testing::view(canard.view(), WINDOW);
         ui.click(testing::symbol("chevron_down")).unwrap();
@@ -1484,7 +1510,7 @@ mod tests {
         testing::view(canard.view(), WINDOW).find(text).is_ok()
     }
 
-    /// Start the app again, with what is on disk.
+    /// Start the app again with the saved files.
     fn restart() -> Canard {
         Canard::new().0
     }
@@ -1500,7 +1526,7 @@ mod tests {
         Some((place.stream_id()?, place.name().map(str::to_owned)))
     }
 
-    /// What the server says of `org` when it connects.
+    /// The message for a connection of `org` to its server.
     fn connected(org: &org::Org, streams: Vec<Stream>) -> Message {
         let mut initial = event_queue::Initial::default();
         initial.subscriptions = streams;
@@ -1525,7 +1551,7 @@ mod tests {
         accounts.map(|account| account.email).collect()
     }
 
-    /// Sign two people in, one after the other.
+    /// An app with two accounts, signed in one after another.
     fn two() -> Canard {
         let mut canard = canard(Vec::new());
         for email in ["ada@harbor.example", "imke@harbor.example"] {
@@ -1561,7 +1587,7 @@ mod tests {
         const UNSAVED: &str = "Couldn't save your account. You'll have to sign in again next time.";
 
         let mut canard = canard(Vec::new());
-        // A folder in place of the file.
+        // A folder at the path of the accounts file, so that saving fails.
         let folder = session::path().join("inside");
         std::fs::create_dir_all(&folder).unwrap();
         let _ = canard.sign_in(person("ada@harbor.example"));
@@ -1576,7 +1602,7 @@ mod tests {
             "Couldn't remove your account from this computer."
         ));
 
-        // The next time that works, it is saved with the others.
+        // The next time that saving works, both accounts are saved.
         let _ = canard.sign_in(person("ada@harbor.example"));
         std::fs::remove_dir(&folder).unwrap();
         std::fs::remove_dir(session::path()).unwrap();
@@ -1589,7 +1615,7 @@ mod tests {
     fn an_account_that_could_not_be_removed_goes_with_the_next_change() {
         let mut canard = two();
         let file = std::fs::read(session::path()).unwrap();
-        // A folder in place of the file.
+        // A folder at the path of the accounts file, so that saving fails.
         std::fs::remove_file(session::path()).unwrap();
         std::fs::create_dir_all(session::path().join("inside")).unwrap();
         let id = canard.orgs[0].id;
@@ -1603,7 +1629,7 @@ mod tests {
         std::fs::write(session::path(), file).unwrap();
         let _ = canard.sign_in(person("teo@harbor.example"));
         assert_eq!(emails(), ["imke@harbor.example", "teo@harbor.example"]);
-        // Who signs in again is not forgotten.
+        // The removed account is saved again when it signs in again.
         let _ = canard.sign_in(person("ada@harbor.example"));
         assert_eq!(emails().len(), 3);
     }
@@ -1643,7 +1669,7 @@ mod tests {
         org.streams[2].is_pinned = true;
         saved(&mut org);
         assert_eq!(place(&restart()), Some((3, None)));
-        // A muted channel is not at the top while the sidebar hides it.
+        // A muted channel is not opened if the sidebar hides muted channels.
         org.streams[2].is_muted = true;
         org.hide_muted(true);
         assert_eq!(place(&restart()), Some((1, None)));
@@ -1676,11 +1702,11 @@ mod tests {
             place(&canard),
             Some((fixture::FORUM, Some("boats".to_owned())))
         );
-        // It is still there when the server has said the same.
+        // The channel stays open after the server has sent the same channels.
         let connected = connected(&canard.orgs[0], fixture::org().streams);
         let _ = canard.update(connected);
         assert_eq!(place(&canard).unwrap().0, fixture::FORUM);
-        // The post is gone, as its list of topics shows.
+        // The post was deleted, so it is missing in the list of topics.
         let topics = stream::Message::TopicsLoaded {
             stream_id: fixture::FORUM,
             topics: Ok(Vec::new()),
@@ -1695,13 +1721,14 @@ mod tests {
         saved(&mut org);
         let select = |id| app(app::Message::Stream(stream::Message::Select(id)));
         let _ = restart().update(select(3));
-        // Archived since then, as the kept file knows.
+        // The channel was archived, and the cache already knows that.
         org.streams[2].is_archived = true;
         org.persist();
         assert_eq!(place(&restart()), Some((1, None)));
         let _ = restart().update(select(3));
 
-        // Gone since then, as only the server knows.
+        // The channel is missing in the list from the server, but not yet in
+        // the cache.
         org.streams[2].is_archived = false;
         org.persist();
         let mut canard = restart();
@@ -1712,7 +1739,7 @@ mod tests {
         let _ = canard.update(connected_without);
         assert_eq!(place(&canard), Some((5, None)));
 
-        // With no channel left, nothing is open.
+        // If no channel is left, nothing is open.
         let mut canard = restart();
         let none = connected(&canard.orgs[0], Vec::new());
         let _ = canard.update(none);
@@ -1821,7 +1848,7 @@ mod tests {
             let _ = canard.update(message);
         }
         assert!(lists(&canard));
-        // Going elsewhere clears the conversation.
+        // In a narrow window, opening another channel hides the members list.
         let _ = canard.update(app(app::Message::Stream(stream::Message::Select(3))));
         assert!(!lists(&canard));
         assert!(shows(&canard, "Noor Haddad"));
@@ -1846,7 +1873,8 @@ mod tests {
         };
         assert_eq!(spot(&canard), there);
 
-        // It goes in full from its menu, and is back beside the list from there.
+        // The menu opens the topic in the main pane, and from there it can move
+        // back next to the list.
         let mut ui = testing::view(canard.view(), WINDOW);
         ui.click(testing::symbol("ellipsis")).unwrap();
         testing::settle(&mut ui);
@@ -1880,7 +1908,8 @@ mod tests {
             .toggle(stream::group::Key::Pinned);
         saved(&mut org);
         let mut canard = canard(vec![org]);
-        // Only the sidebar, so that the cards and the header do not count.
+        // Draw only the sidebar, so that the texts in the cards and the header
+        // don't count.
         let listed = |canard: &Canard| {
             let org = &canard.orgs[0];
             let rows = app::sidebar(org.app.as_ref().unwrap(), org, fixture::NOW);
@@ -1897,7 +1926,7 @@ mod tests {
         );
         let open = |topic: &str| app(app::Message::Forum(forum::Message::Open(topic.into())));
 
-        // One that is there already is not listed twice.
+        // A topic that is already in the sidebar isn't listed twice.
         let _ = canard.update(open(&joined));
         assert_eq!(listed(&canard), before);
         let _ = canard.update(open(third));
@@ -1907,7 +1936,7 @@ mod tests {
         let restarted = restart();
         assert_eq!(count(&restarted, other), 1);
 
-        // It is renamed while it is open.
+        // The topic is renamed while it is open.
         let event = event_queue::Event::UpdateMessage {
             message_id: 70,
             message_ids: vec![70],
@@ -1925,7 +1954,8 @@ mod tests {
         assert_eq!(count(&canard, other), 0);
         assert_eq!(count(&canard, "Two propellers"), 1);
 
-        // A press on the row gives it the window, and closing takes it away.
+        // A click on the row opens the topic in the main pane, and closing it
+        // removes the row.
         let select = stream::Message::SelectTopic {
             stream_id: fixture::FORUM,
             topic: "Two propellers".into(),
@@ -2008,10 +2038,11 @@ mod tests {
         choose(&mut canard, "Collapse All Groups");
         assert!(!shows(&canard, "general"));
         assert!(!shows(&canard, "night crew"));
-        // The open channel stays.
+        // The open channel is still shown.
         assert!(shows(&canard, "announcements"));
 
-        // Without groups there is no heading to open them by again.
+        // Without channel groups, there is no title to expand them with, so
+        // nothing is collapsed.
         let mut plain = self::canard(vec![fixture::org()]);
         choose(&mut plain, "Collapse All Groups");
         assert!(shows(&plain, "night crew"));
@@ -2050,7 +2081,7 @@ mod tests {
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].email, "imke@harbor.example");
 
-        // What was on its way for the one that is gone reaches nobody.
+        // A message for the removed organization has no effect.
         let _ = canard.update(app(app::Message::Settings(settings::Message::Open)));
         assert!(!shows(&canard, "Search settings"));
     }
@@ -2074,7 +2105,7 @@ mod tests {
         assert!(canard.orgs[0].app.as_ref().unwrap().streams.hides_muted);
         menu(&mut canard, menubar::Message::AddOrganization);
         assert!(matches!(canard.screen, Screen::Auth(_)));
-        // Nothing is open that has settings.
+        // On the login screen, the settings can't be opened.
         menu(&mut canard, menubar::Message::Settings);
         assert!(matches!(canard.screen, Screen::Auth(_)));
     }
@@ -2126,7 +2157,7 @@ mod tests {
         assert_eq!(canard.orgs.len(), 2);
         assert_eq!(canard.active_org, 0);
         assert_eq!(canard.orgs[0].account.api_key.reveal(), "new");
-        // The other one is open too, so it is saved along with it.
+        // The other account is saved too.
         let saved = session::load();
         let keys = saved.iter().map(|it| it.api_key.reveal());
         assert_eq!(keys.collect::<Vec<_>>(), ["new", "none"]);
@@ -2175,8 +2206,8 @@ mod tests {
         assert!(shows(&canard, "Retry") && shows(&canard, "This one fails."));
     }
 
-    /// How often pasting from the menu bar asks for a picture, once the field
-    /// at a point was clicked.
+    /// How many times "Paste" in the menu bar asks for an image, after a click
+    /// at this position.
     fn pictures_pasted_at(canard: &Canard, x: f32, y: f32) -> usize {
         let mut ui = testing::view(canard.view(), WINDOW);
         testing::settle(&mut ui);
@@ -2213,7 +2244,7 @@ mod tests {
         let _ = canard.update(settings(settings::Message::Open));
         assert_eq!(pictures_pasted_at(&canard, 176.0, 270.0), 0);
         canard.screen = Screen::Auth(auth::Auth::with_cancel());
-        // The form is in the middle of what is below the strip.
+        // The form is centered in the area below the title bar.
         assert_eq!(
             pictures_pasted_at(&canard, 600.0, testing::TITLE_BAR / 2.0 + 514.0),
             0
@@ -2232,7 +2263,7 @@ mod tests {
         assert!(shows(&canard, "Dark Themes"));
         assert!(!shows(&canard, "Same as Device"));
         assert!(!shows(&canard, "Account"));
-        // The only section with a match opens.
+        // The search opens the only section with a match.
         let _ = canard.update(search("reveal"));
         assert!(!shows(&canard, "Dark Themes"));
         let _ = canard.update(search("EMAIL"));
@@ -2278,7 +2309,7 @@ mod tests {
         let _ = canard.update(app(app::Message::Stream(select)));
         assert!(shows(&canard, "Where does the winter table hang?"));
         assert!(!shows(&canard, "The north light is out again."));
-        // The first is in the sidebar, the second in the header.
+        // The first match is in the sidebar, and the second one in the header.
         let mut ui = testing::view(canard.view(), WINDOW);
         testing::click_last(&mut ui, "announcements");
         let messages: Vec<_> = ui.into_messages().collect();
@@ -2303,7 +2334,7 @@ mod tests {
         ));
         assert!(shows(&canard, "19m ago"));
         assert!(shows(&canard, "Older posts"));
-        // Nothing to write in that belongs to no post.
+        // A forum without an open post has no composer.
         let mut ui = testing::view(canard.view(), WINDOW);
         testing::click(&mut ui, 700.0, 1150.0);
         let _ = ui.typewrite("a");
@@ -2445,7 +2476,8 @@ mod tests {
         assert!(!shows(&canard, "Sign in to Zulip"));
     }
 
-    /// Have messages with pictures of all kinds. Returns what opens one.
+    /// Add messages with images of all kinds. Returns the message that opens
+    /// one of them.
     fn share_pictures(canard: &mut Canard) -> gallery::Message {
         let id = canard.orgs[0].id;
         let server = canard.orgs[0].account.server_url.clone();
@@ -2514,7 +2546,8 @@ mod tests {
         gallery::Message::Open(path("pier.png"))
     }
 
-    /// Time the emoji picker. Only a build that is optimized says much.
+    /// Measures the speed of the emoji picker. The result is only meaningful in
+    /// an optimized build.
     #[test]
     #[ignore = "measures"]
     fn the_picker_opens_and_scrolls_at_once() {
@@ -2548,13 +2581,13 @@ mod tests {
         println!("search {found}: {:?}", start.elapsed());
     }
 
-    /// Draws every screen at 1x and 2x, to look at:
-    /// `PREVIEW=/some/folder THEME=dark cargo test previews -- --ignored`.
+    /// Saves pictures of every screen at 1x and 2x: `PREVIEW=/some/folder
+    /// THEME=dark cargo test previews -- --ignored`.
     #[test]
     #[ignore = "writes pictures for a person to look at"]
     fn previews() {
         let folder = std::path::PathBuf::from(std::env::var_os("PREVIEW").unwrap());
-        // Draw fewer to look at one thing.
+        // `ONLY` limits the pictures to those whose name starts with it.
         let only = std::env::var("ONLY").ok();
         let save = |name: &str, canard: &Canard, size: (f32, f32), pointer: Option<(f32, f32)>| {
             if only.as_ref().is_some_and(|only| !name.starts_with(only)) {

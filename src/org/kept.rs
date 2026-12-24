@@ -1,5 +1,5 @@
-//! Files with what the server does not know of an account. It can not be had
-//! again from anywhere, so it is not among what is cached.
+//! Files with data of an account that the server doesn't have. It can't be
+//! loaded again, so it is not in the cache folder.
 
 use std::path::PathBuf;
 
@@ -9,28 +9,28 @@ use serde::de::DeserializeOwned;
 use crate::session::Account;
 use crate::{cache, directory, storage};
 
-/// The folder of the choices about notifications.
+/// The folder for notification settings.
 pub const HEARING: &str = "notifications";
-/// The folder of what was unread when an account was added.
+/// The folder for messages that were unread when the account was added.
 pub const UNREAD: &str = "unread";
-/// The folder of how channels are shown.
+/// The folder for channel layouts.
 pub const CHANNELS: &str = "channels";
-/// The folder of what was written and not sent when the app started again.
+/// The folder for drafts and unsent messages from before a restart.
 pub const UNSENT: &str = "unsent";
 
-/// What was kept for an account. Without a file, or with a damaged one, it is
-/// nothing.
+/// Load a file of an account. `None` if it is missing or damaged.
 pub fn load<T: DeserializeOwned>(folder: &str, account: &Account) -> Option<T> {
     let text = std::fs::read_to_string(path(folder, account)).ok()?;
     let read = serde_json::from_str(&text).inspect_err(|error| {
-        // What it says of a value could be from the file.
+        // The error message could contain values from the file, so only the
+        // position is logged.
         let (line, column) = (error.line(), error.column());
         tracing::warn!("A file in {folder} can not be read: {line}:{column}");
     });
     read.ok()
 }
 
-/// Write it down. It is a small file.
+/// Save a file of an account. This blocks, because the file is small.
 pub fn save(folder: &str, account: &Account, kept: &impl Serialize) {
     let written = serde_json::to_vec_pretty(kept)
         .map_err(Into::into)
@@ -40,20 +40,21 @@ pub fn save(folder: &str, account: &Account, kept: &impl Serialize) {
     }
 }
 
-/// Write down what would be lost without it, and wait for it to be on the disk.
+/// Save a file with data that would otherwise be lost, and wait until it is on
+/// disk.
 pub fn secure(folder: &str, account: &Account, kept: &impl Serialize) -> std::io::Result<()> {
     let bytes = serde_json::to_vec(kept)?;
     storage::write_precious(&path(folder, account), &bytes)
 }
 
-/// Forget all of an account that signed out.
+/// Delete all files of an account that signed out.
 pub fn forget(account: &Account) {
     for folder in [HEARING, UNREAD, CHANNELS, UNSENT] {
         remove(folder, account);
     }
 }
 
-/// Delete one file of an account, if it is there.
+/// Delete a file of an account, if it exists.
 pub fn remove(folder: &str, account: &Account) {
     match std::fs::remove_file(path(folder, account)) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -63,7 +64,7 @@ pub fn remove(folder: &str, account: &Account) {
     }
 }
 
-/// Tests run side by side, and each keeps files of its own.
+/// Tests run in parallel, so each thread uses its own files.
 fn path(folder: &str, account: &Account) -> PathBuf {
     let folder = directory::config().join(folder);
     #[cfg(test)]

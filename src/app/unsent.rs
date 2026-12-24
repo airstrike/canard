@@ -1,4 +1,4 @@
-//! What a person wrote and did not send, while the app starts again.
+//! What the user wrote and did not send, kept on disk while the app restarts.
 
 use serde::{Deserialize, Serialize};
 
@@ -6,30 +6,30 @@ use super::App;
 use super::chat::composer::unsent::{Changed, Written};
 use super::forum;
 
-/// All of it for one account, in the form that it has on disk.
+/// The unsent text of one account, as it is saved on disk.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Unsent {
-    /// The messages that did not arrive, then the drafts.
+    /// The messages that could not be sent, then the drafts.
     written: Vec<Written>,
     changed: Vec<Changed>,
     posts: Vec<forum::Unsent>,
 }
 
 impl Unsent {
-    /// Whether nothing is lost without it.
+    /// Whether there is nothing to save.
     pub fn is_empty(&self) -> bool {
         self.written.is_empty() && self.changed.is_empty() && self.posts.is_empty()
     }
 }
 
 impl App {
-    /// Whether something that a person wrote is on its way to the server.
+    /// Whether a message, an edit or a post is being sent.
     pub fn is_sending(&self) -> bool {
         self.chat.is_sending() || self.chat.composer.is_sending() || self.forum.is_sending()
     }
 
-    /// What is written and not sent.
+    /// The text that is written and not sent.
     pub fn unsent(&self) -> Unsent {
         Unsent {
             written: self
@@ -42,7 +42,7 @@ impl App {
         }
     }
 
-    /// Go on with what was written before.
+    /// Restore the unsent text from before the restart.
     pub fn take_up(&mut self, unsent: Unsent) {
         self.chat.composer.take_up(unsent.written, unsent.changed);
         self.forum.take_up(unsent.posts);

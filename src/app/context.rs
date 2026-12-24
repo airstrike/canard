@@ -1,5 +1,5 @@
-//! The menus that a right press opens, and the questions that some of their
-//! items ask first.
+//! The context menus that a right click opens, and the dialogs that some of
+//! their items open.
 
 pub mod dialog;
 mod request;
@@ -29,7 +29,7 @@ pub use request::Request;
 type Item<'a> = menu::Item<'a, Message>;
 type Groups<'a> = Vec<Vec<Item<'a>>>;
 
-/// What was pressed.
+/// The element that a context menu is for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
     Organization,
@@ -39,67 +39,68 @@ pub enum Target {
     Topic(Place),
     /// A direct conversation.
     Direct(People),
-    /// A message, and what of it.
+    /// A message, with the part of it that was clicked.
     Post {
         id: i64,
         pane: Pane,
         part: Part,
     },
     Person(i64),
-    /// Someone in the list of all people, where nothing can be written.
+    /// A user in the list of all people, where there is no text field to
+    /// mention them in.
     Listed(i64),
-    /// A picture that is to be sent.
+    /// A picture that is attached to a draft.
     Attachment {
         id: u64,
         pane: Pane,
     },
-    /// A message that is on its way.
+    /// A message that is being sent, or that failed to send.
     Outgoing {
         id: u64,
         pane: Pane,
     },
-    /// The text that is being written.
+    /// The text field of a conversation.
     Text(Pane),
 }
 
-/// A part of a message.
+/// The part of a message that was clicked.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Part {
-    /// None in particular.
+    /// No particular part.
     Whole,
-    /// Words that are selected.
+    /// The selected text.
     Selection(String),
     Link(String),
     Picture(upload::Path),
     Reaction(Emoji),
 }
 
-/// What happens in the menus.
+/// The messages of the context menus.
 #[derive(Debug, Clone)]
 pub enum Message {
     Open(Target),
     Close,
-    /// Do what a button in a conversation does.
+    /// Pass a message to a conversation.
     Chat(Pane, chat::Message),
     Stream(stream::Message),
     Gallery(gallery::Message),
     Forum(forum::Message),
     Organization(super::menu::Message),
     Copy(String),
-    /// Choose how much to hear of a place.
+    /// Mute, unmute or follow a channel or topic.
     Hear(Place, Visibility),
-    /// Choose what to be notified of.
+    /// Change a notification setting.
     Wish(Wish),
-    /// Change the words of a message.
+    /// Edit a message.
     Edit {
         id: i64,
         pane: Pane,
     },
-    /// Write this where the person is.
+    /// Insert this text into the text field of the open conversation.
     Write(String),
-    /// Ask before something is done.
+    /// Open a dialog that confirms the request, or asks for a new name.
     Ask(Request),
-    /// Something happened in what is asked.
+    /// A message of the dialog.
     Dialog(dialog::Message),
     Send(Request),
     Done {
@@ -110,7 +111,7 @@ pub enum Message {
 
 /// What the parent has to do.
 pub enum Instruction {
-    /// Do what a button in a conversation does.
+    /// Pass a message to a conversation.
     Chat(Pane, chat::Message),
     Stream(stream::Message),
     Gallery(gallery::Message),
@@ -125,7 +126,7 @@ pub enum Instruction {
     Write(String),
 }
 
-/// The menu that is open, and what is asked.
+/// The open menu and the open dialog.
 #[derive(Default)]
 pub struct State {
     open: Option<Target>,
@@ -133,7 +134,7 @@ pub struct State {
 }
 
 impl State {
-    /// Open the menu of something.
+    /// Open the menu of an element.
     pub fn open(&mut self, target: Target) {
         self.open = Some(target);
     }
@@ -143,12 +144,12 @@ impl State {
         self.open = None;
     }
 
-    /// What is asked, if anything is.
+    /// The open dialog, if any.
     pub fn dialog(&self) -> Option<&Dialog> {
         self.dialog.as_ref()
     }
 
-    /// Follow a topic to where it is now.
+    /// Apply moves of topics to the open menu and dialog.
     pub fn relocate(&mut self, moves: &[Relocation]) {
         if let Some(Target::Topic(place)) = &mut self.open {
             place.relocate(moves);
@@ -158,7 +159,7 @@ impl State {
         }
     }
 
-    /// Follow a channel to its new name.
+    /// Apply the new name of a channel to the open dialog.
     pub fn rename_channel(&mut self, stream_id: i64, name: &str) {
         if let Some(dialog) = &mut self.dialog {
             dialog.rename_channel(stream_id, name);
@@ -232,7 +233,8 @@ impl State {
                     }
                     Err(failure) => {
                         tracing::warn!("{}: {failure}", request.failure());
-                        // A question that was asked since then stays.
+                        // Don't replace a dialog that was opened in the
+                        // meantime.
                         if asked || self.dialog.is_none() {
                             self.dialog = Some(Dialog::failed(request, failure.reason()));
                         }
@@ -244,7 +246,7 @@ impl State {
     }
 }
 
-/// Whether the words of a message can still be changed by the person.
+/// Whether the signed-in user may still edit a message at the time `now`.
 pub fn can_edit(org: &Org, message: &message::Message, now: i64) -> bool {
     let is_own = org
         .self_user
@@ -264,8 +266,8 @@ fn send(request: Request, client: Option<&Client>) -> Task<Message> {
     })
 }
 
-/// The items of the open menu at the time `now`, if one is open and what it is
-/// for is still there.
+/// The items of the open menu at the time `now`. `None` if no menu is open, or
+/// if its element no longer exists.
 pub fn groups<'a>(app: &'a App, org: &'a Org, now: i64) -> Option<Groups<'a>> {
     let groups = match app.context.open.as_ref()? {
         Target::Organization => super::menu::groups(app, org)
@@ -346,8 +348,8 @@ fn channel<'a>(app: &App, org: &Org, stream: &Stream) -> Groups<'a> {
     ]
 }
 
-/// Whether a channel is a chat, unrolled or posts, to choose from, with what it is now.
-/// There is nothing to choose where it can have no topics.
+/// The submenu to show a channel as a chat, unrolled or as posts, with the
+/// current view beside it. `None` if the channel can't have topics.
 fn view<'a>(app: &App, org: &Org, stream: &Stream) -> Option<Item<'a>> {
     use stream::Shape;
 
@@ -400,7 +402,8 @@ fn copy_id<'a>(label: &'static str, id: i64) -> Item<'a> {
     menu::item(icon::id_card, label, Message::Copy(id.to_string()))
 }
 
-/// What can be done with a topic at the time `now`, or `None` if its channel is gone.
+/// The menu items of a topic at the time `now`. `None` if the signed-in user is
+/// no longer subscribed to its channel.
 pub fn topic<'a>(app: &App, org: &Org, place: &Place, now: i64) -> Option<Groups<'a>> {
     let Topic {
         stream_id: id,
@@ -429,7 +432,8 @@ pub fn topic<'a>(app: &App, org: &Org, place: &Place, now: i64) -> Option<Groups
             name,
             is_post: shape == stream::Shape::Posts,
         };
-        // The server decides in the end, as it knows all of the messages.
+        // The app only knows the loaded messages, so the server can still
+        // refuse.
         let mut known = app.chat.messages(&Base::Channel(id)).iter().rev();
         let newest = known.find(|message| message.topic == name);
         let age = newest.map_or(0, |message| now.saturating_sub(message.timestamp));
@@ -462,7 +466,7 @@ pub fn topic<'a>(app: &App, org: &Org, place: &Place, now: i64) -> Option<Groups
     ])
 }
 
-/// What Zulip puts before the name of a topic that is resolved.
+/// The character that Zulip puts before the name of a resolved topic.
 pub const RESOLVED: char = '\u{2714}';
 
 fn post<'a>(
@@ -614,7 +618,7 @@ fn picture<'a>(org: &Org, path: &upload::Path) -> Vec<Item<'a>> {
     items
 }
 
-/// What can be done with a direct conversation.
+/// The menu items of a direct conversation.
 fn direct<'a>(org: &Org, people: &People) -> Groups<'a> {
     let place = Place::Direct(people.clone());
     let read = Message::Send(Request::Read(Some(place)));
@@ -634,7 +638,8 @@ fn direct<'a>(org: &Org, people: &People) -> Groups<'a> {
     ]
 }
 
-/// Up to four people, and how many more there are.
+/// Up to four names. If there are more, three names and the number of the
+/// others.
 fn names(people: &[&str]) -> String {
     const MOST: usize = 4;
 
@@ -649,7 +654,7 @@ fn names(people: &[&str]) -> String {
     }
 }
 
-/// Whether something can be written in what is open.
+/// Whether the user can write in the open conversation.
 fn can_write(app: &App, org: &Org) -> bool {
     match &app.streams.selected {
         None => false,
@@ -664,8 +669,8 @@ fn can_write(app: &App, org: &Org) -> bool {
     }
 }
 
-/// What can be done with someone, who can be mentioned where one `can_write`.
-/// The items for a person where they are told of, and not in a menu that is open.
+/// The menu items of a user, for the profile card. "Mention" is included if the
+/// user can write in the open conversation.
 pub fn about<'a>(app: &App, org: &Org, id: i64) -> Option<Groups<'a>> {
     person(app, org, id, can_write(app, org))
 }

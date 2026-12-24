@@ -1,4 +1,4 @@
-//! What moved while the connection was gone.
+//! Finds topics that moved while the connection was lost.
 
 use std::collections::HashSet;
 
@@ -8,33 +8,33 @@ use canard_model::message;
 
 use crate::app::relocation::{Relocation, Topic};
 
-/// How many messages at each end of a topic say where it is.
+/// How many messages at each end of a topic are used to find it.
 const EACH: usize = 2;
 
-/// The topics that matter, as they were when the connection was lost, while
-/// the server is asked where they are now.
+/// The topics to look for, as they were when the connection was lost, while the
+/// server is asked where they are.
 #[derive(Debug)]
 pub struct Absence {
-    /// Which answer this waits for.
+    /// The number of this absence, to match the server's answer to it.
     pub number: u64,
     known: Vec<Known>,
-    /// What moved since the server was asked.
+    /// The moves that arrived as events since the server was asked.
     moves: Vec<Relocation>,
 }
 
-/// A topic, by the messages that are known of it.
+/// A topic to look for, with its loaded messages.
 #[derive(Debug, Clone)]
 struct Known {
-    /// What it was called when the server was asked.
+    /// Its name when the server was asked.
     asked: Topic,
-    /// What it is called here.
+    /// Its name in the app.
     topic: Topic,
-    /// The oldest first.
+    /// The ids of its loaded messages, the oldest first.
     ids: Vec<i64>,
 }
 
 impl Known {
-    /// The messages that stand for it: a few from both of its ends.
+    /// The messages to ask the server about: a few from each end.
     fn witnesses(&self) -> Vec<i64> {
         let ids = &self.ids;
         let end = ids.len().saturating_sub(EACH).max(EACH.min(ids.len()));
@@ -42,18 +42,18 @@ impl Known {
     }
 }
 
-/// What the server says.
+/// The server's answer.
 #[derive(Debug, Clone, Default)]
 pub struct Answer {
-    /// The messages that stand for the topics, as they are now.
+    /// The messages that were asked about, in their current topics.
     pub messages: Vec<message::Message>,
-    /// The topics that none of their messages are left in.
+    /// The topics that have no messages left under their old name.
     pub left: HashSet<Topic>,
 }
 
 impl Absence {
-    /// Look for these topics. If an `earlier` absence was not cleared up, it
-    /// knows better which messages were in them.
+    /// Prepare to look for these topics. If the search of an `earlier` absence
+    /// did not finish, its message ids are used, as they are from before both.
     pub fn new(
         number: u64,
         topics: impl IntoIterator<Item = (Topic, Vec<i64>)>,
@@ -81,7 +81,7 @@ impl Absence {
         }
     }
 
-    /// Ask the server, unless nothing is known that could have moved.
+    /// Ask the server. `None` if no messages are loaded that could have moved.
     pub fn ask(
         &self,
         client: Client,
@@ -109,8 +109,9 @@ impl Absence {
         })
     }
 
-    /// Take in messages that move meanwhile. Returns whether they were in the
-    /// topic that is called this here: another can have its name by now.
+    /// Apply a move that arrives during the search. Returns whether the
+    /// messages belong to the topic with this name in the app. Another topic
+    /// can have that name on the server.
     pub fn relocate(&mut self, relocation: &Relocation) -> bool {
         self.moves.push(relocation.clone());
         let same = self.known.iter_mut();
@@ -126,9 +127,9 @@ impl Absence {
         is_known
     }
 
-    /// The topics that are elsewhere now, which happened at once. Those that
-    /// it is not certain of stay where they are, and so does what would get
-    /// mixed up with them.
+    /// The topics that moved, as relocations to apply all at once. A topic
+    /// stays where it is if its new place is not certain, or if it would get
+    /// mixed up with such a topic.
     pub fn moved(&self, answer: &Answer) -> Vec<Relocation> {
         let mut moves: Vec<Relocation> = Vec::new();
         let mut settled: HashSet<Topic> = HashSet::new();
@@ -153,7 +154,7 @@ impl Absence {
                 }
             }
         }
-        // Two that have the same name here can be in two places.
+        // Two topics with the same name in the app can be in two places.
         for one in &moves {
             let is_same = |it: &Relocation| it.from == one.from && it.to != one.to;
             if settled.contains(&one.from) || moves.iter().any(is_same) {
@@ -172,12 +173,13 @@ impl Absence {
         }
     }
 
-    /// Where a topic is, if its messages agree.
+    /// The current topic of these messages, if they are all in the same one.
     fn place(&self, known: &Known, answer: &Answer) -> Option<Topic> {
         let messages = answer.messages.iter();
         let mut places = HashSet::new();
         for message in messages.filter(|it| known.ids.contains(&it.id)) {
-            // What happened last counts, whenever the answer was written.
+            // A move that arrived as an event is newer than the server's
+            // answer.
             let moves = self.moves.iter();
             let mut moves = moves.filter(|it| it.ids.contains(&message.id));
             places.insert(match moves.next_back() {
@@ -211,7 +213,8 @@ mod tests {
         Absence::new(1, topics, None)
     }
 
-    /// These messages were found, and nothing is left in the topics `left`.
+    /// An answer with these messages, where the topics in `left` have no
+    /// messages left.
     fn answer(messages: Vec<message::Message>, left: &[&str]) -> Answer {
         let left = left.iter().map(|name| Topic::new(BOATS, *name));
         Answer {
@@ -239,7 +242,7 @@ mod tests {
         let moved = absence().moved(&answer(ships(), &["boats"]));
         assert_eq!(names(&moved), [("boats", "ships")]);
         assert!(moved[0].is_whole);
-        // Others are left in it.
+        // The old topic still has other messages.
         assert!(absence().moved(&answer(ships(), &[])).is_empty());
         let split = vec![at(1, "boats"), at(5, "ships")];
         assert!(absence().moved(&answer(split, &["boats"])).is_empty());
@@ -248,7 +251,7 @@ mod tests {
 
     #[test]
     fn nothing_goes_where_it_would_be_mixed_up() {
-        // What is written for the other topic is still under that name.
+        // The draft for the other topic is still under that name.
         let found = || vec![at(1, "tea"), at(5, "tea"), at(7, "boats")];
         assert!(absence().moved(&answer(found(), &["boats"])).is_empty());
         let both = absence().moved(&answer(found(), &["boats", "tea"]));

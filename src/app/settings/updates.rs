@@ -1,4 +1,5 @@
-//! New versions of the app, below what the page about it says.
+//! Updates of the app: the button beside the settings button, and the rows on
+//! the settings page about the app.
 
 use std::borrow::Cow;
 
@@ -14,7 +15,8 @@ const WORDS: &str = "updates version download restart notify";
 const FAILED: &str = "Couldn\u{2019}t download the update.";
 const LEAVING: &str = "Restarting once your messages and files are sent\u{2026}";
 
-/// The mark of a new version, beside the gear. Without one there is none.
+/// The button or progress indicator for a new version, beside the settings
+/// button. `None` if there is nothing to show.
 pub fn mark(state: &update::State) -> Option<Element<'_, update::Message>> {
     if !state.is_announced() {
         return None;
@@ -45,8 +47,8 @@ pub fn mark(state: &update::State) -> Option<Element<'_, update::Message>> {
     })
 }
 
-/// The rows about updates. Where the app can't be updated, one says what to do
-/// instead.
+/// The rows about updates. If the app can't update itself, a single row says
+/// what to do instead.
 pub(super) fn rows(state: &update::State) -> Vec<Row<'_, update::Message>> {
     let updates = settings::setting("Updates");
     if let Some(obstacle) = state.obstacle() {
@@ -79,7 +81,7 @@ pub(super) fn rows(state: &update::State) -> Vec<Row<'_, update::Message>> {
     vec![row(WORDS, updates), row(WORDS, notify)]
 }
 
-/// What to do where the app can't be updated.
+/// What the user can do if the app can't update itself.
 fn advice(obstacle: Obstacle) -> &'static str {
     match obstacle {
         Obstacle::Unmanaged => "Get updates from the same place you got Canard.",
@@ -90,7 +92,7 @@ fn advice(obstacle: Obstacle) -> &'static str {
     }
 }
 
-/// Why the app still runs.
+/// Why the app did not restart for the update.
 fn refused(refusal: Refusal) -> &'static str {
     match refusal {
         Refusal::Drafts => "Couldn\u{2019}t save your drafts. Restart canceled.",
@@ -98,7 +100,7 @@ fn refused(refusal: Refusal) -> &'static str {
     }
 }
 
-/// How far an update is.
+/// The progress of an update as text.
 fn words(progress: &Progress) -> Cow<'static, str> {
     match progress {
         Progress::Unknown | Progress::Left => "".into(),

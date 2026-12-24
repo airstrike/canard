@@ -1,4 +1,5 @@
-//! Reacting to messages: the picker, the quick ones and the chips.
+//! Reactions to messages: the emoji picker, the quick reactions in the hover
+//! toolbar and the chips below a message.
 
 use canard_client::error::Error;
 use canard_client::{Client, api, event_queue};
@@ -16,47 +17,47 @@ use crate::app::profile;
 use crate::org::emoji::catalog::{self, Entry};
 use crate::org::{self, Org};
 
-/// What happens to the reactions of a message.
+/// The messages of reactions.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The signed-in person adds a reaction to a message.
+    /// Add a reaction of the signed-in user to a message.
     Add { message_id: i64, emoji: Emoji },
-    /// They take their own reaction back.
+    /// Remove a reaction of the signed-in user.
     Remove { message_id: i64, emoji: Emoji },
     /// The server answered. The reaction itself comes as an event.
     Answered(Result<(), Error>),
     /// Open the picker for a message, or close it if it is open.
     TogglePicker(i64),
-    /// The picker was dismissed.
+    /// Close the picker.
     ClosePicker,
-    /// Look for an emoji by its name.
+    /// Search for an emoji by name.
     Search(String),
-    /// The pointer is over an emoji of the picker, or over none.
+    /// An emoji of the picker is hovered, by index, or none.
     Hover(Option<usize>),
-    /// Show everyone who reacted to a message, this emoji first.
+    /// Show everyone who reacted to a message, with this emoji selected.
     Show { message_id: i64, emoji: Emoji },
 }
 
 /// What the parent has to do.
 pub enum Instruction {
-    /// What the cache holds of the reactions changed.
+    /// Something changed that the cache saves.
     Persist,
-    /// Show everyone who reacted to a message, this emoji first.
+    /// Show everyone who reacted to a message, with this emoji selected.
     Show { message_id: i64, emoji: Emoji },
 }
 
-/// The picker, and what was searched for in it.
+/// The picker and its search, and the favorite emoji.
 #[derive(Default)]
 pub struct State {
-    /// The emoji to offer over a message.
+    /// The emoji offered as quick reactions.
     pub favorites: Favorites,
     picker: Option<Picker>,
 }
 
 /// The open picker.
 struct Picker {
-    /// The message that it is open for, and the pane that the message is in:
-    /// it may be in both.
+    /// The message that the picker is open for, and the pane it was opened in.
+    /// Both panes can show the same message.
     message_id: i64,
     pane: Pane,
     query: String,
@@ -64,7 +65,7 @@ struct Picker {
 }
 
 impl State {
-    /// React to a message.
+    /// Handle a message about reactions.
     pub fn update(
         &mut self,
         message: Message,
@@ -192,13 +193,13 @@ impl State {
         Some(picker)
     }
 
-    /// What the picker shows: what was searched for, or else everything.
+    /// The groups in the picker: the search results, or all emoji.
     fn groups<'a>(
         &self,
         emoji: &'a org::emoji::State,
         query: &str,
     ) -> Vec<(&'static str, Vec<&'a Entry>)> {
-        /// Two rows of the picker.
+        /// Two rows of emoji in the picker.
         const FREQUENT: usize = 20;
 
         let can_show = |entry: &&'a Entry| emoji.can_show(&entry.emoji);
@@ -230,8 +231,8 @@ impl State {
         groups
     }
 
-    /// The emoji to offer for a message, each with its name and what a press
-    /// on it does. `own` is the signed-in person.
+    /// The quick reactions for a message, each with its label and the message
+    /// to send when it is pressed. `own` is the id of the signed-in user.
     pub fn offers<'a>(
         &self,
         message: &message::Message,
@@ -240,7 +241,7 @@ impl State {
     ) -> Vec<(component::emoji::Symbol<'a>, String, Message)> {
         let offered = self.favorites.offered(|it| emoji.can_show(it)).into_iter();
         let offers = offered.map(|offered| {
-            // The server knows it by the name in its own list.
+            // The server expects the name from its own list of emoji.
             let known = emoji.catalog.find(&offered).map(|entry| &entry.emoji);
             let offered = known.cloned().unwrap_or(offered);
             let (symbol, label) = (emoji.symbol(&offered), catalog::label(&offered.name));
@@ -249,8 +250,8 @@ impl State {
         offers.collect()
     }
 
-    /// The emoji to press over a message, and the button for all others.
-    /// `own` is the signed-in person.
+    /// The toolbar over a hovered message: the quick reactions and the button
+    /// that opens the picker. `own` is the id of the signed-in user.
     pub fn quick<'a, M: Clone + 'static>(
         &'a self,
         message: &message::Message,
@@ -270,7 +271,8 @@ impl State {
     }
 }
 
-/// Take back one's own reaction with this emoji, or else add it.
+/// Remove the signed-in user's reaction with this emoji, or add it if there is
+/// none.
 pub fn toggle(message: &message::Message, emoji: Emoji, own: Option<i64>) -> Message {
     let message_id = message.id;
     let mut reactions = message.reactions.iter();
@@ -281,8 +283,8 @@ pub fn toggle(message: &message::Message, emoji: Emoji, own: Option<i64>) -> Mes
     }
 }
 
-/// One chip for each emoji that people reacted with, and a button to add one
-/// if there are any.
+/// A chip for each emoji that users reacted with, and a button to add one if
+/// there are any chips.
 pub fn chips<'a>(
     message: &message::Message,
     org: &'a Org,
@@ -308,8 +310,8 @@ pub fn chips<'a>(
         .collect()
 }
 
-/// The chips where nothing can be changed. They only tell, and `show` everyone
-/// who reacted.
+/// Chips without a way to react. A click calls `show`, to list everyone who
+/// reacted.
 pub fn counts<'a, M: Clone + 'static>(
     message: &message::Message,
     org: &'a Org,
@@ -343,7 +345,8 @@ fn chip<'a, M: Clone + 'static>(
     reaction::chip(symbol, tally.count).own(tally.own).who(who)
 }
 
-/// Who reacted to a message with this emoji, in the order they did.
+/// The ids of the users who reacted to a message with this emoji, in the order
+/// they did.
 pub fn people(message: &message::Message, emoji: &Emoji) -> impl Iterator<Item = i64> {
     let reactions = message.reactions.iter();
     let same = reactions.filter(|it| it.emoji().is_same(emoji));
@@ -384,7 +387,7 @@ mod tests {
         }
     }
 
-    /// An organization that drew a duck.
+    /// The emoji of an organization with a custom duck.
     fn drawn() -> org::emoji::State {
         let duck = Custom {
             id: "7".into(),
@@ -402,7 +405,7 @@ mod tests {
         Client::new("http://127.0.0.1:1", "a@b.example", "none")
     }
 
-    /// The emoji that a press on the picker adds, after a search.
+    /// The emoji that Enter in the picker adds, after a search.
     fn chosen(state: &mut State, emoji: &org::emoji::State, query: &str) -> Option<Emoji> {
         let _ = state.update(Message::TogglePicker(8), None, Pane::Main);
         let _ = state.update(Message::Search(query.into()), None, Pane::Main);
@@ -480,7 +483,8 @@ mod tests {
 
     #[test]
     fn a_press_adds_an_emoji_and_takes_back_ones_own() {
-        // It has the person's own tada and somebody's heart.
+        // The message has a tada from the signed-in user and a heart from
+        // another user.
         let message = fixture::messages().into_iter().find(|it| it.id == 8);
         let message = message.unwrap();
         let press = |name: &str, code: &str| {

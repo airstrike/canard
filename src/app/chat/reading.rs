@@ -1,5 +1,5 @@
-//! How far the open conversations are read, and where the new messages in
-//! them start.
+//! How far the open conversations are read, and where the "new messages" line
+//! goes.
 
 use std::collections::{HashMap, HashSet};
 
@@ -11,66 +11,69 @@ use super::{Row, key};
 use crate::app::relocation::Relocation;
 use crate::org::unread;
 
-/// Where the messages start that were unread when a conversation was opened.
+/// The "new messages" line: where the messages start that were unread when a
+/// conversation was opened, or that arrived unseen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Line {
-    /// The first of them.
+    /// The first new message.
     pub id: i64,
-    /// How many there are.
+    /// How many new messages there are.
     pub count: usize,
 }
 
-/// The messages that a pane shows.
+/// How far the messages of a pane reach.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Shown {
-    /// The newest of them.
+    /// The newest message in the list.
     pub last: Option<i64>,
-    /// Whether that is the newest of its conversation.
+    /// Whether that is the newest message of the conversation.
     pub is_latest: bool,
 }
 
-/// A conversation, since it was opened.
+/// The reading state of a conversation since it was opened.
 struct Reading {
     place: Place,
     line: Option<Line>,
-    /// The newest message that the line counts.
+    /// The newest message that is included in the line's count.
     counted: i64,
-    /// Whether the line was in view, or is of no interest.
+    /// Whether the line has been visible, so the bar with the count is not
+    /// needed.
     is_done: bool,
-    /// Whether the unread messages from before it was opened are still to be
-    /// taken in.
+    /// Whether the line still has to be set from the messages that were unread
+    /// before the conversation was opened.
     is_new: bool,
-    /// Whether something in it was marked as unread, which it stays.
+    /// Whether a message was marked as unread while the conversation is open.
+    /// Scrolling does not mark it as read then.
     is_held: bool,
-    /// Whether its messages are on the screen.
+    /// Whether the message list has reported what it shows.
     is_placed: bool,
-    /// The newest message that was unread when the line was dismissed. The
-    /// next line is below it.
+    /// The newest message that was unread when the line was dismissed. The next
+    /// line goes below it.
     passed: i64,
-    /// Whether the line was dismissed since the unread messages were last
-    /// looked at.
+    /// Whether the line was dismissed since the last [`State::follow`].
     is_dismissed: bool,
 }
 
-/// The open conversations, by the pane they are in.
+/// The reading state of the open conversations, by pane.
 #[derive(Default)]
 pub struct State {
     readings: HashMap<Pane, Reading>,
-    /// What was last seen of the list in each pane, with its last message.
+    /// What each pane's list last reported as visible, with the last message it
+    /// had then.
     sights: HashMap<Pane, (Sight, Option<i64>)>,
-    /// The panes whose list is scrolled well above its end.
+    /// The panes that are scrolled far up from the end of their list.
     far: HashSet<Pane>,
 }
 
 impl State {
-    /// Take in which part of its list a pane shows. The newest message in all
-    /// of the list is `last`.
+    /// Store which rows of its list a pane shows. `last` is the newest message
+    /// in the list.
     pub fn see(&mut self, pane: Pane, sight: Sight, last: Option<i64>) {
         self.sights.insert(pane, (sight, last));
     }
 
-    /// The first message or thread in view of a list that ends at the message
-    /// `last`, or 0 at the start of all.
+    /// The first visible message or thread in a list that ends at the message
+    /// `last`, or 0 if the start of the conversation is visible.
     pub fn top(&self, pane: Pane, last: Option<i64>) -> Option<i64> {
         let (sight, _) = self.sights.get(&pane).filter(|(_, it)| *it == last)?;
         let tops = sight.rows.iter().filter_map(|key| match super::row(*key) {
@@ -81,7 +84,7 @@ impl State {
         tops.min()
     }
 
-    /// Take in whether a pane shows a part that is well above the end.
+    /// Store whether a pane is scrolled far up from the end of its list.
     pub fn stray(&mut self, pane: Pane, is_far: bool) {
         if is_far {
             self.far.insert(pane);
@@ -90,21 +93,21 @@ impl State {
         }
     }
 
-    /// Whether the end of a list is far below what its pane shows.
+    /// Whether a pane is scrolled far up from the end of its list.
     pub fn is_far(&self, pane: Pane) -> bool {
         self.far.contains(&pane)
     }
 
-    /// Forget what a pane showed that is closed.
+    /// Forget the state of a pane that was closed.
     pub fn close(&mut self, pane: Pane) {
         self.sights.remove(&pane);
         self.far.remove(&pane);
         self.readings.remove(&pane);
     }
 
-    /// Go on with what is open. In `pane` that is `place`, if any. Where the
-    /// person is `watching`, they read what is in view: this returns the last
-    /// message they read, if there is anything new up to that.
+    /// Update the line and the read state of `pane`, which shows `place`, if
+    /// any. While the user is `watching`, visible messages count as read: this
+    /// returns the last read message if any unread ones are up to it.
     pub fn follow(
         &mut self,
         pane: Pane,
@@ -149,18 +152,19 @@ impl State {
             .last
             .filter(|_| is_at_end && watching && !reading.is_held);
         if read.is_none_or(|last| first > Some(last)) {
-            // It arrived while nobody looked.
+            // The message arrived while the user was not looking.
             reading.draw(first);
             reading.count(unread);
         }
-        // What does not show as unread is read all the same.
+        // Unread messages that Canard hides, such as those from before the
+        // account was added, are marked as read too.
         let oldest = unread.oldest(&reading.place);
         read.filter(|last| oldest.is_some_and(|oldest| oldest <= *last))
     }
 
-    /// The messages that a pane showed to their end, in a list that ends at the
-    /// message `last`, while someone is `watching`. None count where something
-    /// was marked as unread.
+    /// The messages that were fully visible in a pane whose list ends at the
+    /// message `last`, while the user is `watching`. Empty if a message was
+    /// marked as unread.
     pub fn seen(&self, pane: Pane, last: Option<i64>, watching: bool) -> Vec<i64> {
         let is_held = |it: &Reading| it.is_held;
         let sight = self.sights.get(&pane).filter(|(_, it)| *it == last);
@@ -171,7 +175,7 @@ impl State {
             return Vec::new();
         }
         let rows = match sight.rows.as_slice() {
-            // It can go on below what is in view.
+            // The last row can continue below the visible part.
             [rows @ .., _] if !sight.is_at_end => rows,
             rows => rows,
         };
@@ -182,15 +186,15 @@ impl State {
         messages.collect()
     }
 
-    /// Take in what was unread before the connection was there, as if what is
-    /// open was only opened now.
+    /// Treat open conversations as just opened, to use the unread messages that
+    /// the server sent after a reconnect.
     pub fn refresh(&mut self) {
         for reading in self.readings.values_mut() {
             reading.is_new = true;
         }
     }
 
-    /// Move the lines that are at a message which was hidden since.
+    /// Reset the lines whose first message was hidden in the meantime.
     pub fn revise(&mut self, unread: &unread::State) {
         for reading in self.readings.values_mut() {
             if reading
@@ -204,8 +208,9 @@ impl State {
         }
     }
 
-    /// Take in what was marked as unread, here or elsewhere. It stays so while
-    /// it is open, and the line goes there.
+    /// Apply that messages were marked as unread, on this device or another.
+    /// They stay unread while the conversation is open, and the line moves to
+    /// them.
     pub fn hold(&mut self, change: &Change, unread: &unread::State) {
         let Change::Unread(messages) = change else {
             return;
@@ -220,19 +225,20 @@ impl State {
         }
     }
 
-    /// Follow topics that moved.
+    /// Apply moves of topics.
     pub fn relocate(&mut self, moves: &[Relocation]) {
         for reading in self.readings.values_mut() {
             reading.place.relocate(moves);
         }
     }
 
-    /// Where the new messages in a pane start.
+    /// The "new messages" line of a pane.
     pub fn line(&self, pane: Pane) -> Option<Line> {
         self.readings.get(&pane)?.line
     }
 
-    /// The same, for as long as it was not seen.
+    /// The same line, unless it has been visible already. The bar above the
+    /// messages shows it.
     pub fn unseen(&self, pane: Pane) -> Option<Line> {
         let reading = self.readings.get(&pane)?;
         reading
@@ -240,8 +246,8 @@ impl State {
             .filter(|_| reading.is_placed && !reading.is_done)
     }
 
-    /// Take the line out of a pane. The next one is for messages that are still
-    /// to come.
+    /// Remove the line from a pane. The next line is for messages that arrive
+    /// later.
     pub fn dismiss(&mut self, pane: Pane) {
         if let Some(reading) = self.readings.get_mut(&pane) {
             reading.line = None;
@@ -266,7 +272,7 @@ impl Reading {
         }
     }
 
-    /// Start the new messages at this one, unless they start somewhere.
+    /// Put the line at this message, unless there is a line already.
     fn draw(&mut self, first: Option<i64>) {
         if let (None, Some(id)) = (self.line, first) {
             self.line = Some(Line { id, count: 0 });
@@ -274,7 +280,7 @@ impl Reading {
         }
     }
 
-    /// Count the messages that arrived below the line.
+    /// Add new messages below the line to its count.
     fn count(&mut self, unread: &unread::State) {
         if let Some(line) = &mut self.line {
             let newer = unread.after(&self.place, self.counted);
@@ -304,7 +310,7 @@ mod tests {
         ids.into_iter().map(message).collect()
     }
 
-    /// What is unread, and a pane with the channel open.
+    /// Unread messages, and a pane with the channel open.
     struct Desk {
         unread: unread::State,
         state: State,
@@ -313,7 +319,7 @@ mod tests {
     }
 
     impl Desk {
-        /// The channel up to message 10, with the last ones unread.
+        /// The channel up to message 10, with the unread messages `ids`.
         fn new(ids: impl IntoIterator<Item = i64>) -> Self {
             let mut known = unread::State::default();
             known.reset(unread(ids));
@@ -342,7 +348,7 @@ mod tests {
             read
         }
 
-        /// Look at the end of the messages, or at an earlier part.
+        /// Scroll to the end of the messages, or to an earlier part.
         fn look(&mut self, is_at_end: bool, rows: Vec<u64>) -> Option<i64> {
             let sight = Sight { is_at_end, rows };
             self.state.see(PANE, sight, Some(self.last));
@@ -405,7 +411,7 @@ mod tests {
         desk.arrive();
         assert_eq!(desk.look(true, vec![]), None);
         assert_eq!(desk.line(), Some((7, 3)));
-        // Read after all, by the menu or elsewhere.
+        // Marked as read with the menu or on another device.
         desk.unread.apply(Change::AllRead);
         desk.go_on();
         desk.arrive();

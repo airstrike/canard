@@ -1,4 +1,4 @@
-//! Choosing what to be notified of, in the menus.
+//! Tests of the notification settings in the menus.
 
 use canard_client::event_queue::setting::Name;
 
@@ -6,7 +6,7 @@ use super::*;
 use crate::app::context::{self, Target};
 use crate::org::hearing::Level;
 
-/// The settings of someone new to a server of these days.
+/// The default settings on a current server.
 fn settings() -> [(Name, bool); 5] {
     [
         (Name::AllMessages, false),
@@ -23,7 +23,8 @@ fn harbor() -> Canard {
     canard(vec![org])
 }
 
-/// Press these after another, as a menu and its items appear.
+/// Open the menu of the button with the icon `first`, and click these items one
+/// after another.
 fn pick(canard: &mut Canard, first: &'static str, items: &[&'static str]) {
     let mut ui = testing::view(canard.view(), WINDOW);
     ui.click(testing::symbol(first)).unwrap();
@@ -38,7 +39,7 @@ fn pick(canard: &mut Canard, first: &'static str, items: &[&'static str]) {
     }
 }
 
-/// The words that show after these presses.
+/// The texts in the window after the same clicks.
 fn listed(canard: &Canard, first: &'static str, items: &[&'static str]) -> Vec<String> {
     let mut ui = testing::view(canard.view(), WINDOW);
     ui.click(testing::symbol(first)).unwrap();
@@ -95,7 +96,7 @@ fn an_older_server_has_fewer_items() {
     canard.orgs[0].hearing.reset(Default::default());
     let words = menu(&canard, &[]);
     assert!(!has(&words, SETTINGS));
-    // This needs no server.
+    // These items don't need a setting on the server.
     assert!(has(&words, "Mute Organization") && has(&words, "Hide Muted Channels"));
 }
 
@@ -167,7 +168,7 @@ fn a_channel_says_what_goes_for_it_now() {
     assert!(has(&of_menu(&canard.orgs[0]), "All Messages"));
 }
 
-/// Draw the menus: `PREVIEW=/some/folder THEME=dark cargo test
+/// Saves pictures of the menus: `PREVIEW=/some/folder THEME=dark cargo test
 /// hearings::previews -- --ignored`.
 #[test]
 #[ignore = "draws pictures"]

@@ -1,4 +1,4 @@
-//! The direct conversations of an organization, and who may write in them.
+//! The direct conversations of an organization, and who the user can write to.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -14,32 +14,34 @@ use ui::runtime::Task;
 use super::Org;
 use crate::app::chat::{Place, Spot};
 
-/// When some messages were sent, by their ids.
+/// The times when messages were sent, as pairs of message id and time.
 pub type Times = Result<Vec<(i64, i64)>, Error>;
 
 /// The newest message of a conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Newest {
     pub id: i64,
-    /// When it was sent. Ids tell the order within one organization only.
+    /// When it was sent. Needed to sort across organizations, because ids are
+    /// only ordered within one.
     pub time: Option<i64>,
 }
 
-/// What is known of the direct conversations.
+/// The state of the direct conversations.
 #[derive(Default)]
 pub struct State {
-    /// With whom the signed-in person may have some.
+    /// Who the signed-in user is allowed to have conversations with.
     pub rights: Rights,
     recent: HashMap<People, Newest>,
 }
 
 impl State {
-    /// Start over with what was kept.
+    /// Replace the state with the cached conversations.
     pub fn restore(&mut self, kept: Vec<(People, Newest)>) {
         self.recent = kept.into_iter().collect();
     }
 
-    /// Start over with what the server says at the start of a connection.
+    /// Replace the state with the conversations that the server sends when a
+    /// connection starts.
     pub fn reset(&mut self, recent: impl IntoIterator<Item = Recent>) {
         let known = std::mem::take(&mut self.recent);
         let recent = recent.into_iter().map(|it| {
@@ -53,7 +55,8 @@ impl State {
         self.recent = recent.collect();
     }
 
-    /// Take in a new message. Returns whether nobody wrote there before.
+    /// Record a new message. Returns whether it is the first one in its
+    /// conversation.
     pub fn receive(&mut self, people: People, id: i64, time: i64) -> bool {
         let newest = Newest {
             id,
@@ -67,7 +70,7 @@ impl State {
         is_new
     }
 
-    /// Take in when messages were sent.
+    /// Record the times when messages were sent.
     fn date(&mut self, times: &[(i64, i64)]) {
         let times: HashMap<i64, i64> = times.iter().copied().collect();
         for newest in self.recent.values_mut() {
@@ -80,8 +83,9 @@ impl State {
         self.recent.contains_key(people)
     }
 
-    /// Why the organization does not let the signed-in person write to these
-    /// people, if that is so. They can write to themselves and to bots anyway.
+    /// Why the organization doesn't allow the signed-in user to write to these
+    /// users. `None` if it does. Messages to oneself and to bots are always
+    /// allowed, and are not checked here.
     pub fn refusal(&self, people: &People) -> Option<&'static str> {
         let with = self.rights.with.as_ref();
         let is_allowed = with.is_none_or(|with| people.ids().iter().any(|id| with.contains(id)));
@@ -94,13 +98,13 @@ impl State {
         }
     }
 
-    /// The ids of everyone in a conversation that has messages.
+    /// The ids of all users who are in a conversation with messages.
     pub fn known(&self) -> HashSet<i64> {
         let ids = self.recent.keys().flat_map(People::ids);
         ids.copied().collect()
     }
 
-    /// The conversations that have messages, the newest first.
+    /// The conversations that have messages, sorted by newest message.
     pub fn recent(&self) -> Vec<(People, Newest)> {
         let recent = self.recent.iter();
         let mut recent: Vec<_> = recent.map(|(it, newest)| (it.clone(), *newest)).collect();
@@ -108,8 +112,9 @@ impl State {
         recent
     }
 
-    /// The same with the time of each. Where that is not known, it is that of
-    /// the next newer one, which keeps them in order.
+    /// The same conversations with the time of the newest message. If a time is
+    /// not known, the conversation gets the time of the one before it, which
+    /// keeps the order.
     pub fn dated(&self) -> Vec<(People, i64)> {
         let mut last = i64::MAX;
         let recent = self.recent().into_iter();
@@ -122,7 +127,7 @@ impl State {
 }
 
 impl Org {
-    /// Ask when the newest messages were sent, where that is not known.
+    /// Request the times of the newest messages, where they are not known.
     pub(super) fn date_conversations(&self) -> Task<super::Message> {
         let unknown = self.direct.recent().into_iter();
         let unknown = unknown.filter(|(_, newest)| newest.time.is_none());
@@ -135,7 +140,7 @@ impl Org {
         Task::perform(asked, super::Message::Dated)
     }
 
-    /// Take in when the newest messages were sent.
+    /// Store the times of the newest messages.
     pub fn take_times(&mut self, times: Times) {
         match times {
             Ok(times) => {
@@ -146,7 +151,8 @@ impl Org {
         }
     }
 
-    /// Open a direct conversation, on top of the channel that is open.
+    /// Open a direct conversation. The channel that is open stays open below
+    /// it.
     pub fn converse(&mut self, people: &People) -> Task<super::Message> {
         let is_own = self.is_in(people);
         match &mut self.app {
@@ -159,7 +165,7 @@ impl Org {
         }
     }
 
-    /// Go back from a direct conversation to the channel below it.
+    /// Close the direct conversation, and return to the channel below it.
     pub fn leave_direct(&mut self) -> Task<super::Message> {
         let Some(app) = self.app.as_mut().filter(|it| it.streams.people().is_some()) else {
             return Task::none();
@@ -176,19 +182,19 @@ impl Org {
         }
     }
 
-    /// The id of the signed-in person, which is nobody's before the server
-    /// said who that is.
+    /// The id of the signed-in user. It is 0, which is no user's id, before the
+    /// server has sent it.
     pub fn me(&self) -> i64 {
         self.self_user.as_ref().map_or(0, |user| user.id)
     }
 
-    /// Whether the signed-in person is in a conversation. One without them is
-    /// from before they had another id, which can belong to someone else now.
+    /// Whether the signed-in user is part of a conversation. If not, it was
+    /// saved when they had another id, which can belong to someone else now.
     pub fn is_in(&self, people: &People) -> bool {
         people.ids().contains(&self.me())
     }
 
-    /// Leave a conversation that the signed-in person is not in.
+    /// Close the open conversation if the signed-in user is not part of it.
     pub(super) fn leave_foreign(&mut self) -> Task<super::Message> {
         let open = self.app.as_ref().and_then(|app| app.streams.people());
         if open.is_some_and(|people| !self.is_in(people)) {
@@ -198,7 +204,7 @@ impl Org {
         }
     }
 
-    /// What is known of a person, also of one who left.
+    /// The user with this id, including deactivated ones.
     pub fn person(&self, id: i64) -> Option<&User> {
         let mut known = self.users.iter().chain(&self.others);
         known
@@ -206,8 +212,8 @@ impl Org {
             .or_else(|| self.self_user.as_ref().filter(|user| user.id == id))
     }
 
-    /// The one person that a conversation is with, which is the signed-in
-    /// person for their own notes. `None` if there are several.
+    /// The only other user in a conversation. For notes to oneself, this is the
+    /// signed-in user. `None` in a group.
     pub fn partner(&self, people: &People) -> Option<i64> {
         let mut others = people.others(self.me());
         match (others.next(), others.next()) {
@@ -217,8 +223,8 @@ impl Org {
         }
     }
 
-    /// The names of those in a conversation besides the signed-in person, or
-    /// their own if they are alone.
+    /// The names of the other users in a conversation, or the signed-in user's
+    /// own name for notes to oneself.
     pub fn title(&self, people: &People) -> String {
         let name = |id| self.name_of(id).unwrap_or("Unknown User");
         if let Some(id) = self.partner(people) {
@@ -229,9 +235,9 @@ impl Org {
         names.join(", ")
     }
 
-    /// What tells a conversation apart from others with the same title: the
-    /// email of everyone whose name someone else here has as well, and the
-    /// organization if there are `several`.
+    /// What distinguishes a conversation from others with the same title: the
+    /// email address of each user whose name is not unique in the organization,
+    /// and the name of the organization if there are `several`.
     pub fn distinction(&self, people: &People, several: bool) -> Option<String> {
         let others = people.others(self.me());
         let emails = others.filter_map(|id| self.shared_name_email(id));
@@ -240,7 +246,7 @@ impl Org {
         (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
     }
 
-    /// The email of a person, if someone else here has the same name.
+    /// The email address of a user, if another user has the same name.
     fn shared_name_email(&self, id: i64) -> Option<&str> {
         let user = self.person(id)?;
         let is_named_alike = |other: &User| {
@@ -254,12 +260,13 @@ impl Org {
         is_shared.then_some(email)
     }
 
-    /// Whether these are the notes of the signed-in person to themselves.
+    /// Whether these are the signed-in user's notes to themselves.
     pub fn is_alone(&self, people: &People) -> bool {
         people.others(self.me()).next().is_none()
     }
 
-    /// Why the signed-in person can't write in a conversation, if that is so.
+    /// Why the signed-in user can't write in a conversation. `None` if they
+    /// can.
     pub fn refusal(&self, people: &People) -> Option<&'static str> {
         let others = || people.others(self.me());
         if self.is_alone(people) {
@@ -308,7 +315,8 @@ mod tests {
             org.distinction(&with(&[1, 2]), true).as_deref(),
             Some("Harbor Works")
         );
-        // Also of someone who left, and however it is capitalized.
+        // The other user can be deactivated, and upper and lower case make no
+        // difference.
         let mut other = org.users[1].clone();
         other.id = 40;
         other.full_name = " imke brandt".into();
@@ -361,7 +369,7 @@ mod tests {
         let expected = [(2, 900), (3, 900), (4, 500)];
         let expected = expected.map(|(id, time)| (with(&[1, id]), time));
         assert_eq!(state.dated(), expected);
-        // What is known stays known when the connection is back.
+        // The known times are kept after a reconnect.
         state.reset(recent());
         assert_eq!(state.dated(), expected);
         state.receive(with(&[1, 4]), 40, 950);

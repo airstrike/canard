@@ -1,5 +1,6 @@
-//! `UNUserNotificationCenter`, which macOS only has for an app that runs from
-//! its bundle: without one, asking for it ends the process.
+//! Notifications on macOS, through `UNUserNotificationCenter`. It only works
+//! for an app that runs from its bundle. Without one, requesting the center
+//! crashes the app.
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -17,8 +18,8 @@ use super::{Event, Notice, Teller, Trouble};
 
 pub struct System {
     teller: Teller,
-    /// Hears of clicks. The center does not keep it alive. There is none
-    /// without a bundle.
+    /// Receives the clicks. It is stored here because the center doesn't keep
+    /// it alive. `None` if the app doesn't run from a bundle.
     delegate: Option<Retained<Delegate>>,
 }
 
@@ -29,7 +30,8 @@ impl System {
             let delegate = Delegate::new(teller.clone());
             let center = UNUserNotificationCenter::currentNotificationCenter();
             center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-            // Nobody knows any longer whether these were read.
+            // Notifications from before the restart are removed, because the
+            // app no longer knows whether their messages were read.
             center.removeAllDeliveredNotifications();
             delegate
         });
@@ -85,7 +87,7 @@ impl System {
         center.removeDeliveredNotificationsWithIdentifiers(&keys);
     }
 
-    /// The Dock takes a count from any app, packaged or not.
+    /// The Dock shows a count for any app, even without a bundle.
     pub fn count(&mut self, count: usize) {
         let Some(main) = MainThreadMarker::new() else {
             return;
@@ -95,8 +97,8 @@ impl System {
         tile.setBadgeLabel(label.as_deref());
     }
 
-    /// Go on if the person allows it. macOS asks them the first time, and has
-    /// the answer at once from then on.
+    /// Run `then` if the user allows notifications. macOS asks them the first
+    /// time, and returns the saved answer after that.
     fn once_allowed(&self, then: impl Fn() + 'static) {
         if self.delegate.is_none() {
             return;
@@ -125,13 +127,14 @@ define_class!(
     #[ivars = Teller]
     struct Delegate;
 
-    // SAFETY: the protocol has no further conditions.
+    // SAFETY: the protocol has no further requirements.
     unsafe impl NSObjectProtocol for Delegate {}
 
-    // SAFETY: the methods have the types that the protocol gives them.
+    // SAFETY: the methods have the signatures that the protocol requires.
     unsafe impl UNUserNotificationCenterDelegate for Delegate {
-        /// macOS shows nothing for the app in front unless it is told to. Only
-        /// what the person does not look at gets here.
+        /// Without this, macOS shows no notifications while the app is in
+        /// front. Messages in the conversation that the user is looking at
+        /// never get this far.
         #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
         fn will_present(
             &self,
@@ -161,7 +164,7 @@ define_class!(
 impl Delegate {
     fn new(teller: Teller) -> Retained<Self> {
         let this = Self::alloc().set_ivars(teller);
-        // SAFETY: this is how every `NSObject` starts.
+        // SAFETY: `init` is the initializer of `NSObject`.
         unsafe { msg_send![super(this), init] }
     }
 }

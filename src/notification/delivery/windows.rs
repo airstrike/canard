@@ -1,5 +1,5 @@
-//! Toasts. Windows shows them under a name that the app writes to the
-//! registry of the person, which needs no installer.
+//! Notifications on Windows, as toasts. The app writes its name for them to the
+//! registry of the current user, so no installer is needed.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -14,10 +14,11 @@ use windows::core::{HSTRING, IInspectable, Interface, Result, h, w};
 
 use super::{Event, Notice, Teller, Trouble};
 
-/// The name that Windows knows the app by.
+/// The id of the app for Windows.
 const APP: &HSTRING = h!("Canard");
 
-/// What is shown is added to this as text, which can hold no markup.
+/// The template of a toast. The texts are added as text nodes, so they are
+/// never interpreted as markup.
 const TOAST: &HSTRING = h!(
     "<toast><header id=\"\" title=\"\" arguments=\"\"/><visual><binding template=\"ToastGeneric\"/></visual><audio/></toast>"
 );
@@ -25,7 +26,8 @@ const TOAST: &HSTRING = h!(
 pub struct System {
     teller: Teller,
     is_named: bool,
-    /// Those that were shown. A toast that is dropped tells of no click.
+    /// The toasts that were shown. They are kept because a dropped one reports
+    /// no clicks.
     shown: HashMap<String, ToastNotification>,
 }
 
@@ -38,12 +40,12 @@ impl System {
         }
     }
 
-    /// It shows with the first toast whether there can be any.
+    /// Whether toasts work is only known after the first one.
     pub fn trouble(&self) -> Option<Trouble> {
         None
     }
 
-    /// Nobody has to allow it.
+    /// Windows requires no permission.
     pub fn ask(&mut self) {}
 
     pub fn show(&mut self, notice: Notice) {
@@ -63,12 +65,12 @@ impl System {
             let Some(toast) = self.shown.remove(key) else {
                 continue;
             };
-            // It fails if the person closed it before.
+            // This fails if the user already closed it.
             let _ = remove(&toast);
         }
     }
 
-    /// The task bar has pictures on its icons, and no counts.
+    /// Windows has no counts on taskbar icons, only images.
     pub fn count(&mut self, _count: usize) {}
 
     fn try_show(&mut self, notice: &Notice) -> Result<NotificationSetting> {
@@ -97,7 +99,7 @@ impl System {
     }
 }
 
-/// Have Windows show "Canard" above the toasts.
+/// Register the name "Canard", which Windows shows above the toasts.
 fn name_app() -> Result<()> {
     let name: Vec<u16> = "Canard\0".encode_utf16().collect();
     let size = u32::try_from(size_of_val(name.as_slice())).unwrap_or_default();
@@ -142,7 +144,7 @@ fn remove(toast: &ToastNotification) -> Result<()> {
     history.RemoveGroupedTagWithId(&toast.Tag()?, &toast.Group()?, APP)
 }
 
-/// Windows takes names of up to 64 characters.
+/// A hash of a name, because Windows only accepts up to 64 characters.
 fn short(name: &str) -> HSTRING {
     let mut hasher = DefaultHasher::new();
     name.hash(&mut hasher);

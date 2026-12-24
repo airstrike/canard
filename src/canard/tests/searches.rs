@@ -1,4 +1,4 @@
-//! Searching the messages of an organization, against a server.
+//! Tests of the message search, against a fake server.
 
 use std::path::PathBuf;
 
@@ -13,7 +13,7 @@ use crate::app::search;
 const DRAFTING: i64 = 2;
 const BUOY_LOG: i64 = 11;
 const NARROW: (f32, f32) = (900.0, 900.0);
-/// Where the field is in a window with room for it, and in one without.
+/// The position of the search field in a wide window, and in a narrow one.
 const IN_HEADER: (f32, f32) = (1050.0, testing::TITLE_BAR + 25.0);
 const IN_PANEL: (f32, f32) = (750.0, testing::TITLE_BAR + 73.0);
 const OLDER: &str = "You're Viewing Older Messages";
@@ -22,7 +22,7 @@ fn say(message: search::Message) -> Message {
     app(app::Message::Search(message))
 }
 
-/// Type these words and press Enter.
+/// Type this text into the search field and press Enter.
 async fn find(canard: &mut Canard, words: &str) {
     settle(canard, say(search::Message::Type(words.into()))).await;
     settle(canard, say(search::Message::Submit)).await;
@@ -32,8 +32,8 @@ fn state(canard: &Canard) -> &app::App {
     canard.orgs[0].app.as_ref().unwrap()
 }
 
-/// Press what `target` finds in a window of this size, and wait for all that
-/// follows.
+/// Click what `target` finds in a window of this size, and handle everything
+/// that follows.
 async fn press_in(canard: &mut Canard, target: &'static str, size: (f32, f32)) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), size);
@@ -46,8 +46,8 @@ async fn press_in(canard: &mut Canard, target: &'static str, size: (f32, f32)) {
     }
 }
 
-/// Press the button of the members. A group in the rail has the same symbol, so
-/// it is found by its place.
+/// Click the button for the members list. It is found by its position, because
+/// groups in the rail have the same icon.
 async fn press_members(canard: &mut Canard) {
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
@@ -61,14 +61,14 @@ async fn press_members(canard: &mut Canard) {
     }
 }
 
-/// Everything that can be read in a window of this size.
+/// All texts in a window of this size.
 fn words(canard: &Canard, size: (f32, f32)) -> Vec<String> {
     let mut ui = testing::view(canard.view(), size);
     testing::settle(&mut ui);
     testing::words(&mut ui)
 }
 
-/// Whether a field without words is at this place.
+/// Whether there is an empty search field at this position.
 fn has_field(canard: &Canard, size: (f32, f32), (x, y): (f32, f32)) -> bool {
     let mut ui = testing::view(canard.view(), size);
     testing::settle(&mut ui);
@@ -92,7 +92,7 @@ fn has(canard: &Canard, size: (f32, f32), text: &str) -> bool {
     words(canard, size).iter().any(|words| words.contains(text))
 }
 
-/// The ids of the messages of the logbook about an otter, the newest first.
+/// The ids of the messages in the logbook that mention an otter, newest first.
 async fn otters(canard: &Canard) -> Vec<i64> {
     let client = canard.orgs[0].client.clone();
     let page = api::search::search(&client, &Scope::Channels, "otter pillow", None).await;
@@ -127,7 +127,8 @@ async fn results_take_the_place_of_the_members_and_give_it_back() {
     assert!(!has(&canard, WINDOW, "#buoy-log"));
     assert!(has_field(&canard, WINDOW, IN_HEADER), "the field is empty");
 
-    // The button of the members brings them back as well.
+    // The button for the members list also closes the results and shows the
+    // members again.
     find(&mut canard, "otter pillow").await;
     press_members(&mut canard).await;
     assert!(has(&canard, WINDOW, "Offline"));
@@ -200,14 +201,14 @@ async fn a_result_opens_among_the_messages_around_it() {
     assert!(has(&canard, WINDOW, OLDER));
     assert!(has(&canard, WINDOW, "#buoy-log"), "the results stay");
 
-    // Later ones load from there.
+    // Newer messages can be loaded from there.
     let near = chat::Message::Near(chat::Part::Newer);
     settle(&mut canard, chat(near)).await;
     let more = ids(&canard);
     assert!(more.len() > around.len());
     assert!(more.starts_with(&around));
 
-    // A message that arrives does not show among old ones.
+    // A new message doesn't show while older messages are open.
     let newest = *more.last().unwrap();
     let mut message = fixture::message(newest + 100_000, 8, "", canard.now, "Just now");
     message.stream_id = Some(BUOY_LOG);
@@ -319,7 +320,7 @@ async fn changes_reach_the_messages_around_a_result() {
     assert!(state(&canard).chat.message(old).is_none());
 }
 
-/// What the server says of a message that has another text or topic now.
+/// The event for a message whose content or topic was changed.
 fn updated(id: i64, ids: &[i64], content: Option<&str>, topic: Option<&str>) -> Signal {
     Signal::Dispatch(Event::UpdateMessage {
         message_id: id,
@@ -334,7 +335,7 @@ fn updated(id: i64, ids: &[i64], content: Option<&str>, topic: Option<&str>) -> 
     })
 }
 
-/// Where the results lead.
+/// The conversation and message that each result opens.
 fn choices(canard: &Canard) -> Vec<(chat::Place, i64)> {
     let found = state(canard).search.found();
     let lead = |it: &canard_model::message::Message| {
@@ -415,7 +416,7 @@ async fn a_message_that_was_edited_since_it_was_read_shows_its_new_text() {
     settle(&mut canard, go_to(old)).await;
     assert!(!has(&canard, WINDOW, TEXT));
     visit(&mut canard, DRAFTING).await;
-    // Its author has second thoughts.
+    // The author edits the message.
     let author = {
         let org = &canard.orgs[0];
         let page = api::message::by_ids(&org.client, &[old]).await.unwrap();
@@ -434,7 +435,7 @@ async fn a_message_that_was_edited_since_it_was_read_shows_its_new_text() {
     assert_eq!(content(&canard), TEXT);
     assert!(has(&canard, WINDOW, TEXT));
 
-    // An answer can be older than an edit.
+    // A response can be older than an edit that arrived before it.
     const LATER: &str = "Only a buoy";
     visit(&mut canard, DRAFTING).await;
     let asked = canard.update(go_to(old));
@@ -457,7 +458,8 @@ async fn a_narrow_window_has_an_icon_that_opens_the_field() {
     find(&mut canard, "otter pillow").await;
     assert!(has(&canard, NARROW, "#buoy-log"));
 
-    // A result that opens makes room, and the others are still there.
+    // In a narrow window, the results close when one is opened, but they are
+    // kept.
     let newest = otters(&canard).await[0];
     settle(&mut canard, go_to(newest)).await;
     assert!(!has(&canard, NARROW, "#buoy-log"));
@@ -479,7 +481,7 @@ async fn a_topic_beside_its_channel_and_a_search_take_turns() {
     assert!(has_field(&canard, WINDOW, IN_HEADER));
 }
 
-/// Draw the header and a search.
+/// Saves pictures of the header and of a search.
 #[tokio::test]
 #[ignore = "draws pictures"]
 async fn previews() {
@@ -513,7 +515,7 @@ async fn previews() {
     let oldest = *otters(&canard).await.last().unwrap();
     let opened = canard.update(go_to(oldest));
     for message in testing::finish(opened).await {
-        // The mark is still there.
+        // The message is still highlighted.
         let _ = canard.update(message);
     }
     save("opened", &canard, wide);

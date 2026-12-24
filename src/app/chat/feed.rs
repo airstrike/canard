@@ -1,48 +1,50 @@
-//! A channel whose topics are unrolled into one conversation, and the topic that
-//! is written to from there.
+//! The unrolled channel, which shows the messages of all topics in one list,
+//! and the topic that its composer writes to.
 
 use std::collections::HashMap;
 
 use crate::app::relocation::{self, Relocation};
 
-/// The open channel, while it is unrolled.
+/// The state of the open channel while it is unrolled.
 #[derive(Debug, Default)]
 pub struct Feed {
-    /// The topic for messages without one, where the channel allows them.
+    /// The topic for messages without a topic, if the channel allows them.
     pub unnamed: Option<String>,
-    /// The topic of a message that is edited, which has the composer for as
-    /// long as that takes.
+    /// The topic of the message that is being edited. The composer belongs to
+    /// this topic until the edit ends.
     pub edited: Option<String>,
 }
 
-/// Where the person writes to in each unrolled channel, once they chose that or
-/// began to write.
+/// The topic that new messages go to in each unrolled channel, once the user
+/// chose one or began to type.
 #[derive(Debug, Default)]
 pub struct Aims(HashMap<i64, String>);
 
 impl Aims {
-    /// The topic that is written to in a channel.
+    /// The chosen topic of a channel.
     pub fn get(&self, stream_id: i64) -> Option<&str> {
         self.0.get(&stream_id).map(String::as_str)
     }
 
-    /// Write to this topic of a channel.
+    /// Choose this topic for a channel.
     pub fn set(&mut self, stream_id: i64, topic: String) {
         self.0.insert(stream_id, topic);
     }
 
-    /// Go by the messages of a channel again.
+    /// Forget the chosen topic. New messages then go to the topic of the newest
+    /// message.
     pub fn clear(&mut self, stream_id: i64) {
         self.0.remove(&stream_id);
     }
 
-    /// All of them, with their channels.
+    /// All chosen topics, with the ids of their channels.
     pub fn iter(&self) -> impl Iterator<Item = (i64, &str)> {
         self.0.iter().map(|(id, name)| (*id, name.as_str()))
     }
 
-    /// Follow topics that moved. What is written for one that went to another
-    /// channel is there now, and one that lost some messages is still here.
+    /// Apply moves of topics. If a topic moved to another channel, its draft
+    /// went there too, so the choice is dropped. If only some of its messages
+    /// moved, the choice stays.
     pub fn relocate(&mut self, moves: &[Relocation]) {
         self.0.retain(|stream_id, name| {
             let moved = relocation::of_topic(moves, *stream_id, name);

@@ -1,4 +1,5 @@
-//! What shows of a new version, and what is left after a restart into it.
+//! Tests of the update button, and of what is restored after the restart into a
+//! new version.
 
 use super::harbor::{harbor, settle, visit};
 use super::views::write;
@@ -32,7 +33,7 @@ fn about(canard: &mut Canard) {
     press(canard, "About");
 }
 
-/// What a press on the button asks for.
+/// The message that a click on the update button sends.
 fn pressed(canard: &Canard) -> Option<update::Message> {
     let mut ui = testing::view(canard.view(), WINDOW);
     ui.click(testing::symbol(BUTTON)).unwrap();
@@ -59,7 +60,8 @@ fn a_new_version_shows_a_button_beside_the_gear() {
     prepare(&mut canard.update);
     assert!(matches!(pressed(&canard), Some(update::Message::Restart)));
 
-    // Who does not want to hear of it only does when they ask.
+    // With notices turned off, the button only shows after the user checks for
+    // updates.
     let _ = canard.update.update(update::Message::Notify(false));
     assert!(!has_button(&canard));
     let look = update::Message::Look(Asker::Person);
@@ -183,7 +185,7 @@ async fn what_is_written_during_a_download_is_there_after_the_restart() {
     let place = Place::topic(GENERAL, "");
     settle(&mut canard, app(app::Message::Visit(place.clone()))).await;
 
-    // A draft with a picture, in answer to a message.
+    // A draft with an image, as a reply to a message.
     write(&mut canard, Pane::Main, "Ferries\n\nare late").await;
     let pasted = composer::Message::ImagePasted {
         place: place.clone(),
@@ -198,7 +200,8 @@ async fn what_is_written_during_a_download_is_there_after_the_restart() {
         ..Default::default()
     };
     let _ = main.chat.composer.answer(place.clone(), reply, Pane::Main);
-    // New words for a message elsewhere, and others that nobody changed.
+    // Two edits of messages in another channel: one with a changed text, and
+    // one without.
     let elsewhere = Place::topic(4, "Forecast API");
     let changed = Place::topic(4, "Unchanged");
     for place in [&elsewhere, &changed] {
@@ -230,14 +233,14 @@ async fn what_is_written_during_a_download_is_there_after_the_restart() {
     assert_eq!(text_in(&next, &elsewhere), "Old words and new ones");
     assert!(!chat_of(&next).composer.is_editing(&changed));
 
-    // It was taken up, and does not come back later.
+    // The draft was restored, so it is not restored again at the next start.
     assert_eq!(text_in(&restart(), &place), "");
 }
 
 #[tokio::test]
 async fn a_new_post_and_a_message_that_failed_are_there_after_the_restart() {
     let mut org = fixture::org();
-    // Nothing answers there.
+    // No server is listening at this address.
     org.client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
     let mut canard = canard(vec![org]);
     canard.update = installed(Fake::Offline);
@@ -258,7 +261,7 @@ async fn a_new_post_and_a_message_that_failed_are_there_after_the_restart() {
     let sent = canard.update(app(app::route(pane)(submit)));
     write(&mut canard, pane, "Second").await;
 
-    // It waits for the message.
+    // The restart waits until the message is sent or has failed.
     let _ = canard.update(restart_now());
     assert!(canard.update.is_leaving());
     for message in testing::finish(sent).await {
@@ -274,8 +277,8 @@ async fn a_new_post_and_a_message_that_failed_are_there_after_the_restart() {
     assert_eq!(post.content().text().trim_end(), "Which blue?");
 }
 
-/// Draw the button and the rows: `PREVIEW=/some/folder cargo test
-/// updates::previews -- --ignored`.
+/// Saves pictures of the button and of the rows in the settings:
+/// `PREVIEW=/some/folder cargo test updates::previews -- --ignored`.
 #[test]
 #[ignore = "draws pictures"]
 fn previews() {

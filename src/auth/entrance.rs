@@ -1,4 +1,5 @@
-//! Signing in to a server that was chosen, in one of the ways it offers.
+//! The page to sign in to the chosen server: with a password, in the browser or
+//! with an API key.
 
 use ui::component::{button, form, notice};
 use ui::content::image;
@@ -11,10 +12,10 @@ use canard_client::{Client, Error, Secret, api, otp};
 use super::browse;
 use crate::{edition, picture, session};
 
-/// The name of the field for the email or the name of the person.
+/// The id of the field for the email address or username.
 const LOGIN: &str = "login";
 
-/// What was typed, and how far the person came.
+/// The state of the page: what was typed, and which step is shown.
 pub struct State {
     server: Server,
     picture: Option<image::Handle>,
@@ -23,29 +24,29 @@ pub struct State {
     key: Secret,
     error: Option<String>,
     page: Page,
-    /// The question whether the server lets the person in, which ends with
-    /// this.
+    /// The running login request. Dropping the handle cancels it.
     request: Option<task::Handle>,
-    /// Whether the system hands `zulip://` addresses to this app. The browser
-    /// ends on one, and does not get anywhere otherwise.
+    /// Whether the system opens `zulip://` addresses with this app. A browser
+    /// login ends with such an address, so it only works then.
     takes_links: bool,
 }
 
-/// What the card is about.
+/// The step that is shown.
 enum Page {
-    /// The ways that the server offers.
+    /// The login methods of the server.
     Ways,
-    /// The browser signs in with this, and comes back with a key.
+    /// Waiting for the user to sign in with this method in the browser. The
+    /// server encrypts the API key with the pad.
     Browser { method: String, pad: otp::Pad },
-    /// The person gets a key in the browser and brings it here. They sign in
-    /// there with this, if they said so.
+    /// The user copies an API key from the browser and pastes it here. `method`
+    /// is the login method they chose, if any.
     Key { method: Option<String> },
 }
 
-/// What the parent has to do.
+/// An instruction for the login screen.
 pub enum Instruction {
     Authenticated(session::Account),
-    /// Choose another server.
+    /// Go back to the choice of a server.
     Leave,
 }
 
@@ -55,16 +56,16 @@ pub enum Message {
     Login(String),
     Password(Secret),
     Key(Secret),
-    /// Sign in with what was typed on this page.
+    /// Sign in with the values of the fields.
     Submit,
     Answered(Result<session::Account, Error>),
-    /// Sign in with the way at this position of those through the browser.
+    /// Sign in with the browser method at this position in the list.
     Browse(usize),
-    /// Sign in with a key.
+    /// Show the step to sign in with an API key.
     UseKey,
-    /// Show the page with the key in the browser.
+    /// Open the page with the API key in the browser.
     ShowKey,
-    /// The browser came back with this address.
+    /// The browser opened the app with this `zulip://` address.
     Returned(Secret),
     Back,
 }
@@ -83,8 +84,9 @@ fn takes_links() -> bool {
 }
 
 impl State {
-    /// Show the ways in to a server, and ask for its picture. The one that is
-    /// `known`, which can be smaller, is there at once.
+    /// Show the login methods of a server, and load its logo. `known` is the
+    /// logo from the list of communities, which can be smaller. It is shown
+    /// while the other one loads.
     pub fn new(server: Server, known: Option<image::Handle>) -> (Self, Task<Message>) {
         let picture = match server.icon.clone() {
             Some(icon) => {
@@ -122,7 +124,7 @@ impl State {
         Action::task(self.focus())
     }
 
-    /// React to a message.
+    /// Handle a message.
     pub fn update(&mut self, message: Message) -> Action<Instruction, Message> {
         match message {
             Message::Pictured(picture) => {
@@ -164,14 +166,15 @@ impl State {
                 self.request = Some(handle.abort_on_drop());
                 Action::task(request)
             }
-            // The answer to an attempt that was given up can still come.
+            // The response to a cancelled request can still arrive.
             Message::Answered(_) if self.request.is_none() => Action::none(),
             Message::Answered(answer) => {
                 self.request = None;
                 match answer {
                     Ok(account) => Action::instruction(Instruction::Authenticated(account)),
                     Err(err) => {
-                        /// The most characters of a server's own words.
+                        /// The most characters of an error message from the
+                        /// server.
                         const MOST: usize = 200;
 
                         tracing::warn!("Failed to sign in: {err}");
@@ -210,7 +213,8 @@ impl State {
                     tracing::debug!("An address was opened that nobody waits for");
                     return Action::none();
                 };
-                // The browser is still open, so another attempt can succeed.
+                // On an error, keep waiting: the browser page is still open, so
+                // the user can try again there.
                 match otp::parse_callback(address.reveal(), pad) {
                     Ok(callback) if callback.is_from(self.server.address.as_str()) => {
                         Action::instruction(Instruction::Authenticated(session::Account {
@@ -238,7 +242,7 @@ impl State {
         }
     }
 
-    /// Draw the card.
+    /// Draw the page.
     pub fn view(&self) -> Element<'_, Message> {
         let mut parts = match &self.page {
             Page::Ways => self.ways(),
@@ -330,7 +334,8 @@ impl State {
         parts
     }
 
-    /// Say that what is typed can be read on the way.
+    /// A warning that the password and key are sent without encryption, if the
+    /// server doesn't use HTTPS.
     fn warning(&self) -> Option<Element<'_, Message>> {
         let is_open = !self.server.address.is_encrypted();
         is_open.then(|| {
@@ -355,7 +360,7 @@ impl State {
             .into()
     }
 
-    /// The screen while the browser signs in with GitHub.
+    /// The page while the user signs in with GitHub in the browser.
     #[cfg(test)]
     pub fn waiting() -> Self {
         let address = canard_client::address::Server::parse("iced.zulipchat.com").unwrap();
@@ -374,13 +379,13 @@ impl State {
         state
     }
 
-    /// The name and the password that were typed.
+    /// The username and password that were typed.
     #[cfg(test)]
     pub fn typed(&self) -> (&str, &str) {
         (&self.login, self.password.reveal())
     }
 
-    /// Have the system hand `zulip://` addresses to the app.
+    /// Pretend that the system opens `zulip://` addresses with the app.
     #[cfg(test)]
     pub fn take_links(&mut self) {
         self.takes_links = true;
@@ -400,7 +405,7 @@ async fn with_password(
     })
 }
 
-/// See whether the server knows a key.
+/// Check an API key by requesting the profile of its user.
 async fn with_key(
     server_url: String,
     email: String,
@@ -410,7 +415,7 @@ async fn with_key(
     let me = api::user::get_me(&client).await?;
     Ok(session::Account {
         server_url,
-        // As the server writes it.
+        // The address in the form that the server has it.
         email: me.delivery_email.unwrap_or(email),
         api_key,
     })

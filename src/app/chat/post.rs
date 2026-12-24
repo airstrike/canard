@@ -1,4 +1,4 @@
-//! One message of the conversation, with what can be done to it.
+//! A message in the list, with its toolbar, reactions and context menus.
 
 use canard_client::link::Goal;
 use canard_model::message;
@@ -22,74 +22,76 @@ use crate::app::gallery::{self, Gallery};
 use crate::app::name;
 use crate::org;
 
-/// What happens on a message.
+/// The messages of a message in the list.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// A link in the message was pressed.
+    /// A link in the message was clicked.
     Link(markdown::Uri),
-    /// Answer the message.
+    /// Start a reply to the message.
     Reply(Reply),
-    /// The portrait of this person came into view.
+    /// The avatar of this user became visible.
     Seen(i64),
     Reactions(reactions::Message),
     Pictures(gallery::Message),
-    /// Open a menu.
+    /// Open a context menu.
     Context(Target),
-    /// Someone was pressed, which reaches this far from the pointer.
+    /// The avatar or name of a user was clicked. The profile opens next to it,
+    /// at this distance from the pointer.
     Profile {
         id: i64,
         reach: Reach,
     },
-    /// Remove the previews from a message. Someone who `is_sure` is not asked.
+    /// Remove the link previews from a message. Asks first, unless `is_sure`.
     Strip {
         id: i64,
         is_sure: bool,
     },
-    /// Send a message again that failed.
+    /// Send a failed message again.
     Retry(u64),
-    /// Put a message that failed back into the composer.
+    /// Put a failed message back into the composer.
     Edit(u64),
-    /// Drop a message that failed.
+    /// Discard a failed message.
     Discard(u64),
 }
 
-/// What decides how the messages are drawn, besides what they say.
+/// The settings and the time that all messages are drawn with.
 #[derive(Clone, Copy)]
 pub struct Look<'a> {
     pub theme: &'a Theme,
-    /// The colors of code.
+    /// The syntax colors of code.
     pub inks: &'a Inks,
     pub names: name::Style,
-    /// The time now.
+    /// The current time, in Unix seconds.
     pub now: i64,
     /// Whether there are several organizations, so that a direct conversation
-    /// says which one it is in.
+    /// names the one it is in.
     pub several: bool,
-    /// Whether linked sites are visited for a preview.
+    /// Whether to load linked sites for a preview.
     pub previews: bool,
 }
 
-/// A message, and what is known around it.
+/// A message and what is needed to draw it.
 pub struct Post<'a> {
     pub message: &'a message::Message,
-    /// The conversation it is in.
+    /// The pane that shows it.
     pub pane: Pane,
-    /// Its parsed content, once there is any.
+    /// Its parsed content, if it was parsed.
     pub content: Option<&'a content::Content>,
-    /// How far it got, while it is not in the conversation yet.
+    /// The outbox entry, if the message is not in the conversation yet.
     pub outgoing: Option<&'a Outgoing>,
-    /// Whether something else is being written there.
+    /// Whether the composer for this message has a draft or an edit, so a
+    /// failed message can't be put back there.
     pub is_writing: bool,
     pub gallery: &'a Gallery,
-    /// What it is in.
+    /// The conversation that is open.
     pub open: Open<'a>,
-    /// Whether it goes on under the heading of the message before it.
+    /// Whether it shows without a heading, below a message of the same sender.
     pub continues: bool,
-    /// Whether someone was just led to it.
+    /// Whether it is highlighted because it was just jumped to.
     pub is_marked: bool,
     /// Whether a reply to it is being written.
     pub is_answered: bool,
-    /// The message that it answers, where that is known.
+    /// The message that it replies to, if that is loaded.
     pub answered: Option<&'a message::Message>,
     pub reactions: &'a reactions::State,
 }
@@ -114,7 +116,7 @@ impl<'a> Post<'a> {
         let name = sender.map_or(&message.sender_full_name, |user| &user.full_name);
         let quoted = content::Reply::parse(&message.content, &org.emoji.catalog.standard);
 
-        // The whole text is dimmer on its way.
+        // The text is dimmed while the message is being sent.
         let is_dim = outgoing.is_some_and(|it| matches!(it.progress, Progress::Sending));
         let body = match self.content {
             Some(parsed) => parsed.view(org, look.theme, look.inks, is_dim, Message::Link),
@@ -220,8 +222,8 @@ impl<'a> Post<'a> {
     }
 }
 
-/// The previews of a message, which its author can remove while the message
-/// `can_go` on without them.
+/// The link previews of a message. With `can_go` they have a button to remove
+/// them. The caller sets it if the signed-in user may edit the message.
 fn links(previews: gallery::Previews<'_>, id: i64, can_go: bool) -> Option<Element<'_, Message>> {
     let can_go = can_go && previews.can_go;
     let is_empty = previews.embeds.is_empty() && previews.scout.is_none();
@@ -236,7 +238,8 @@ fn links(previews: gallery::Previews<'_>, id: i64, can_go: bool) -> Option<Eleme
     (!is_empty).then(|| embed::list(shown.collect(), scout))
 }
 
-/// Give a message its menu, and one to each link, picture and reaction in it.
+/// Add a context menu to a message, and one to each link, picture and reaction
+/// in it.
 fn with_menu<'a>(
     post: Element<'a, Message>,
     message: &'a message::Message,
@@ -270,7 +273,7 @@ fn with_menu<'a>(
         .into()
 }
 
-/// Ask for the avatar of this person when `portrait` scrolls into view.
+/// Request the avatar of this user when `portrait` becomes visible.
 fn requested<'a>(user_id: i64, portrait: Element<'a, Message>) -> Element<'a, Message> {
     sensor(portrait)
         .key(user_id)
@@ -278,8 +281,8 @@ fn requested<'a>(user_id: i64, portrait: Element<'a, Message>) -> Element<'a, Me
         .boxed()
 }
 
-/// Whose words a message answers. A name alone does not tell where several
-/// people have it.
+/// The author of the message that `reply` quotes. If several users have the
+/// same name, only an id tells who it is.
 fn author<'a>(
     reply: &content::Reply,
     answered: Option<&message::Message>,
@@ -293,7 +296,7 @@ fn author<'a>(
     named.next().filter(|_| named.next().is_none())
 }
 
-/// What a message answers.
+/// The quote above a reply.
 fn quote<'a>(
     reply: content::Reply,
     answered: Option<&message::Message>,
@@ -318,7 +321,7 @@ mod tests {
     use crate::fixture;
     use crate::org::emoji::catalog::Standard;
 
-    /// Whom a message is taken to answer, where two people are called Ada
+    /// The user that a reply is attributed to, where two users are called Ada
     /// Novak.
     fn answers(line: &str, answered: Option<&message::Message>) -> Option<i64> {
         let mut org = fixture::org();

@@ -1,4 +1,5 @@
-//! Who is typing, and letting others know that the signed-in person is.
+//! Typing notices: who is typing, and telling others that the signed-in user
+//! is.
 
 use std::time::Instant;
 
@@ -12,16 +13,16 @@ use crate::app::delivery::To;
 use crate::app::relocation::Topic;
 use crate::org::Org;
 
-/// What happens after a while.
+/// Timers that ran out.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// Nothing more was heard of the typing with this number.
+    /// The typing notice with this number expired without a new one.
     Expired(u64),
-    /// Nothing was typed since the key with this number.
+    /// Nothing was typed since the key press with this number.
     Paused(u64),
 }
 
-/// Someone who types.
+/// Someone who is typing.
 #[derive(Debug)]
 struct Typist {
     number: u64,
@@ -29,34 +30,36 @@ struct Typist {
     place: place::Place,
 }
 
-/// What others were told.
+/// The last typing notice that was sent, until typing stops.
 #[derive(Debug)]
 struct Told {
     to: To,
     at: Instant,
 }
 
-/// Who is typing where.
+/// Who is typing where, and what the signed-in user sent about their own
+/// typing.
 #[derive(Debug, Default)]
 pub struct State {
-    /// How long notices hold, and which ones may be sent.
+    /// How long typing notices are valid, and which ones may be sent.
     pub policy: Policy,
     typists: Vec<Typist>,
-    /// How many notices were heard.
+    /// How many typing notices were received. Numbers the notices.
     heard: u64,
     told: Option<Told>,
-    /// How many keys were pressed.
+    /// How many key presses were counted. Numbers the key presses.
     keys: u64,
-    /// Where the last of them was, which is not always where the person is:
-    /// two conversations can be written in at once.
+    /// Where the last key was pressed. It can differ from the open place,
+    /// because two conversations can be open side by side, each with a text
+    /// field.
     at: Option<Spot>,
-    /// Whether one was since the last look at what is written.
+    /// Whether a key was pressed since the last call of `follow`.
     is_pressed: bool,
 }
 
 impl State {
-    /// Take in that someone types, or stopped. `me` is the signed-in person,
-    /// who knows that of themselves.
+    /// Handle a typing notice from the server. Notices of `me`, the signed-in
+    /// user, are ignored.
     pub fn hear(&mut self, notice: Notice, me: i64) -> Task<Message> {
         let Notice {
             sender_id,
@@ -79,14 +82,14 @@ impl State {
         Task::perform(expired, move |()| Message::Expired(number))
     }
 
-    /// Take in a message, after which its sender is not typing it any longer.
+    /// Handle a new message. Its sender is no longer typing in that place.
     pub fn receive(&mut self, message: &message::Message) {
         if let Some(place) = message.place() {
             self.forget(message.sender_id, &place);
         }
     }
 
-    /// Start over with the connection.
+    /// Forget who is typing, when a new connection starts.
     pub fn reset(&mut self, policy: Policy) {
         self.policy = policy;
         self.typists.clear();
@@ -97,7 +100,7 @@ impl State {
             .retain(|it| it.user_id != user_id || it.place != *place);
     }
 
-    /// Who types in a place, the first of them first.
+    /// Who is typing in a place, in the order they started.
     pub fn people(&self, place: &Place) -> Vec<i64> {
         let mut people = Vec::new();
         for typist in self.typists.iter().filter(|it| is_in(place, &it.place)) {
@@ -108,7 +111,7 @@ impl State {
         people
     }
 
-    /// Take in that a key was pressed that changed what is written at a spot.
+    /// Record a key press that changed the text at this spot.
     pub fn press(&mut self, at: Spot) {
         self.at = Some(at);
         self.is_pressed = true;
@@ -119,12 +122,13 @@ impl State {
         self.at.as_ref()
     }
 
-    /// Whether there may be something to tell.
+    /// Whether `follow` may have a notice to send.
     pub fn is_due(&self) -> bool {
         self.is_pressed || self.told.is_some()
     }
 
-    /// Tell the others. What is being written goes `to` them, if anything is.
+    /// Send the typing notices that are due. `to` is the recipient of the text
+    /// that is being written, or `None` if there is no text.
     pub fn follow(&mut self, to: Option<To>, client: &Client) -> Task<Message> {
         let is_pressed = std::mem::take(&mut self.is_pressed);
         let mut tasks = Vec::new();
@@ -148,7 +152,8 @@ impl State {
         Task::batch(tasks)
     }
 
-    /// Whether the person lets these know, and they are not alone.
+    /// Whether the settings allow typing notices for this recipient. A direct
+    /// conversation with oneself gets none.
     fn is_told(&self, to: &To) -> bool {
         match to {
             To::Topic(_) => self.policy.is_sent_in_channels,
@@ -172,8 +177,8 @@ impl State {
     }
 }
 
-/// Whether what is typed in one place is seen in another. It is the same topic
-/// however it is capitalized.
+/// Whether someone who types in `typed` is typing in the open `place`. Topic
+/// names are case-insensitive.
 fn is_in(place: &Place, typed: &place::Place) -> bool {
     match (place, typed) {
         (Place::Channel(id), place::Place::Topic { stream_id, .. }) => id == stream_id,
@@ -195,7 +200,8 @@ fn tell(client: &Client, to: To, op: Op) -> Task<Message> {
         To::Direct(people) => place::Place::Direct(people),
     };
     let told = async move {
-        // Nobody misses it if it does not arrive.
+        // A lost typing notice does no harm, so it is only logged for
+        // debugging.
         if let Err(error) = api::typing::send(&client, &place, op).await {
             tracing::debug!("Others were not told of typing: {error}");
         }
@@ -203,7 +209,8 @@ fn tell(client: &Client, to: To, op: Op) -> Task<Message> {
     Task::future(told).discard()
 }
 
-/// Who types in a place, in words: the names, and what they do.
+/// The names of those who are typing in a place, and the text that follows
+/// them.
 pub fn words(state: &State, place: &Place, org: &Org) -> Option<(String, &'static str)> {
     let people = state.people(place);
     let name = |id: &i64| org.name_of(*id).unwrap_or("Someone");

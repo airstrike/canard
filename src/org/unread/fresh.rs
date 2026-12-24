@@ -1,9 +1,10 @@
-//! What was unread already when the account was added to Canard.
+//! The messages that were already unread when the account was added to Canard.
 //!
-//! An organization starts with everything in its channels read, except what
-//! mentions the person. One that was there before this was written down counts
-//! as added at the next start. The server hears of the rest only once they read that
-//! far, like of any other message.
+//! Messages in channels are hidden from the unread messages then, except
+//! mentions of the user. An account from before this feature is treated as if
+//! it was added at the next start. The hidden messages are still unread on the
+//! server. They are only marked as read there when the user reads that far in
+//! Canard.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,26 +15,28 @@ use serde::{Deserialize, Serialize};
 use crate::app::chat::Place;
 use crate::app::relocation::Relocation;
 
-/// What is known since the account was added. It is a list of messages, so that
-/// one that is read and then marked as unread shows, even if that happens
-/// elsewhere while Canard is closed.
+/// The state that is saved for an account. It is a list of messages, not a
+/// point in time. So a message shows as unread if it is read and then marked as
+/// unread, even if that happens in another client while Canard is closed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Start {
     /// When the account was added, in seconds since 1970.
     added: Option<i64>,
-    /// Whether what is unread at the next connection is to be hidden.
+    /// Whether the unread messages of the next connection will be hidden.
     is_due: bool,
     hidden: BTreeSet<i64>,
-    /// The mentions that may be of everyone, which the server is asked about.
+    /// Mentions that may be mentions of everyone. The server is asked about
+    /// them.
     unsure: BTreeSet<i64>,
-    /// The oldest message that the server named, if it left out older ones. It
-    /// names those once others are read.
+    /// The oldest message in the server's first list, if the list was too long
+    /// to be complete. Older messages appear in later lists after others were
+    /// read, and are hidden too.
     oldest: Option<i64>,
 }
 
 impl Start {
-    /// The start of an account that is added at this time.
+    /// The state for an account that is added at the time `added`.
     pub fn due(added: i64) -> Self {
         Self {
             added: Some(added),
@@ -43,21 +46,21 @@ impl Start {
     }
 }
 
-/// What is hidden.
+/// The hidden messages.
 #[derive(Default)]
 pub struct State {
     start: Start,
-    /// The hidden messages, for as long as the server has them as unread.
+    /// The hidden messages that are still unread on the server.
     held: BTreeMap<i64, unread::Message>,
 }
 
 impl State {
-    /// Go on with what was known at the last start.
+    /// Restore the saved state.
     pub fn restore(&mut self, start: Start) {
         self.start = start;
     }
 
-    /// What to keep for the next start.
+    /// The state to save.
     pub fn start(&self) -> &Start {
         &self.start
     }
@@ -67,13 +70,14 @@ impl State {
         self.held.contains_key(&id)
     }
 
-    /// Whether the server is to be asked which mentions are of everyone.
+    /// Whether the server needs to be asked which mentions are mentions of
+    /// everyone.
     pub(super) fn is_unsure(&self) -> bool {
         !self.start.unsure.is_empty()
     }
 
-    /// Hide what is to be hidden of all that is unread, and return the rest.
-    /// The server named only the newest messages if it `is_cut`.
+    /// Remove the messages to hide from the server's list, and return the rest.
+    /// If `is_cut`, the list only contains the newest messages.
     pub(super) fn sort(
         &mut self,
         messages: Vec<unread::Message>,
@@ -97,14 +101,16 @@ impl State {
                 && (is_first || start.unsure.contains(&message.id))
         });
         start.unsure = unsure.map(|message| message.id).collect();
-        // The others were read elsewhere, and can be marked as unread again.
+        // Hidden messages that are missing here were read in another client.
+        // They are removed, so that they show if they are marked as unread
+        // again.
         start.hidden = hidden.iter().map(|message| message.id).collect();
         self.held = hidden.into_iter().map(|it| (it.id, it)).collect();
         shown
     }
 
-    /// Take in the unread mentions with their flags. Returns those that are of
-    /// everyone, which are to be hidden.
+    /// Check the messages in question against the flags from the server.
+    /// Returns the ids of those that mention everyone, which are to be hidden.
     pub(super) fn settle(&mut self, mentions: &[message::Message]) -> Vec<i64> {
         let unsure = std::mem::take(&mut self.start.unsure);
         let wild = mentions.iter().filter(|message| {
@@ -119,7 +125,7 @@ impl State {
         self.held.insert(message.id, message);
     }
 
-    /// The hidden messages of a place, in order.
+    /// The hidden messages of a channel or topic, in order.
     pub(super) fn within(&self, place: &Place) -> impl Iterator<Item = i64> {
         let topic = place.name().map(str::to_lowercase);
         let is_here = move |message: &&unread::Message| match &message.place {
@@ -135,14 +141,14 @@ impl State {
         self.held.values().filter(is_here).map(|message| message.id)
     }
 
-    /// Drop a message that was read or marked as unread, or is gone.
+    /// Remove a message that was deleted, read or marked as unread.
     pub(super) fn forget(&mut self, id: i64) {
         self.held.remove(&id);
         self.start.hidden.remove(&id);
         self.start.unsure.remove(&id);
     }
 
-    /// Drop all of them.
+    /// Remove all hidden messages.
     pub(super) fn clear(&mut self) {
         self.held.clear();
         self.start.hidden.clear();
@@ -150,7 +156,7 @@ impl State {
         self.start.oldest = None;
     }
 
-    /// Drop everything in a channel that the person left.
+    /// Remove the messages of a channel that the user unsubscribed from.
     pub(super) fn leave(&mut self, stream_id: i64) {
         let gone: Vec<i64> = self.within(&Place::channel(stream_id)).collect();
         for id in gone {
@@ -158,7 +164,7 @@ impl State {
         }
     }
 
-    /// Follow messages to another topic.
+    /// Handle messages that were moved to another topic.
     pub(super) fn relocate(&mut self, relocation: &Relocation) {
         for id in &relocation.ids {
             if let Some(message) = self.held.get_mut(id) {

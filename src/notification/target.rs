@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::session::Account;
 
-/// A message, or what was missed in an organization. The system keeps it with
-/// the notification, so that a click finds it after a restart.
+/// A message, a conversation or a whole organization. The system stores it with
+/// the notification, so a click still works after a restart.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Target {
     server: String,
@@ -25,7 +25,7 @@ pub struct Target {
 }
 
 impl Target {
-    /// An organization as a whole.
+    /// A whole organization.
     pub fn organization(account: &Account) -> Self {
         Self {
             server: account.server_url.clone(),
@@ -37,7 +37,7 @@ impl Target {
         }
     }
 
-    /// A conversation in it.
+    /// A conversation in an organization.
     pub fn conversation(account: &Account, place: &Place) -> Self {
         let (channel, topic, people) = match place.clone() {
             Place::Topic { stream_id, topic } => (Some(stream_id), Some(topic), None),
@@ -51,7 +51,7 @@ impl Target {
         }
     }
 
-    /// One message of the conversation.
+    /// A message in the conversation.
     pub fn message(self, id: i64) -> Self {
         Self {
             message: Some(id),
@@ -64,7 +64,7 @@ impl Target {
         self.server == account.server_url && self.email == account.email
     }
 
-    /// The conversation, if it is about one.
+    /// The conversation. `None` if it is about a whole organization.
     pub fn place(&self) -> Option<Place> {
         match (self.channel, &self.people) {
             (Some(stream_id), _) => Some(Place::Topic {
@@ -75,18 +75,18 @@ impl Target {
         }
     }
 
-    /// Write it for the system.
+    /// Convert to the text that the system stores.
     pub fn key(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
 
-    /// Read what the system kept.
+    /// Parse the text that the system stored.
     pub fn parse(key: &str) -> Option<Self> {
         serde_json::from_str(key).ok()
     }
 }
 
-/// Whom it is about is not for logs.
+/// Users and topics must not appear in logs.
 impl fmt::Debug for Target {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("Target")

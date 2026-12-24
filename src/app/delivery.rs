@@ -1,5 +1,5 @@
-//! Sending a message so that it arrives exactly once, also when the answer to
-//! an attempt was lost.
+//! Sending a message exactly once, even if the server's answer to an earlier
+//! attempt was lost.
 
 use std::collections::HashSet;
 
@@ -10,11 +10,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::relocation::Topic;
 
-/// Where a message goes.
+/// The recipient of a message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum To {
     Topic(Topic),
-    /// To these people, the signed-in person included.
+    /// A direct message to these people, including the signed-in user.
     Direct(People),
 }
 
@@ -28,30 +28,31 @@ impl To {
     }
 }
 
-/// What is sent, and what is known of attempts to do so.
+/// A message to send, with the state of the attempts to send it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Letter {
     pub to: To,
     pub content: String,
-    /// Where it can be as well: its topic had other names, or left for a
-    /// channel that is out of reach.
+    /// Other topics where the message can be: earlier names of its topic, or a
+    /// topic in a channel that the user is not subscribed to.
     pub others: Vec<Topic>,
-    /// The newest message from before the first attempt, if any was known.
+    /// The id of the user's newest message from before the first attempt, or 0
+    /// if there was none. `None` before the first attempt.
     pub after: Option<i64>,
-    /// Whether an attempt got no answer, so that it may have arrived.
+    /// Whether an attempt got no answer, so the message may have been sent.
     pub is_uncertain: bool,
 }
 
-/// Why a letter is not known to have arrived.
+/// A failed or uncertain attempt to send a message.
 #[derive(Debug, Clone)]
 pub struct Failure {
-    /// What the next attempt has to know.
+    /// The message with its updated state, for the next attempt.
     pub letter: Letter,
     pub error: Error,
 }
 
 impl Failure {
-    /// What to tell the person who wrote the letter.
+    /// The error message to show to the user.
     pub fn reason(&self) -> String {
         match &self.error {
             Error::Api { msg, .. } => format!("Couldn't send. {msg}"),
@@ -62,7 +63,7 @@ impl Failure {
 }
 
 impl Letter {
-    /// Write to a topic, or to someone.
+    /// A message that was not sent yet.
     pub fn new(to: To, content: String) -> Self {
         Self {
             to,
@@ -73,16 +74,16 @@ impl Letter {
         }
     }
 
-    /// Take in what is known since an attempt that failed. Its topic can have
-    /// another name by now, which stays.
+    /// Copy the state of the attempts from a `failed` message. The recipient is
+    /// kept, because the topic can have been renamed since.
     pub fn learn(&mut self, failed: Self) {
         self.after = failed.after;
         self.is_uncertain = failed.is_uncertain;
     }
 
-    /// Send it, unless an earlier attempt turns out to have arrived. Returns
-    /// the id of the message, which is none of the `others` that are
-    /// accounted for.
+    /// Send the message, unless an earlier attempt turns out to have arrived.
+    /// Returns the id of the message. `others` are the ids of messages with the
+    /// same text that are known to be different ones.
     pub async fn deliver(
         mut self,
         client: Client,
@@ -120,14 +121,15 @@ impl Letter {
         sent
     }
 
-    /// Find out whether an uncertain attempt arrived after all.
+    /// Check whether an uncertain attempt arrived. Returns the id of the
+    /// message if it did.
     pub async fn confirm(self, client: Client, others: HashSet<i64>) -> Result<Option<i64>, Error> {
         self.find(&client, &others).await
     }
 
-    /// Look for the message that an uncertain attempt left on the server: in
-    /// its topic, or else where it was moved from there, or in the same direct
-    /// conversation. The same words elsewhere are another message.
+    /// Look for the message of an uncertain attempt on the server: in its
+    /// topic, or else where it was moved from there, or in the same direct
+    /// conversation. A message with the same text elsewhere is a different one.
     async fn find(&self, client: &Client, others: &HashSet<i64>) -> Result<Option<i64>, Error> {
         let Some(after) = self.after else {
             return Ok(None);
@@ -183,7 +185,8 @@ mod tests {
         let again = failure.letter.clone();
         let id = again.deliver(client.clone(), HashSet::new()).await.unwrap();
         assert_eq!(count(&client, "ahoy").await, 1);
-        // The same words sent since then do not stand for it.
+        // A message with the same text that was sent since then is a different
+        // one.
         failure
             .letter
             .deliver(client.clone(), HashSet::from([id]))
@@ -229,7 +232,8 @@ mod tests {
         let sent = letter.deliver(client.clone(), HashSet::new()).await;
         let letter = sent.unwrap_err().letter;
         assert!(letter.is_uncertain);
-        // It did not arrive after all, and another device says the same.
+        // The message did not arrive, and the user sent the same text from
+        // another device.
         let own = api::message::newest_of_topic(&client, GENERAL, "boats").await;
         let own = own.unwrap().unwrap().id;
         api::message::delete(&client, own).await.unwrap();
@@ -237,7 +241,7 @@ mod tests {
         let other = other.unwrap();
         let found = letter.clone().confirm(client.clone(), HashSet::new()).await;
         assert_eq!(found.unwrap(), None);
-        // Not even if it came from a third topic.
+        // Not even if that message was moved from a third topic.
         api::message::rename_topic(&client, other, "dinner")
             .await
             .unwrap();
@@ -253,7 +257,7 @@ mod tests {
     async fn a_letter_is_found_first_in_its_own_topic() {
         let (server, client) = fixture::server().await;
         let after = api::message::newest_own(&client).await.unwrap();
-        // This one was in the topic once, and is older.
+        // This older message was in the topic, and was moved to another one.
         let moved = api::message::send(&client, GENERAL, "boats", "ahoy").await;
         let moved = moved.unwrap();
         api::message::rename_topic(&client, moved, "ships")
@@ -268,7 +272,7 @@ mod tests {
         let own = own.unwrap().unwrap().id;
         let confirm = |others| letter.clone().confirm(client.clone(), others);
         assert_eq!(confirm(HashSet::new()).await.unwrap(), Some(own));
-        // What was renamed is as good if there is no other.
+        // The moved message counts if there is no other.
         let found = confirm(HashSet::from([own])).await;
         assert_eq!(found.unwrap(), Some(moved));
     }

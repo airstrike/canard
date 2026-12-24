@@ -1,4 +1,4 @@
-//! Which theme the app is drawn in.
+//! The settings page for the themes and colors of the app.
 
 use ui::component::swatch::{swatch, swatches};
 use ui::component::{color, menu, settings, tabs};
@@ -11,16 +11,16 @@ use super::{Row, row};
 use crate::app::name;
 use crate::appearance::{self, Choice, Pick};
 
-/// A color of one's own.
+/// A color that the user can change with a color picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picked {
-    /// In the theme of the app.
+    /// A color of the custom theme.
     Theme(Part),
-    /// In code.
+    /// A color of the custom code theme.
     Code(code::Part),
 }
 
-/// A little code to see the colors on.
+/// A code sample that shows the colors of the code theme.
 pub(super) struct Sample(markdown::Content);
 
 impl Default for Sample {
@@ -40,18 +40,19 @@ impl Pond {
     }
 }
 
-/// What is open on the page.
+/// Which tab and color picker are open on the page.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Opened {
-    /// The tab of themes, if not the one with the theme in use.
+    /// The selected tab of themes. `None` is the tab with the current theme.
     pub(super) family: Option<Family>,
-    /// The color that is being picked.
+    /// The color whose picker is open.
     pub(super) picking: Option<Picked>,
-    /// Whether all colors of one's own theme are there to be picked.
+    /// Whether all colors of the custom theme are shown.
     pub(super) has_more: bool,
 }
 
-/// The rows of the page. A search goes through all tabs.
+/// The rows of the page. While the user searches with a `query`, the themes of
+/// all tabs are included.
 pub(super) fn rows<'a>(
     state: &'a appearance::State,
     opened: Opened,
@@ -113,8 +114,9 @@ pub(super) fn rows<'a>(
     rows
 }
 
-/// The themes of a family in two rows. It is the same whether the theme follows
-/// the device, except that then one of each row is in use.
+/// The themes of a family in two rows, one for each mode. If the theme follows
+/// the device, one theme in each row is selected. The rows are otherwise the
+/// same.
 fn themes<'a>(state: &appearance::State, family: Family) -> [Row<'a, appearance::Message>; 2] {
     family.groups().each_ref().map(|group: &Group| {
         let current = state.picked(group.mode);
@@ -127,7 +129,8 @@ fn themes<'a>(state: &appearance::State, family: Family) -> [Row<'a, appearance:
                 state.choosing(pick),
             )
         });
-        // The one in use may be in the other tab.
+        // The selected theme may be in another tab. Its name is then in the
+        // heading.
         let elsewhere = current.filter(|pick| pick.family() != family);
         let heading = match elsewhere.and_then(|pick| pick.scheme(state.custom)) {
             Some(scheme) => format!("{} \u{b7} {}", group.name(), scheme.name),
@@ -145,8 +148,8 @@ fn themes<'a>(state: &appearance::State, family: Family) -> [Row<'a, appearance:
     })
 }
 
-/// What makes a copy of a theme to change. It asks first where that would take
-/// the place of colors that someone chose.
+/// The button that copies a theme to the custom theme. It asks first if the
+/// custom theme has colors that the user chose, because they are replaced.
 fn customize<'a>(state: &appearance::State, pick: &Pick) -> Element<'a, appearance::Message> {
     const LABEL: &str = "Customize";
 
@@ -163,7 +166,7 @@ fn customize<'a>(state: &appearance::State, pick: &Pick) -> Element<'a, appearan
     )
 }
 
-/// What a search finds these themes by.
+/// The text that a search matches for these themes.
 fn words(state: &appearance::State, family: Family, schemes: &[Scheme]) -> String {
     let kind = state.has_gradient.then_some("gradient");
     let names = schemes.iter().map(|scheme| scheme.name);
@@ -174,7 +177,7 @@ fn words(state: &appearance::State, family: Family, schemes: &[Scheme]) -> Strin
     words.join(" ")
 }
 
-/// The theme of one's own, with the colors it is made of beside it.
+/// The custom theme, with its colors beside it.
 fn own(state: &appearance::State, opened: Opened) -> Element<'_, super::Message> {
     let custom = state.custom;
     let is_active = state.picked(custom.mode) == Some(&Pick::Custom);
@@ -231,7 +234,8 @@ fn own(state: &appearance::State, opened: Opened) -> Element<'_, super::Message>
     settings::group(theme.name, color::beside(tile, chips))
 }
 
-/// The colors of code, with a sample of them and, for one's own, their chips.
+/// The choice of the code theme, with a code sample and, for the custom one,
+/// its colors.
 fn code_theme<'a>(
     state: &'a appearance::State,
     picking: Option<Picked>,
@@ -276,7 +280,7 @@ fn code_theme<'a>(
         Vec::new(),
         false,
         |link| {
-            // The sample has none.
+            // The sample has no links, so this is never published.
             super::Message::Search(link.to_string())
         },
     );

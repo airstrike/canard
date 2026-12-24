@@ -1,4 +1,5 @@
-//! The keyboard shortcuts of the whole window, and the list of all of them.
+//! The keyboard shortcuts that work in the whole window, and the list of all
+//! shortcuts for the dialog.
 
 use ui::component::shortcuts::{self, Section};
 use ui::component::switcher::Step;
@@ -10,47 +11,47 @@ use ui::runtime::{Subscription, window};
 /// What a shortcut does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    /// Ask where to go, or stop asking.
+    /// Open or close the quick switcher.
     Switch,
-    /// List the shortcuts, or stop that.
+    /// Open or close the dialog with the keyboard shortcuts.
     List,
-    /// Go to the place before or after this one.
+    /// Go to the previous or next conversation in the sidebar.
     Go(Step),
-    /// The same among those with something unread.
+    /// The same, but skip conversations without unread messages.
     GoUnread(Step),
-    /// Go to the direct messages of all organizations.
+    /// Go to the Direct Messages page.
     Direct,
-    /// Go to the organization at this position, counted from one.
+    /// Go to the organization at this position, counted from 1.
     Organization(usize),
-    /// Search here.
+    /// Search in the shown organization.
     Search,
-    /// Mark the open place as read.
+    /// Mark the open conversation as read.
     Read,
 }
 
-/// Something to do with keys.
+/// An entry in the list of shortcuts.
 struct Shortcut {
     words: &'static str,
-    /// Each way to do it.
+    /// The key combinations. Each of them works.
     keys: &'static [Keys],
 }
 
-/// Keys that are pressed together.
+/// A key combination.
 struct Keys {
     modifiers: Modifiers,
     key: Key,
-    /// What they do, unless that is heard where the focus is or in the menu
-    /// bar.
+    /// The action of the shortcut. `None` if it isn't handled here, but by the
+    /// focused widget or the menu bar.
     action: Option<Action>,
 }
 
-/// The key that is pressed last.
+/// The key of a combination, without modifiers.
 #[derive(Clone, Copy)]
 enum Key {
-    /// The one with this character.
+    /// The key that types this character.
     Character(char),
-    /// The digits from one to another. The action gets which of them it is,
-    /// counted from one.
+    /// A digit in this range. The action gets its position in the range,
+    /// counted from 1.
     Digits(usize, usize),
     Up,
     Down,
@@ -67,7 +68,7 @@ impl Keys {
         }
     }
 
-    /// Keys that something else hears.
+    /// A combination that is only listed here and handled somewhere else.
     const fn elsewhere(modifiers: Modifiers, key: Key) -> Self {
         Self {
             modifiers,
@@ -80,7 +81,7 @@ impl Keys {
 const NONE: Modifiers = Modifiers::empty();
 const ALT_SHIFT: Modifiers = Modifiers::ALT.union(Modifiers::SHIFT);
 
-/// All of them, as the list shows them.
+/// All shortcuts, in the order and sections of the dialog.
 const ALL: &[(&str, &[Shortcut])] = &[
     (
         "Navigation",
@@ -178,7 +179,8 @@ fn all() -> impl Iterator<Item = &'static Keys> {
     shortcuts.flat_map(|shortcut| shortcut.keys)
 }
 
-/// The keys of the list, for the menu bar.
+/// The key combination that opens the dialog with the shortcuts, for the menu
+/// bar.
 pub fn of_list() -> Option<(Modifiers, char)> {
     all().find_map(|keys| match (keys.key, keys.action) {
         (Key::Character(character), Some(Action::List)) => Some((keys.modifiers, character)),
@@ -186,7 +188,7 @@ pub fn of_list() -> Option<(Modifiers, char)> {
     })
 }
 
-/// What the list shows.
+/// The content of the dialog with the shortcuts.
 pub fn sections() -> Vec<Section> {
     let shortcut = |shortcut: &'static Shortcut| shortcuts::Shortcut {
         words: shortcut.words,
@@ -212,7 +214,7 @@ fn names(keys: &'static Keys) -> Vec<String> {
     shortcuts::keys(keys.modifiers, key)
 }
 
-/// Hear the shortcuts, whatever has the focus.
+/// Listen for the shortcuts, whatever has the focus.
 pub fn listen() -> Subscription<Action> {
     event::listen_with(hear)
 }
@@ -230,7 +232,7 @@ fn hear(event: Event, status: Status, _window: window::Id) -> Option<Action> {
         return None;
     };
     let letter = key.to_latin(physical_key).map(|it| it.to_ascii_lowercase());
-    // Some keyboards have a slash only together with Shift.
+    // On some keyboards, a slash requires Shift.
     let is_typed = |character: char| {
         let mut typed = [0; 4];
         let typed = &*character.encode_utf8(&mut typed);
@@ -247,13 +249,14 @@ fn hear(event: Event, status: Status, _window: window::Id) -> Option<Action> {
         }
         Key::Up => modifiers == keys.modifiers && key == keyboard::Key::Named(Named::ArrowUp),
         Key::Down => modifiers == keys.modifiers && key == keyboard::Key::Named(Named::ArrowDown),
-        // It is first for what has the focus or can be closed.
+        // Escape is first handled by the focused widget, or closes a menu or
+        // dialog. It only counts here if nothing else used it.
         Key::Escape => {
             status == Status::Ignored
                 && modifiers == keys.modifiers
                 && key == keyboard::Key::Named(Named::Escape)
         }
-        // It does different things in different fields.
+        // Enter is handled by the focused field.
         Key::Enter => false,
     };
     let keys = all().find(is_pressed)?;
@@ -263,13 +266,14 @@ fn hear(event: Event, status: Status, _window: window::Id) -> Option<Action> {
         }
         (action, ..) => action,
     };
-    // The menu bar has these keys on macOS, so that they count once.
+    // On macOS, the menu bar handles these keys. They are left out here, so
+    // that they don't act twice.
     let is_in_menu = cfg!(target_os = "macos") && action == Action::List;
     (!is_in_menu).then_some(action)
 }
 
-/// The digit of a key above the letters, which on some keyboards gives it only
-/// together with Shift.
+/// The digit of a key in the row above the letters. Some keyboards need Shift
+/// to type it.
 fn digit(key: key::Physical) -> Option<usize> {
     let key::Physical::Code(code) = key else {
         return None;
@@ -289,8 +293,8 @@ fn digit(key: key::Physical) -> Option<usize> {
     position.map(|position| position + 1)
 }
 
-/// The position after `at` in the direction of `step`, among these which are
-/// `wanted`. It goes round at the ends, and begins there without an `at`.
+/// The next position after `at` in the direction of `step` for which `wanted`
+/// is true. It wraps around at the ends, and starts there if `at` is `None`.
 pub fn next(wanted: &[bool], at: Option<usize>, step: Step) -> Option<usize> {
     let count = wanted.len();
     let start = match step {

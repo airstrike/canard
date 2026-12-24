@@ -1,10 +1,10 @@
-//! Remembers what would be shown, for tests.
+//! Stands in for the system in tests, and records what would be shown.
 
 use super::{Event, Notice, Teller, Trouble};
 
 pub struct System {
     pub teller: Teller,
-    /// How often the person was asked to allow it.
+    /// How often the user was asked for permission.
     pub asked: usize,
     pub shown: Vec<Notice>,
     pub count: usize,

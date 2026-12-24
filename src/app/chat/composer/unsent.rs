@@ -1,5 +1,5 @@
-//! What is written in the places of an account, in the form that it has on
-//! disk while the app starts again.
+//! The drafts and edits of an account in the format for the disk. They are
+//! saved so that they survive a restart of the app.
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -22,27 +22,27 @@ pub struct Written {
     pub pictures: Vec<Picture>,
 }
 
-/// New words for a message that was sent.
+/// An unfinished edit of a sent message.
 #[derive(Serialize, Deserialize)]
 pub struct Changed {
     pub place: Place,
     pub id: i64,
     pub text: String,
-    /// What the message says so far.
+    /// The text of the message on the server.
     pub original: String,
 }
 
-/// A picture of a draft.
+/// A picture in a draft.
 #[derive(Serialize, Deserialize)]
 pub struct Picture {
     filename: String,
-    /// The picture as a PNG file in Base64. It is empty if it could not be
-    /// written as one, which only leaves out its preview.
+    /// The picture as a PNG file in Base64. Empty if it could not be encoded,
+    /// in which case only the preview is missing.
     png: String,
     state: State,
 }
 
-/// Whether a picture is on the server.
+/// Whether the picture was uploaded.
 #[derive(Serialize, Deserialize)]
 enum State {
     Ready { url: String },
@@ -50,8 +50,8 @@ enum State {
 }
 
 impl Written {
-    /// What is written in a place. A picture that is still on its way counts
-    /// as one that did not arrive.
+    /// Save the draft of a place. A picture that is still uploading is saved as
+    /// failed.
     pub fn new(place: &Place, draft: &Draft) -> Self {
         Self {
             place: place.clone(),
@@ -61,7 +61,7 @@ impl Written {
         }
     }
 
-    /// The draft that this was. Its pictures get ids from `next_id` on.
+    /// Restore the draft. Its pictures get ids starting at `next_id`.
     pub fn into_draft(self, next_id: &mut u64) -> Draft {
         let pictures = self.pictures.into_iter();
         let attachments = pictures.map(|picture| {
@@ -78,7 +78,7 @@ impl Written {
 }
 
 impl Changed {
-    /// The new words that an edit has.
+    /// Save an edit.
     pub fn new(place: &Place, edit: &Edit) -> Self {
         Self {
             place: place.clone(),
@@ -88,7 +88,7 @@ impl Changed {
         }
     }
 
-    /// The edit that this was.
+    /// Restore the edit.
     pub fn into_edit(self, number: u64) -> Edit {
         let mut edit = Edit::new(number, self.id, self.original);
         edit.text = text_editor::Content::with_text(self.text.trim_end());

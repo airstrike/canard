@@ -1,5 +1,5 @@
-//! The threads of a channel that has a chat: where each starts in it, the list
-//! of all, and the beginning of a new one.
+//! The threads of a channel that has its own chat: the ones shown in the chat
+//! where they start, the list of all threads, and the form for a new one.
 
 use canard_model::message;
 use canard_model::topic::Topic;
@@ -16,21 +16,22 @@ use super::stream::{self, Listing};
 use super::{App, forum, name};
 use crate::org::Org;
 
-/// How many cards are added each time the last one scrolls into view.
+/// How many more cards are shown each time the last one scrolls into view.
 const PAGE: usize = 40;
 /// Threads without a message for this long are listed as older ones.
 const OLD: i64 = 30 * time::DAY;
-/// How many people a card shows.
+/// How many avatars a card shows.
 const FACES: usize = 5;
-/// How far outside the list a card starts to load.
+/// How far outside the visible part of the list a card starts to load, in
+/// pixels.
 const AHEAD: f32 = 200.0;
 
-/// What happens to the threads of the open channel.
+/// The messages about the threads of the open channel.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// Open the list, or close it.
+    /// Open or close the thread list.
     List(bool),
-    /// Filter it by a name.
+    /// Filter the list by name.
     Find(String),
     /// Go to a thread.
     Open(String),
@@ -38,34 +39,34 @@ pub enum Message {
     More,
     /// Start a thread.
     Compose,
-    /// Put the new thread away. What was written stays.
+    /// Close the form for a new thread. The draft is kept.
     Leave,
-    /// This person came into view.
+    /// The avatar of this user scrolled into view.
     Seen(i64),
-    /// The same as in a forum: cards that load, and what is written.
+    /// A message that forums have too: loading cards and editing the draft.
     Forum(forum::Message),
 }
 
 /// What the parent has to do.
 pub enum Instruction {
-    /// Open this thread in place of the chat.
+    /// Open this thread.
     Open(String),
-    /// Make room beside the chat for a new thread.
+    /// Open the form for a new thread beside the chat.
     Compose,
-    /// Load the picture of a person.
+    /// Load the avatar of a user.
     RequestAvatar(i64),
     Forum(forum::Message),
 }
 
-/// The open list.
+/// The open thread list.
 struct List {
-    /// What the names are filtered by.
+    /// The text that filters the names.
     words: String,
-    /// How many cards are laid out.
+    /// How many cards are shown.
     shown: usize,
 }
 
-/// What is shown of the threads, besides those in the chat itself.
+/// Whether the thread list and the form for a new thread are open.
 #[derive(Default)]
 pub struct State {
     list: Option<List>,
@@ -78,22 +79,22 @@ impl State {
         self.list.is_some()
     }
 
-    /// Whether a new thread is being written.
+    /// Whether the form for a new thread is open.
     pub fn is_composing(&self) -> bool {
         self.is_composing
     }
 
-    /// Close the list and the new thread.
+    /// Close the list and the form.
     pub fn close(&mut self) {
         *self = Self::default();
     }
 
-    /// Write a new thread.
+    /// Open the form for a new thread.
     pub fn compose(&mut self) {
         self.is_composing = true;
     }
 
-    /// Put the new thread away.
+    /// Close the form for a new thread. The draft is kept.
     pub fn leave(&mut self) {
         self.is_composing = false;
     }
@@ -148,25 +149,25 @@ impl State {
     }
 }
 
-/// A thread whose start is known.
+/// A thread whose first message is loaded.
 #[derive(Clone, Copy)]
 pub struct Thread<'a> {
     pub name: &'a str,
     pub first: &'a message::Message,
-    /// The newest message, which can be the first.
+    /// The newest message. The same as `first` if there are no answers.
     pub latest: &'a message::Message,
     answers: Option<&'a Answers>,
 }
 
 impl Thread<'_> {
-    /// How many messages it has.
+    /// How many messages it has, as text.
     pub fn count(&self) -> String {
         self.answers.map(Answers::messages).unwrap_or_default()
     }
 }
 
-/// The threads of a channel whose start is known, in the order they began.
-/// `home` is the topic that is its own chat.
+/// The threads of a channel whose first message is loaded, in the order they
+/// started. `home` is the topic that is the channel's own chat.
 pub fn started<'a>(app: &'a App, stream_id: i64, home: &str) -> Vec<Thread<'a>> {
     let topics = app.streams.listing(stream_id).topics().iter();
     let threads = topics
@@ -189,16 +190,17 @@ pub fn started<'a>(app: &'a App, stream_id: i64, home: &str) -> Vec<Thread<'a>> 
     threads
 }
 
-/// The threads whose start can be near what is in view of the chat in `place`,
-/// the last active first. Any that was active since can have started there,
-/// but no more are looked for at a time than fit.
+/// The threads that may have started near the visible messages of the chat in
+/// `place`, the most recently active first. Any thread that was active since
+/// those messages may have started there. The number is limited, because only
+/// so many can start in that range.
 pub fn near<'a>(
     chat: &chat::State,
     cards: &Cards,
     place: &Place,
     topics: &'a [Topic],
 ) -> Vec<&'a Topic> {
-    /// How many are looked for besides one for each message.
+    /// How many threads to return in addition to one for each message.
     const LEAST: usize = 10;
 
     let (Some(open), Some((near, below))) = (place.as_topic(), chat.near(place)) else {
@@ -218,7 +220,7 @@ pub fn near<'a>(
     topics
 }
 
-/// Who wrote a message, and in which color their name is.
+/// The name of the sender of a message, and its color.
 pub fn author<'a>(
     org: &'a Org,
     message: &'a message::Message,
@@ -229,7 +231,7 @@ pub fn author<'a>(
     (name, names.tone(message.sender_id, user))
 }
 
-/// The same, with their picture.
+/// The sender of a message with their avatar.
 pub fn person<'a>(
     org: &'a Org,
     message: &'a message::Message,
@@ -240,7 +242,7 @@ pub fn person<'a>(
     thread::person(avatar(message.sender_id, name).picture(picture), name, tone)
 }
 
-/// The list of the threads of a channel at the time `now`, with this `height`.
+/// The thread list of a channel at the time `now`, with this `height`.
 pub fn list<'a>(
     app: &'a App,
     channel: open::Channel<'a>,
@@ -275,11 +277,12 @@ pub fn list<'a>(
     let mut topics: Vec<&Topic> = topics
         .filter(|topic| topic.name.to_lowercase().contains(&sought))
         .collect();
-    // Ids grow with time.
+    // Message ids grow with time, so this sorts by activity.
     topics.sort_by_key(|topic| std::cmp::Reverse(topic.max_id));
     let joined = app.streams.joined.recent(stream_id, now);
     let activity = |topic: &Topic| app.forum.cards.activity(stream_id, &topic.name);
-    // The newest thread known to be old, after which all are.
+    // The position of the first thread that is known to be old. All that follow
+    // are older.
     let first_old = topics
         .iter()
         .position(|topic| activity(topic).is_some_and(|time| now.saturating_sub(time) > OLD));
@@ -345,7 +348,7 @@ pub fn list<'a>(
     .into()
 }
 
-/// A thread in the list, which loads while it is in sight.
+/// A thread in the list. Its messages load while it is visible or close to it.
 fn card<'a>(
     app: &'a App,
     topic: &'a Topic,
@@ -403,7 +406,7 @@ fn card<'a>(
         .boxed()
 }
 
-/// Where a new thread of a channel is written, once that began.
+/// The form for a new thread of a channel, if there is a draft for one.
 pub fn form<'a>(app: &'a App, stream_id: i64) -> Option<Element<'a, Message>> {
     let draft = app.forum.draft(stream_id)?;
     let write = |action: text_editor::Action| Message::Forum(forum::Message::Write(action));
