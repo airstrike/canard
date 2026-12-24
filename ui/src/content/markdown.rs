@@ -17,7 +17,7 @@ use icedcn::widget;
 use named::Named;
 
 use crate::component::emoji::{self, Run};
-use crate::theme::code::Inks;
+use crate::theme::code::Palette;
 use crate::{Element, Fill, Renderer, Shrink, Theme, Widget, font, padding, theme};
 
 pub use markdown::Uri;
@@ -108,13 +108,13 @@ pub fn mention(position: usize) -> String {
 
 /// Draw parsed Markdown at the body size, with its `mentions`. Pressing a link
 /// publishes `on_link`. The text colors come from `theme`, which must be the
-/// one that the app is drawn with, and those of code from `inks`. `is_dim` dims
+/// one that the app is drawn with, and those of code from `palette`. `is_dim` dims
 /// everything with a color of its own, such as links and code. The rest has the
 /// color of the text around it, which the caller dims.
 pub fn view<'a, Message: 'static>(
     content: &'a Content,
     theme: &Theme,
-    inks: &Inks,
+    palette: &Palette,
     mentions: Vec<Mention>,
     is_dim: bool,
     on_link: impl Fn(Uri) -> Message + 'a,
@@ -123,7 +123,7 @@ pub fn view<'a, Message: 'static>(
         theme: theme::markdown(theme),
         is_large: is_only_emoji(&content.parsed),
         mentions,
-        code: Some((&content.rust, inks.clone())),
+        code: Some((&content.rust, palette.clone())),
         is_dim,
     };
     let items = content.parsed.items();
@@ -183,7 +183,7 @@ struct Viewer<'a> {
     mentions: Vec<Mention>,
     /// The highlighted blocks of Rust and the colors of code. `None` where the
     /// text can't have code blocks.
-    code: Option<(&'a rust::Blocks, Inks)>,
+    code: Option<(&'a rust::Blocks, Palette)>,
     is_dim: bool,
 }
 
@@ -276,11 +276,11 @@ impl Viewer<'_> {
                 link,
                 is_quiet,
             }) => {
-                let (ink, ground) = theme::mention(&self.theme, *is_quiet);
+                let (color, ground) = theme::mention::normal(&self.theme, *is_quiet);
                 Span {
                     text: words.clone().into(),
                     link: link.clone(),
-                    color: ink.map(Into::into),
+                    color: color.map(Into::into),
                     // A quiet mention has the same weight as the text around
                     // it.
                     font: span.font.map(|font| match font.weight {
@@ -461,12 +461,12 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
             .iter()
             .map(|line| line.spans(settings, self.theme(), &common::mark));
         let lines: Vec<Vec<Span<'a, Uri>>> = match &self.code {
-            Some((rust, inks)) => match rust.get(language, code) {
+            Some((rust, palette)) => match rust.get(language, code) {
                 Some(lines) => {
-                    let draw = |line| rust::spans(code, line, inks, font);
+                    let draw = |line| rust::spans(code, line, palette, font);
                     lines.iter().map(draw).collect()
                 }
-                None => marked.map(|it| common::spans(&it, inks, font)).collect(),
+                None => marked.map(|it| common::spans(&it, palette, font)).collect(),
             },
             None => marked
                 .map(|it| it.iter().map(|it| Span::new(it.text.clone())).collect())
@@ -560,9 +560,9 @@ mod tests {
     /// The text of a message as it is drawn.
     fn words(source: &str) -> Vec<String> {
         let content = parse(source);
-        let (theme, inks) = (testing::theme(), testing::inks());
+        let (theme, palette) = (testing::theme(), testing::palette());
         let mut ui = testing::view(
-            view(&content, &theme, &inks, Vec::new(), false, |_| ()),
+            view(&content, &theme, &palette, Vec::new(), false, |_| ()),
             (600.0, 800.0),
         );
         testing::words(&mut ui)
@@ -600,10 +600,10 @@ mod tests {
             is_quiet: false,
         };
         let mentions = vec![known, Mention::Unknown("#secret".into())];
-        let inks = testing::inks();
+        let palette = testing::palette();
         let theme = testing::theme();
         let mut ui = testing::view(
-            view(&content, &theme, &inks, mentions, false, |it| it),
+            view(&content, &theme, &palette, mentions, false, |it| it),
             (600.0, 80.0),
         );
         let words = testing::words(&mut ui).concat();
@@ -619,7 +619,7 @@ mod tests {
     fn a_name_lights_up_under_the_pointer_whether_it_leads_somewhere_or_not() {
         let content = parse(&format!("{} and more", mention(0)));
         let theme = testing::theme();
-        let inks = testing::inks();
+        let palette = testing::palette();
         const SIZE: (f32, f32) = (400.0, 40.0);
         for (link, is_quiet) in [(Some("there".into()), false), (None, false), (None, true)] {
             let words = "@night watch".to_owned();
@@ -628,7 +628,16 @@ mod tests {
                 link,
                 is_quiet,
             };
-            let look = || view(&content, &theme, &inks, vec![name.clone()], false, |it| it);
+            let look = || {
+                view(
+                    &content,
+                    &theme,
+                    &palette,
+                    vec![name.clone()],
+                    false,
+                    |it| it,
+                )
+            };
             let draw = |at| testing::picture(look(), SIZE, Some(at), &theme, 1.0).pixels;
             let (on, beside) = ((20.0, 10.0), (390.0, 35.0));
             assert_ne!(draw(on), draw(beside));
@@ -644,7 +653,7 @@ mod tests {
         for published in &theme::code::PUBLISHED {
             let scheme = theme::scheme::DARK.clone();
             let theme = Theme::from(&scheme.with_code(published.into()));
-            let ink = |is_dim| {
+            let colors = |is_dim| {
                 let viewer = Viewer {
                     theme: theme::markdown(&theme),
                     is_large: false,
@@ -667,9 +676,9 @@ mod tests {
             let name = published.name;
             let code = iced::Color::from(theme.code.foreground);
             assert_ne!(theme.code.base, settled.code.base, "{name}");
-            let [plain, link, block] = ink(false);
+            let [plain, link, block] = colors(false);
             assert_eq!([plain, block], [code; 2], "{name}");
-            for (dim, full) in ink(true).into_iter().zip([plain, link, block]) {
+            for (dim, full) in colors(true).into_iter().zip([plain, link, block]) {
                 assert!((dim.a - full.a * theme::DIM).abs() < 0.01, "{name}");
                 assert_eq!((dim.r, dim.g, dim.b), (full.r, full.g, full.b), "{name}");
             }
@@ -677,7 +686,7 @@ mod tests {
     }
 
     /// The words of the first block of a text, with their colors.
-    fn colored(source: &str, inks: &Inks) -> Vec<(String, Option<iced::Color>)> {
+    fn colored(source: &str, palette: &Palette) -> Vec<(String, Option<iced::Color>)> {
         let content = parse(source);
         let markdown::Item::CodeBlock {
             language,
@@ -690,12 +699,12 @@ mod tests {
         let drawn: Vec<Vec<Span<'_, Uri>>> = match content.rust.get(language.as_deref(), code) {
             Some(found) => found
                 .iter()
-                .map(|line| rust::spans(code, line, inks, font::MONO))
+                .map(|line| rust::spans(code, line, palette, font::MONO))
                 .collect(),
             None => lines
                 .iter()
                 .map(|line| line.spans(settings(), &testing::theme(), &common::mark))
-                .map(|line| common::spans(&line, inks, font::MONO))
+                .map(|line| common::spans(&line, palette, font::MONO))
                 .collect(),
         };
         let words = drawn.into_iter().flatten();
@@ -781,13 +790,13 @@ mod tests {
         let mut count = 0;
         for (published, scheme) in classic.chain(separate) {
             count += 1;
-            let inks = Inks::from(&scheme);
-            let drawn = colored(EVERY_KIND, &inks);
+            let palette = Palette::from(&scheme);
+            let drawn = colored(EVERY_KIND, &palette);
             for (word, kind) in words {
                 let color = drawn.iter().find(|it| it.0 == word).expect(word).1;
                 let color = color.unwrap().into_rgba8();
-                let ink = iced::Color::from_packed_rgb8(published.ink(kind).unwrap());
-                assert_eq!(color, ink.into_rgba8(), "{word} in {}", scheme.id);
+                let expected = iced::Color::from_packed_rgb8(published.color(kind).unwrap());
+                assert_eq!(color, expected.into_rgba8(), "{word} in {}", scheme.id);
             }
         }
         assert_eq!(count, 22 + 16);
@@ -998,18 +1007,18 @@ mod tests {
                 let id = name.trim_end_matches('+');
                 let scheme = theme::scheme::find(id).unwrap();
                 seen.push(id);
-                let inks = Inks::from(&scheme.with_gradient(name.ends_with('+')));
-                let [rust, python] = [RUST, PYTHON].map(|it| colored(it, &inks));
-                let check = |words: &[(String, Option<iced::Color>)], listed: &str, ink| {
-                    let ink: Option<u32> = ink;
+                let palette = Palette::from(&scheme.with_gradient(name.ends_with('+')));
+                let [rust, python] = [RUST, PYTHON].map(|it| colored(it, &palette));
+                let check = |words: &[(String, Option<iced::Color>)], listed: &str, expected| {
+                    let expected: Option<u32> = expected;
                     for word in listed.split(' ') {
                         let color = words.iter().find(|it| it.0 == word).expect(word).1;
-                        let is_near = match (color.map(iced::Color::into_rgba8), ink) {
-                            (Some(color), Some(ink)) => ink.to_be_bytes()[1..]
+                        let is_near = match (color.map(iced::Color::into_rgba8), expected) {
+                            (Some(color), Some(expected)) => expected.to_be_bytes()[1..]
                                 .iter()
                                 .zip(color)
                                 .all(|(wanted, found)| wanted.abs_diff(found) <= 1),
-                            (color, ink) => color.is_none() && ink.is_none(),
+                            (color, expected) => color.is_none() && expected.is_none(),
                         };
                         assert!(is_near, "{word} in {name}: {color:?}");
                     }

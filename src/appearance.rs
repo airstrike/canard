@@ -6,7 +6,7 @@ mod file;
 mod pair;
 
 use ui::Theme;
-use ui::theme::code::Inks;
+use ui::theme::code::Palette;
 use ui::theme::scheme::{self, Custom, Mode, Part, Scheme, Tint};
 
 use crate::app::name;
@@ -84,7 +84,7 @@ pub struct State {
     device: Mode,
     theme: Theme,
     /// The code colors that go with the theme.
-    inks: Inks,
+    palette: Palette,
 }
 
 impl State {
@@ -103,7 +103,7 @@ impl State {
             is_dragged: false,
             device: Mode::default(),
             theme: Theme::from(&scheme::DARK),
-            inks: Inks::from(&scheme::DARK),
+            palette: Palette::from(&scheme::DARK),
         };
         state.apply();
         state
@@ -115,8 +115,8 @@ impl State {
     }
 
     /// The colors for syntax highlighting that go with the theme.
-    pub fn inks(&self) -> &Inks {
-        &self.inks
+    pub fn palette(&self) -> &Palette {
+        &self.palette
     }
 
     /// A built-in theme with the gradient turned on or off by the setting.
@@ -269,7 +269,7 @@ impl State {
             })
         });
         let scheme = scheme.with_code(self.code.colors());
-        (self.theme, self.inks) = scheme.wear();
+        (self.theme, self.palette) = scheme.build();
     }
 }
 

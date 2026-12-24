@@ -16,7 +16,7 @@ use ui::component::Tone;
 use ui::component::embed;
 use ui::component::reply::Piece;
 use ui::content::markdown;
-use ui::theme::code::Inks;
+use ui::theme::code::Palette;
 use ui::{Element, Theme};
 
 use self::links::Link;
@@ -45,20 +45,20 @@ impl Content {
         &'a self,
         org: &Org,
         theme: &Theme,
-        inks: &Inks,
+        palette: &Palette,
         is_dim: bool,
         on_link: impl Fn(markdown::Uri) -> Message + 'a,
     ) -> Element<'a, Message> {
         let mentions = self.references.iter().map(|it| it.resolve(org));
         let mentions = mentions.collect();
         let Some(card) = &self.card else {
-            return markdown::view(&self.markdown, theme, inks, mentions, is_dim, on_link);
+            return markdown::view(&self.markdown, theme, palette, mentions, is_dim, on_link);
         };
         let on_press = card.url.clone().map(&on_link);
         let body = card
             .body
             .is_some()
-            .then(|| markdown::view(&self.markdown, theme, inks, mentions, is_dim, on_link));
+            .then(|| markdown::view(&self.markdown, theme, palette, mentions, is_dim, on_link));
         embed::card(&*card.title, on_press)
             .site(Some(&*card.person))
             .description(card.note.as_deref())

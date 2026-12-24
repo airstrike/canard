@@ -181,7 +181,7 @@ impl<'a, Message: Clone + 'static> Profile<'a, Message> {
         let menu = (!self.menu.is_empty()).then(|| {
             let trigger = |_| {
                 let mark = glyph(icon::ellipsis()).size(18.0).tone(Tone::Inherit);
-                button::square(mark, 32.0).style(theme::button::veiled)
+                button::square(mark, 32.0).style(theme::button::overlay)
             };
             menu::menu(trigger, self.menu)
         });

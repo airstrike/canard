@@ -239,7 +239,7 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
             content.push(heading);
         }
         let body = container(self.body).width(Fill);
-        content.push(body.style(self.stage.ink()).into());
+        content.push(body.style(self.stage.style()).into());
         content.extend(self.pictures.map(View::from));
         content.extend(self.stage.note());
         content.extend(self.links.map(View::from));
@@ -259,11 +259,11 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
         // Highlights for what the user is doing go before the one for a
         // mention.
         let mut post: Element<'a, Message> = if self.is_found {
-            use theme::container::{found, found_edge};
-            highlighted(post.into(), found, found_edge)
+            use theme::container::{target, target_edge};
+            highlighted(post.into(), target, target_edge)
         } else if self.is_answered {
-            use theme::container::{answered, answered_edge};
-            highlighted(post.into(), answered, answered_edge)
+            use theme::container::{reply, reply_edge};
+            highlighted(post.into(), reply, reply_edge)
         } else if self.mention {
             use theme::container::{mention, mention_edge};
             highlighted(post.into(), mention, mention_edge)
@@ -440,11 +440,17 @@ mod tests {
             "Hello **you**, `code` and [this](https://a.example)\n\n```rust\nlet a = 1;\n```",
         );
         let theme = crate::testing::theme();
-        let inks = crate::testing::inks();
+        let palette = crate::testing::palette();
         let draw = |stage| {
             let is_dim = matches!(stage, Stage::Sending { .. });
-            let body =
-                crate::content::markdown::view(&content, &theme, &inks, Vec::new(), is_dim, |_| "");
+            let body = crate::content::markdown::view(
+                &content,
+                &theme,
+                &palette,
+                Vec::new(),
+                is_dim,
+                |_| "",
+            );
             let post = post(body).stage(stage);
             crate::testing::picture(post.into(), (300.0, 160.0), None, &theme, 1.0).pixels
         };

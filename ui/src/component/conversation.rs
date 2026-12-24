@@ -276,7 +276,7 @@ pub fn unseen<'a, Message: Clone + 'static>(
     .align_y(Center);
     let read = button::chip(read)
         .height(24)
-        .style(theme::button::news)
+        .style(theme::button::notice)
         .on_press(on_read);
     let content = row![text::line(role(words)), read]
         .spacing(theme::MARGIN)
@@ -284,7 +284,7 @@ pub fn unseen<'a, Message: Clone + 'static>(
         .width(Fill);
     let bar = button::block(content, BAR)
         .padding(padding::left(12).right(4))
-        .style(theme::button::news_bar)
+        .style(theme::button::notice_bar)
         .on_press(on_jump);
     container(bar)
         .padding(padding::horizontal(theme::GUTTER_INSET))

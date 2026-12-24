@@ -11,7 +11,7 @@ use iced::Theme;
 use iced::theme::Base as _;
 use icedcn::Color;
 
-use super::look::{self, Look, rgb};
+use super::colors::{self, Colors, rgb};
 use super::{Entry, Mode, Scheme};
 use crate::theme::code::{self, Swatches};
 
@@ -91,7 +91,7 @@ pub(super) fn is_id(id: &str) -> bool {
 /// The theme with this id.
 pub(super) fn find(id: &str) -> Option<Scheme> {
     let palette = is_id(id).then(|| palettes().find(|palette| palette.entry().id == id))??;
-    Some(palette.entry().wearing(look(palette)))
+    Some(palette.entry().scheme(colors(palette)))
 }
 
 /// The name of a theme as it is used in its id.
@@ -118,7 +118,7 @@ impl Palette {
         let (page, text, swatches) = match code::known(&slug(name)) {
             Some(theme) => (theme.background(), theme.text(), Swatches::Published(theme)),
             None => {
-                let mode = look::mode(seed.background);
+                let mode = colors::mode(seed.background);
                 (page, text, super::swatches(mode, super::muted(mode)))
             }
         };
@@ -149,7 +149,7 @@ impl Palette {
     }
 
     fn mode(&self) -> Mode {
-        look::mode(self.page.into())
+        colors::mode(self.page.into())
     }
 
     fn entry(&self) -> Entry {
@@ -160,7 +160,7 @@ impl Palette {
     }
 }
 
-fn look(palette: Palette) -> Look {
+fn colors(palette: Palette) -> Colors {
     let mode = palette.mode();
     let Palette {
         page,
@@ -193,8 +193,8 @@ fn look(palette: Palette) -> Look {
         },
         ..accent
     };
-    let muted = look::muted(text, page);
-    Look {
+    let muted = colors::muted(text, page);
+    Colors {
         sidebar,
         page,
         card,
@@ -265,7 +265,7 @@ mod tests {
     fn code_has_the_colors_of_the_makers_of_each_theme() {
         for palette in palettes() {
             let is_ours = matches!(palette.name, "Light" | "Dark");
-            match find(&palette.entry().id).unwrap().look.unwrap().swatches {
+            match find(&palette.entry().id).unwrap().colors.unwrap().swatches {
                 Swatches::Plain { .. } => assert!(is_ours, "{}", palette.name),
                 Swatches::Published(published) => assert_eq!(published.name, palette.name),
             }
@@ -275,14 +275,14 @@ mod tests {
     #[test]
     fn a_theme_has_the_page_and_the_text_of_its_makers() {
         for palette in palettes() {
-            let look = find(&palette.entry().id).unwrap().look.unwrap();
-            let ground = match look.swatches {
+            let colors = find(&palette.entry().id).unwrap().colors.unwrap();
+            let ground = match colors.swatches {
                 Swatches::Published(theme) => (theme.background(), theme.text()),
                 Swatches::Plain { .. } => (palette.page, palette.text),
             };
-            assert_eq!((look.page, look.text), ground, "{}", palette.name);
+            assert_eq!((colors.page, colors.text), ground, "{}", palette.name);
         }
-        let nord = find("classic-nord").unwrap().look.unwrap();
+        let nord = find("classic-nord").unwrap().colors.unwrap();
         assert_eq!((nord.page, nord.text), (rgb(0x2E3440), rgb(0xD8DEE9)));
         for theme in [&Theme::Light, &Theme::Dark] {
             let palette = Palette::of_iced(theme);
@@ -295,8 +295,8 @@ mod tests {
     fn a_theme_of_iced_has_the_accent_it_has_there() {
         for theme in Theme::ALL {
             let id = Palette::of_iced(theme).entry().id;
-            let look = find(&id).unwrap().look.unwrap();
-            assert_eq!(look.accent, Color::from_srgb(theme.seed().primary));
+            let colors = find(&id).unwrap().colors.unwrap();
+            assert_eq!(colors.accent, Color::from_srgb(theme.seed().primary));
         }
     }
 

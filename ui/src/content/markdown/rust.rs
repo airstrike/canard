@@ -10,7 +10,7 @@ use iced::widget::markdown::{Bullet, Item, Uri};
 use icedcn::widget::markdown::highlighter::{CAPTURE_NAMES, Highlighter};
 
 use super::words;
-use crate::theme::code::{Inks, Kind};
+use crate::theme::code::{Kind, Palette};
 
 /// The language name that marks a block of Rust in the Markdown for iced.
 pub(super) const NAME: &str = "canard-rust";
@@ -125,9 +125,14 @@ fn read(code: &str, highlighter: &mut Highlighter) -> Option<Vec<Line>> {
 }
 
 /// The spans of a line of `code`, in the colors of a theme.
-pub(super) fn spans<'a>(code: &'a str, line: &Line, inks: &Inks, font: Font) -> Vec<Span<'a, Uri>> {
+pub(super) fn spans<'a>(
+    code: &'a str,
+    line: &Line,
+    palette: &Palette,
+    font: Font,
+) -> Vec<Span<'a, Uri>> {
     line.iter()
-        .map(|(range, kind)| words::word(&code[range.clone()], *kind, inks, font))
+        .map(|(range, kind)| words::word(&code[range.clone()], *kind, palette, font))
         .collect()
 }
 
@@ -458,7 +463,7 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
 
     #[test]
     fn the_text_of_a_block_stays_as_it_is() {
-        let inks = crate::testing::inks();
+        let palette = crate::testing::palette();
         for code in [
             DUCKS,
             "fn a() {\n\n\n    b\n}",
@@ -473,7 +478,7 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
             let lines = read(code, &mut Highlighter::new()).expect(code);
             let drawn: Vec<String> = lines
                 .iter()
-                .map(|line| spans(code, line, &inks, crate::font::MONO))
+                .map(|line| spans(code, line, &palette, crate::font::MONO))
                 .map(|line| line.iter().map(|span| span.text.as_ref()).collect())
                 .collect();
             assert_eq!(drawn, code.lines().collect::<Vec<_>>());
@@ -520,9 +525,9 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
         };
         let lines = content.rust.get(Some(NAME), code).unwrap();
         let color = |id: &str, word: &str| {
-            let inks = Inks::from(&crate::theme::scheme::find(id).unwrap());
+            let palette = Palette::from(&crate::theme::scheme::find(id).unwrap());
             // Drawing gets the highlighted words, and no highlighter.
-            let spans = spans(code, &lines[0], &inks, crate::font::MONO);
+            let spans = spans(code, &lines[0], &palette, crate::font::MONO);
             let span = spans.iter().find(|it| it.text.trim() == word);
             span.unwrap().color
         };
@@ -537,9 +542,9 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
     fn a_comment_leans_and_other_code_stands() {
         let code = "// a\nlet b;\n";
         let lines = read(code, &mut Highlighter::new()).unwrap();
-        let inks = crate::testing::inks();
+        let palette = crate::testing::palette();
         let [comment, other] =
-            [0, 1].map(|at| spans(code, &lines[at], &inks, crate::font::MONO)[0].font);
+            [0, 1].map(|at| spans(code, &lines[at], &palette, crate::font::MONO)[0].font);
         let font = comment.unwrap();
         assert_eq!(font.style, iced::font::Style::Italic);
         assert_eq!(font.family, crate::font::MONO.family);
@@ -577,12 +582,12 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
             let Item::CodeBlock { code, .. } = &parsed.items()[0] else {
                 panic!()
             };
-            let inks = crate::testing::inks();
+            let palette = crate::testing::palette();
             let now = Instant::now();
             let lines = blocks.get(Some(NAME), code).unwrap();
             let count: usize = lines
                 .iter()
-                .map(|it| spans(code, it, &inks, crate::font::MONO).len())
+                .map(|it| spans(code, it, &palette, crate::font::MONO).len())
                 .sum();
             println!("coloring {count} pieces {:?}", now.elapsed());
         }

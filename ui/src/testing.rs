@@ -58,7 +58,7 @@ pub fn theme() -> Theme {
 }
 
 /// The colors of code that go with [`theme`].
-pub fn inks() -> theme::code::Inks {
+pub fn palette() -> theme::code::Palette {
     (&theme::scheme::DARK).into()
 }
 

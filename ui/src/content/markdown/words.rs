@@ -8,18 +8,18 @@ use iced::font::Style;
 use iced::widget::markdown::Uri;
 use iced::widget::span;
 
-use crate::theme::code::{Inks, Kind};
+use crate::theme::code::{Kind, Palette};
 
 /// A word of code in the colors of a theme. Only comments are italic.
 pub(super) fn word<'a>(
     text: impl Into<std::borrow::Cow<'a, str>>,
     kind: Kind,
-    inks: &Inks,
+    palette: &Palette,
     font: Font,
 ) -> Span<'a, Uri> {
     let style = Style::Italic;
     span(text.into())
-        .color_maybe(inks.get(kind))
+        .color_maybe(palette.get(kind))
         .font_maybe((kind == Kind::Comment).then_some(Font { style, ..font }))
 }
 

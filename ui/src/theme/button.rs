@@ -14,67 +14,77 @@ const SELECTED: f32 = 0.12;
 /// The main action of a form.
 pub fn primary(theme: &Theme, status: Status) -> Style {
     let role = &theme.primary;
-    solid(role.base, role.foreground, away(role.foreground), status)
+    solid(
+        role.base,
+        role.foreground,
+        contrast(role.foreground),
+        status,
+    )
 }
 
 /// The secondary button, next to a primary one.
 pub fn secondary(theme: &Theme, status: Status) -> Style {
-    let ink = theme.neutral.foreground;
-    solid(theme.muted.base, ink, ink, status)
+    let color = theme.neutral.foreground;
+    solid(theme.muted.base, color, color, status)
 }
 
 /// An action that signs out or destroys something.
 pub fn danger(theme: &Theme, status: Status) -> Style {
     let role = &theme.destructive;
-    solid(role.base, role.foreground, away(role.foreground), status)
+    solid(
+        role.base,
+        role.foreground,
+        contrast(role.foreground),
+        status,
+    )
 }
 
 /// A tab, which shows only its name. The selected one is `active`.
 pub fn tab(active: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
-        let ink = if active {
+        let color = if active {
             theme.sidebar.foreground
-        } else if is_lit(status) {
+        } else if is_hovered(status) {
             theme.neutral.foreground
         } else {
             theme.muted.foreground
         };
-        surface(Color::TRANSPARENT, ink, theme::RADIUS)
+        surface(Color::TRANSPARENT, color, theme::RADIUS)
     }
 }
 
 /// The round icon button at the end of a row in a list of people.
 pub fn round(theme: &Theme, status: Status) -> Style {
-    let ink = theme.neutral.foreground;
-    let (strength, ink) = if is_lit(status) {
-        (SELECTED, ink)
+    let color = theme.neutral.foreground;
+    let (strength, color) = if is_hovered(status) {
+        (SELECTED, color)
     } else {
         (0.06, theme.muted.foreground)
     };
-    surface(theme.neutral.foreground.alpha(strength), ink, 100.0)
+    surface(theme.neutral.foreground.alpha(strength), color, 100.0)
 }
 
 /// The x in the "Replying to" and "Editing message" bar. On hover it is a disc
 /// in the text color.
 pub fn dismiss(theme: &Theme, status: Status) -> Style {
-    let (fill, ink) = if is_lit(status) {
+    let (fill, color) = if is_hovered(status) {
         (theme.neutral.foreground, theme.neutral.base)
     } else {
         (Color::TRANSPARENT, theme.muted.foreground)
     };
-    surface(fill, ink, 100.0)
+    surface(fill, color, 100.0)
 }
 
 /// The button that shows a new version is available.
 pub fn update(theme: &Theme, status: Status) -> Style {
-    let ink = theme.success.base;
-    let strength = if is_lit(status) { 0.28 } else { 0.18 };
-    surface(ink.alpha(strength), ink, 100.0)
+    let color = theme.success.base;
+    let strength = if is_hovered(status) { 0.28 } else { 0.18 };
+    surface(color.alpha(strength), color, 100.0)
 }
 
 /// The round menu button on the colored band of a profile card.
-pub fn veiled(_theme: &Theme, status: Status) -> Style {
-    let strength = if is_lit(status) { 0.55 } else { 0.35 };
+pub fn overlay(_theme: &Theme, status: Status) -> Style {
+    let strength = if is_hovered(status) { 0.55 } else { 0.35 };
     surface(Color::BLACK.alpha(strength), Color::WHITE, 100.0)
 }
 
@@ -118,13 +128,13 @@ pub fn row(active: bool) -> impl Fn(&Theme, Status) -> Style {
 pub fn section(active: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         if active {
-            let ink = theme.neutral.foreground;
+            let color = theme.neutral.foreground;
             // A strong accent, once blended in, could be as light as the panel.
             let wash = Color {
-                c: ink.c.min(0.05),
-                ..ink
+                c: color.c.min(0.05),
+                ..color
             };
-            surface(wash.alpha(SELECTED), ink, theme::RADIUS)
+            surface(wash.alpha(SELECTED), color, theme::RADIUS)
         } else {
             quiet(theme, status)
         }
@@ -145,7 +155,7 @@ pub fn menu_item(is_danger: bool) -> impl Fn(&Theme, Status) -> Style {
             Status::Pressed => hovered + 0.04,
         };
         let fill = wash.alpha(strength);
-        let ink = if is_danger {
+        let color = if is_danger {
             let mode = if theme.neutral.is_dark {
                 Mode::Dark
             } else {
@@ -157,18 +167,18 @@ pub fn menu_item(is_danger: bool) -> impl Fn(&Theme, Status) -> Style {
         } else {
             theme.popover.foreground
         };
-        surface(fill, ink, theme::RADIUS)
+        surface(fill, color, theme::RADIUS)
     }
 }
 
 /// A small text button, such as "Retry" below a message that failed to send.
-pub fn word(theme: &Theme, status: Status) -> Style {
-    let ink = match status {
+pub fn text(theme: &Theme, status: Status) -> Style {
+    let color = match status {
         Status::Active => theme.primary.tint_text,
         Status::Hovered | Status::Pressed => theme.neutral.foreground,
         Status::Disabled => theme.muted.foreground.alpha(0.6),
     };
-    surface(Color::TRANSPARENT, ink, theme::RADIUS)
+    surface(Color::TRANSPARENT, color, theme::RADIUS)
 }
 
 /// The heading of a section in the sidebar, which has no background.
@@ -179,12 +189,12 @@ pub fn heading(theme: &Theme, _status: Status) -> Style {
 /// An organization's tile. The open one is `active`.
 pub fn tile(active: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
-        let (fill, ink) = if active || is_lit(status) {
+        let (fill, color) = if active || is_hovered(status) {
             (theme.primary.base, theme.primary.foreground)
         } else {
             (theme.sidebar.accent.base, theme.neutral.foreground)
         };
-        surface(fill, ink, theme::RADIUS_TILE)
+        surface(fill, color, theme::RADIUS_TILE)
     }
 }
 
@@ -195,7 +205,7 @@ pub fn icon_tile(active: bool) -> impl Fn(&Theme, Status) -> Style {
 
     move |theme, status| {
         let style = tile(active)(theme, status);
-        if active || is_lit(status) {
+        if active || is_hovered(status) {
             return style;
         }
         Style {
@@ -223,21 +233,25 @@ pub fn picture_tile(theme: &Theme, _status: Status) -> Style {
 /// it.
 pub fn reaction(own: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
-        let (base, ink, rest) = if own {
+        let (base, color, rest) = if own {
             let own = &theme.sidebar.primary;
             (own.base, own.foreground, theme::mark(theme))
         } else {
             let role = &theme.secondary;
             (role.base, role.foreground, role.border)
         };
-        let lit = is_lit(status);
-        let fill = if lit {
+        let is_hovered = is_hovered(status);
+        let fill = if is_hovered {
             theme.neutral.foreground.alpha(0.06).over(base)
         } else {
             base
         };
-        let edge = if lit && !own { theme.input } else { rest };
-        edged(surface(fill, ink, theme::RADIUS), edge)
+        let edge = if is_hovered && !own {
+            theme.input
+        } else {
+            rest
+        };
+        edged(surface(fill, color, theme::RADIUS), edge)
     }
 }
 
@@ -252,7 +266,7 @@ pub fn post(is_open: bool) -> impl Fn(&Theme, Status) -> Style {
         let role = &theme.card;
         let edge = if is_open {
             theme::mark(theme)
-        } else if is_lit(status) {
+        } else if is_hovered(status) {
             theme.neutral.foreground.alpha(0.3)
         } else {
             role.border
@@ -282,7 +296,7 @@ fn ring(active: bool, radius: f32) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         let edge = if active {
             theme::mark(theme)
-        } else if is_lit(status) {
+        } else if is_hovered(status) {
             theme.neutral.foreground.alpha(0.4)
         } else {
             Color::TRANSPARENT
@@ -302,7 +316,7 @@ pub fn topic(theme: &Theme, status: Status) -> Style {
 
 /// The bar with the number of new messages, below the header of a conversation.
 /// It doesn't change on hover.
-pub fn news_bar(theme: &Theme, _status: Status) -> Style {
+pub fn notice_bar(theme: &Theme, _status: Status) -> Style {
     let mut style = surface(theme.primary.base, theme.primary.foreground, 0.0);
     style.border.radius = iced::border::bottom(theme::RADIUS);
     style
@@ -310,20 +324,20 @@ pub fn news_bar(theme: &Theme, _status: Status) -> Style {
 
 /// The button in the bar with the number of new messages, such as "Mark as
 /// Read".
-pub fn news(theme: &Theme, status: Status) -> Style {
-    let ink = theme.primary.foreground;
-    let strength = if is_lit(status) { 0.12 } else { 0.0 };
-    surface(ink.alpha(strength), ink, theme::RADIUS)
+pub fn notice(theme: &Theme, status: Status) -> Style {
+    let color = theme.primary.foreground;
+    let strength = if is_hovered(status) { 0.12 } else { 0.0 };
+    surface(color.alpha(strength), color, theme::RADIUS)
 }
 
-fn is_lit(status: Status) -> bool {
+fn is_hovered(status: Status) -> bool {
     matches!(status, Status::Hovered | Status::Pressed)
 }
 
-/// Black or white, whichever is further from `ink`. Shading a background with
-/// it keeps `ink` readable.
-fn away(ink: Color) -> Color {
-    if ink.l > 0.5 {
+/// Black or white, whichever is further from `color`. Shading a background with
+/// it keeps `color` readable.
+fn contrast(color: Color) -> Color {
+    if color.l > 0.5 {
         Color::BLACK
     } else {
         Color::WHITE
@@ -331,7 +345,7 @@ fn away(ink: Color) -> Color {
 }
 
 /// A filled button that is mixed with a little of `shade` on hover.
-fn solid(fill: Color, ink: Color, shade: Color, status: Status) -> Style {
+fn solid(fill: Color, color: Color, shade: Color, status: Status) -> Style {
     let (strength, opacity) = match status {
         Status::Active => (0.0, 1.0),
         Status::Hovered => (0.12, 1.0),
@@ -340,15 +354,15 @@ fn solid(fill: Color, ink: Color, shade: Color, status: Status) -> Style {
     };
     surface(
         shade.alpha(strength).over(fill).scale_alpha(opacity),
-        ink.scale_alpha(opacity),
+        color.scale_alpha(opacity),
         theme::RADIUS,
     )
 }
 
-fn surface(fill: Color, ink: Color, radius: f32) -> Style {
+fn surface(fill: Color, color: Color, radius: f32) -> Style {
     Style {
         background: Some(iced::Color::from(fill).into()),
-        text_color: ink.into(),
+        text_color: color.into(),
         border: border::rounded(radius),
         ..Style::default()
     }

@@ -1,11 +1,11 @@
 //! The themes, each a short description that [`Scheme::design`] turns into
 //! every color the app uses. Adding one with a colorful gradient is a line in
-//! [`COLORFUL`], and one with colors from elsewhere is a [`Look`]. All of them
+//! [`COLORFUL`], and one with colors from elsewhere is a [`Colors`]. All of them
 //! can be shown with a gradient or without.
 
 mod classic;
+mod colors;
 mod family;
-mod look;
 mod neutral;
 mod paper;
 
@@ -15,12 +15,12 @@ use std::sync::LazyLock;
 use icedcn::core::oklch_alpha;
 use icedcn::{Color, Controls, Design, Palette, Radii, oklch};
 
-use super::backdrop::{self, Direction, Veils};
+use super::backdrop::{self, Direction, Overlays};
 use super::code::{self, Swatches};
 use super::{RADIUS, contrast};
 use crate::Theme;
 
-use look::Look;
+use colors::Colors;
 
 pub use super::tint::Tint;
 pub use family::{Entry, Family, Group, find, latest};
@@ -56,14 +56,14 @@ pub struct Scheme {
     /// The color of the whole window, or the stops of its gradient.
     window: Cow<'static, [Color]>,
     direction: Direction,
-    veils: Veils,
+    overlays: Overlays,
     /// Whether the gradient was generated from a single color.
     is_blended: bool,
     accent: Color,
     marks: Marks,
     code: code::Colors,
     /// More colors, for a theme that is copied from elsewhere.
-    look: Option<Look>,
+    colors: Option<Colors>,
 }
 
 /// The text and status colors of a custom theme. `None` uses the default.
@@ -132,55 +132,60 @@ fn swatches(mode: Mode, comments: Color) -> Swatches {
 
 impl Entry {
     /// Build the scheme of this entry from its colors.
-    fn wearing(self, look: Look) -> Scheme {
+    fn scheme(self, colors: Colors) -> Scheme {
         Scheme {
             id: self.id,
             name: self.name,
-            mode: look.mode(),
-            window: vec![look.sidebar].into(),
-            direction: Direction::Aslant,
-            veils: Veils {
+            mode: colors.mode(),
+            window: vec![colors.sidebar].into(),
+            direction: Direction::Diagonal,
+            overlays: Overlays {
                 sidebar: Color::TRANSPARENT,
-                page: look.page,
+                page: colors.page,
             },
             is_blended: false,
-            accent: look.accent,
+            accent: colors.accent,
             marks: Marks::NONE,
             code: code::Colors::NONE,
-            look: Some(look),
+            colors: Some(colors),
         }
     }
 }
 
 /// Generate a gradient that gets darker from the top to the bottom, like that
-/// of [`CANARD`], and the veils over it. `ground` is the color of the window
+/// of [`CANARD`], and the overlays over it. `ground` is the color of the window
 /// without a gradient. In the middle of the gradient the page keeps the color
 /// `page`.
-fn blend(ground: Color, page: Color, mode: Mode) -> (Vec<Color>, Veils) {
+fn blend(ground: Color, page: Color, mode: Mode) -> (Vec<Color>, Overlays) {
     /// The size of the gradient's steps in a light window, relative to a dark
     /// one. Steps are easier to see in a light window, and the names on it need
     /// a light background.
     const LIGHT_STEP: f32 = 0.45;
     /// How much lighter the middle of a light window gets, also for the names
     /// on it.
-    const LIFT: f32 = 0.017;
+    const LIGHTER: f32 = 0.017;
     /// The maximum lightness at the top of a dark window, for the names on it.
     const TOP: f32 = 0.413;
 
-    let (middle, veils, step, top) = match mode {
-        Mode::Dark => (beneath(DEEP_VEILS.page, page), DEEP_VEILS, 1.0, TOP),
+    let (middle, overlays, step, top) = match mode {
+        Mode::Dark => (
+            background(DEEP_OVERLAYS.page, page),
+            DEEP_OVERLAYS,
+            1.0,
+            TOP,
+        ),
         Mode::Light => {
             let middle = Color {
-                l: (ground.l + LIFT).min(1.0),
+                l: (ground.l + LIGHTER).min(1.0),
                 ..ground
             };
-            let veil = veil(middle, page);
-            let part = DEEP_VEILS.sidebar.a / DEEP_VEILS.page.a;
-            let veils = Veils {
-                sidebar: veil.alpha(veil.a * part),
-                page: veil,
+            let overlay = overlay(middle, page);
+            let part = DEEP_OVERLAYS.sidebar.a / DEEP_OVERLAYS.page.a;
+            let overlays = Overlays {
+                sidebar: overlay.alpha(overlay.a * part),
+                page: overlay,
             };
-            (middle, veils, LIGHT_STEP, 1.0)
+            (middle, overlays, LIGHT_STEP, 1.0)
         }
     };
     let model = backdrop::middle(&CANARD.window);
@@ -190,13 +195,13 @@ fn blend(ground: Color, page: Color, mode: Mode) -> (Vec<Color>, Veils) {
         h: middle.h + (end.h - model.h) * step,
         ..middle
     };
-    (CANARD.window.iter().map(shade).collect(), veils)
+    (CANARD.window.iter().map(shade).collect(), overlays)
 }
 
 /// The semi-transparent color that turns `ground` into `page`. Its opacity is
 /// as low as possible, so it is higher for a page that differs much from the
 /// window, such as a white one.
-fn veil(ground: Color, page: Color) -> Color {
+fn overlay(ground: Color, page: Color) -> Color {
     const STRENGTHS: [f32; 6] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
     /// How much the lightness of the page may differ from the intended one.
     const NEAR: f32 = 0.025;
@@ -209,14 +214,15 @@ fn veil(ground: Color, page: Color) -> Color {
             let [r, g, b] = [part(from.r, to.r), part(from.g, to.g), part(from.b, to.b)];
             Color::from_srgb(iced::Color::from_rgb(r, g, b)).alpha(strength)
         })
-        .find(|veil| (veil.over(ground).l - page.l).abs() < NEAR)
+        .find(|overlay| (overlay.over(ground).l - page.l).abs() < NEAR)
         .unwrap_or(page.alpha(0.8))
 }
 
-/// The color that looks like `page` with `veil` over it.
-fn beneath(veil: Color, page: Color) -> Color {
-    let part = |page: f32, over: f32| ((page - veil.a * over) / (1.0 - veil.a)).clamp(0.0, 1.0);
-    let [page, over] = [page, veil.alpha(1.0)].map(iced::Color::from);
+/// The color that looks like `page` with `overlay` over it.
+fn background(overlay: Color, page: Color) -> Color {
+    let part =
+        |page: f32, over: f32| ((page - overlay.a * over) / (1.0 - overlay.a)).clamp(0.0, 1.0);
+    let [page, over] = [page, overlay.alpha(1.0)].map(iced::Color::from);
     Color::from_srgb(iced::Color::from_rgb(
         part(page.r, over.r),
         part(page.g, over.g),
@@ -283,22 +289,22 @@ impl Custom {
     /// fewer colors, so it only comes close to the original. The page matches
     /// best.
     pub fn of(scheme: &Scheme) -> Self {
-        let own = veils(scheme.mode).page;
-        // The window color that gives the same page as `scheme`, with the veil
+        let own = overlays(scheme.mode).page;
+        // The window color that gives the same page as `scheme`, with the overlay
         // of a custom theme over it.
-        let under = |window: &Color| Tint::of(beneath(own, scheme.veils.page.over(*window)));
+        let under = |window: &Color| Tint::of(background(own, scheme.overlays.page.over(*window)));
         let window = &scheme.window;
-        let look = scheme.look;
+        let colors = scheme.colors;
         let accent = Tint::of(scheme.accent);
         Self {
             mode: scheme.mode,
             first: under(&window[0]),
             second: window.last().filter(|_| scheme.is_gradient()).map(under),
             accent: Some(accent),
-            text: look.map(|look| Tint::of(look.text)),
-            green: look.map(|look| Tint::of(look.success)),
-            yellow: look.map(|look| Tint::of(look.warning)),
-            red: look.map(|look| Tint::of(look.danger)),
+            text: colors.map(|colors| Tint::of(colors.text)),
+            green: colors.map(|colors| Tint::of(colors.success)),
+            yellow: colors.map(|colors| Tint::of(colors.warning)),
+            red: colors.map(|colors| Tint::of(colors.danger)),
         }
     }
 
@@ -415,17 +421,17 @@ impl Custom {
     }
 }
 
-/// The veils of a dark theme, which make the panes darker than the window.
-const DEEP_VEILS: Veils = Veils {
+/// The overlays of a dark theme, which make the panes darker than the window.
+const DEEP_OVERLAYS: Overlays = Overlays {
     sidebar: oklch_alpha(0.0, 0.0, 0.0, 0.13),
     page: oklch_alpha(0.0, 0.0, 0.0, 0.235),
 };
 
 const INDIGO: Color = oklch(0.576, 0.209, 273.9);
 
-/// The veils over a gradient for a conversation.
-const DARK_VEIL: Color = oklch_alpha(0.0, 0.0, 0.0, 0.3);
-const LIGHT_VEIL: Color = oklch_alpha(1.0, 0.0, 0.0, 0.55);
+/// The overlays over a gradient for a conversation.
+const DARK_OVERLAY: Color = oklch_alpha(0.0, 0.0, 0.0, 0.3);
+const LIGHT_OVERLAY: Color = oklch_alpha(1.0, 0.0, 0.0, 0.55);
 
 pub const LIGHT: Scheme = solid(
     "light",
@@ -573,8 +579,8 @@ const fn scheme(
         name,
         mode,
         window: Cow::Borrowed(window),
-        direction: Direction::Aslant,
-        veils: Veils {
+        direction: Direction::Diagonal,
+        overlays: Overlays {
             sidebar: Color::TRANSPARENT,
             page,
         },
@@ -582,7 +588,7 @@ const fn scheme(
         accent,
         marks: Marks::NONE,
         code: code::Colors::NONE,
-        look: None,
+        colors: None,
     }
 }
 
@@ -592,7 +598,7 @@ const fn light(
     window: &'static [Color],
     accent: Color,
 ) -> Scheme {
-    scheme(id, name, Mode::Light, window, LIGHT_VEIL, accent)
+    scheme(id, name, Mode::Light, window, LIGHT_OVERLAY, accent)
 }
 
 const fn dark(
@@ -601,14 +607,14 @@ const fn dark(
     window: &'static [Color],
     accent: Color,
 ) -> Scheme {
-    scheme(id, name, Mode::Dark, window, DARK_VEIL, accent)
+    scheme(id, name, Mode::Dark, window, DARK_OVERLAY, accent)
 }
 
 /// A dark theme that gets darker from the top to the bottom.
 const fn deep(id: &'static str, name: &'static str, window: &'static [Color]) -> Scheme {
     let mut scheme = dark(id, name, window, INDIGO);
     scheme.direction = Direction::Down;
-    scheme.veils = DEEP_VEILS;
+    scheme.overlays = DEEP_OVERLAYS;
     scheme
 }
 
@@ -620,14 +626,14 @@ pub fn device(mode: Mode) -> Scheme {
     }
 }
 
-/// The veils of a custom theme.
-const fn veils(mode: Mode) -> Veils {
+/// The overlays of a custom theme.
+const fn overlays(mode: Mode) -> Overlays {
     match mode {
-        Mode::Light => Veils {
+        Mode::Light => Overlays {
             sidebar: Color::TRANSPARENT,
-            page: LIGHT_VEIL,
+            page: LIGHT_OVERLAY,
         },
-        Mode::Dark => DEEP_VEILS,
+        Mode::Dark => DEEP_OVERLAYS,
     }
 }
 
@@ -644,8 +650,8 @@ impl From<Custom> for Scheme {
             name: custom.name(),
             mode: custom.mode,
             window: legible(window, custom.mode).into(),
-            direction: Direction::Aslant,
-            veils: veils(custom.mode),
+            direction: Direction::Diagonal,
+            overlays: overlays(custom.mode),
             is_blended: false,
             accent: custom.tint(Part::Accent).color(),
             marks: Marks {
@@ -655,7 +661,7 @@ impl From<Custom> for Scheme {
                 danger: custom.red.map(Tint::color),
             },
             code: code::Colors::NONE,
-            look: None,
+            colors: None,
         }
     }
 }
@@ -667,16 +673,16 @@ fn legible(window: Vec<Color>, mode: Mode) -> Vec<Color> {
 
     // More contrast than the text itself needs, since cards and hovered rows
     // lie in between, and names have colors of their own.
-    let (ink, veil, needed) = match mode {
+    let (text, overlay, needed) = match mode {
         Mode::Light => (Color::BLACK, Color::WHITE, 13.0),
         Mode::Dark => (Color::WHITE, Color::BLACK, 9.0),
     };
     (0..=STEPS)
         .map(|step| -> Vec<Color> {
-            let veil = veil.alpha(f32::from(step) / f32::from(STEPS));
-            window.iter().map(|color| veil.over(*color)).collect()
+            let overlay = overlay.alpha(f32::from(step) / f32::from(STEPS));
+            window.iter().map(|color| overlay.over(*color)).collect()
         })
-        .find(|window| contrast::worst(ink, &backdrop::points(window)) >= needed)
+        .find(|window| contrast::worst(text, &backdrop::points(window)) >= needed)
         .unwrap_or(window)
 }
 
@@ -686,16 +692,16 @@ impl From<&Scheme> for Theme {
     }
 }
 
-impl From<&Scheme> for code::Inks {
+impl From<&Scheme> for code::Palette {
     fn from(scheme: &Scheme) -> Self {
-        scheme.colors().1
+        scheme.compute().1
     }
 }
 
 /// The opacity of the overlay that each kind of surface and border puts on the
 /// background.
-struct Lifts {
-    ink: Color,
+struct Opacity {
+    color: Color,
     card: Color,
     popover: Color,
     secondary: f32,
@@ -707,15 +713,15 @@ struct Lifts {
     input: f32,
 }
 
-impl Lifts {
+impl Opacity {
     fn of(mode: Mode) -> Self {
         match mode {
             Mode::Dark => {
-                let ink = oklch(0.97, 0.01, 280.0);
+                let color = oklch(0.97, 0.01, 280.0);
                 Self {
-                    ink,
-                    card: ink.alpha(0.036),
-                    popover: ink.alpha(0.063),
+                    color,
+                    card: color.alpha(0.036),
+                    popover: color.alpha(0.063),
                     secondary: 0.045,
                     muted: 0.12,
                     selected: 0.11,
@@ -726,7 +732,7 @@ impl Lifts {
                 }
             }
             Mode::Light => Self {
-                ink: oklch(0.2, 0.02, 280.0),
+                color: oklch(0.2, 0.02, 280.0),
                 card: Color::WHITE.alpha(0.75),
                 popover: Color::WHITE,
                 secondary: 0.045,
@@ -798,20 +804,21 @@ impl Scheme {
 
     /// The background of a conversation. For a gradient, where it starts.
     pub(crate) fn page(&self) -> Color {
-        self.veils.page.over(self.window[0])
+        self.overlays.page.over(self.window[0])
     }
 
     /// The background of the main button, and the text on it.
     pub(crate) fn primary(&self) -> (Color, Color) {
-        match self.look {
-            Some(look) => contrast::filled(look.accent, [look.page, look.text]),
+        match self.colors {
+            Some(colors) => contrast::filled(colors.accent, [colors.page, colors.text]),
             None => (contrast::under_white(self.accent), Color::WHITE),
         }
     }
 
     /// The text color in a conversation.
-    pub(crate) fn ink(&self) -> Color {
-        self.look.map_or(self.lifts().ink, |look| look.text)
+    pub(crate) fn text(&self) -> Color {
+        self.colors
+            .map_or(self.opacity().color, |colors| colors.text)
     }
 
     /// The same theme with a gradient, or without.
@@ -825,16 +832,16 @@ impl Scheme {
         if self.is_gradient() {
             return self;
         }
-        let (window, veils) = blend(self.window[0], self.veils.page, self.mode);
+        let (window, overlays) = blend(self.window[0], self.overlays.page, self.mode);
         self.window = window.into();
         self.direction = CANARD.direction;
-        self.veils = veils;
+        self.overlays = overlays;
         self.is_blended = true;
         // Semi-transparent, so that the gradient shows through cards.
-        if let Some(look) = &mut self.look {
-            look.card = match self.mode {
+        if let Some(colors) = &mut self.colors {
+            colors.card = match self.mode {
                 Mode::Light => Color::WHITE.alpha(0.45),
-                Mode::Dark => look.ink().alpha(0.036),
+                Mode::Dark => colors.overlay().alpha(0.036),
             };
         }
         self
@@ -844,9 +851,9 @@ impl Scheme {
     fn flat(mut self) -> Self {
         if self.is_gradient() {
             let ground = backdrop::middle(&self.window);
-            self.veils = Veils {
+            self.overlays = Overlays {
                 sidebar: Color::TRANSPARENT,
-                page: self.veils.page.over(ground),
+                page: self.overlays.page.over(ground),
             };
             self.window = vec![ground].into();
             self.is_blended = false;
@@ -857,7 +864,7 @@ impl Scheme {
     /// The code colors that come with a theme copied from elsewhere.
     #[cfg(test)]
     pub(in crate::theme) fn swatches(&self) -> Option<Swatches> {
-        self.look.map(|look| look.swatches)
+        self.colors.map(|colors| colors.swatches)
     }
 
     /// The same theme with other colors for code.
@@ -866,37 +873,37 @@ impl Scheme {
         self
     }
 
-    fn lifts(&self) -> Lifts {
-        let lifts = Lifts::of(self.mode);
-        match self.look {
-            Some(look) => Lifts {
-                ink: look.ink(),
-                card: look.card,
-                popover: look.popover,
-                ..lifts
+    fn opacity(&self) -> Opacity {
+        let opacity = Opacity::of(self.mode);
+        match self.colors {
+            Some(colors) => Opacity {
+                color: colors.overlay(),
+                card: colors.card,
+                popover: colors.popover,
+                ..opacity
             },
-            None => lifts,
+            None => opacity,
         }
     }
 
     fn roles(&self, grounds: &Grounds) -> Roles {
         let read = |color, needed| contrast::readable(color, &grounds.all, self.mode, needed);
         let primary = self.primary();
-        if let Some(look) = self.look {
+        if let Some(colors) = self.colors {
             let mark = |color| contrast::readable(color, &grounds.page, self.mode, MARK);
             return Roles {
-                body: read(look.text, BODY),
-                title: read(look.title(), BODY),
-                muted: read(look.muted, contrast::TEXT),
-                link: read(look.link, contrast::TEXT),
-                focus: look.focus,
+                body: read(colors.text, BODY),
+                title: read(colors.title(), BODY),
+                muted: read(colors.muted, contrast::TEXT),
+                link: read(colors.link, contrast::TEXT),
+                focus: colors.focus,
                 primary,
-                danger: contrast::filled(look.danger, [look.page, look.text]),
-                danger_text: read(look.danger, contrast::TEXT),
-                success: mark(look.success),
-                warning: mark(look.warning),
-                code: look.code,
-                swatches: look.swatches,
+                danger: contrast::filled(colors.danger, [colors.page, colors.text]),
+                danger_text: read(colors.danger, contrast::TEXT),
+                success: mark(colors.success),
+                warning: mark(colors.warning),
+                code: colors.code,
+                swatches: colors.swatches,
             };
         }
 
@@ -905,8 +912,8 @@ impl Scheme {
         let body = marks.text.unwrap_or_else(|| text(self.mode));
         let (title, muted) = match (marks.text, is_dark) {
             (Some(text), _) => (
-                read(look::title(text, self.mode), BODY),
-                look::muted(text, grounds.page[grounds.page.len() / 2]),
+                read(colors::title(text, self.mode), BODY),
+                colors::muted(text, grounds.page[grounds.page.len() / 2]),
             ),
             (None, true) => (oklch(0.988, 0.0, 0.0), muted(self.mode)),
             (None, false) => (oklch(0.17, 0.012, 283.0), muted(self.mode)),
@@ -951,47 +958,48 @@ impl Scheme {
         /// The highest opacity in the background of a hovered row or message.
         const HOVER: f32 = 0.06;
 
-        let lifts = self.lifts();
+        let opacity = self.opacity();
         let window = backdrop::points(&self.window);
-        let under =
-            |veil: Color| -> Vec<Color> { window.iter().map(|under| veil.over(*under)).collect() };
-        let (sidebar, page) = (under(self.veils.sidebar), under(self.veils.page));
+        let under = |overlay: Color| -> Vec<Color> {
+            window.iter().map(|under| overlay.over(*under)).collect()
+        };
+        let (sidebar, page) = (under(self.overlays.sidebar), under(self.overlays.page));
         let mut all = Vec::new();
         let grounds = window.iter().chain(&sidebar).chain(&page);
         for ground in grounds {
             all.extend([
                 *ground,
-                lifts.ink.alpha(HOVER).over(*ground),
-                lifts.card.over(*ground),
-                lifts.popover.over(*ground),
+                opacity.color.alpha(HOVER).over(*ground),
+                opacity.card.over(*ground),
+                opacity.popover.over(*ground),
             ]);
         }
         Grounds { sidebar, page, all }
     }
 
     /// Compute all colors of the design, but not the word colors of
-    /// [code](code::Inks).
+    /// [code](code::Palette).
     pub fn design(&self) -> Design {
-        self.colors().0
+        self.compute().0
     }
 
     /// The theme to draw the app with, and the word colors to draw code with.
-    pub fn wear(&self) -> (Theme, code::Inks) {
-        let (design, inks) = self.colors();
-        (design.into(), inks)
+    pub fn build(&self) -> (Theme, code::Palette) {
+        let (design, palette) = self.compute();
+        (design.into(), palette)
     }
 
-    fn colors(&self) -> (Design, code::Inks) {
+    fn compute(&self) -> (Design, code::Palette) {
         let is_dark = self.is_dark();
-        let lifts = self.lifts();
+        let opacity = self.opacity();
         let grounds = self.grounds();
-        let is_solid = self.window.len() == 1 && self.veils.page.a == 1.0;
+        let is_solid = self.window.len() == 1 && self.overlays.page.a == 1.0;
         let middle = |points: &[Color]| points[points.len() / 2];
         let (sidebar, page) = (middle(&grounds.sidebar), middle(&grounds.page));
         // Over a gradient, surfaces stay semi-transparent, so that it shows
         // through.
         let on = |color: Color, ground: Color| if is_solid { color.over(ground) } else { color };
-        let ink = |strength: f32| lifts.ink.alpha(strength);
+        let overlay = |strength: f32| opacity.color.alpha(strength);
         let roles = self.roles(&grounds);
         let (body, title, muted) = (roles.body, roles.title, roles.muted);
 
@@ -1004,44 +1012,49 @@ impl Scheme {
             .with_name(self.id.clone())
             .with_font_sans(crate::font::UI)
             .with_font_mono(crate::font::MONO);
-        backdrop::set(&mut design, &self.window, self.direction, self.veils);
+        backdrop::set(&mut design, &self.window, self.direction, self.overlays);
 
         // The background of a conversation, as an opaque color.
-        paint(&mut design.neutral, page, body, on(ink(lifts.line), page));
+        paint(
+            &mut design.neutral,
+            page,
+            body,
+            on(overlay(opacity.line), page),
+        );
         // Floating boxes on the page: the composer, the user bar, the sign-in card.
         paint(
             &mut design.card,
-            on(lifts.card, page),
+            on(opacity.card, page),
             body,
-            on(ink(lifts.card_line), page),
+            on(overlay(opacity.card_line), page),
         );
         // Menus, pickers and dialogs, which cover other content.
         paint(
             &mut design.popover,
-            lifts.popover.over(page),
+            opacity.popover.over(page),
             body,
-            ink(lifts.popover_line).over(page),
+            overlay(opacity.popover_line).over(page),
         );
         // Chips and icon tiles.
         paint(
             &mut design.secondary,
-            on(ink(lifts.secondary), page),
+            on(overlay(opacity.secondary), page),
             body,
-            on(ink(lifts.line * 1.2), page),
+            on(overlay(opacity.line * 1.2), page),
         );
         // Hovered controls, and muted text.
         paint(
             &mut design.muted,
-            on(ink(lifts.muted), page),
+            on(overlay(opacity.muted), page),
             muted,
-            on(ink(lifts.card_line), page),
+            on(overlay(opacity.card_line), page),
         );
         // Hovered items of a menu, a list or a dialog.
         paint(
             &mut design.accent,
-            ink(HOVER),
+            overlay(HOVER),
             body,
-            ink(lifts.popover_line),
+            overlay(opacity.popover_line),
         );
         // What the signed-in user selected, such as their own reaction. icedcn
         // has no role for that, so it uses `sidebar.primary`, which Canard has
@@ -1050,22 +1063,22 @@ impl Scheme {
         let own = accent.alpha(if is_dark { 0.28 } else { 0.14 });
         let own_grounds: Vec<Color> = grounds.all.iter().map(|under| own.over(*under)).collect();
         let shade = if is_dark { 0.85 } else { 0.45 };
-        let own_ink = Color {
+        let own_text = Color {
             l: shade,
             c: accent.c.min(if is_dark { 0.07 } else { 0.16 }),
             ..accent
         };
         design.sidebar.primary.base = on(own, page);
         design.sidebar.primary.foreground =
-            contrast::readable(own_ink, &own_grounds, self.mode, contrast::TEXT);
+            contrast::readable(own_text, &own_grounds, self.mode, contrast::TEXT);
         paint(
             &mut design.code,
             on(roles.code, page),
             body,
-            on(ink(lifts.popover_line), page),
+            on(overlay(opacity.popover_line), page),
         );
 
-        for (role, (color, ink)) in [
+        for (role, (color, text)) in [
             (&mut design.primary, roles.primary),
             (&mut design.destructive, roles.danger),
             // These two are only used for dots and highlights, never below
@@ -1073,7 +1086,7 @@ impl Scheme {
             (&mut design.success, (roles.success, Color::WHITE)),
             (&mut design.warning, (roles.warning, Color::WHITE)),
         ] {
-            paint(role, color, ink, color);
+            paint(role, color, text, color);
         }
         design.primary.tint_text = roles.link;
         design.destructive.tint_text = roles.danger_text;
@@ -1082,20 +1095,20 @@ impl Scheme {
         design.sidebar.background = sidebar;
         design.sidebar.foreground = title;
         // The selected row of the sidebar.
-        design.sidebar.accent.base = on(ink(lifts.selected), sidebar);
+        design.sidebar.accent.base = on(overlay(opacity.selected), sidebar);
         design.sidebar.accent.foreground = title;
-        design.sidebar.border = on(ink(lifts.line), sidebar);
-        design.input = on(ink(lifts.input), page);
+        design.sidebar.border = on(overlay(opacity.line), sidebar);
+        design.input = on(overlay(opacity.input), page);
 
-        self.code.dress(&mut design, &roles.swatches);
+        self.code.apply(&mut design, &roles.swatches);
         if self.code != code::Colors::NONE {
             // icedcn caches highlighted inline code by the name of the theme,
             // so the name has to change with the colors of code.
             design.name = format!("{} {:?}", self.id, design.code);
         }
-        let inks = self
+        let palette = self
             .code
-            .inks(&design, &roles.swatches, &grounds.page, self.mode);
+            .palette(&design, &roles.swatches, &grounds.page, self.mode);
 
         // A light accent behind light text needs a low opacity.
         let selection = (0..=9_u8)
@@ -1115,7 +1128,7 @@ impl Scheme {
             on_action_hover: design.primary.foreground,
             edge: 1.0,
         });
-        (design, inks)
+        (design, palette)
     }
 }
 

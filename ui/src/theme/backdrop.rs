@@ -18,7 +18,7 @@ use crate::Theme;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Direction {
     /// From the top left to the bottom right.
-    Aslant,
+    Diagonal,
     /// From the top to the bottom.
     Down,
 }
@@ -27,7 +27,7 @@ impl Direction {
     /// The angle to draw a gradient in this direction, in radians.
     pub(crate) fn angle(self) -> f32 {
         match self {
-            Self::Aslant => 2.4,
+            Self::Diagonal => 2.4,
             Self::Down => PI,
         }
     }
@@ -35,24 +35,24 @@ impl Direction {
 
 /// The semi-transparent colors that the panes put over the window's background.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Veils {
+pub(super) struct Overlays {
     pub(super) sidebar: Color,
     /// The color over the window's background in a conversation.
     pub(super) page: Color,
 }
 
-/// Store the colors of the window's background and the `veils` in the `info`
+/// Store the colors of the window's background and the `overlays` in the `info`
 /// role.
-pub(super) fn set(design: &mut Design, window: &[Color], direction: Direction, veils: Veils) {
-    let first = window.first().copied().unwrap_or(veils.page);
+pub(super) fn set(design: &mut Design, window: &[Color], direction: Direction, overlays: Overlays) {
+    let first = window.first().copied().unwrap_or(overlays.page);
     let last = window.last().copied().unwrap_or(first);
     design.info.base = first;
     design.info.foreground = middle(window);
     design.info.border = last;
-    design.info.ring = veils.page;
-    design.info.tint_text = veils.sidebar;
+    design.info.ring = overlays.page;
+    design.info.tint_text = overlays.sidebar;
     // Nothing else reads `is_dark` of this role, so it stores the direction.
-    design.info.is_dark = direction == Direction::Aslant;
+    design.info.is_dark = direction == Direction::Diagonal;
 }
 
 /// The color in the middle of the window's gradient.
@@ -83,16 +83,16 @@ pub(crate) fn sidebar(theme: &Theme) -> Background {
     under(theme, theme.info.tint_text)
 }
 
-/// The window's background with `veil` over it, as one opaque background that
+/// The window's background with `overlay` over it, as one opaque background that
 /// spans the window.
-fn under(theme: &Theme, veil: Color) -> Background {
+fn under(theme: &Theme, overlay: Color) -> Background {
     let role = &theme.info;
-    let colors = [role.base, role.foreground, role.border].map(|color| veil.over(color));
+    let colors = [role.base, role.foreground, role.border].map(|color| overlay.over(color));
     if colors.iter().all(|color| *color == colors[0]) {
         return colors[0].into();
     }
     let direction = if role.is_dark {
-        Direction::Aslant
+        Direction::Diagonal
     } else {
         Direction::Down
     };

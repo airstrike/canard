@@ -10,7 +10,7 @@ use crate::theme::code::Swatches;
 /// and code colors that aren't readable get lighter or darker. The backgrounds
 /// stay as they are.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(in crate::theme) struct Look {
+pub(in crate::theme) struct Colors {
     pub(super) sidebar: Color,
     pub(super) page: Color,
     /// The background of cards on the page.
@@ -33,7 +33,7 @@ pub(in crate::theme) struct Look {
     pub(super) swatches: Swatches,
 }
 
-impl Look {
+impl Colors {
     /// Whether the theme is light or dark, by the same rule as in iced.
     pub(super) fn mode(&self) -> Mode {
         mode(self.page.into())
@@ -41,7 +41,7 @@ impl Look {
 
     /// The color that overlays and borders are mixed from. It is the text
     /// color, but in a theme with dim text it is as strong as in any other.
-    pub(super) fn ink(&self) -> Color {
+    pub(super) fn overlay(&self) -> Color {
         Color {
             l: match self.mode() {
                 Mode::Light => self.text.l.min(0.25),

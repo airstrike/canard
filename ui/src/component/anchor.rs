@@ -113,7 +113,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Pressable<'_, Message> {
                 border: border::rounded(theme::RADIUS),
                 ..renderer::Quad::default()
             };
-            renderer.fill_quad(quad, iced::Color::from(theme::lit(theme)));
+            renderer.fill_quad(quad, iced::Color::from(theme::hover(theme)));
         }
         for (layout, tree) in layout.iter(&tree.children) {
             self.content

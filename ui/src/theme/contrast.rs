@@ -12,17 +12,17 @@ pub(crate) fn ratio(a: Color, b: Color) -> f32 {
     iced::Color::from(a).relative_contrast(iced::Color::from(b))
 }
 
-/// The lowest contrast of `ink` with any of `grounds`.
-pub(crate) fn worst(ink: Color, grounds: &[Color]) -> f32 {
+/// The lowest contrast of `text` with any of `grounds`.
+pub(crate) fn worst(text: Color, grounds: &[Color]) -> f32 {
     grounds
         .iter()
-        .map(|ground| ratio(ink, *ground))
+        .map(|ground| ratio(text, *ground))
         .fold(f32::INFINITY, f32::min)
 }
 
-/// `ink`, made lighter or darker by just enough to have a contrast of `needed`
+/// `text`, made lighter or darker by just enough to have a contrast of `needed`
 /// with all of `grounds`.
-pub(super) fn readable(ink: Color, grounds: &[Color], mode: Mode, needed: f32) -> Color {
+pub(super) fn readable(text: Color, grounds: &[Color], mode: Mode, needed: f32) -> Color {
     const STEPS: u8 = 50;
 
     let end = match mode {
@@ -33,10 +33,10 @@ pub(super) fn readable(ink: Color, grounds: &[Color], mode: Mode, needed: f32) -
         .map(|step| {
             let part = f32::from(step) / f32::from(STEPS);
             Color {
-                l: ink.l + (end.l - ink.l) * part,
+                l: text.l + (end.l - text.l) * part,
                 // Very light and very dark colors have little room for hue.
-                c: ink.c * (1.0 - part),
-                ..ink
+                c: text.c * (1.0 - part),
+                ..text
             }
         })
         .find(|color| worst(*color, grounds) >= needed)
@@ -49,14 +49,14 @@ pub(super) fn under_white(fill: Color) -> Color {
 }
 
 /// A background color and a text color that is readable on it: the first of
-/// `inks` that is, or else white or black. If white is almost readable, `fill`
+/// `texts` that is, or else white or black. If white is almost readable, `fill`
 /// is darkened by just enough, which looks better than black text on a deep
 /// color.
-pub(super) fn filled(fill: Color, inks: [Color; 2]) -> (Color, Color) {
+pub(super) fn filled(fill: Color, texts: [Color; 2]) -> (Color, Color) {
     const NEARLY: f32 = 3.5;
 
-    if let Some(ink) = inks.into_iter().find(|ink| ratio(*ink, fill) >= TEXT) {
-        (fill, ink)
+    if let Some(text) = texts.into_iter().find(|text| ratio(*text, fill) >= TEXT) {
+        (fill, text)
     } else if ratio(Color::WHITE, fill) >= NEARLY {
         (under_white(fill), Color::WHITE)
     } else {
@@ -72,7 +72,7 @@ mod tests {
     #[test]
     fn text_on_a_fill_is_light_or_dark_as_it_needs() {
         let (page, text) = (oklch(0.2, 0.02, 280.0), oklch(0.9, 0.02, 280.0));
-        for (lightness, ink) in [
+        for (lightness, expected) in [
             (0.95, page),
             (0.75, page),
             (0.3, text),
@@ -80,7 +80,7 @@ mod tests {
         ] {
             let fill = oklch(lightness, 0.1, 280.0);
             let (filled, found) = filled(fill, [page, text]);
-            assert_eq!(found, ink, "{lightness}");
+            assert_eq!(found, expected, "{lightness}");
             assert!(ratio(filled, found) >= TEXT);
             assert_eq!(filled.h, fill.h);
         }

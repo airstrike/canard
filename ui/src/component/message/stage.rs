@@ -37,7 +37,7 @@ pub struct Failure<'a, Message> {
 
 impl<'a, Message: Clone + 'static> Stage<'a, Message> {
     /// The style for the color of the message's text.
-    pub(super) fn ink(&self) -> fn(&Theme) -> Style {
+    pub(super) fn style(&self) -> fn(&Theme) -> Style {
         match self {
             Self::Arrived => theme::container::clear,
             Self::Sending { .. } => theme::container::sending,
@@ -66,7 +66,7 @@ impl<'a, Message: Clone + 'static> Stage<'a, Message> {
 }
 
 fn action<'a, Message: 'a>(label: &'a str) -> Button<'a, Message> {
-    button::bare(text::caption(label).style(Tone::Inherit)).style(theme::button::word)
+    button::bare(text::caption(label).style(Tone::Inherit)).style(theme::button::text)
 }
 
 fn edit<'a, Message: Clone + 'static>(on_edit: Option<Message>) -> Element<'a, Message> {

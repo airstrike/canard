@@ -1192,7 +1192,7 @@ impl Canard {
     fn manner(&self) -> app::chat::Look<'_> {
         app::chat::Look {
             theme: self.appearance.theme(),
-            inks: self.appearance.inks(),
+            palette: self.appearance.palette(),
             names: self.appearance.names,
             now: self.now,
             several: self.orgs.len() > 1,

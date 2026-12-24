@@ -1,8 +1,9 @@
 //! Colors that are computed from a theme: for code, mentions, people and ranks.
 
+pub(crate) mod mention;
+
 use icedcn::{Color, Radii, Theme};
 
-use super::scheme::Mode;
 use super::{backdrop, contrast};
 use crate::component::Rank;
 
@@ -21,61 +22,16 @@ pub(crate) fn markdown(theme: &Theme) -> Theme {
 }
 
 /// The background of a hovered row.
-pub(crate) fn lit(theme: &Theme) -> Color {
+pub(crate) fn hover(theme: &Theme) -> Color {
     theme.neutral.foreground.alpha(0.06)
 }
-
-/// The text color of a mention, or `None` for the color of the text around it,
-/// and its background.
-pub(crate) fn mention(theme: &Theme, is_quiet: bool) -> (Option<Color>, Color) {
-    if is_quiet {
-        (None, theme.muted.foreground.alpha(0.12))
-    } else {
-        let accent = mark(theme);
-        let ground = accent.alpha(0.2);
-        let (mode, step) = if theme.neutral.is_dark {
-            (Mode::Dark, 0.1)
-        } else {
-            (Mode::Light, -0.06)
-        };
-        // A little more contrast with the page than a link has.
-        let link = theme.primary.tint_text;
-        let ink = Color {
-            l: (link.l + step).clamp(0.0, 1.0),
-            c: link.c * 0.8,
-            ..link
-        };
-        // Mentions are also drawn on highlighted messages: those that mention
-        // the signed-in user, and the one being replied to.
-        let page = theme.neutral.base;
-        let called = theme.warning.base.alpha(CALL).over(page);
-        let answered = answer(theme).over(page);
-        let card = theme.card.base.over(page);
-        let grounds = [page, called, answered, card].map(|it| ground.over(it));
-        (
-            Some(contrast::readable(ink, &grounds, mode, contrast::TEXT)),
-            ground,
-        )
-    }
-}
-
-/// The background and the text color of a hovered mention.
-pub(crate) fn lit_mention(theme: &Theme) -> (Color, Color) {
-    let inks = [theme.primary.foreground, Color::WHITE];
-    contrast::filled(mark(theme), inks)
-}
-
-/// The opacity of the highlight on a message that mentions the signed-in user.
-/// It is low because the bar at the left edge already marks the message, and
-/// the mention in it has to stand out.
-pub(super) const CALL: f32 = 0.04;
 
 /// The highlight of the message that the user is replying to: the accent at
 /// 10%, or less if the text on it would be hard to read, but at least 3%. A
 /// faint one is enough, as the bar at its left edge also marks the message.
-pub(crate) fn answer(theme: &Theme) -> Color {
+pub(crate) fn reply(theme: &Theme) -> Color {
     let accent = mark(theme);
-    let inks = [
+    let texts = [
         theme.neutral.foreground,
         theme.muted.foreground,
         theme.primary.tint_text,
@@ -83,7 +39,7 @@ pub(crate) fn answer(theme: &Theme) -> Color {
     let ends = backdrop::page_ends(theme);
     let is_readable = |wash: &Color| {
         let grounds = ends.map(|end| wash.over(end));
-        let mut worst = inks.iter().map(|ink| contrast::worst(*ink, &grounds));
+        let mut worst = texts.iter().map(|text| contrast::worst(*text, &grounds));
         worst.all(|ratio| ratio >= contrast::TEXT)
     };
     let mut washes = (3..=10_u8).rev();
@@ -197,7 +153,7 @@ pub(crate) fn soft(theme: &Theme) -> Color {
     }
 }
 
-/// The colors of the [ring](crate::component::update::arrival) that shows the
+/// The colors of the [ring](crate::component::update::progress) that shows the
 /// download progress of an update: the full circle, and the part that is done.
 pub(crate) fn ring(theme: &Theme) -> (iced::Color, iced::Color) {
     let track = theme.muted.foreground.alpha(0.25);

@@ -166,7 +166,7 @@ impl<'a, Message: Clone + 'static> Cover<'a, Message> {
                 .width(Fill)
                 .height(Fill)
                 .clip(true)
-                .style(theme::container::quiet)
+                .style(theme::container::excerpt)
                 .into(),
         };
         let mut marks: Vec<View<'a, Message>> = Vec::new();

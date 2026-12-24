@@ -119,8 +119,8 @@ impl Widget<Uri, Theme, Renderer> for Named<'_> {
         let (Some(paragraph), Some(name)) = (&state.paragraph, name) else {
             return;
         };
-        let (fill, ink) = theme::lit_mention(theme);
-        let (fill, ink) = (iced::Color::from(fill), iced::Color::from(ink));
+        let (fill, color) = theme::mention::hovered(theme);
+        let (fill, color) = (iced::Color::from(fill), iced::Color::from(color));
         let at = layout.position();
         let offset = Vector::new(at.x, at.y);
         for index in name.clone() {
@@ -155,13 +155,13 @@ impl Widget<Uri, Theme, Renderer> for Named<'_> {
                         ..renderer::Quad::default()
                     };
                     renderer.fill_quad(quad, fill);
-                    renderer.fill_paragraph(paragraph, at, ink, seen);
+                    renderer.fill_paragraph(paragraph, at, color, seen);
                     for line in paragraph.decoration_bounds(index, Decoration::Underline) {
                         let quad = renderer::Quad {
                             bounds: line + offset,
                             ..renderer::Quad::default()
                         };
-                        renderer.fill_quad(quad, ink);
+                        renderer.fill_quad(quad, color);
                     }
                 });
             }

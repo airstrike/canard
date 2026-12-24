@@ -302,7 +302,7 @@ fn code_theme<'a>(
     let sample = markdown::view(
         &sample.0,
         state.theme(),
-        state.inks(),
+        state.palette(),
         Vec::new(),
         false,
         |link| {
@@ -314,7 +314,7 @@ fn code_theme<'a>(
     if *current == Choice::Custom {
         let chips = code::Part::ALL.map(|part| {
             let own = state.code.saved.custom.get(part);
-            let tint = own.unwrap_or_else(|| code::tint(state.theme(), state.inks(), part));
+            let tint = own.unwrap_or_else(|| code::tint(state.theme(), state.palette(), part));
             color::chip(color::Color {
                 name: part.name(),
                 tint,

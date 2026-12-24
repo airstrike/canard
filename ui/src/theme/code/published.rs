@@ -17,7 +17,7 @@ pub struct Published {
     pub(super) text: u32,
     /// One color per part, in the order of [`Part`](super::Part), without the
     /// background.
-    pub(super) inks: [u32; 6],
+    pub(super) colors: [u32; 6],
     /// The kinds whose color differs from that of the [broader](Kind::broader)
     /// kind.
     pub(super) finer: &'static [(Kind, u32)],
@@ -37,10 +37,10 @@ impl Published {
 
     /// The color of a kind. `None` only for [`Kind::Invalid`], which these
     /// themes don't have here.
-    pub(crate) fn ink(&self, kind: Kind) -> Option<u32> {
-        let [keywords, functions, types, strings, values, comments] = self.inks;
-        if let Some((_, ink)) = self.finer.iter().find(|(finer, _)| *finer == kind) {
-            return Some(*ink);
+    pub(crate) fn color(&self, kind: Kind) -> Option<u32> {
+        let [keywords, functions, types, strings, values, comments] = self.colors;
+        if let Some((_, color)) = self.finer.iter().find(|(finer, _)| *finer == kind) {
+            return Some(*color);
         }
         match kind {
             Kind::Plain => Some(self.text),
@@ -50,7 +50,7 @@ impl Published {
             Kind::String => Some(strings),
             Kind::Number => Some(values),
             Kind::Comment => Some(comments),
-            _ => self.ink(kind.broader()?),
+            _ => self.color(kind.broader()?),
         }
     }
 }
@@ -80,7 +80,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x1E1E2E,
         text: 0xCDD6F4,
-        inks: [0xCBA6F7, 0x89B4FA, 0xF9E2AF, 0xA6E3A1, 0xFAB387, 0x9399B2],
+        colors: [0xCBA6F7, 0x89B4FA, 0xF9E2AF, 0xA6E3A1, 0xFAB387, 0x9399B2],
         finer: &[
             (Kind::Hash, 0xF9E2AF),
             (Kind::Primitive, 0xCBA6F7),
@@ -101,7 +101,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x282A36,
         text: 0xF8F8F2,
-        inks: [0xFF79C6, 0x50FA7B, 0x8BE9FD, 0xF1FA8C, 0xBD93F9, 0x6272A4],
+        colors: [0xFF79C6, 0x50FA7B, 0x8BE9FD, 0xF1FA8C, 0xBD93F9, 0x6272A4],
         finer: &[
             (Kind::SelfType, 0xFF79C6),
             (Kind::Variant, 0xF8F8F2),
@@ -117,7 +117,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x282828,
         text: 0xEBDBB2,
-        inks: [0xFB4934, 0xB8BB26, 0xEBDBB2, 0xB8BB26, 0xD3869B, 0x928374],
+        colors: [0xFB4934, 0xB8BB26, 0xEBDBB2, 0xB8BB26, 0xD3869B, 0x928374],
         finer: &[
             (Kind::Const, 0xFE8019),
             (Kind::Mut, 0xFE8019),
@@ -148,7 +148,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x1F1F28,
         text: 0xDCD7BA,
-        inks: [0x957FB8, 0x7E9CD8, 0x7AA89F, 0x98BB6C, 0xD27E99, 0x727169],
+        colors: [0x957FB8, 0x7E9CD8, 0x7AA89F, 0x98BB6C, 0xD27E99, 0x727169],
         finer: &[
             (Kind::Import, 0xE46876),
             (Kind::Macro, 0xE46876),
@@ -175,7 +175,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x272822,
         text: 0xF8F8F2,
-        inks: [0xF92672, 0xA6E22E, 0xA6E22E, 0xE6DB74, 0xAE81FF, 0x88846F],
+        colors: [0xF92672, 0xA6E22E, 0xA6E22E, 0xE6DB74, 0xAE81FF, 0x88846F],
         finer: &[
             (Kind::Storage, 0x66D9EF),
             (Kind::Const, 0xF92672),
@@ -193,7 +193,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x2E3440,
         text: 0xD8DEE9,
-        inks: [0x81A1C1, 0x88C0D0, 0x8FBCBB, 0xA3BE8C, 0xB48EAD, 0x616E88],
+        colors: [0x81A1C1, 0x88C0D0, 0x8FBCBB, 0xA3BE8C, 0xB48EAD, 0x616E88],
         finer: &[
             (Kind::Hash, 0x5E81AC),
             (Kind::Frame, 0x5E81AC),
@@ -213,7 +213,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x282C34,
         text: 0xABB2BF,
-        inks: [0xC678DD, 0x61AFEF, 0x56B6C2, 0x98C379, 0xD19A66, 0x5C6370],
+        colors: [0xC678DD, 0x61AFEF, 0x56B6C2, 0x98C379, 0xD19A66, 0x5C6370],
         finer: &[
             (Kind::Attribute, 0xD19A66),
             (Kind::Variant, 0xE5C07B),
@@ -232,7 +232,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x002B36,
         text: 0x839496,
-        inks: [0x859900, 0x268BD2, 0xCB4B16, 0x2AA198, 0xD33682, 0x586E75],
+        colors: [0x859900, 0x268BD2, 0xCB4B16, 0x2AA198, 0xD33682, 0x586E75],
         finer: &[
             (Kind::Storage, 0x93A1A1),
             (Kind::Const, 0x859900),
@@ -254,7 +254,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x1A1B26,
         text: 0xA9B1D6,
-        inks: [0x89DDFF, 0x7AA2F7, 0xC0CAF5, 0x9ECE6A, 0xFF9E64, 0x51597D],
+        colors: [0x89DDFF, 0x7AA2F7, 0xC0CAF5, 0x9ECE6A, 0xFF9E64, 0x51597D],
         finer: &[
             (Kind::Storage, 0xBB9AF7),
             (Kind::Pub, 0x9D7CD8),
@@ -282,7 +282,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x0A0A0D,
         text: 0xA9B1D6,
-        inks: [0x89DDFF, 0x7AA2F7, 0xC0CAF5, 0x9ECE6A, 0xFF9E64, 0x444B6A],
+        colors: [0x89DDFF, 0x7AA2F7, 0xC0CAF5, 0x9ECE6A, 0xFF9E64, 0x444B6A],
         finer: &[
             (Kind::Storage, 0xBB9AF7),
             (Kind::Pub, 0x9D7CD8),
@@ -311,7 +311,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Dark,
         background: 0x1D252C,
         text: 0xD8E2EC,
-        inks: [0x89DDFF, 0x7AA2F7, 0xC0F0F5, 0x9ECE6A, 0xFF9E64, 0x526270],
+        colors: [0x89DDFF, 0x7AA2F7, 0xC0F0F5, 0x9ECE6A, 0xFF9E64, 0x526270],
         finer: &[
             (Kind::Storage, 0xBB9AF7),
             (Kind::Pub, 0x9D7CD8),
@@ -340,7 +340,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Light,
         background: 0xEFF1F5,
         text: 0x4C4F69,
-        inks: [0x8839EF, 0x1E66F5, 0xDF8E1D, 0x40A02B, 0xFE640B, 0x7C7F93],
+        colors: [0x8839EF, 0x1E66F5, 0xDF8E1D, 0x40A02B, 0xFE640B, 0x7C7F93],
         finer: &[
             (Kind::Hash, 0xDF8E1D),
             (Kind::Primitive, 0x8839EF),
@@ -361,7 +361,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Light,
         background: 0xFBF1C7,
         text: 0x3C3836,
-        inks: [0x9D0006, 0x79740E, 0x3C3836, 0x79740E, 0x8F3F71, 0x928374],
+        colors: [0x9D0006, 0x79740E, 0x3C3836, 0x79740E, 0x8F3F71, 0x928374],
         finer: &[
             (Kind::Const, 0xAF3A03),
             (Kind::Mut, 0xAF3A03),
@@ -392,7 +392,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Light,
         background: 0xF2ECBC,
         text: 0x545464,
-        inks: [0x624C83, 0x4D699B, 0x597B75, 0x6F894E, 0xB35B79, 0x8A8980],
+        colors: [0x624C83, 0x4D699B, 0x597B75, 0x6F894E, 0xB35B79, 0x8A8980],
         finer: &[
             (Kind::Import, 0xC84053),
             (Kind::Macro, 0xC84053),
@@ -419,7 +419,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Light,
         background: 0xFAFAFA,
         text: 0x383A42,
-        inks: [0xA626A4, 0x4078F2, 0x0184BC, 0x50A14F, 0xB76B01, 0xA0A1A7],
+        colors: [0xA626A4, 0x4078F2, 0x0184BC, 0x50A14F, 0xB76B01, 0xA0A1A7],
         finer: &[
             (Kind::Attribute, 0xB76B01),
             (Kind::Variant, 0xCB7701),
@@ -438,7 +438,7 @@ pub static PUBLISHED: [Published; 16] = [
         mode: Mode::Light,
         background: 0xFDF6E3,
         text: 0x657B83,
-        inks: [0x859900, 0x268BD2, 0xCB4B16, 0x2AA198, 0xD33682, 0x93A1A1],
+        colors: [0x859900, 0x268BD2, 0xCB4B16, 0x2AA198, 0xD33682, 0x93A1A1],
         finer: &[
             (Kind::Storage, 0x586E75),
             (Kind::Const, 0x859900),
@@ -471,7 +471,7 @@ static CLASSIC: [Published; 9] = [
         mode: Mode::Dark,
         background: 0x303446,
         text: 0xC6D0F5,
-        inks: [0xCA9EE6, 0x8CAAEE, 0xE5C890, 0xA6D189, 0xEF9F76, 0x949CBB],
+        colors: [0xCA9EE6, 0x8CAAEE, 0xE5C890, 0xA6D189, 0xEF9F76, 0x949CBB],
         finer: &[
             (Kind::Hash, 0xE5C890),
             (Kind::Primitive, 0xCA9EE6),
@@ -492,7 +492,7 @@ static CLASSIC: [Published; 9] = [
         mode: Mode::Dark,
         background: 0x24273A,
         text: 0xCAD3F5,
-        inks: [0xC6A0F6, 0x8AADF4, 0xEED49F, 0xA6DA95, 0xF5A97F, 0x939AB7],
+        colors: [0xC6A0F6, 0x8AADF4, 0xEED49F, 0xA6DA95, 0xF5A97F, 0x939AB7],
         finer: &[
             (Kind::Hash, 0xEED49F),
             (Kind::Primitive, 0xC6A0F6),
@@ -513,7 +513,7 @@ static CLASSIC: [Published; 9] = [
         mode: Mode::Dark,
         background: 0x24283B,
         text: 0xA9B1D6,
-        inks: [0x89DDFF, 0x7AA2F7, 0xC0CAF5, 0x9ECE6A, 0xFF9E64, 0x5F6996],
+        colors: [0x89DDFF, 0x7AA2F7, 0xC0CAF5, 0x9ECE6A, 0xFF9E64, 0x5F6996],
         finer: &[
             (Kind::Storage, 0xBB9AF7),
             (Kind::Pub, 0x9D7CD8),
@@ -541,7 +541,7 @@ static CLASSIC: [Published; 9] = [
         mode: Mode::Dark,
         background: 0x181616,
         text: 0xC5C9C5,
-        inks: [0x8992A7, 0x8BA4B0, 0x8EA4A2, 0x8A9A7B, 0xA292A3, 0x737C73],
+        colors: [0x8992A7, 0x8BA4B0, 0x8EA4A2, 0x8A9A7B, 0xA292A3, 0x737C73],
         finer: &[
             (Kind::Import, 0xC4746E),
             (Kind::Macro, 0xC4746E),
@@ -568,7 +568,7 @@ static CLASSIC: [Published; 9] = [
         mode: Mode::Dark,
         background: 0x080808,
         text: 0xC6C6C6,
-        inks: [0xCF87E8, 0x74B2FF, 0x36C692, 0xC6C684, 0xDE935F, 0x949494],
+        colors: [0xCF87E8, 0x74B2FF, 0x36C692, 0xC6C684, 0xDE935F, 0x949494],
         finer: &[
             (Kind::Macro, 0x79DAC8),
             (Kind::Hash, 0xE65E72),
@@ -594,7 +594,7 @@ static CLASSIC: [Published; 9] = [
         mode: Mode::Dark,
         background: 0x011627,
         text: 0xC3CCDC,
-        inks: [0xC792EA, 0x82AAFF, 0x21C7A8, 0xECC48D, 0xF78C6C, 0x7C8F8F],
+        colors: [0xC792EA, 0x82AAFF, 0x21C7A8, 0xECC48D, 0xF78C6C, 0x7C8F8F],
         finer: &[
             (Kind::Macro, 0x7FDBCA),
             (Kind::Hash, 0xFF5874),
@@ -620,7 +620,7 @@ static CLASSIC: [Published; 9] = [
         mode: Mode::Dark,
         background: 0x161616,
         text: 0xF2F4F8,
-        inks: [0x33B1FF, 0xFF7EB6, 0x3DDBD9, 0xBE95FF, 0x82CFFF, 0x6F6F6F],
+        colors: [0x33B1FF, 0xFF7EB6, 0x3DDBD9, 0xBE95FF, 0x82CFFF, 0x6F6F6F],
         finer: &[
             (Kind::Storage, 0x78A9FF),
             (Kind::Fn, 0x3DDBD9),
@@ -641,7 +641,7 @@ static CLASSIC: [Published; 9] = [
         mode: Mode::Dark,
         background: 0x2B292D,
         text: 0xFECDB2,
-        inks: [0xD1D1E0, 0xFFA07A, 0xF6B6C9, 0xB1B695, 0xB1B695, 0x6F5D63],
+        colors: [0xD1D1E0, 0xFFA07A, 0xF6B6C9, 0xB1B695, 0xB1B695, 0x6F5D63],
         finer: &[
             (Kind::Macro, 0xD1D1E0),
             (Kind::Attribute, 0xFECDB2),
@@ -658,7 +658,7 @@ static CLASSIC: [Published; 9] = [
         mode: Mode::Light,
         background: 0xE6E7ED,
         text: 0x343B59,
-        inks: [0x006C86, 0x2959AA, 0x343B58, 0x385F0D, 0x965027, 0x888B94],
+        colors: [0x006C86, 0x2959AA, 0x343B58, 0x385F0D, 0x965027, 0x888B94],
         finer: &[
             (Kind::Storage, 0x65359D),
             (Kind::Pub, 0x7B43BA),
@@ -699,11 +699,11 @@ mod tests {
     #[test]
     fn a_theme_names_only_what_differs_and_each_kind_once() {
         for theme in PUBLISHED.iter().chain(&CLASSIC) {
-            for (index, (kind, ink)) in theme.finer.iter().enumerate() {
+            for (index, (kind, color)) in theme.finer.iter().enumerate() {
                 let before = &theme.finer[..index];
                 assert!(before.iter().all(|(other, _)| other != kind), "{kind:?}");
-                let broader = theme.ink(kind.broader().unwrap());
-                assert_ne!(broader, Some(*ink), "{kind:?} in {}", theme.name);
+                let broader = theme.color(kind.broader().unwrap());
+                assert_ne!(broader, Some(*color), "{kind:?} in {}", theme.name);
             }
         }
     }
@@ -712,8 +712,8 @@ mod tests {
     fn every_kind_but_a_mistake_has_a_color_in_every_theme() {
         for theme in PUBLISHED.iter().chain(&CLASSIC) {
             for kind in Kind::ALL {
-                let ink = theme.ink(kind);
-                assert_eq!(ink.is_none(), kind == Kind::Invalid, "{kind:?}");
+                let color = theme.color(kind);
+                assert_eq!(color.is_none(), kind == Kind::Invalid, "{kind:?}");
             }
         }
     }

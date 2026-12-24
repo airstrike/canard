@@ -6,11 +6,11 @@
 //! Public License 2.0: the background, green, red, orange and purple. Only the
 //! values of the colors were taken, no code. See `licenses/Themes.txt`.
 
-use super::look::{Look, rgb};
+use super::colors::{Colors, rgb};
 use crate::theme::code::Swatches;
 
-pub(super) fn light() -> Look {
-    Look {
+pub(super) fn light() -> Colors {
+    Colors {
         sidebar: rgb(0xe9e3d2),
         page: rgb(0xf2eede),
         card: rgb(0xf7f3e3),
@@ -34,8 +34,8 @@ pub(super) fn light() -> Look {
     }
 }
 
-pub(super) fn dark() -> Look {
-    Look {
+pub(super) fn dark() -> Colors {
+    Colors {
         sidebar: rgb(0x181713),
         page: rgb(0x1f1e1a),
         card: rgb(0x26231d),

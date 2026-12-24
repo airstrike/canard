@@ -12,7 +12,7 @@ pub fn page<'a, Message: 'a>() -> Element<'a, Message> {
 
 /// The divider above the first new message.
 pub fn news<'a, Message: 'a>() -> Element<'a, Message> {
-    rule::horizontal(1).style(theme::rule::news).boxed()
+    rule::horizontal(1).style(theme::rule::unread).boxed()
 }
 
 /// A horizontal divider in the sidebar.

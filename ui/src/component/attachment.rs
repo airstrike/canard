@@ -76,7 +76,7 @@ impl<'a, Message: Clone + 'static> Attachment<'a, Message> {
             ]
             .spacing(6),
         )
-        .style(theme::container::well)
+        .style(theme::container::inset)
         .padding(theme::MARGIN)
         .into()
     }

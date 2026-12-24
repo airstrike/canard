@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::sync::LazyLock;
 use std::{iter, slice};
 
-use super::look::Look;
+use super::colors::Colors;
 use super::{CANARD, COLORFUL, DEFAULTS, Mode, Scheme, classic, neutral, paper};
 
 /// A group of themes by origin. Each family has its own tab in the settings.
@@ -36,7 +36,7 @@ struct Borrowed {
     id: &'static str,
     name: &'static str,
     mode: Mode,
-    look: fn() -> Look,
+    colors: fn() -> Colors,
 }
 
 static BORROWED: [Borrowed; 5] = [
@@ -44,31 +44,31 @@ static BORROWED: [Borrowed; 5] = [
         id: "paper-light",
         name: "Paper Light",
         mode: Mode::Light,
-        look: paper::light,
+        colors: paper::light,
     },
     Borrowed {
         id: "icedcn-light",
         name: "icedcn Light",
         mode: Mode::Light,
-        look: neutral::light,
+        colors: neutral::light,
     },
     Borrowed {
         id: "paper-dark",
         name: "Paper Dark",
         mode: Mode::Dark,
-        look: paper::dark,
+        colors: paper::dark,
     },
     Borrowed {
         id: "icedcn-dark",
         name: "icedcn Dark",
         mode: Mode::Dark,
-        look: neutral::dark,
+        colors: neutral::dark,
     },
     Borrowed {
         id: "icedcn-darker",
         name: "icedcn Darker",
         mode: Mode::Dark,
-        look: neutral::darker,
+        colors: neutral::darker,
     },
 ];
 
@@ -175,7 +175,7 @@ pub fn find(id: &str) -> Option<Scheme> {
     let own = own.into_iter().find(|it| it.id == id);
     let borrowed = || BORROWED.iter().find(|it| it.id == id);
     own.cloned()
-        .or_else(|| borrowed().map(|it| it.entry().wearing((it.look)())))
+        .or_else(|| borrowed().map(|it| it.entry().scheme((it.colors)())))
         .or_else(|| classic::find(id))
 }
 
@@ -218,7 +218,7 @@ mod tests {
             }
         }
         for theme in &BORROWED {
-            assert_eq!((theme.look)().mode(), theme.mode, "{}", theme.id);
+            assert_eq!((theme.colors)().mode(), theme.mode, "{}", theme.id);
         }
         let [dark, light] = Family::Canard.groups();
         assert_eq!(dark.schemes[0].id, "canard");

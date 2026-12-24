@@ -9,7 +9,7 @@ use iced::{Code, Font};
 
 use super::words;
 use crate::Theme;
-use crate::theme::code::{Inks, Kind};
+use crate::theme::code::{Kind, Palette};
 
 const CODES: [Code; 12] = [
     Code::Comment,
@@ -48,7 +48,7 @@ fn marked(span: &Span<'static, Uri>) -> Code {
 /// theme.
 pub(super) fn spans(
     line: &[Span<'static, Uri>],
-    inks: &Inks,
+    palette: &Palette,
     font: Font,
 ) -> Vec<Span<'static, Uri>> {
     let mut drawn = Vec::with_capacity(line.len());
@@ -57,7 +57,7 @@ pub(super) fn spans(
         let next = line.get(place + 1).map(|it| (marked(it), it.text.as_ref()));
         let kind = kind(marked(span), text, next);
         for (range, kind) in words::split(text, 0..text.len(), kind) {
-            drawn.push(words::word(text[range].to_owned(), kind, inks, font));
+            drawn.push(words::word(text[range].to_owned(), kind, palette, font));
         }
     }
     drawn
@@ -262,12 +262,12 @@ mod tests {
 
     #[test]
     fn the_text_of_a_line_stays_as_it_is() {
-        let inks = crate::testing::inks();
+        let palette = crate::testing::palette();
         for text in ["", "'", "\"\"", "a 'b' `c`", "\\", "\\n", "é'"] {
             for code in CODES {
                 let style = mark(code, &crate::testing::theme());
                 let line = [iced::widget::span(text.to_owned()).color_maybe(style.color)];
-                let drawn = spans(&line, &inks, crate::font::MONO);
+                let drawn = spans(&line, &palette, crate::font::MONO);
                 let words: String = drawn.iter().map(|it| it.text.as_ref()).collect();
                 assert_eq!(words, text);
             }

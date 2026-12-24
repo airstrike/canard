@@ -8,7 +8,7 @@ use ui::component::message::{Failure, Stage};
 use ui::component::{self, avatar, context, embed, reply, text};
 use ui::content::markdown;
 use ui::interaction::sensor;
-use ui::theme::code::Inks;
+use ui::theme::code::Palette;
 use ui::{Element, Theme, Widget, icon};
 
 use super::composer::Reply;
@@ -59,7 +59,7 @@ pub enum Message {
 pub struct Look<'a> {
     pub theme: &'a Theme,
     /// The syntax colors of code.
-    pub inks: &'a Inks,
+    pub palette: &'a Palette,
     pub names: name::Style,
     /// The current time, in Unix seconds.
     pub now: i64,
@@ -119,7 +119,7 @@ impl<'a> Post<'a> {
         // The text is dimmed while the message is being sent.
         let is_dim = outgoing.is_some_and(|it| matches!(it.progress, Progress::Sending));
         let body = match self.content {
-            Some(parsed) => parsed.view(org, look.theme, look.inks, is_dim, Message::Link),
+            Some(parsed) => parsed.view(org, look.theme, look.palette, is_dim, Message::Link),
             None => text::body(&message.content).into(),
         };
         let post = if continues && quoted.is_none() {

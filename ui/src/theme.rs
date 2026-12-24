@@ -19,8 +19,8 @@ pub mod text_input;
 mod tint;
 
 pub(crate) use palette::{
-    DIM, answer, bar, code_link, lit, lit_mention, mark, markdown, mention, peer, peer_fill, rank,
-    rank_fill, ring, selection, soft, strip,
+    DIM, bar, code_link, hover, mark, markdown, mention, peer, peer_fill, rank, rank_fill, reply,
+    ring, selection, soft, strip,
 };
 pub use scheme::Scheme;
 pub use size::*;
@@ -95,8 +95,8 @@ mod tests {
         schemes
     }
 
-    fn assert_readable(scheme: &Scheme, what: &str, ink: Color, grounds: &[Color], needed: f32) {
-        let found = contrast::worst(ink, grounds);
+    fn assert_readable(scheme: &Scheme, what: &str, color: Color, grounds: &[Color], needed: f32) {
+        let found = contrast::worst(color, grounds);
         assert!(found >= needed, "{what} in {} has {found}", scheme.id);
     }
 
@@ -115,14 +115,14 @@ mod tests {
         for scheme in schemes() {
             let theme = Theme::from(&scheme);
             let page = theme.neutral.base;
-            let (ink, pill) = mention(&theme, false);
-            let called = theme.warning.base.alpha(palette::CALL);
-            for under in [page, called.over(page), answer(&theme).over(page)] {
-                let ink = ink.unwrap();
-                assert_readable(&scheme, "a mention", ink, &[pill.over(under)], 4.5);
+            let (color, pill) = mention::normal(&theme, false);
+            let highlight = theme.warning.base.alpha(mention::HIGHLIGHT);
+            for under in [page, highlight.over(page), reply(&theme).over(page)] {
+                let color = color.unwrap();
+                assert_readable(&scheme, "a mention", color, &[pill.over(under)], 4.5);
             }
-            let (fill, ink) = lit_mention(&theme);
-            assert_readable(&scheme, "a mention under the pointer", ink, &[fill], 4.5);
+            let (fill, color) = mention::hovered(&theme);
+            assert_readable(&scheme, "a mention under the pointer", color, &[fill], 4.5);
         }
     }
 
@@ -131,7 +131,7 @@ mod tests {
         for scheme in schemes() {
             let theme = Theme::from(&scheme);
             let pages = scheme.grounds().page;
-            let rows: Vec<Color> = pages.iter().map(|it| answer(&theme).over(*it)).collect();
+            let rows: Vec<Color> = pages.iter().map(|it| reply(&theme).over(*it)).collect();
             for (page, row) in pages.iter().zip(&rows) {
                 // The accent of a custom theme can be as light as the page.
                 if scheme::find(&scheme.id).is_some() {
@@ -139,12 +139,12 @@ mod tests {
                     assert_readable(&scheme, "its edge", mark(&theme), &[*page], 1.8);
                 }
             }
-            for (what, ink) in [
+            for (what, color) in [
                 ("body", theme.neutral.foreground),
                 ("muted", theme.muted.foreground),
                 ("link", theme.primary.tint_text),
             ] {
-                assert_readable(&scheme, what, ink, &rows, 4.5);
+                assert_readable(&scheme, what, color, &rows, 4.5);
             }
             // The "Replying to" bar shows the author's name in their color.
             let card = pages.iter().map(|page| theme.card.base.over(*page));
@@ -156,8 +156,8 @@ mod tests {
                     assert_readable(&scheme, "a name", peer(&theme, id), grounds, 3.0);
                 }
                 for rank in Rank::ALL {
-                    let ink = super::rank(&theme, rank);
-                    assert_readable(&scheme, rank.label(), ink, grounds, 3.0);
+                    let color = super::rank(&theme, rank);
+                    assert_readable(&scheme, rank.label(), color, grounds, 3.0);
                 }
             }
         }
@@ -172,12 +172,12 @@ mod tests {
             let behind = |fill: Color, under: &[Color]| -> Vec<Color> {
                 under.iter().map(|under| fill.over(*under)).collect()
             };
-            let check = |what, ink, grounds: &[Color]| {
-                assert_readable(&scheme, what, ink, grounds, 4.5);
+            let check = |what, color, grounds: &[Color]| {
+                assert_readable(&scheme, what, color, grounds, 4.5);
             };
             let body = theme.neutral.foreground;
             let muted = theme.muted.foreground;
-            for (what, ink) in [
+            for (what, color) in [
                 ("body", body),
                 ("title", theme.sidebar.foreground),
                 ("muted", muted),
@@ -185,12 +185,12 @@ mod tests {
                 ("link", theme.primary.tint_text),
                 ("failure", theme.destructive.tint_text),
             ] {
-                check(what, ink, &window);
-                check(what, ink, &grounds.sidebar);
-                check(what, ink, &grounds.page);
-                check(what, ink, &behind(theme.card.base, &grounds.page));
-                check(what, ink, &behind(theme.card.base, &window));
-                check(what, ink, &[theme.popover.base]);
+                check(what, color, &window);
+                check(what, color, &grounds.sidebar);
+                check(what, color, &grounds.page);
+                check(what, color, &behind(theme.card.base, &grounds.page));
+                check(what, color, &behind(theme.card.base, &window));
+                check(what, color, &[theme.popover.base]);
             }
             let hint = container::hint(&theme);
             let bubble = match hint.background {
@@ -201,13 +201,13 @@ mod tests {
             let words = hint.text_color.expect("a tooltip colors its words");
             check("a tooltip", words, &[bubble]);
             let bar = behind(bar(&theme), &grounds.page);
-            for ink in [
+            for color in [
                 body,
                 muted,
                 theme.sidebar.foreground,
                 theme.primary.tint_text,
             ] {
-                check("the bar", ink, &bar);
+                check("the bar", color, &bar);
             }
             check("a chip", body, &behind(theme.secondary.base, &grounds.page));
             check("a control", body, &behind(theme.muted.base, &grounds.page));
@@ -265,8 +265,8 @@ mod tests {
             let cards = grounds.page.iter().map(|page| card.over(*page));
             let behind: Vec<Color> = grounds.all.iter().copied().chain(cards).collect();
             for rank in Rank::ALL {
-                let ink = super::rank(&theme, rank);
-                assert_readable(&scheme, rank.label(), ink, &behind, 3.0);
+                let color = super::rank(&theme, rank);
+                assert_readable(&scheme, rank.label(), color, &behind, 3.0);
             }
         }
     }
@@ -312,10 +312,10 @@ mod tests {
             ]
         );
         assert_eq!(scheme.angle(), backdrop::Direction::Down.angle());
-        let veil = |strength| Color::BLACK.alpha(strength);
+        let overlay = |strength| Color::BLACK.alpha(strength);
         let theme = Theme::from(&scheme);
-        assert_eq!(theme.info.tint_text, veil(0.13));
-        assert_eq!(theme.info.ring, veil(0.235));
+        assert_eq!(theme.info.tint_text, overlay(0.13));
+        assert_eq!(theme.info.ring, overlay(0.235));
         assert!(!scheme.is_blended());
     }
 
@@ -466,15 +466,15 @@ mod tests {
     #[test]
     fn text_and_the_other_colors_are_as_usual_until_they_are_chosen() {
         let mut custom = Custom::new(Mode::Dark);
-        let look = |custom: Custom| Theme::from(&Scheme::from(custom)).design().clone();
-        let before = look(custom);
+        let design = |custom: Custom| Theme::from(&Scheme::from(custom)).design().clone();
+        let before = design(custom);
         let blue = Tint::new(250.0, 0.6, 0.8);
         for part in [Part::Text, Part::Green, Part::Yellow, Part::Red] {
             assert!(!custom.is_set(part));
             custom.set(part, blue);
             assert_eq!((custom.is_set(part), custom.tint(part)), (true, blue));
         }
-        let after = look(custom);
+        let after = design(custom);
         for (color, role) in [
             (after.neutral.foreground, before.neutral.foreground),
             (after.success.base, before.success.base),
@@ -486,7 +486,7 @@ mod tests {
         for part in [Part::Text, Part::Green, Part::Yellow, Part::Red] {
             custom.reset(part);
         }
-        let again = look(custom);
+        let again = design(custom);
         assert!(again.neutral == before.neutral && again.success == before.success);
         assert_eq!(custom, Custom::new(Mode::Dark));
     }

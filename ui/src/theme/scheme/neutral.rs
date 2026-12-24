@@ -6,12 +6,12 @@
 
 use icedcn::{Color, Design};
 
-use super::look::{Look, rgb};
+use super::colors::{Colors, rgb};
 use crate::theme::code::Swatches;
 
-pub(super) fn light() -> Look {
+pub(super) fn light() -> Colors {
     let design = Design::light();
-    Look {
+    Colors {
         sidebar: rgb(0xededed),
         page: Color::WHITE,
         card: rgb(0xf7f7f7),
@@ -33,9 +33,9 @@ pub(super) fn light() -> Look {
     }
 }
 
-pub(super) fn dark() -> Look {
+pub(super) fn dark() -> Colors {
     let design = Design::dark();
-    Look {
+    Colors {
         sidebar: rgb(0x0a0a0a),
         page: rgb(0x161616),
         card: rgb(0x222222),
@@ -58,9 +58,9 @@ pub(super) fn dark() -> Look {
 }
 
 /// The colors of icedcn's own components, with a darker page than [`dark`].
-pub(super) fn darker() -> Look {
+pub(super) fn darker() -> Colors {
     let design = Design::dark();
-    Look {
+    Colors {
         sidebar: design.sidebar.background,
         code: design.sidebar.background.alpha(0.6),
         page: design.neutral.base,

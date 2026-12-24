@@ -11,7 +11,7 @@ pub fn page(theme: &Theme) -> Style {
 }
 
 /// The red line above the first new message.
-pub fn news(theme: &Theme) -> Style {
+pub fn unread(theme: &Theme) -> Style {
     line(theme.destructive.base)
 }
 

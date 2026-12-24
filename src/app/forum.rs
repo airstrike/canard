@@ -838,7 +838,7 @@ mod tests {
             };
             let look = Look {
                 theme: &testing::theme(),
-                inks: &testing::inks(),
+                palette: &testing::palette(),
                 names: name::Style::Plain,
                 now: fixture::NOW,
                 several: false,

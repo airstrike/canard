@@ -47,7 +47,7 @@ pub fn chip(theme: &Theme) -> Style {
 
 /// A box inside a card, in the color of the page, such as an attachment in the
 /// composer.
-pub fn well(theme: &Theme) -> Style {
+pub fn inset(theme: &Theme) -> Style {
     outlined(theme.neutral.base, &theme.card)
 }
 
@@ -156,26 +156,26 @@ pub(crate) fn swatch(scheme: &Scheme) -> impl Fn(&Theme) -> Style + 'static {
     /// accent is hard to see.
     const APART: f32 = 1.8;
 
-    let (fill, ink) = if scheme.is_gradient() && !scheme.is_blended() {
-        let ink = match scheme.mode {
+    let (fill, text) = if scheme.is_gradient() && !scheme.is_blended() {
+        let text = match scheme.mode {
             Mode::Light => Color::BLACK,
             Mode::Dark => Color::WHITE,
         };
-        (backdrop::paint(scheme.window(), scheme.angle()), ink)
+        (backdrop::paint(scheme.window(), scheme.angle()), text)
     } else {
         let ground = match scheme.window() {
             [first, last] => [*first, *last],
             _ => [scheme.page(); 2],
         };
-        let (accent, ink) = scheme.primary();
+        let (accent, text) = scheme.primary();
         let is_apart = contrast::worst(accent, &ground) >= APART;
         // Where the two are too close, a line in the text color separates them.
-        let line = if is_apart { accent } else { scheme.ink() };
-        (backdrop::corner(ground, line, accent), ink)
+        let line = if is_apart { accent } else { scheme.text() };
+        (backdrop::corner(ground, line, accent), text)
     };
     move |theme| Style {
         background: Some(fill.clone()),
-        text_color: Some(ink),
+        text_color: Some(text),
         border: Border {
             radius: theme::RADIUS.into(),
             width: 1.0,
@@ -226,7 +226,7 @@ pub fn code(is_dim: bool) -> impl Fn(&Theme) -> Style {
 }
 
 /// The background of the text preview of a post without pictures.
-pub fn quiet(theme: &Theme) -> Style {
+pub fn excerpt(theme: &Theme) -> Style {
     fill(theme.muted.base, theme::RADIUS)
 }
 
@@ -265,7 +265,7 @@ pub fn error(theme: &Theme) -> Style {
 
 /// The background of a message that mentions the signed-in user.
 pub fn mention(theme: &Theme) -> Style {
-    fill(theme.warning.base.alpha(palette::CALL), 0.0)
+    fill(theme.warning.base.alpha(theme::mention::HIGHLIGHT), 0.0)
 }
 
 /// The bar at the left edge of a message that mentions the signed-in user.
@@ -274,12 +274,12 @@ pub fn mention_edge(theme: &Theme) -> Style {
 }
 
 /// The background of the message that the user is replying to.
-pub fn answered(theme: &Theme) -> Style {
-    fill(theme::answer(theme), 0.0)
+pub fn reply(theme: &Theme) -> Style {
+    fill(theme::reply(theme), 0.0)
 }
 
 /// The bar at the left edge of the message that the user is replying to.
-pub fn answered_edge(theme: &Theme) -> Style {
+pub fn reply_edge(theme: &Theme) -> Style {
     fill(theme::mark(theme), 0.0)
 }
 
@@ -292,12 +292,12 @@ pub fn strip(theme: &Theme) -> Style {
 }
 
 /// The background of the message that the app has just jumped to.
-pub fn found(theme: &Theme) -> Style {
+pub fn target(theme: &Theme) -> Style {
     fill(theme.primary.base.alpha(0.16), 0.0)
 }
 
 /// The bar at the left edge of the message that the app has just jumped to.
-pub fn found_edge(theme: &Theme) -> Style {
+pub fn target_edge(theme: &Theme) -> Style {
     fill(theme::mark(theme), 0.0)
 }
 
