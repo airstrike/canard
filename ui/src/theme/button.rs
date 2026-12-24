@@ -344,8 +344,17 @@ fn contrast(color: Color) -> Color {
     }
 }
 
-/// A filled button that is mixed with a little of `shade` on hover.
+/// A filled button that is mixed with a little of `shade` on hover. If `shade` is
+/// too close to the `fill` to be seen, the text color is used instead, as long as
+/// the text stays readable.
 fn solid(fill: Color, color: Color, shade: Color, status: Status) -> Style {
+    let is_faint = (shade.l - fill.l).abs() < 0.3;
+    let is_readable = contrast::ratio(color, color.alpha(0.2).over(fill)) >= 4.5;
+    let shade = if is_faint && is_readable {
+        color
+    } else {
+        shade
+    };
     let (strength, opacity) = match status {
         Status::Active => (0.0, 1.0),
         Status::Hovered => (0.12, 1.0),

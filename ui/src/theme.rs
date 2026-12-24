@@ -560,6 +560,31 @@ mod tests {
     }
 
     #[test]
+    fn a_filled_button_changes_under_the_pointer_in_every_theme() {
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            for style in [button::primary, button::danger] {
+                let look = |status| {
+                    let style = style(&theme, status);
+                    let Some(iced::Background::Color(fill)) = style.background else {
+                        panic!("a filled button has one color");
+                    };
+                    (fill, Color::from_srgb(style.text_color))
+                };
+                let (fill, text) = look(Status::Active);
+                let (hovered, _) = look(Status::Hovered);
+                let steps = [hovered.r - fill.r, hovered.g - fill.g, hovered.b - fill.b];
+                let step = steps.map(f32::abs).into_iter().fold(0.0, f32::max);
+                assert!(step > 0.03, "{} has a step of {step}", scheme.id);
+                // The text stays readable, or at least as readable as before.
+                let needed = contrast::ratio(text, Color::from_srgb(fill)).min(4.5) - 0.01;
+                let ground = Color::from_srgb(hovered);
+                assert_readable(&scheme, "a button", text, &[ground], needed);
+            }
+        }
+    }
+
+    #[test]
     fn the_bar_above_a_page_is_a_little_darker_in_every_theme() {
         for scheme in schemes() {
             let theme = Theme::from(&scheme);
