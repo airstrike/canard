@@ -11,6 +11,7 @@ LOGO_DIR="ui/assets/logo"
 LINUX_DIR="assets/linux/hicolor"
 WORK_DIR="$(mktemp -d)"
 ICONSET_DIR="$WORK_DIR/canard.iconset"
+DEV_ICONSET_DIR="$WORK_DIR/canard-dev.iconset"
 trap 'rm -r "$WORK_DIR"' EXIT
 
 # Prints the drawing $1 for an icon as wide and high as $2 pixels: the square
@@ -42,21 +43,29 @@ fit() {
 }
 
 # Draws the icon as wide and high as $1 pixels into $2. Small ones have a
-# simpler form.
+# simpler form. $3 is "dev" for the icon of "Canard Dev", which has the two
+# colors the other way round.
 draw() {
     mkdir -p "$(dirname "$2")"
     if (($1 <= 32)); then
         fit "$LOGO_DIR/icon-small.svg" "$1" 97 109 -84 -36 216
     else
         fit "$LOGO_DIR/icon.svg" "$1" 132 137 -78 -30 204
+    fi | if [[ "${3:-}" == dev ]]; then
+        sed -e 's/#08333D/#dark/g' -e 's/#FFB545/#08333D/g' -e 's/#dark/#FFB545/g'
+    else
+        cat
     fi | rsvg-convert --output "$2"
 }
 
 for size in 16 32 128 256 512; do
     draw "$size" "$ICONSET_DIR/icon_${size}x${size}.png"
     draw "$((size * 2))" "$ICONSET_DIR/icon_${size}x${size}@2x.png"
+    draw "$size" "$DEV_ICONSET_DIR/icon_${size}x${size}.png" dev
+    draw "$((size * 2))" "$DEV_ICONSET_DIR/icon_${size}x${size}@2x.png" dev
 done
 iconutil --convert icns --output assets/macos/canard.icns "$ICONSET_DIR"
+iconutil --convert icns --output assets/macos/canard-dev.icns "$DEV_ICONSET_DIR"
 
 for size in 16 32 48 64 128 256 512; do
     draw "$size" "$LINUX_DIR/${size}x${size}/apps/canard.png"

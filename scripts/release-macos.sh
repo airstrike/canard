@@ -50,6 +50,7 @@ case "$#:${1:-}" in
   *) fail "usage: scripts/release-macos.sh [--skip-notarization | --rehearsal <version> <folder>]" ;;
 esac
 [[ -n "$rehearsal" || -z "${CANARD_RELEASES:-}" ]] || fail "CANARD_RELEASES is only for a rehearsal"
+[[ -z "${CANARD_DEV+set}" ]] || fail "CANARD_DEV is set, which would build \"Canard Dev\""
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no version for a release in '$version'"
 
 identity="${CANARD_SIGN_IDENTITY:-Developer ID Application}"
