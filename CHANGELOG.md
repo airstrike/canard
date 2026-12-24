@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you reply to a message, you now see it highlighted in the conversation. [`82b9753`](https://github.com/airstrike/canard/commit/82b97534c8d18594e3d809877c406f714e38adf6)
 - You now see messages from Zulip’s GitHub integration as cards. [`011e643`](https://github.com/airstrike/canard/commit/011e643d09a2af8ab98af3e7a419d1ee903d660a)
 - Press Ctrl+Tab or Ctrl+Page Down to go to the next section of the settings. Add Shift to Ctrl+Tab, or press Ctrl+Page Up, to go back. [`8260ff6`](https://github.com/airstrike/canard/commit/8260ff639da5d73b29f26d09cafddc6f96bb1e81)
+- You can now make a custom theme for dark mode and another for light mode. With Same as Device on, you can use both. [`a5cd40a`](https://github.com/airstrike/canard/commit/a5cd40a5d983a9e82ca6b6e33d38d659d14ae06a)
 
 ### Changed
 
