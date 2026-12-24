@@ -872,8 +872,10 @@ async fn a_search_stays_in_its_direct_conversation() {
     };
     let opened = canard.update(within(0, app::Message::Search(choose)));
     for message in testing::finish(opened).await {
-        // The mark is still there.
-        let _ = canard.update(message);
+        // `finish` also waits for the end of the mark, which is left out here.
+        if !format!("{message:?}").contains("Unmark") {
+            let _ = canard.update(message);
+        }
     }
     assert_eq!(state(&canard).place(), Some(place));
     assert_eq!(state(&canard).chat.marked(), Some(id));
