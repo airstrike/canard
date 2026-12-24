@@ -4,7 +4,7 @@ use icedcn::core::{Border, Shadow};
 use icedcn::theme::container::Style;
 use icedcn::{Color, Palette};
 
-use crate::component::{Presence, Rank};
+use crate::component::{Presence, Rank, Tone};
 use crate::theme::scheme::{Mode, Scheme, Tint};
 use crate::theme::{backdrop, contrast, palette};
 use crate::{Theme, theme};
@@ -239,11 +239,19 @@ pub fn embed(theme: &Theme) -> Style {
     fill(theme.card.base, 4.0)
 }
 
-/// The bar at the edge of that.
-pub fn embed_edge(theme: &Theme) -> Style {
-    let mut style = fill(theme.card.border, 0.0);
-    style.border.radius = iced::border::left(4.0).into();
-    style
+/// The bar at the left of a preview or a card, in the color of this tone if it
+/// has one.
+pub fn embed_edge(tone: Option<Tone>) -> impl Fn(&Theme) -> Style {
+    move |theme| {
+        let color = tone.and_then(|tone| match tone {
+            // The one for text is paler.
+            Tone::Danger => Some(theme.destructive.base),
+            _ => tone.color(theme),
+        });
+        let mut style = fill(color.unwrap_or(theme.card.border), 0.0);
+        style.border.radius = iced::border::left(4.0).into();
+        style
+    }
 }
 
 /// Behind the words that say what went wrong.

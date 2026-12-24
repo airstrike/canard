@@ -1,5 +1,5 @@
-//! What a link in a message leads to: the title of the page, what it says of
-//! itself and a picture.
+//! Cards in messages: the preview of a linked page, with its title,
+//! description and picture, and the card of a message from an integration.
 
 mod removable;
 
@@ -13,18 +13,24 @@ use crate::{Element, Fill, Widget, icon, layout, theme};
 
 /// The widest that a preview gets.
 const WIDTH: f32 = 432.0;
+/// The widest that the card of a whole message gets.
+const CARD: f32 = 520.0;
 /// The bar at the left edge.
 const EDGE: f32 = 4.0;
 /// The button that removes a preview, at the right of it.
 const REMOVE: f32 = 24.0;
 
-/// A page that a message links to.
+/// The preview of a linked page, or the card of a message.
 pub struct Embed<'a, Message> {
     site: Option<Cow<'a, str>>,
     title: Cow<'a, str>,
     description: Option<Cow<'a, str>>,
-    picture: Option<Element<'a, Message>>,
-    on_press: Message,
+    /// What goes at the end: a picture, or the text of a card.
+    end: Option<Element<'a, Message>>,
+    on_press: Option<Message>,
+    is_card: bool,
+    /// The color of the bar at the left.
+    edge: Option<Tone>,
 }
 
 /// The page with this title, which a press opens.
@@ -33,19 +39,38 @@ pub fn embed<'a, Message>(title: impl Into<Cow<'a, str>>, on_press: Message) -> 
         site: None,
         title: title.into(),
         description: None,
-        picture: None,
+        end: None,
+        on_press: Some(on_press),
+        is_card: false,
+        edge: None,
+    }
+}
+
+/// The card that a message is shown as. Its title is a link if there is an
+/// `on_press`.
+pub fn card<'a, Message>(
+    title: impl Into<Cow<'a, str>>,
+    on_press: Option<Message>,
+) -> Embed<'a, Message> {
+    Embed {
+        site: None,
+        title: title.into(),
+        description: None,
+        end: None,
         on_press,
+        is_card: true,
+        edge: None,
     }
 }
 
 impl<'a, Message: Clone + 'static> Embed<'a, Message> {
-    /// Say which site the page is on.
+    /// The name above the title: the site of the page, or on a card the person.
     pub fn site(mut self, name: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.site = name.map(Into::into);
         self
     }
 
-    /// Say what the page says of itself.
+    /// The description of the page, or on a card a line of details.
     pub fn description(mut self, words: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.description = words.map(Into::into);
         self
@@ -53,38 +78,68 @@ impl<'a, Message: Clone + 'static> Embed<'a, Message> {
 
     /// Show a picture of the page below its words.
     pub fn picture(mut self, picture: Option<Element<'a, Message>>) -> Self {
-        self.picture = picture;
+        self.end = picture;
+        self
+    }
+
+    /// Show the text of a card below its title.
+    pub fn body(mut self, body: Option<Element<'a, Message>>) -> Self {
+        self.end = body;
+        self
+    }
+
+    /// Color the bar at the left.
+    pub fn edge(mut self, tone: Option<Tone>) -> Self {
+        self.edge = tone;
         self
     }
 
     fn element(self) -> Element<'a, Message> {
-        let title = text::body(self.title)
-            .weight(Weight::Semibold)
-            .style(Tone::Accent);
-        let title = button::bare(title).on_press(self.on_press);
-        let description = self
-            .description
-            .map(|words| text::role(words, theme::TEXT_BASE, Weight::Normal, Tone::Body).into());
-        let site = self.site.map(|name| text::caption(name).into());
+        let is_card = self.is_card;
+        let width = if is_card { CARD } else { WIDTH };
+        let title = text::body(self.title).weight(Weight::Semibold);
+        let title: View<'a, Message> = match self.on_press {
+            Some(message) => button::bare(title.style(Tone::Accent))
+                .on_press(message)
+                .into(),
+            None => title.into(),
+        };
+        let description = self.description.map(|words| {
+            if is_card {
+                return text::small(words).into();
+            }
+            text::role(words, theme::TEXT_BASE, Weight::Normal, Tone::Body).into()
+        });
+        let site = self.site.map(|name| {
+            if is_card {
+                return text::role(name, theme::TEXT_BASE, Weight::Semibold, Tone::Title).into();
+            }
+            text::caption(name).into()
+        });
         let parts = site
             .into_iter()
-            .chain([View::from(title)])
+            .chain([title])
             .chain(description)
-            .chain(self.picture.map(View::from));
+            .chain(self.end.map(View::from));
         let words = container(column(parts).spacing(theme::MARGIN).width(Fill))
             .padding([10, 14])
             .width(Fill);
         let edge = container(layout::space())
             .width(EDGE)
             .height(Fill)
-            .style(theme::container::embed_edge);
+            .style(theme::container::embed_edge(self.edge));
         let card = container(words)
             .padding(crate::padding::left(EDGE))
             .width(Fill)
             .style(theme::container::embed);
-        layout::stack![Element::from(card), Element::from(edge)]
-            .width(Fill.max(WIDTH))
-            .boxed()
+        let shown = layout::stack![Element::from(card), Element::from(edge)]
+            .width(Fill.max(width))
+            .boxed();
+        if !is_card {
+            return shown;
+        }
+        // A gap to the line with the sender, and to the next message.
+        container(shown).padding([2, 0]).width(Fill).into()
     }
 }
 
@@ -171,6 +226,20 @@ mod tests {
         ui.click("Tide tables").unwrap();
         let messages: Vec<_> = ui.into_messages().collect();
         assert_eq!(messages, ["ask", "remove", "ask", "open"]);
+    }
+
+    #[test]
+    fn a_card_opens_its_title_if_that_is_a_link() {
+        for (on_press, expected) in [(Some("open"), vec!["open"]), (None, vec![])] {
+            let card = card("Tag created", on_press).site(Some("ada"));
+            let card = card
+                .edge(Some(Tone::Success))
+                .body(Some(text::body("v1").into()));
+            let mut ui = testing::view(Element::from(card), (700.0, 200.0));
+            assert!(ui.find("ada").is_ok() && ui.find("v1").is_ok());
+            ui.click("Tag created").unwrap();
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), expected);
+        }
     }
 
     #[test]
