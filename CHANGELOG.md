@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The “Gradient” setting is now called “Apply Gradient”. You can find it right below “Same as Device”. [`ef2c344`](https://github.com/airstrike/canard/commit/ef2c3449c073f1083ca81fa94d03642397b5c2d2)
 - The “Replying to” bar is now easier to see. Click it to go to the message you’re replying to. [`82b9753`](https://github.com/airstrike/canard/commit/82b97534c8d18594e3d809877c406f714e38adf6) [`cbd86b6`](https://github.com/airstrike/canard/commit/cbd86b6984723b202bf9d22a3008d1d32c653bd3)
 
 ### Fixed
