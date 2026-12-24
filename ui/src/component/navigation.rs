@@ -190,7 +190,7 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
             .padding(padding::right(theme::MARGIN))
             .width(Fill);
         if self.is_unread && !self.active {
-            layout::stack![Element::from(row), unread::edge(unread::DOT)].boxed()
+            layout::stack![row, unread::edge(unread::DOT)].into()
         } else {
             row.into()
         }

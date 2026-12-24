@@ -9,7 +9,7 @@ use super::tooltip::{Side, tooltip};
 use super::{Avatar, Tone, View, button, column, container, divider, entry, glyph, header, row};
 use super::{tabs, tag, text};
 use crate::runtime::Task;
-use crate::{Center, Element, Fill, Theme, Widget, icon, layout, padding, theme};
+use crate::{Center, Element, Fill, Theme, icon, layout, padding, theme};
 
 /// The id of the search field.
 const FIELD: &str = "search people";
@@ -58,13 +58,9 @@ pub fn page<'a, Message: Clone + 'static>(
     let mark = container(glyph(icon::search()).size(16.0).tone(Tone::Muted))
         .padding(padding::left(12))
         .center_y(Fill);
-    let field = layout::stack![
-        Element::from(container(field).width(Fill)),
-        Element::from(mark)
-    ]
-    .width(Fill)
-    .height(40)
-    .boxed();
+    let field = layout::stack![container(field).width(Fill), mark]
+        .width(Fill)
+        .height(40);
     let top = column![field, text::label(label)].spacing(20).width(Fill);
     let top = container(top)
         .padding(padding::horizontal(INSET).top(12).bottom(12))

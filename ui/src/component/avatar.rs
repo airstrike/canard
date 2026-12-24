@@ -125,17 +125,15 @@ impl<'a> Avatar<'a> {
         };
         layout::stack![
             avatar,
-            Element::from(
-                container(presence.mark(self.ground, size))
-                    .align_x(Right)
-                    .align_y(Bottom)
-                    .width(Fill)
-                    .height(Fill)
-            ),
+            container(presence.mark(self.ground, size))
+                .align_x(Right)
+                .align_y(Bottom)
+                .width(Fill)
+                .height(Fill),
         ]
         .width(size)
         .height(size)
-        .boxed()
+        .into()
     }
 }
 

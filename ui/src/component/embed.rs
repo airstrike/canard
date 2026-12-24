@@ -135,11 +135,9 @@ impl<'a, Message: Clone + 'static> Embed<'a, Message> {
             .padding(crate::padding::left(EDGE))
             .width(Fill)
             .style(theme::container::embed);
-        let shown = layout::stack![Element::from(card), Element::from(edge)]
-            .width(Fill.max(width))
-            .boxed();
+        let shown = layout::stack![card, edge].width(Fill.max(width));
         if !is_card {
-            return shown;
+            return shown.into();
         }
         // Leave a gap to the line with the sender, and to the next message.
         container(shown).padding([2, 0]).width(Fill).into()
@@ -163,11 +161,11 @@ pub fn with_remove<'a, Message: Clone + 'static>(
 ) -> Element<'a, Message> {
     let remove = glyph(icon::x()).size(18.0).tone(Tone::Muted);
     let remove = button::square(remove, REMOVE).on_press(Press::Remove);
-    let preview = container(preview.map(Press::Other).boxed())
+    let preview = container(preview.map(Press::Other))
         .padding(crate::padding::right(REMOVE + EDGE))
         .width(Fill);
-    let shown = layout::hover(Element::from(preview), Element::from(layout::right(remove)));
-    let shown = container(shown.boxed()).width(Fill.max(WIDTH + EDGE + REMOVE));
+    let shown = layout::hover(preview, layout::right(remove));
+    let shown = container(shown).width(Fill.max(WIDTH + EDGE + REMOVE));
     removable(shown.into(), on_remove).boxed()
 }
 

@@ -3,11 +3,11 @@
 use std::borrow::Cow;
 
 use iced::mouse;
-use iced::widget::mouse_area;
 use icedcn::Weight;
 
 use crate::component::{Tone, View, button, container, glyph, row, text};
-use crate::{Center, Element, Fill, Widget, icon, padding, theme};
+use crate::interaction::mouse_area;
+use crate::{Center, Element, Fill, icon, padding, theme};
 
 /// The bar that says what the text in the composer is for, with an x button to
 /// cancel.
@@ -74,7 +74,7 @@ impl<'a, Message: Clone + 'static> Draft<'a, Message> {
             Some(on_press) => mouse_area(words)
                 .on_press(on_press)
                 .interaction(mouse::Interaction::Pointer)
-                .boxed(),
+                .into(),
             None => words,
         };
         let cancel = button::square(glyph(icon::x()).size(14.0).tone(Tone::Inherit), BUTTON)

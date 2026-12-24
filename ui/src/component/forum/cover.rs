@@ -10,7 +10,7 @@ use icedcn::{Top, Weight};
 
 use super::{Tone, View, answers, title};
 use crate::component::{button, column, container, glyph, row, text};
-use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
+use crate::{Center, Element, Fill, icon, layout, padding, theme};
 
 /// The maximum width of a post. The gallery adds columns, up to three, so that
 /// posts don't get wider.
@@ -194,14 +194,13 @@ impl<'a, Message: Clone + 'static> Cover<'a, Message> {
                 .align_y(icedcn::Bottom)
         });
         let face = layout::stack([
-            Element::from(container(face).width(Fill).height(Fill)),
+            View::from(container(face).width(Fill).height(Fill)),
             marks.into(),
         ])
-        .extend(more.map(Element::from))
+        .extend(more.map(View::from))
         .width(Fill)
-        .height(Fill)
-        .boxed();
-        let face = aspect_ratio(View::from(face), RATIO).width(Fill);
+        .height(Fill);
+        let face = aspect_ratio(face, RATIO).width(Fill);
 
         let count = self.answers.map(answers);
         let foot = row(count

@@ -35,7 +35,7 @@ pub fn cornered<'a, Message: 'a>(
     stack![ground(pane, radius), content.into()]
         .width(Fill)
         .height(Fill)
-        .boxed()
+        .into()
 }
 
 /// Only the background, with a corner of this `radius` at the top left.

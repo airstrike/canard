@@ -2,12 +2,12 @@
 
 use iced::widget::image;
 use iced::widget::image::Handle;
-use iced::widget::{mouse_area, opaque};
 use icedcn::widget::dialog;
 
 use super::layer::top;
 use super::thumbnail::{Pixels, fit};
 use super::{View, button, column, container};
+use crate::interaction::{mouse_area, opaque};
 use crate::{Center, Element, Fill, Widget, layout, theme};
 
 /// The space between the picture and the edges of the window.
@@ -39,7 +39,7 @@ pub fn lightbox<'a, Message: Clone + 'static>(
     let dismissed = on_close.clone();
     let content = move |_: &dialog::Handle| -> View<'a, Message> {
         let Some(Picture { handle, pixels }) = picture else {
-            return View::from(layout::space().boxed());
+            return layout::space().into();
         };
         let on_close = on_close.clone();
         let on_browse = on_browse.clone();
@@ -55,22 +55,19 @@ pub fn lightbox<'a, Message: Clone + 'static>(
                 .border_radius(theme::RADIUS);
             let browse = button::small("Open in Browser").on_press(on_browse.clone());
             let content = column![
-                opaque(picture).boxed(),
+                opaque(picture),
                 container(browse).height(FOOT).padding([16, 0, 0, 0]),
             ]
             .align_x(Center);
             let beside = mouse_area(layout::space().width(Fill).height(Fill));
-            layout::stack![
-                beside.on_press(on_close.clone()).boxed(),
-                Element::from(layout::center(content)),
-            ]
-            .width(Fill)
-            .height(Fill)
-            .boxed()
+            layout::stack![beside.on_press(on_close.clone()), layout::center(content)]
+                .width(Fill)
+                .height(Fill)
+                .into()
         });
-        container(view.boxed()).width(Fill).height(TALLEST).into()
+        container(view).width(Fill).height(TALLEST).into()
     };
-    let dialog = dialog::dialog(|_| container(layout::space().boxed()), content)
+    let dialog = dialog::dialog(|_| container(layout::space()), content)
         .open(is_open)
         .on_open_change(move |_| dismissed.clone())
         .max_width(f32::INFINITY)
@@ -80,5 +77,5 @@ pub fn lightbox<'a, Message: Clone + 'static>(
     layout::stack![base, top(dialog).boxed()]
         .width(Fill)
         .height(Fill)
-        .boxed()
+        .into()
 }

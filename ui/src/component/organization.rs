@@ -12,7 +12,7 @@ use super::{
     Avatar, Glyph, Tone, View, button, column, container, divider, glyph, header, menu, row,
     scroll_area, text, unread,
 };
-use crate::{Center, Element, Fill, Theme, Widget, icon, layout, padding, theme};
+use crate::{Center, Element, Fill, Theme, icon, layout, padding, theme};
 
 /// How far to raise the initials of a tile that also has a badge.
 const ROOM: f32 = 6.0;
@@ -174,7 +174,7 @@ impl<'a, Message: Clone + 'static> Tile<'a, Message> {
                     .width(theme::TILE)
                     .height(theme::TILE)
                     .border_radius(theme::RADIUS_TILE);
-                (picture.boxed().into(), true)
+                (picture.into(), true)
             }
             Mark::Icon(icon) => (tile_icon(icon).into(), false),
             Mark::Avatar(avatar) => (avatar.size(theme::TILE).into(), true),
@@ -211,16 +211,16 @@ impl<'a, Message: Clone + 'static> Tile<'a, Message> {
                     .height(Fill)
                     .align_y(icedcn::Bottom)
                     .padding(padding::right(side));
-                layout::stack![tile, Element::from(count)].boxed()
+                layout::stack![tile, count].into()
             }
             None => tile,
         };
         if self.active {
-            layout::stack![tile, unread::edge(theme::TILE)].boxed()
+            layout::stack![tile, unread::edge(theme::TILE)].into()
         } else if self.is_unread {
-            layout::stack![tile, unread::edge(unread::DOT)].boxed()
+            layout::stack![tile, unread::edge(unread::DOT)].into()
         } else {
-            layout::hover(tile, unread::edge(theme::TILE / 2.0)).boxed()
+            layout::hover(tile, unread::edge(theme::TILE / 2.0)).into()
         }
     }
 }

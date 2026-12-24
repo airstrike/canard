@@ -93,13 +93,10 @@ impl<'a, Message: Clone + 'static> Field<'a, Message> {
             .width(Fill)
             .align_x(crate::Alignment::End)
             .center_y(Fill);
-        layout::stack![
-            Element::from(container(field).width(Fill).height(HEIGHT)),
-            Element::from(end)
-        ]
-        .width(theme::MEMBERS - 2.0 * theme::MARGIN)
-        .height(HEIGHT)
-        .boxed()
+        layout::stack![container(field).width(Fill).height(HEIGHT), end]
+            .width(theme::MEMBERS - 2.0 * theme::MARGIN)
+            .height(HEIGHT)
+            .into()
     }
 }
 

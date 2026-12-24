@@ -6,7 +6,7 @@ use icedcn::theme::text_input::StyleFn;
 use icedcn::widget::input;
 
 use super::{Tone, container, glyph};
-use crate::{Element, Fill, Theme, Widget, icon, layout, padding, theme};
+use crate::{Element, Fill, Theme, icon, layout, padding, theme};
 
 /// The height of a search field.
 pub(super) const SEARCH: f32 = 32.0;
@@ -47,11 +47,8 @@ pub(super) fn search<'a, Message: Clone + 'static>(
         .text_size(theme::TEXT_BASE)
         .padding(padding::vertical(6).left(SEARCH).right(10));
     let sign = container(glyph(icon::search()).size(16.0).tone(Tone::Muted)).center(SEARCH);
-    layout::stack![
-        Element::from(container(field).width(Fill).height(SEARCH)),
-        Element::from(sign)
-    ]
-    .width(Fill)
-    .height(SEARCH)
-    .boxed()
+    layout::stack![container(field).width(Fill).height(SEARCH), sign]
+        .width(Fill)
+        .height(SEARCH)
+        .into()
 }

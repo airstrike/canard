@@ -86,7 +86,7 @@ pub fn over<'a, Message: Clone + 'static>(
         Some(content) => content(),
         None => layout::space().boxed(),
     });
-    layout::stack![base, dialog].boxed()
+    layout::stack![base, dialog].into()
 }
 
 /// The content of a small dialog that asks for confirmation: a title, what will

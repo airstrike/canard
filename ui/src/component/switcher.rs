@@ -163,7 +163,6 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
                 .width(MARK)
                 .height(MARK)
                 .border_radius(6)
-                .boxed()
                 .into(),
             Mark::Organization(None) => monogram(&self.name, MARK, theme::TEXT_TINY),
         };
@@ -198,7 +197,7 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
             .width(Fill)
             .height(ROW);
         if is_unread {
-            layout::stack![Element::from(row), unread::edge(unread::DOT)].boxed()
+            layout::stack![row, unread::edge(unread::DOT)].into()
         } else {
             row.into()
         }
@@ -318,7 +317,7 @@ pub fn over<'a, Message: Clone + 'static>(
     let is_open = switcher.is_some();
     let content = move |_: &dialog::Handle| match &switcher {
         Some(switcher) => View::from(switcher()),
-        None => View::from(layout::space().boxed()),
+        None => layout::space().into(),
     };
     let dialog = dialog::dialog(|_| container(layout::space()), content)
         .open(is_open)
@@ -327,7 +326,7 @@ pub fn over<'a, Message: Clone + 'static>(
         .max_width(600.0)
         .top(0.14)
         .padding(0);
-    layout::stack![base, top(dialog).boxed()].boxed()
+    layout::stack![base, top(dialog).boxed()].into()
 }
 
 /// Scroll the list to the row at this position.

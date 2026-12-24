@@ -241,14 +241,10 @@ fn head<'a, Message: 'a>(
         .width(Fill)
         .align_x(Alignment::End)
         .padding(theme::MARGIN);
-    layout::stack![
-        Element::from(column![back].width(Fill)),
-        Element::from(avatar),
-        Element::from(menu),
-    ]
-    .width(Fill)
-    .height(top + AVATAR + 2.0 * RING)
-    .boxed()
+    layout::stack![column![back].width(Fill), avatar, menu]
+        .width(Fill)
+        .height(top + AVATAR + 2.0 * RING)
+        .into()
 }
 
 /// The name with the rank and the "APP" tag. A long name wraps.

@@ -6,7 +6,7 @@ use icedcn::{Bottom, Right};
 use super::tooltip::{Side, tooltip};
 use super::{Tone, View, button, column, container, glyph, row};
 use crate::theme::scheme::Scheme;
-use crate::{Element, Fill, Widget, icon, layout, theme};
+use crate::{Element, Fill, icon, layout, theme};
 
 /// The width and height of a tile.
 const TILE: f32 = 44.0;
@@ -42,7 +42,7 @@ pub fn swatch<'a, Message: Clone + 'static>(
         .align_x(Right)
         .align_y(Bottom);
     let mark = container(mark).center(Fill);
-    let colors = container(layout::stack![Element::from(accent), Element::from(mark)].boxed())
+    let colors = container(layout::stack![accent, mark])
         .padding(1)
         .width(TILE)
         .height(TILE)
@@ -54,7 +54,7 @@ pub fn swatch<'a, Message: Clone + 'static>(
         .style(theme::button::swatch(active))
         .on_press(on_press);
     let tile = iced::widget::container(Element::from(tile)).id(Id::new(scheme.name));
-    tooltip(tile.boxed(), Side::Top, scheme.name)
+    tooltip(tile, Side::Top, scheme.name)
 }
 
 /// Arrange tiles in as few rows as possible, with about the same number in
@@ -72,6 +72,7 @@ pub fn swatches<'a, Message: 'a>(tiles: Vec<Element<'a, Message>>) -> Element<'a
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Widget;
     use crate::testing;
     use crate::theme::scheme::Family;
     use std::time::Duration;

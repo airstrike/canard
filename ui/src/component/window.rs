@@ -1,9 +1,9 @@
 //! The layout of the whole window: the title bar at the top, and the panes
 //! below it.
 
+use iced::widget::Id;
 use iced::widget::image;
 use iced::widget::image::Handle;
-use iced::widget::{Id, mouse_area, opaque};
 
 use super::edge::Edge;
 pub use super::grip::Drag;
@@ -13,6 +13,7 @@ use super::listener::{Outcome, is_escape, listener};
 use super::pane::{Pane, cornered, ground, pane};
 use super::reveal;
 use super::{Tone, View, column, container, divider, row, scroll_area, text};
+use crate::interaction::{mouse_area, opaque};
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Widget, layout, padding, theme};
 
@@ -30,7 +31,7 @@ pub fn frame<'a, Message: 'a>(
     if HAS_TITLE_BAR {
         let picture = picture.map(|picture| {
             let picture = image(picture.clone()).width(16).height(16).border_radius(4);
-            View::<'a, Message>::from(picture.boxed())
+            View::<'a, Message>::from(picture)
         });
         let title = text::label(title).style(Tone::Body);
         let name = row(picture.into_iter().chain([title.into()]))
@@ -62,7 +63,7 @@ pub fn panes<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     // The background of the sidebar continues behind the user bar.
     let ground = row![
-        layout::space().width(theme::RAIL).boxed(),
+        layout::space().width(theme::RAIL),
         ground(Pane::Sidebar, theme::RADIUS_PANEL)
     ];
     let content = column![
@@ -70,12 +71,11 @@ pub fn panes<'a, Message: 'a>(
         user_bar
     ];
     let left = layout::stack![
-        Element::from(ground.width(Fill).height(Fill)),
-        Element::from(content.width(Fill).height(Fill)),
+        ground.width(Fill).height(Fill),
+        content.width(Fill).height(Fill),
     ]
     .width(theme::RAIL + theme::SIDEBAR)
-    .height(Fill)
-    .boxed();
+    .height(Fill);
     row![
         left,
         divider::panes(),
@@ -91,13 +91,10 @@ pub fn panes<'a, Message: 'a>(
 /// Put the content on the panel, inside its border.
 fn panel<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     let content = container(content).padding(padding::left(1).top(1));
-    layout::stack![
-        Element::from(content.width(Fill).height(Fill)),
-        Edge.boxed()
-    ]
-    .width(Fill)
-    .height(Fill)
-    .boxed()
+    layout::stack![content.width(Fill).height(Fill), Edge.boxed()]
+        .width(Fill)
+        .height(Fill)
+        .into()
 }
 
 /// The layout for a page without an organization: only the rail and `content`.
@@ -214,8 +211,7 @@ pub fn conversation<'a, Message: Clone + 'static>(
         let body = row(across).width(Fill).height(Fill);
         let body = layout::stack([Element::from(body)].into_iter().chain(above))
             .width(Fill)
-            .height(Fill)
-            .boxed();
+            .height(Fill);
         let main = column![header(room, most_below(size.height)), body]
             .width(Fill)
             .height(Fill);
@@ -234,7 +230,7 @@ pub fn conversation<'a, Message: Clone + 'static>(
             });
             let view = view.boxed();
             if is_alone {
-                cover = Some(opaque(pane(Pane::Page, view)).boxed());
+                cover = Some(opaque(pane(Pane::Page, view)).into());
             } else {
                 let range = theme::CONVERSATION_MIN..=most;
                 let width = beside.width.unwrap_or(size.width * 0.5);
@@ -250,7 +246,7 @@ pub fn conversation<'a, Message: Clone + 'static>(
         layout::stack([Element::from(panes)].into_iter().chain(cover))
             .width(Fill)
             .height(Fill)
-            .boxed()
+            .into()
     });
     pane(Pane::Page, content.boxed())
 }
@@ -273,9 +269,9 @@ fn over<'a, Message: Clone + 'static>(
     on_leave: Message,
 ) -> Element<'a, Message> {
     let beside = layout::space().width(Fill).height(Fill);
-    let beside = opaque(mouse_area(beside).on_press(on_leave.clone())).boxed();
+    let beside = opaque(mouse_area(beside).on_press(on_leave.clone()));
     let width = iced::advanced::Widget::size(&members).width;
-    let members = container(opaque(pane(Pane::Page, members)).boxed())
+    let members = container(opaque(pane(Pane::Page, members)))
         .width(width)
         .height(Fill);
     let content = row![beside, divider::panes(), members]

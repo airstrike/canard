@@ -72,7 +72,7 @@ pub fn over<'a, Message: Clone + 'static>(
             },
         )
     });
-    layout::stack![base, list].boxed()
+    layout::stack![base, list].into()
 }
 
 fn section<'a, Message: 'a>(section: Section) -> View<'a, Message> {

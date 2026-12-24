@@ -8,7 +8,6 @@ use std::iter;
 use std::rc::Rc;
 
 use iced::mouse;
-use iced::widget::mouse_area;
 use icedcn::theme::container::Style;
 use icedcn::widget::popover::{Align, Side};
 use icedcn::widget::text::Wrapping;
@@ -21,6 +20,7 @@ use super::listener::{is_escape, is_focus_change, listener};
 use super::{
     Tone, Toolbar, View, column, connector, container, context, emoji, reply, row, tag, text,
 };
+use crate::interaction::mouse_area;
 use crate::{Alignment, Center, Element, Fill, Theme, Widget, layout, padding, theme};
 
 pub use stage::{Failure, Stage};
@@ -277,7 +277,7 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
         if let Some((picker, on_close)) = self.picker {
             post = layout::stack![post, floating(picker, on_close)]
                 .width(Fill)
-                .boxed();
+                .into();
         }
         // The gap is outside the hover area, so the toolbar doesn't show there.
         let gap = if starts_group { theme::GROUP_GAP } else { 0.0 };
@@ -309,7 +309,7 @@ fn quoted<'a, Message: Clone + 'static>(
         Some(on_press) => mouse_area(quote)
             .on_press(on_press)
             .interaction(mouse::Interaction::Pointer)
-            .boxed(),
+            .into(),
         None => quote,
     };
     let middle = theme::GUTTER_INSET + theme::AVATAR / 2.0 - 1.0;
@@ -330,9 +330,7 @@ fn highlighted<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     let tint = container(post).width(Fill).style(tint);
     let bar = container(layout::space()).width(2).height(Fill).style(edge);
-    layout::stack![Element::from(tint), Element::from(bar)]
-        .width(Fill)
-        .boxed()
+    layout::stack![tint, bar].width(Fill).into()
 }
 
 /// The open emoji picker, at the place of the toolbar.

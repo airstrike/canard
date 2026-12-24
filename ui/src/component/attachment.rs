@@ -6,7 +6,7 @@ use iced::widget::image;
 use iced::widget::image::Handle;
 
 use super::{Tone, button, column, container, text};
-use crate::{ContentFit, Element, Widget, icon, layout, padding, theme};
+use crate::{ContentFit, Element, icon, layout, padding, theme};
 
 /// How far the upload of an attachment is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,7 +69,7 @@ impl<'a, Message: Clone + 'static> Attachment<'a, Message> {
         };
         container(
             column![
-                layout::stack![picture.boxed(), Element::from(remove)].boxed(),
+                layout::stack![picture, remove],
                 container(text::line(status))
                     .width(SIZE)
                     .padding(padding::horizontal(2)),

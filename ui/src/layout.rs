@@ -1,9 +1,9 @@
 //! Containers that arrange other widgets. Only components use these.
 
-pub(crate) use icedcn::widget::center;
+pub(crate) use icedcn::widget::{center, hover, stack};
 use icedcn::{Bottom, Right};
 
-pub(crate) use iced::widget::{hover, responsive, space, stack};
+pub(crate) use iced::widget::{responsive, space};
 
 use crate::Fill;
 use crate::component::Container;

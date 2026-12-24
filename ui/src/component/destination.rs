@@ -260,7 +260,7 @@ mod tests {
         });
         let strip = destination(Some("lunch"), "open".into(), "close".into()).choice(choice);
         let room = layout::space().height(Fill);
-        super::column![room.boxed(), strip].height(Fill).into()
+        super::column![room, strip].height(Fill).into()
     }
 
     const ROWS: &[(Kind, &str)] = &[

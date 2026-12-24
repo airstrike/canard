@@ -11,7 +11,7 @@ use super::tooltip::{Side, tooltip};
 use super::unread;
 use super::{Avatar, Tone, View, button, column, container, divider, glyph, header, row, text};
 use crate::runtime::Task;
-use crate::{Center, Element, Fill, Theme, Widget, icon, layout, padding, theme};
+use crate::{Center, Element, Fill, Theme, icon, layout, padding, theme};
 
 /// The id of the list of conversations.
 pub const LIST: &str = "conversations";
@@ -97,7 +97,7 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
             .center_y(HEIGHT)
             .width(Fill);
         if is_unread && !self.active {
-            layout::stack![Element::from(row), unread::edge(unread::DOT)].boxed()
+            layout::stack![row, unread::edge(unread::DOT)].into()
         } else {
             row.into()
         }

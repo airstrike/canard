@@ -362,11 +362,7 @@ fn faces<'a, Message: 'a>(people: Vec<Element<'a, Message>>, more: usize) -> Vie
         Element::from(face)
     });
     let faces: Vec<_> = faces.collect();
-    layout::stack(faces)
-        .width(width)
-        .height(FACE + 4.0)
-        .boxed()
-        .into()
+    layout::stack(faces).width(width).height(FACE + 4.0).into()
 }
 
 #[cfg(test)]

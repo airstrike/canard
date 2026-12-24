@@ -9,7 +9,7 @@ use iced::{Color, Radians, Rectangle, mouse};
 
 use super::tooltip::{Side, tooltip};
 use super::{Tone, button, container, glyph};
-use crate::{Element, Fill, Renderer, Theme, Widget, icon, layout, padding, theme};
+use crate::{Element, Fill, Renderer, Theme, icon, layout, padding, theme};
 
 /// The width and height of the button and of the ring.
 const SIZE: f32 = 28.0;
@@ -41,8 +41,8 @@ pub fn progress<'a, Message: 'a>(
         .height(SIZE);
     let icon = glyph(icon::download()).size(ICON).tone(Tone::Muted);
     let icon = container(icon).center_x(SIZE).center_y(SIZE);
-    let mark = layout::stack([Element::from(ring.boxed()), Element::from(icon)]);
-    tooltip(Element::from(mark.boxed()), Side::Top, words)
+    let mark = layout::stack![ring, icon];
+    tooltip(mark, Side::Top, words)
 }
 
 /// Show the `mark` in the bottom right corner of a page, for pages without a
@@ -58,7 +58,7 @@ pub fn corner<'a, Message: 'a>(
     layout::stack([content].into_iter().chain(mark))
         .width(Fill)
         .height(Fill)
-        .boxed()
+        .into()
 }
 
 /// A ring that fills clockwise from the top.

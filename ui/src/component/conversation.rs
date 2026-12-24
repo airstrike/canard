@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use iced::Task;
 use iced::mouse::Interaction;
-use iced::widget::{Id, opaque};
+use iced::widget::Id;
 use icedcn::widget::scroller::{self, Animation, Position, Target};
 use icedcn::{Top, Weight};
 
@@ -16,6 +16,7 @@ use super::{
     Tone, View, button, column, container, distance::distance, divider, glyph, message, notice,
     row, skeleton, text, thread, toolbar, tooltip, typing,
 };
+use crate::interaction::opaque;
 use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
 
 /// The kind of channel, which decides its icon.
@@ -166,12 +167,11 @@ fn pill<'a, Message: Clone + 'static>(
         .spacing(12)
         .align_y(Center)
         .width(text::own());
-    let pill: Element<'a, Message> = container(pill)
+    let pill = container(pill)
         .width(text::own())
         .padding(padding::vertical(8).left(16).right(8))
-        .style(theme::container::floating)
-        .into();
-    container(opaque(pill).boxed())
+        .style(theme::container::floating);
+    container(opaque(pill))
         .width(text::own())
         .padding(padding::horizontal(theme::MARGIN))
         .into()
@@ -245,7 +245,7 @@ pub fn overlay<'a, Message: 'a>(
     bar: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let bar = bar.unwrap_or_else(|| layout::space().boxed());
-    layout::stack![messages, bar].boxed()
+    layout::stack![messages, bar].into()
 }
 
 /// The bar that says that a message to jump to couldn't be loaded, over the

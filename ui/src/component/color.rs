@@ -135,7 +135,7 @@ fn named<'a, Message: Clone + 'static>(
     name: &'a str,
 ) -> Element<'a, Message> {
     let button = iced::widget::container(Element::from(button)).id(Id::from(name.to_owned()));
-    tooltip(button.boxed(), Side::Top, name)
+    tooltip(button, Side::Top, name)
 }
 
 fn panel(color: Color<'_>) -> Element<'_, Event> {
@@ -164,12 +164,7 @@ fn panel(color: Color<'_>) -> Element<'_, Event> {
         .on_value_change(move |hue| Event::To(tint.with_hue(hue)))
         .on_release(Event::Done)
         .style(theme::slider::over_colors);
-    let hue = layout::stack![
-        Element::from(layout::center_y(strip).width(Fill)),
-        hue.boxed()
-    ]
-    .width(Fill)
-    .boxed();
+    let hue = layout::stack![layout::center_y(strip).width(Fill), hue].width(Fill);
 
     let hex = color.typed.map_or_else(|| tint.hex(), str::to_owned);
     let hex = entry::field("#000000")

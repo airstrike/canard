@@ -2,11 +2,11 @@
 
 use std::borrow::Cow;
 
-use iced::widget::mouse_area;
 use icedcn::Weight;
 
 use super::button::{self, Button};
 use super::{Tone, View, column, container, mark, text};
+use crate::interaction::mouse_area;
 use crate::{Center, Element, Fill, Widget, layout, padding, theme};
 
 /// The size of the logo.
@@ -21,8 +21,7 @@ pub fn logo<'a, Message: Clone + 'static>(
     on_press: Message,
 ) -> Element<'a, Message> {
     let mark: Element<'a, Message> = mark::mark(LOGO, Tone::Title).boxed();
-    let mark: Element<'a, Message> =
-        layout::center_x(mouse_area(mark).on_press(on_press).boxed()).into();
+    let mark = layout::center_x(mouse_area(mark).on_press(on_press));
     let bubble = says.map_or_else(
         || layout::space().boxed(),
         |words| {
@@ -33,9 +32,9 @@ pub fn logo<'a, Message: Clone + 'static>(
                 .into()
         },
     );
-    let bubble: Element<'a, Message> = layout::right(bubble).into();
-    let layers = layout::stack![mark, bubble];
-    container(layers.boxed()).width(STAGE).into()
+    container(layout::stack![mark, layout::right(bubble)])
+        .width(STAGE)
+        .into()
 }
 
 /// A link that shows its address.
