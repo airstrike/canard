@@ -157,7 +157,9 @@ pub(crate) fn attribute(rest: &str, name: &str) -> Option<String> {
     None
 }
 
-/// The words of a block, up to where it ends.
+/// The words of a title or a description, up to where its block ends. Many
+/// pages escape them once themselves, and Zulip escapes that again, as in
+/// `Metal&amp;#39;s`, so they are unescaped twice.
 fn words(block: &str) -> Option<String> {
     let (_, inside) = block.split_once('>')?;
     let inside = inside.split("</div>").next()?;
@@ -166,7 +168,7 @@ fn words(block: &str) -> Option<String> {
         let after = part.split_once('>').map_or("", |(_, after)| after);
         text.push_str(if index == 0 { part } else { after });
     }
-    let text = unescape(&text);
+    let text = unescape(&unescape(&text));
     let words: Vec<&str> = text.split_whitespace().collect();
     (!words.is_empty()).then(|| words.join(" "))
 }
@@ -248,6 +250,17 @@ and more</div></div></div><p>after</p>"#;
             picture.url().as_str(),
             "https://chat.example.com/external_content/ab/cd"
         );
+    }
+
+    #[test]
+    fn words_that_the_page_itself_escaped_are_read_too() {
+        let html = r#"<div class="message_embed"><div class="data-container"><div class="message_embed_title"><a href="https://a.example/?b=1&amp;amp=2">Metal&amp;#39;s &amp;amp; more</a></div><div class="message_embed_description">It isn&amp;#x27;t 1 &amp;lt; 2</div></div></div>"#;
+        let page = &parse(SERVER, html)[0];
+        assert_eq!(page.title.as_deref(), Some("Metal's & more"));
+        assert_eq!(page.description.as_deref(), Some("It isn't 1 < 2"));
+        // Addresses are escaped only once, and so is everything else.
+        assert_eq!(page.url, "https://a.example/?b=1&amp=2");
+        assert_eq!(unescape("&amp;lt;"), "&lt;");
     }
 
     #[test]
