@@ -63,8 +63,8 @@ draw_square() {
         | rsvg-convert --width "$1" --height "$1" --output "$2"
 }
 
-# The same for "Canard Dev": the logo as a sketched blueprint. Small ones have thicker
-# lines and no construction lines.
+# The same for "Canard Dev": the logo as a sketched blueprint. Small ones have
+# thicker lines.
 draw_dev() {
     mkdir -p "$(dirname "$2")"
     local drawing="assets/macos/dev.svg"
