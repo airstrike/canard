@@ -164,6 +164,41 @@ async fn type_key(canard: &mut Canard, key: ui::runtime::event::Event) {
     }
 }
 
+#[tokio::test]
+async fn typing_goes_on_at_the_cursor_after_a_picture_is_pasted() {
+    let (_server, mut canard) = harbor().await;
+    let channel = named(&canard, "design");
+    visit(&mut canard, channel).await;
+    let place = chat::Place::topic(channel, "");
+    settle(&mut canard, app(app::Message::Visit(place.clone()))).await;
+    look(&mut canard, WINDOW).await;
+    let mut frames = testing::Frames::new(WINDOW);
+    let name = chat::Pane::Main.text();
+    let found = (0..80).any(|at| {
+        frames.focus(canard.view(), at);
+        frames.is_focused(canard.view(), name)
+    });
+    assert!(found);
+    let letter = |letter| testing::press(Modifiers::empty(), letter);
+    let left = testing::press_named(Modifiers::empty(), Named::ArrowLeft);
+    for key in [letter('a'), letter('b'), left] {
+        for message in frames.send(canard.view(), [key]) {
+            settle(&mut canard, message).await;
+        }
+    }
+    let pasted = chat::composer::Message::ImagePasted {
+        place: place.clone(),
+        image: testing::bitmap(),
+    };
+    settle(&mut canard, chat(chat::Message::Composer(pasted))).await;
+    let app = canard.orgs[0].app.as_ref().unwrap();
+    assert_eq!(app.chat.composer.draft(&place).attachments.len(), 1);
+    for message in frames.send(canard.view(), [letter('x')]) {
+        settle(&mut canard, message).await;
+    }
+    assert_eq!(written(&canard), "axb");
+}
+
 fn written(canard: &Canard) -> String {
     let app = canard.orgs[0].app.as_ref().unwrap();
     let place = app.conversation_in(app.chat.pane()).unwrap();

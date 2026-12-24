@@ -196,9 +196,12 @@ impl<'a, Message: Clone + 'static> Composer<'a, Message> {
                 divider::card().into(),
             ]);
         }
-        parts.push(editor.boxed().into());
+        // The parts have a column of their own, so that the editor is always the
+        // second child. If its position changed, it would lose the focus.
+        let content: [View<'a, Message>; 2] =
+            [column(parts).width(Fill).into(), editor.boxed().into()];
         // The border of the card takes a pixel on each side.
-        let card = container(column(parts).width(Fill))
+        let card = container(column(content).width(Fill))
             .padding(1)
             .width(Fill)
             .style(theme::container::card);
@@ -379,6 +382,36 @@ mod tests {
                 ),
                 "{messages:?}"
             );
+        }
+    }
+
+    #[test]
+    fn typing_goes_on_when_something_above_the_text_appears_or_goes_away() {
+        let mut content = Content::with_text("hello");
+        content.perform(Action::Move(text_editor::Motion::Right));
+        content.perform(Action::Move(text_editor::Motion::Right));
+        let plain = || composer("message", &content).on_action(Message::Edit);
+        let picture = || vec![crate::component::text::body("picture").into()];
+        let with_picture = || plain().attachments(picture());
+        let with_error = || plain().error(Some("It failed."));
+        let changes: [[Element<'_, Message>; 2]; 4] = [
+            [plain().into(), with_picture().into()],
+            [with_picture().into(), plain().into()],
+            [plain().into(), with_error().into()],
+            [with_error().into(), plain().into()],
+        ];
+        for (index, [before, after]) in changes.into_iter().enumerate() {
+            let mut frames = crate::testing::Frames::new(WINDOW);
+            frames.focus(before, 0);
+            let letter = crate::testing::press(Modifiers::empty(), 'x');
+            let messages = frames.send(after, [letter]);
+            let [Message::Edit(action)] = &messages[..] else {
+                panic!("change {index}: {messages:?}");
+            };
+            let mut typed: Content = Content::with_text("hello");
+            typed.move_to(content.cursor());
+            typed.perform(action.clone());
+            assert_eq!(typed.text().trim_end(), "hexllo", "change {index}");
         }
     }
 
