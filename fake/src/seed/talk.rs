@@ -12,6 +12,7 @@ pub struct Talk {
     /// Seconds before now that it starts.
     ago: i64,
     lines: Vec<Line>,
+    client: &'static str,
     is_unread: bool,
 }
 
@@ -25,6 +26,7 @@ struct Line {
     /// Seconds since the start.
     at: i64,
     words: String,
+    client: &'static str,
     /// The earlier line this one answers.
     answers: Option<usize>,
     reactions: Vec<(&'static str, &'static [&'static str])>,
@@ -49,6 +51,7 @@ impl Talk {
             place,
             ago: days * 86_400 + minutes * 60,
             lines: Vec::new(),
+            client: "website",
             is_unread: false,
         }
     }
@@ -60,6 +63,7 @@ impl Talk {
             sender,
             at,
             words: words.into(),
+            client: self.client,
             answers: None,
             reactions: Vec::new(),
             is_edited: false,
@@ -95,6 +99,12 @@ impl Talk {
     /// Star the last line for the first person in the organization.
     pub fn starred(self) -> Self {
         self.with(|line| line.is_starred = true)
+    }
+
+    /// Send the lines from here on with this client.
+    pub fn client(mut self, name: &'static str) -> Self {
+        self.client = name;
+        self
     }
 
     /// Leave the lines from here on unread.
@@ -172,6 +182,7 @@ impl Talk {
                     sender,
                     place,
                     content,
+                    client: line.client,
                     timestamp,
                     edited: line.is_edited.then_some((timestamp + 95).min(now)),
                     moves: Vec::new(),

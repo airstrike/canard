@@ -75,6 +75,7 @@ impl Organization {
             sender,
             place,
             content,
+            client: "website",
             timestamp: now(),
             edited: None,
             moves: Vec::new(),

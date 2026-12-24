@@ -45,6 +45,7 @@ pub fn people() -> Vec<Person> {
         (33, "Corwin Ashdown", Deactivated, Unseen, false),
         (40, "Gauge Bot", Bot, Unseen, true),
         (41, "Release Bot", Bot, Unseen, true),
+        (42, "GitHub", Bot, Unseen, true),
     ]
     .into_iter()
     .map(|(id, name, role, presence, picture)| {
@@ -162,13 +163,18 @@ pub fn channels() -> Vec<Channel> {
             "#e0a458",
             "What people made on their own time. Pictures first.",
         ),
+        outline::channel(
+            21,
+            "repositories",
+            "#6f7bd9",
+            "What happens to our code, from GitHub.",
+        ),
     ];
     for channel in &mut channels {
         channel.folder = match channel.name {
             "announcements" | "rules" => Some(FRONT_DESK),
-            "design" | "engineering" | "firmware" | "releases" | "build-status" | "proposals" => {
-                Some(WORKSHOP)
-            }
+            "design" | "engineering" | "firmware" | "releases" | "build-status" | "proposals"
+            | "repositories" => Some(WORKSHOP),
             "showcase"
             | "buoy-log"
             | "field-trips"
@@ -425,6 +431,7 @@ pub fn talks() -> Vec<Talk> {
             .say("明里", 1, "Yes."),
     ];
     talks.push(builds());
+    talks.extend(repositories());
     talks.extend(buoy_log());
     talks
 }
@@ -446,6 +453,36 @@ fn builds() -> Talk {
             ),
         )
     })
+}
+
+/// Messages of the GitHub integration, in the words of Zulip's templates. The
+/// titles are only in the text where a topic holds more than one pull request.
+fn repositories() -> [Talk; 2] {
+    const CLIENT: &str = "ZulipGitHubWebhook";
+    const FIRMWARE: &str = "https://github.com/tidepool-workshop/gauge-firmware";
+
+    let every = topic("repositories", "Everything", 0, 300)
+        .client(CLIENT)
+        .say("github", 0, format!("priyasun [pushed]({FIRMWARE}/compare/3f0c1ab72d9e...a41c09be77d2) 1 commit to branch main.\n\n* Wake the radio before the first reading ([a41c09be77d]({FIRMWARE}/commit/a41c09be77d2))"))
+        .say("github", 12, format!("wrenhalloway [pushed]({FIRMWARE}/compare/a41c09be77d2...5be2f7710c3a) 4 commits to branch sleep. Commits by wrenhalloway (3) and tbrzeg (1).\n\n* Sleep between readings ([91d3e0c8a42]({FIRMWARE}/commit/91d3e0c8a42f))\n* Keep the clock running in `deep_sleep` ([c07ab15f9e3]({FIRMWARE}/commit/c07ab15f9e33))\n* Measure the current with the lid closed, as the light sensor wakes the board otherwise ([2d88f4e61b0]({FIRMWARE}/commit/2d88f4e61b0c))\n* Merge branch 'main' into sleep ([5be2f7710c3]({FIRMWARE}/commit/5be2f7710c3a))"))
+        .say("github", 9, format!("wrenhalloway opened [PR #41 Sleep between readings]({FIRMWARE}/pull/41) from `tidepool-workshop:sleep` to `tidepool-workshop:main`:\n\n``` quote\nThe gauge now sleeps for **nine minutes out of ten**, which takes it from 11 mA to 0.4 mA on average.\n\n- The radio wakes first, as it needs 80 ms\n- The clock goes on in `deep_sleep`\n- A reading that is late is sent with the next one\n\nTested on the slipway for two days, in rain.\n\n### What is left\n\nThe light sensor still wakes the board when someone opens the lid. That is fine for now, since nobody does.\n\nCloses #38, and makes #29 easier.\n\n### How to try it\n\n1. Flash the board with `just flash sleep`\n2. Put it in a bucket\n```"))
+        .say("github", 34, format!("odalysf [commented]({FIRMWARE}/pull/41#issuecomment-2209) on [PR #41 Sleep between readings]({FIRMWARE}/pull/41):\n\n``` quote\nThe numbers look great. Could we keep the *old* interval while the lid is open?\n```"))
+        .say("github", 21, format!("wrenhalloway merged [PR #41 Sleep between readings]({FIRMWARE}/pull/41)."))
+        .say("github", 0, format!("wrenhalloway closed [issue #38 The battery lasts only nine days]({FIRMWARE}/issues/38)."));
+    let own = topic(
+        "repositories",
+        "gauge-firmware / PR #44 Send late readings in one packet",
+        0,
+        120,
+    )
+    .client(CLIENT)
+    .say("github", 0, format!("luchomar opened [PR #44]({FIRMWARE}/pull/44) from `luchomar:packets` to `tidepool-workshop:main` (assigned to priyasun)."))
+    .say("github", 6, format!("priyasun submitted [PR review]({FIRMWARE}/pull/44#pullrequestreview-77):\n\n``` quote\nOne question about the order, the rest is good.\n```"))
+    .say("github", 15, format!("luchomar closed without merge [PR #44]({FIRMWARE}/pull/44)."))
+    .say("github", 3, "luchomar created tag v2.3.0.")
+    .say("github", 1, format!("luchomar published release [Quiet nights]({FIRMWARE}/releases/tag/v2.3.0) for tag v2.3.0."))
+    .say("github", 2, format!(":check: Check [build]({FIRMWARE}/actions/runs/9) completed (success). ([5be2f7710c3]({FIRMWARE}/commit/5be2f7710c3a))"));
+    [every, own]
 }
 
 /// Six weeks of readings, for paging through history.

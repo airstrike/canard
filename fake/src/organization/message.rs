@@ -11,6 +11,8 @@ pub struct Message {
     pub sender: i64,
     pub place: Place,
     pub content: String,
+    /// The app that sent it, as the API names it.
+    pub client: &'static str,
     pub timestamp: i64,
     /// When the words last changed.
     pub edited: Option<i64>,

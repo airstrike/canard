@@ -40,7 +40,7 @@ impl Organization {
             "sender_email": sender.map(|person| &person.email),
             "sender_realm_str": "",
             "avatar_url": sender.and_then(Person::avatar_url),
-            "client": "website",
+            "client": message.client,
             "content": content,
             "content_type": if view.markdown { "text/html" } else { "text/x-markdown" },
             "timestamp": message.timestamp,
