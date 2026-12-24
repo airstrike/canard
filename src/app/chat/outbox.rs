@@ -9,7 +9,7 @@ use super::composer::Draft;
 use super::composer::unsent::Written;
 use super::content::Content;
 use super::place::Place;
-use crate::app::delivery::{Failure, Letter, To};
+use crate::app::delivery::{self, Failure, To};
 use crate::app::relocation::{self, Relocation, Topic};
 
 /// The state of a message in the outbox.
@@ -26,7 +26,7 @@ pub enum Progress {
 pub struct Outgoing {
     pub id: u64,
     pub draft: Draft,
-    pub letter: Letter,
+    pub letter: delivery::Message,
     pub progress: Progress,
     /// The message as it will be in the conversation, but without an id.
     pub message: message::Message,
@@ -89,7 +89,7 @@ impl Outbox {
     pub fn push(
         &mut self,
         draft: Draft,
-        letter: Letter,
+        letter: delivery::Message,
         message: message::Message,
         content: Content,
         now: i64,
@@ -170,7 +170,7 @@ impl Outbox {
     }
 
     /// Mark a failed message as sending again. Returns its letter.
-    pub fn retry(&mut self, id: u64, now: i64) -> Option<Letter> {
+    pub fn retry(&mut self, id: u64, now: i64) -> Option<delivery::Message> {
         let outgoing = self
             .outgoing
             .iter_mut()
@@ -182,7 +182,7 @@ impl Outbox {
     }
 
     /// The failed messages that may have arrived after all.
-    pub fn uncertain(&self) -> impl Iterator<Item = (u64, Letter)> {
+    pub fn uncertain(&self) -> impl Iterator<Item = (u64, delivery::Message)> {
         self.outgoing
             .iter()
             .filter(|it| matches!(it.progress, Progress::Failed(_)) && it.letter.is_uncertain)
@@ -289,7 +289,7 @@ impl Outbox {
     /// there.
     pub fn relocate(&mut self, moves: &[Relocation]) {
         for outgoing in &mut self.outgoing {
-            let Letter { to, others, .. } = &mut outgoing.letter;
+            let delivery::Message { to, others, .. } = &mut outgoing.letter;
             let To::Topic(topic) = to else {
                 continue;
             };

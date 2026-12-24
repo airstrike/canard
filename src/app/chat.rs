@@ -39,7 +39,6 @@ use ui::interaction::sensor;
 use ui::runtime::Task;
 use ui::{Action, Element, Widget};
 
-use self::absence::Absence;
 use self::composer::{Draft, Reply};
 use self::feed::{Aims, Feed};
 use self::history::{History, Load};
@@ -47,7 +46,7 @@ use self::outbox::{Outbox, Outgoing};
 use self::passage::Passage;
 use self::post::Post;
 use crate::app::context::Target;
-use crate::app::delivery::{Failure, Letter, To};
+use crate::app::delivery::{self, Failure, To};
 use crate::app::gallery::{self, Gallery};
 use crate::app::relocation::{self, Relocation, Topic};
 use crate::app::stream;
@@ -124,7 +123,7 @@ pub enum Message {
     /// the connection was lost. The signed-in user is subscribed to these
     /// `channels`.
     Located {
-        /// The [`Absence::number`] that this answer belongs to.
+        /// The [`absence::Search::number`] that this answer belongs to.
         number: u64,
         channels: Vec<i64>,
         answer: Result<absence::Answer, Error>,
@@ -136,7 +135,7 @@ pub enum Message {
         last: Option<i64>,
     },
     /// The list was scrolled far up from the latest message, or back near it.
-    Strayed(bool),
+    Detached(bool),
     /// Jump to the first new message.
     JumpToNew,
     /// Mark the open conversation as read.
@@ -256,7 +255,7 @@ pub struct State {
     passages: u64,
     /// The search for topics that moved while the connection was lost, while it
     /// runs.
-    absence: Option<Absence>,
+    absence: Option<absence::Search>,
     /// The number of the last absence.
     absences: u64,
     /// The newest message id in any channel, as far as the server told since
@@ -665,7 +664,7 @@ impl State {
                 answer,
             } => {
                 // Ignore an answer from before another loss of the connection.
-                let is_awaited = |absence: &Absence| absence.number == number;
+                let is_awaited = |absence: &absence::Search| absence.number == number;
                 if !self.absence.as_ref().is_some_and(is_awaited) {
                     return Action::none();
                 }
@@ -826,7 +825,7 @@ impl State {
                 self.reading.see(pane, sight, last);
                 Action::none()
             }
-            Message::Strayed(is_far) => {
+            Message::Detached(is_far) => {
                 self.reading.stray(pane, is_far);
                 Action::none()
             }
@@ -921,7 +920,7 @@ impl State {
     fn send(&mut self, draft: Draft, to: To, pane: Pane, client: &Client) -> Task<Message> {
         self.history.leave(|it| it.place.has(&to));
         self.reading.dismiss(pane);
-        let mut letter = Letter::new(to, draft.content());
+        let mut letter = delivery::Message::new(to, draft.content());
         // Without `after`, the server is asked for the newest message before
         // sending.
         let known = self.history.newest();
@@ -943,7 +942,7 @@ impl State {
     }
 
     /// Send a letter that has this `id` in the outbox.
-    fn deliver(&self, id: u64, letter: Letter, client: &Client) -> Task<Message> {
+    fn deliver(&self, id: u64, letter: delivery::Message, client: &Client) -> Task<Message> {
         let others = self.outbox.arrived().clone();
         let sent = letter.deliver(client.clone(), others);
         Task::perform(sent, move |result| Message::Sent { id, result })
@@ -1205,7 +1204,7 @@ impl State {
         });
         self.absences += 1;
         let number = self.absences;
-        let absence = Absence::new(number, topics, self.absence.take());
+        let absence = absence::Search::new(number, topics, self.absence.take());
         let Some(answer) = absence.ask(client.clone()) else {
             return Task::batch([whole, self.catch_up(client, base)]);
         };
@@ -1743,7 +1742,7 @@ fn transcript<'a>(
             sight,
             last: newest,
         },
-        Message::Strayed,
+        Message::Detached,
         Message::ScrollToEnd,
     );
     let Some(line) = state.reading.unseen(pane) else {
@@ -2777,7 +2776,7 @@ mod tests {
         assert!(!is_open(&chat, Pane::Main) && is_open(&chat, Pane::Beside));
 
         // Each pane has its own button to the latest message.
-        main(&mut chat, Message::Strayed(true));
+        main(&mut chat, Message::Detached(true));
         assert!(chat.reading.is_far(Pane::Main) && !chat.reading.is_far(Pane::Beside));
 
         update(&mut chat, Message::Composer(composer::Message::Leave));
@@ -3112,7 +3111,7 @@ mod tests {
             .filter(|message| {
                 !matches!(
                     message,
-                    Message::RequestAvatar(_) | Message::Scrolled { .. } | Message::Strayed(_)
+                    Message::RequestAvatar(_) | Message::Scrolled { .. } | Message::Detached(_)
                 )
             })
             .collect()

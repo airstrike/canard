@@ -349,7 +349,7 @@ async fn previews() {
     save("bar", &canard, low);
     draw("bar-hover", &canard, low, Some((640.0, 96.0)));
     draw("read-hover", &canard, low, Some((960.0, 96.0)));
-    let _ = canard.update(chat(chat::Message::Strayed(true)));
+    let _ = canard.update(chat(chat::Message::Detached(true)));
     save("pill", &canard, low);
     save("pill-narrow", &canard, (720.0, 520.0));
     choose(&mut canard, "Mark All as Read");

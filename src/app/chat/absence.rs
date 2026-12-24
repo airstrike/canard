@@ -14,7 +14,7 @@ const EACH: usize = 2;
 /// The topics to look for, as they were when the connection was lost, while the
 /// server is asked where they are.
 #[derive(Debug)]
-pub struct Absence {
+pub struct Search {
     /// The number of this absence, to match the server's answer to it.
     pub number: u64,
     known: Vec<Known>,
@@ -51,7 +51,7 @@ pub struct Answer {
     pub left: HashSet<Topic>,
 }
 
-impl Absence {
+impl Search {
     /// Prepare to look for these topics. If the search of an `earlier` absence
     /// did not finish, its message ids are used, as they are from before both.
     pub fn new(
@@ -204,13 +204,13 @@ mod tests {
         fixture::message(id, 2, topic, 100, "")
     }
 
-    fn absence() -> Absence {
+    fn absence() -> Search {
         let topics = [
             (Topic::new(BOATS, "boats"), vec![1, 2, 3, 4, 5]),
             (Topic::new(BOATS, "tea"), vec![7]),
             (Topic::new(BOATS, "empty"), Vec::new()),
         ];
-        Absence::new(1, topics, None)
+        Search::new(1, topics, None)
     }
 
     /// An answer with these messages, where the topics in `left` have no
@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn what_was_known_before_the_first_absence_counts_in_the_second() {
         let again = [(Topic::new(BOATS, "tea"), vec![9])];
-        let again = Absence::new(2, again, Some(absence()));
+        let again = Search::new(2, again, Some(absence()));
         assert_eq!(again.known[0].ids, [7]);
     }
 }

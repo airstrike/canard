@@ -108,7 +108,7 @@ pub enum Instruction {
     /// Change a notification setting of the organization or of a channel.
     Wish(Wish),
     /// Switch to this organization.
-    Come,
+    Focus,
     /// Collapse every group of channels. The org knows which there are.
     CollapseGroups,
     /// Open the target of a link. The org knows whether it is a place in the
@@ -429,15 +429,15 @@ impl App {
                 menu::Message::ReadAll => {
                     let read = context::Request::Read(None);
                     let asked = self.command(context::Message::Ask(read), client);
-                    asked.with_instruction(Instruction::Come)
+                    asked.with_instruction(Instruction::Focus)
                 }
                 menu::Message::Settings => {
                     self.settings.open();
-                    Action::instruction(Instruction::Come)
+                    Action::instruction(Instruction::Focus)
                 }
                 menu::Message::SignOut => {
                     self.settings.ask_sign_out();
-                    Action::instruction(Instruction::Come)
+                    Action::instruction(Instruction::Focus)
                 }
             },
             Message::Stream(stream::Message::JoinedLoaded(joined)) => {
@@ -446,9 +446,9 @@ impl App {
                     self.chat.learn_newest(id);
                 }
                 let loaded = stream::Message::JoinedLoaded(joined);
-                self.hear_of_streams(loaded, client)
+                self.sync(loaded, client)
             }
-            Message::Stream(msg) => self.hear_of_streams(msg, client),
+            Message::Stream(msg) => self.sync(msg, client),
             Message::Forum(msg) => {
                 let action = self.forum.update(msg, client, self.streams.channel());
                 let task = action.task.map(Message::Forum);
@@ -547,7 +547,7 @@ impl App {
     }
 
     /// Handle a message of the sidebar.
-    fn hear_of_streams(
+    fn sync(
         &mut self,
         message: stream::Message,
         client: Option<&Client>,

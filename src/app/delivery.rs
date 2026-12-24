@@ -30,7 +30,7 @@ impl To {
 
 /// A message to send, with the state of the attempts to send it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Letter {
+pub struct Message {
     pub to: To,
     pub content: String,
     /// Other topics where the message can be: earlier names of its topic, or a
@@ -47,7 +47,7 @@ pub struct Letter {
 #[derive(Debug, Clone)]
 pub struct Failure {
     /// The message with its updated state, for the next attempt.
-    pub letter: Letter,
+    pub letter: Message,
     pub error: Error,
 }
 
@@ -62,7 +62,7 @@ impl Failure {
     }
 }
 
-impl Letter {
+impl Message {
     /// A message that was not sent yet.
     pub fn new(to: To, content: String) -> Self {
         Self {
@@ -176,7 +176,7 @@ mod tests {
     async fn a_letter_whose_answer_was_lost_is_not_sent_twice() {
         let (server, client) = fixture::server().await;
         server.set("sends", "lost").unwrap();
-        let letter = Letter::new(boats(), "ahoy".into());
+        let letter = Message::new(boats(), "ahoy".into());
         let failure = letter
             .deliver(client.clone(), HashSet::new())
             .await
@@ -200,7 +200,7 @@ mod tests {
         let (server, client) = fixture::server().await;
         server.set("old", "true").unwrap();
         server.set("sends", "lost").unwrap();
-        let letter = Letter::new(To::Topic(Topic::new(GENERAL, "")), "ahoy".into());
+        let letter = Message::new(To::Topic(Topic::new(GENERAL, "")), "ahoy".into());
         let failure = letter
             .deliver(client.clone(), HashSet::new())
             .await
@@ -217,7 +217,7 @@ mod tests {
     #[tokio::test]
     async fn a_letter_without_a_connection_was_certainly_not_sent() {
         let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
-        let mut letter = Letter::new(boats(), "ahoy".into());
+        let mut letter = Message::new(boats(), "ahoy".into());
         letter.after = Some(0);
         let failure = letter.deliver(nowhere, HashSet::new()).await.unwrap_err();
         assert!(!failure.letter.is_uncertain);
@@ -228,7 +228,7 @@ mod tests {
     async fn the_same_words_in_another_topic_do_not_stand_for_a_letter() {
         let (server, client) = fixture::server().await;
         server.set("sends", "lost").unwrap();
-        let letter = Letter::new(boats(), "ahoy".into());
+        let letter = Message::new(boats(), "ahoy".into());
         let sent = letter.deliver(client.clone(), HashSet::new()).await;
         let letter = sent.unwrap_err().letter;
         assert!(letter.is_uncertain);
@@ -264,7 +264,7 @@ mod tests {
             .await
             .unwrap();
         server.set("sends", "lost").unwrap();
-        let mut letter = Letter::new(boats(), "ahoy".into());
+        let mut letter = Message::new(boats(), "ahoy".into());
         letter.after = after.or(Some(0));
         let sent = letter.deliver(client.clone(), HashSet::new()).await;
         let letter = sent.unwrap_err().letter;
@@ -281,7 +281,7 @@ mod tests {
     async fn a_letter_that_was_refused_is_sent_again() {
         let (server, client) = fixture::server().await;
         server.set("sends", "once").unwrap();
-        let letter = Letter::new(boats(), "ahoy".into());
+        let letter = Message::new(boats(), "ahoy".into());
         let failure = letter
             .deliver(client.clone(), HashSet::new())
             .await

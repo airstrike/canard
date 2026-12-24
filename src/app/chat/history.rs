@@ -19,7 +19,7 @@ use super::content::{self, Content};
 use super::passage::{self, Part, Passage};
 use super::place::{Base, Place};
 use super::reactions;
-use crate::app::delivery::{Letter, To};
+use crate::app::delivery::{self, To};
 use crate::app::relocation::{Relocation, Topic};
 use crate::org::emoji::catalog::Standard;
 
@@ -165,7 +165,7 @@ impl History {
     /// The message that a letter from this `sender` becomes when it arrives.
     /// Its time is never before the last message of the conversation, even if
     /// the local clock is behind.
-    pub fn draft(&self, letter: &Letter, sender: i64, now: i64) -> message::Message {
+    pub fn draft(&self, letter: &delivery::Message, sender: i64, now: i64) -> message::Message {
         let place = match &letter.to {
             To::Topic(topic) => Place::Topic(topic.clone()),
             To::Direct(people) => Place::Direct(people.clone()),

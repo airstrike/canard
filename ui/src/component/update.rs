@@ -25,7 +25,7 @@ pub fn offer<'a, Message: Clone + 'static>(
 ) -> Element<'a, Message> {
     let icon = glyph(icon::download()).size(ICON).tone(Tone::Success);
     let button = button::square(icon, SIZE)
-        .style(theme::button::offer)
+        .style(theme::button::update)
         .on_press(on_press);
     tooltip(button, Side::Top, words)
 }

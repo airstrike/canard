@@ -844,7 +844,7 @@ impl Canard {
                             Some(app::Instruction::EditLast(pane)) => org
                                 .edit_last(pane, self.now)
                                 .map(move |msg| Message::Org { id, msg }),
-                            Some(app::Instruction::Come) => {
+                            Some(app::Instruction::Focus) => {
                                 let position = self.orgs.iter().position(|org| org.id == id);
                                 self.active_org = position.unwrap_or(self.active_org);
                                 self.home.leave();

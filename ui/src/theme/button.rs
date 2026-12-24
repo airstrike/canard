@@ -66,7 +66,7 @@ pub fn dismiss(theme: &Theme, status: Status) -> Style {
 }
 
 /// The button that shows a new version is available.
-pub fn offer(theme: &Theme, status: Status) -> Style {
+pub fn update(theme: &Theme, status: Status) -> Style {
     let ink = theme.success.base;
     let strength = if is_lit(status) { 0.28 } else { 0.18 };
     surface(ink.alpha(strength), ink, 100.0)

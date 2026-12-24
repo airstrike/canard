@@ -23,7 +23,7 @@ use self::cards::{Cards, Post};
 use crate::app::chat::content::links::{self, Link};
 use crate::app::chat::{Look, Place, content, reactions, time};
 use crate::app::context::Target;
-use crate::app::delivery::{Failure, Letter, To};
+use crate::app::delivery::{self, Failure, To};
 use crate::app::gallery::{self, Gallery, Source};
 use crate::app::relocation::{self, Relocation};
 use crate::app::stream::layouts::{Layout, View};
@@ -136,7 +136,7 @@ pub struct Draft {
     /// The id of the attempt to send it that is running.
     sending: Option<u64>,
     /// The message of an earlier attempt that may have arrived.
-    uncertain: Option<Letter>,
+    uncertain: Option<delivery::Message>,
     error: Option<String>,
 }
 
@@ -181,7 +181,7 @@ pub struct Unsent {
     content: String,
     is_open: bool,
     is_thread: bool,
-    uncertain: Option<Letter>,
+    uncertain: Option<delivery::Message>,
 }
 
 /// The state of all forums: the drafts, the search text and the cards. The
@@ -389,7 +389,7 @@ impl State {
                     .uncertain
                     .take()
                     .filter(|letter| letter.to == to && letter.content == content);
-                let letter = uncertain.unwrap_or_else(|| Letter::new(to, content));
+                let letter = uncertain.unwrap_or_else(|| delivery::Message::new(to, content));
                 let sent = letter.deliver(client.clone(), HashSet::new());
                 Action::task(Task::perform(sent, move |result| Message::Published {
                     id,
@@ -864,7 +864,7 @@ mod tests {
             id: 0,
             stream_id: FORUM,
             result: Err(Box::new(Failure {
-                letter: Letter::new(
+                letter: delivery::Message::new(
                     To::Topic(relocation::Topic::new(FORUM, "Rust")),
                     "It is back.".into(),
                 ),
