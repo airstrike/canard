@@ -468,8 +468,7 @@ mod tests {
         let mut ui = testing::view(window, (600.0, 300.0));
         ui.click("Message").unwrap();
         let mark = ui.find(testing::symbol("spool")).unwrap().bounds().center();
-        testing::hover(&mut ui, mark.x, mark.y);
-        testing::wait(&mut ui);
+        testing::rest(&mut ui, mark.x, mark.y);
         assert!(ui.find("Threads").is_ok(), "the hint is there");
         let _ = ui.simulate([testing::press(Modifiers::empty(), 'a')]);
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["typed"]);

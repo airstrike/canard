@@ -546,7 +546,7 @@ mod tests {
         });
         let words = container(text::body("Hello")).width(Fill).height(60);
         let named = button::bare(View::from(words)).width(Fill).on_press(());
-        let named = tooltip::tooltip(named, tooltip::Side::Top, "The name");
+        let named = tooltip::immediate(named, tooltip::Side::Top, "The name");
         let actions = toolbar().action(icon::reply(), "Reply", ());
         let post = Element::from(message::post(named).actions(actions));
         let above = container(crate::layout::space()).height(140);

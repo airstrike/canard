@@ -3233,8 +3233,7 @@ mod tests {
         let mut ui = shown(&org);
         let name = ui.find("Imke Brandt").unwrap().bounds();
         // Where a role badge with a tooltip would be.
-        testing::hover(&mut ui, name.x + name.width + 12.0, name.center_y());
-        testing::wait(&mut ui);
+        testing::rest(&mut ui, name.x + name.width + 12.0, name.center_y());
         assert!(ui.find("Owner").is_err());
     }
 

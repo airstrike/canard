@@ -106,8 +106,7 @@ async fn escape(canard: &mut Canard) {
     let (x, y) = beside(canard);
     let messages: Vec<_> = {
         let mut window = testing::view(canard.view(), WINDOW);
-        testing::hover(&mut window, x, y);
-        testing::wait(&mut window);
+        testing::rest(&mut window, x, y);
         let status = window.tap_key(keyboard::key::Named::Escape);
         // If no widget handles the key, it is a shortcut of the window.
         let left = Message::Shortcut(shortcut::Action::Read);

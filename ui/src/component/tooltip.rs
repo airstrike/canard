@@ -1,6 +1,7 @@
 //! The tooltip that names a control on hover or focus.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use icedcn::Weight;
 use icedcn::widget;
@@ -16,10 +17,31 @@ const GAP: f32 = 6.0;
 /// The maximum number of characters on one line. This many fit into the widest
 /// tooltip.
 const LINE: usize = 36;
+/// How long the pointer rests on a control before its tooltip opens.
+const DELAY: Duration = Duration::from_millis(500);
 
-/// Show `words` in a tooltip on this `side` of `trigger`, while that is hovered
-/// or focused.
+/// Show `words` in a tooltip on this `side` of `trigger`, after that has been
+/// hovered or focused for a moment.
 pub(super) fn tooltip<'a, Message: 'a>(
+    trigger: impl Into<View<'a, Message>>,
+    side: Side,
+    words: impl Into<Cow<'a, str>>,
+) -> Element<'a, Message> {
+    after(DELAY, trigger, side, words)
+}
+
+/// A tooltip that opens at once. It is for controls that look alike, such as
+/// the tiles of the themes, where people read one name after another.
+pub(super) fn immediate<'a, Message: 'a>(
+    trigger: impl Into<View<'a, Message>>,
+    side: Side,
+    words: impl Into<Cow<'a, str>>,
+) -> Element<'a, Message> {
+    after(Duration::ZERO, trigger, side, words)
+}
+
+fn after<'a, Message: 'a>(
+    delay: Duration,
     trigger: impl Into<View<'a, Message>>,
     side: Side,
     words: impl Into<Cow<'a, str>>,
@@ -37,6 +59,7 @@ pub(super) fn tooltip<'a, Message: 'a>(
     let hint = widget::tooltip(trigger.into(), words)
         .side(side)
         .side_offset(GAP)
+        .delay(delay)
         .padding([6, 10])
         .style(theme::container::hint);
     hover(hint).boxed()
@@ -50,7 +73,7 @@ mod tests {
     #[test]
     fn the_arrow_has_the_background_of_its_bubble() {
         let spot = layout::space().width(100).height(40);
-        let named = tooltip(Element::from(spot.boxed()), Side::Bottom, "Name");
+        let named = immediate(Element::from(spot.boxed()), Side::Bottom, "Name");
         let theme = testing::theme();
         let shown = testing::picture::<()>(named, (100.0, 100.0), Some((50.0, 20.0)), &theme, 1.0);
         let color = |x: usize, y: usize| {
@@ -65,10 +88,30 @@ mod tests {
     }
 
     #[test]
+    fn a_tooltip_opens_after_the_pointer_has_rested_on_its_control() {
+        use std::time::Instant;
+
+        use iced::{Event, window};
+
+        let spot = || Element::from(layout::space().width(100).height(40).boxed());
+        let delayed = tooltip(spot(), Side::Bottom, "Name");
+        let at_once = immediate(spot(), Side::Bottom, "Name");
+        for (named, is_open) in [(delayed, false), (at_once, true)] {
+            let mut ui = testing::view::<()>(named, (200.0, 200.0));
+            testing::hover(&mut ui, 50.0, 20.0);
+            let frame = window::Event::RedrawRequested(Instant::now());
+            let _ = ui.simulate([Event::Window(frame)]);
+            assert_eq!(ui.find("Name").is_ok(), is_open);
+            testing::rest(&mut ui, 50.0, 20.0);
+            assert!(ui.find("Name").is_ok());
+        }
+    }
+
+    #[test]
     fn only_long_words_take_more_than_one_line() {
         let height = |words: &'static str| {
             let spot = layout::space().width(48).height(48);
-            let named = tooltip(Element::from(spot.boxed()), Side::Right, words);
+            let named = immediate(Element::from(spot.boxed()), Side::Right, words);
             let mut ui = testing::view::<()>(named, (600.0, 200.0));
             testing::hover(&mut ui, 24.0, 24.0);
             testing::wait(&mut ui);
@@ -93,7 +136,7 @@ mod tests {
         use iced::keyboard::key::Named;
 
         let spot = layout::space().width(100).height(40);
-        let named = tooltip(Element::from(spot.boxed()), Side::Bottom, "Name");
+        let named = immediate(Element::from(spot.boxed()), Side::Bottom, "Name");
         let window = column([View::from(named)]).width(200).height(200);
         let window = listener(window.into(), |event, _| is_escape(event).then_some("left"));
         let mut ui = testing::view(window.boxed(), (200.0, 200.0));

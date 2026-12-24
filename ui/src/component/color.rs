@@ -10,7 +10,7 @@ use icedcn::widget::slider::slider;
 
 use super::layer::top;
 use super::listener::{is_escape, listener};
-use super::tooltip::{Side, tooltip};
+use super::tooltip::{Side, immediate};
 use super::{Tone, View, button, column, container, entry, glyph, row, text};
 use crate::theme::scheme::Tint;
 use crate::{Center, Element, Fill, Widget, icon, layout, theme};
@@ -135,7 +135,7 @@ fn named<'a, Message: Clone + 'static>(
     name: &'a str,
 ) -> Element<'a, Message> {
     let button = iced::widget::container(Element::from(button)).id(Id::from(name.to_owned()));
-    tooltip(button, Side::Top, name)
+    immediate(button, Side::Top, name)
 }
 
 fn panel(color: Color<'_>) -> Element<'_, Event> {

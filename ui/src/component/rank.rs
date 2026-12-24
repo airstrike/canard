@@ -54,8 +54,7 @@ mod tests {
         for rank in Rank::ALL {
             let mut ui = testing::view(mark::<()>(rank), (200.0, 200.0));
             assert!(ui.find(rank.label()).is_err());
-            testing::hover(&mut ui, 5.0, 5.0);
-            testing::wait(&mut ui);
+            testing::rest(&mut ui, 5.0, 5.0);
             assert!(ui.find(rank.label()).is_ok(), "{rank:?}");
         }
     }

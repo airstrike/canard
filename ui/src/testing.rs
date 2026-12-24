@@ -186,7 +186,7 @@ pub fn wait<'a, Message: 'a>(view: &mut View<'a, Message>) {
 }
 
 /// Longer than the delay of anything that opens on hover, such as a tooltip.
-const REST: Duration = Duration::from_millis(300);
+const REST: Duration = Duration::from_millis(600);
 
 /// Move the pointer to a point of the view and wait until everything that opens
 /// on hover is open. This takes real time.

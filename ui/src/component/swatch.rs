@@ -3,7 +3,7 @@
 use iced::widget::Id;
 use icedcn::{Bottom, Right};
 
-use super::tooltip::{Side, tooltip};
+use super::tooltip::{Side, immediate};
 use super::{Tone, View, button, column, container, glyph, row};
 use crate::theme::scheme::Scheme;
 use crate::{Element, Fill, icon, layout, theme};
@@ -54,7 +54,7 @@ pub fn swatch<'a, Message: Clone + 'static>(
         .style(theme::button::swatch(active))
         .on_press(on_press);
     let tile = iced::widget::container(Element::from(tile)).id(Id::new(scheme.name));
-    tooltip(tile, Side::Top, scheme.name)
+    immediate(tile, Side::Top, scheme.name)
 }
 
 /// Arrange tiles in as few rows as possible, with about the same number in
