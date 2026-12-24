@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The “Gradient” setting is now called “Apply Gradient”. You can find it right below “Same as Device”. [`ef2c344`](https://github.com/airstrike/canard/commit/ef2c3449c073f1083ca81fa94d03642397b5c2d2)
 - The “Replying to” bar is now easier to see. Click it to go to the message you’re replying to. [`82b9753`](https://github.com/airstrike/canard/commit/82b97534c8d18594e3d809877c406f714e38adf6) [`cbd86b6`](https://github.com/airstrike/canard/commit/cbd86b6984723b202bf9d22a3008d1d32c653bd3)
-- In the Appearance settings, you now see the accent color of every theme, in a small corner of its tile. [`97137fe`](https://github.com/airstrike/canard/commit/97137fe1baa8b0d2886ac491fb22704ecbeca0f4)
+- In the Appearance settings, you now see the accent color of every theme, in a small corner of its tile. The border of the tile has the hue of the theme. [`97137fe`](https://github.com/airstrike/canard/commit/97137fe1baa8b0d2886ac491fb22704ecbeca0f4) [`c603bad`](https://github.com/airstrike/canard/commit/c603bad16bebf5e4095a7634e5f0ef26b169a518)
 
 ### Fixed
 
