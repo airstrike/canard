@@ -1648,6 +1648,7 @@ mod tests {
 
         let look = chat::Look {
             theme: &testing::theme(),
+            inks: &testing::inks(),
             names: name::Style::Plain,
             now: fixture::NOW,
             several: false,

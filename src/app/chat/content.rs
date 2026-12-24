@@ -13,6 +13,7 @@ use canard_model::message;
 use regex::Regex;
 use ui::component::reply::Piece;
 use ui::content::markdown;
+use ui::theme::code::Inks;
 use ui::{Element, Theme};
 
 use self::links::Link;
@@ -37,11 +38,13 @@ impl Content {
         &'a self,
         org: &Org,
         theme: &Theme,
+        inks: &Inks,
         is_dim: bool,
         on_link: impl Fn(markdown::Uri) -> Message + 'a,
     ) -> Element<'a, Message> {
         let mentions = self.references.iter().map(|it| it.resolve(org));
-        markdown::view(&self.markdown, theme, mentions.collect(), is_dim, on_link)
+        let mentions = mentions.collect();
+        markdown::view(&self.markdown, theme, inks, mentions, is_dim, on_link)
     }
 }
 

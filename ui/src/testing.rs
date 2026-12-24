@@ -57,6 +57,11 @@ pub fn theme() -> Theme {
     Theme::from(&theme::scheme::DARK)
 }
 
+/// The colors of code that go with [`theme`].
+pub fn inks() -> theme::code::Inks {
+    (&theme::scheme::DARK).into()
+}
+
 /// The text of a named icon, to find it in a view.
 pub fn symbol(name: &str) -> &'static str {
     icon::ALL_ICONS

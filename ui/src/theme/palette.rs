@@ -1,6 +1,5 @@
 //! Colors that are worked out from a theme: for code, people and ranks.
 
-use iced::Code;
 use icedcn::{Color, Radii, Theme};
 
 use super::contrast;
@@ -65,28 +64,6 @@ pub(crate) fn lit_mention(theme: &Theme) -> (Color, Color) {
 /// How much color is behind a message that mentions the signed-in person. The
 /// bar at its edge says it, and the name in it has to stand out.
 pub(super) const CALL: f32 = 0.04;
-
-/// The color of a piece of code, or `None` for the text color.
-pub(crate) fn syntax(theme: &Theme, code: Code) -> Option<Color> {
-    let [keyword, function, kind, string, value] = theme.chart;
-    match code {
-        Code::Keyword => Some(keyword),
-        Code::Function => Some(function),
-        Code::Support => Some(theme.sidebar.ring),
-        Code::Type | Code::Path => Some(kind),
-        Code::String => Some(string),
-        Code::Constant => Some(value),
-        Code::Comment => Some(theme.code.tint_text),
-        Code::Invalid => Some(theme.code.ring),
-        Code::Variable | Code::Punctuation | Code::Other => None,
-    }
-}
-
-/// The color of `self` in code, or `None` for the text color.
-pub(crate) fn receiver(theme: &Theme) -> Option<Color> {
-    let ink = theme.popover.ring;
-    (ink.a > 0.0).then_some(ink)
-}
 
 /// The color of a link that is code, for a theme of [`markdown`]. Code can have
 /// a ground of its own that the color of links is not made for.

@@ -7,6 +7,7 @@
 use icedcn::{Color, Design};
 
 use super::look::{Look, rgb};
+use crate::theme::code::Swatches;
 
 pub(super) fn light() -> Look {
     let design = Design::light();
@@ -24,10 +25,11 @@ pub(super) fn light() -> Look {
         warning: rgb(0xaf6f3c),
         danger: design.destructive.base,
         code: rgb(0xededed).alpha(0.6),
-        comment: rgb(0x737373),
-        syntax: [0x7b8188, 0x4e77a7, 0x000000, 0x027334, 0xba6b2f].map(rgb),
-        support: None,
-        receiver: Some(rgb(0xfc7785)),
+        swatches: Swatches::Plain {
+            parts: [0x7b8188, 0x4e77a7, 0x000000, 0x027334, 0xba6b2f, 0x737373].map(rgb),
+            macros: None,
+            receiver: Some(rgb(0xfc7785)),
+        },
     }
 }
 
@@ -47,10 +49,11 @@ pub(super) fn dark() -> Look {
         warning: rgb(0xf3af7a),
         danger: design.destructive.base,
         code: rgb(0x0a0a0a).alpha(0.6),
-        comment: rgb(0xa1a1a1),
-        syntax: [0xb8bfc6, 0x9ecbff, 0xffffff, 0x85e89d, 0xffab70].map(rgb),
-        support: None,
-        receiver: Some(rgb(0xf97583)),
+        swatches: Swatches::Plain {
+            parts: [0xb8bfc6, 0x9ecbff, 0xffffff, 0x85e89d, 0xffab70, 0xa1a1a1].map(rgb),
+            macros: None,
+            receiver: Some(rgb(0xf97583)),
+        },
     }
 }
 

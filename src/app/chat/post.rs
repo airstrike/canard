@@ -8,6 +8,7 @@ use ui::component::message::{Failure, Stage};
 use ui::component::{self, avatar, context, embed, reply, text};
 use ui::content::markdown;
 use ui::interaction::sensor;
+use ui::theme::code::Inks;
 use ui::{Element, Theme, Widget, icon};
 
 use super::composer::Reply;
@@ -56,6 +57,8 @@ pub enum Message {
 #[derive(Clone, Copy)]
 pub struct Look<'a> {
     pub theme: &'a Theme,
+    /// The colors of code.
+    pub inks: &'a Inks,
     pub names: name::Style,
     /// The time now.
     pub now: i64,
@@ -111,7 +114,7 @@ impl<'a> Post<'a> {
         // The whole text is dimmer on its way.
         let is_dim = outgoing.is_some_and(|it| matches!(it.progress, Progress::Sending));
         let body = match self.content {
-            Some(parsed) => parsed.view(org, look.theme, is_dim, Message::Link),
+            Some(parsed) => parsed.view(org, look.theme, look.inks, is_dim, Message::Link),
             None => text::body(&message.content).into(),
         };
         let post = if continues && quoted.is_none() {

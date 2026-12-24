@@ -16,7 +16,8 @@ use icedcn::core::oklch_alpha;
 use icedcn::{Color, Controls, Design, Palette, Radii, oklch};
 
 use super::backdrop::{self, Direction, Veils};
-use super::{RADIUS, code, contrast};
+use super::code::{self, Swatches};
+use super::{RADIUS, contrast};
 use crate::Theme;
 
 use look::Look;
@@ -93,6 +94,40 @@ fn text(mode: Mode) -> Color {
     match mode {
         Mode::Dark => oklch(0.964, 0.003, 264.5),
         Mode::Light => oklch(0.3, 0.012, 283.0),
+    }
+}
+
+/// What stays in the background.
+fn muted(mode: Mode) -> Color {
+    match mode {
+        Mode::Dark => oklch(0.65, 0.013, 283.0),
+        Mode::Light => oklch(0.5, 0.015, 283.0),
+    }
+}
+
+/// The colors of code: keywords, functions, types, strings and values, and
+/// comments in one that goes with the text around them.
+fn swatches(mode: Mode, comments: Color) -> Swatches {
+    let [keywords, functions, types, strings, values] = match mode {
+        Mode::Dark => [
+            oklch(0.727, 0.166, 23.0),
+            oklch(0.809, 0.127, 307.0),
+            oklch(0.81, 0.13, 66.0),
+            oklch(0.862, 0.08, 243.0),
+            oklch(0.785, 0.113, 249.0),
+        ],
+        Mode::Light => [
+            oklch(0.52, 0.2, 23.0),
+            oklch(0.5, 0.2, 300.0),
+            oklch(0.5, 0.13, 50.0),
+            oklch(0.47, 0.11, 200.0),
+            oklch(0.48, 0.16, 258.0),
+        ],
+    };
+    Swatches::Plain {
+        parts: [keywords, functions, types, strings, values, comments],
+        macros: None,
+        receiver: None,
     }
 }
 
@@ -607,6 +642,12 @@ impl From<&Scheme> for Theme {
     }
 }
 
+impl From<&Scheme> for code::Inks {
+    fn from(scheme: &Scheme) -> Self {
+        scheme.colors().1
+    }
+}
+
 /// How much ink each kind of surface and line has over what is behind it.
 struct Lifts {
     ink: Color,
@@ -670,10 +711,7 @@ struct Roles {
     warning: Color,
     /// Behind code.
     code: Color,
-    comment: Color,
-    syntax: [Color; 5],
-    support: Option<Color>,
-    receiver: Option<Color>,
+    swatches: Swatches,
 }
 
 /// The places where text sits, opaque, at every point of the gradient.
@@ -770,6 +808,12 @@ impl Scheme {
         self
     }
 
+    /// The colors of code that it brings along.
+    #[cfg(test)]
+    pub(in crate::theme) fn swatches(&self) -> Option<Swatches> {
+        self.look.map(|look| look.swatches)
+    }
+
     /// The same theme with these colors for code.
     pub fn with_code(mut self, colors: code::Colors) -> Self {
         self.code = colors;
@@ -806,10 +850,7 @@ impl Scheme {
                 success: mark(look.success),
                 warning: mark(look.warning),
                 code: look.code,
-                comment: look.comment,
-                syntax: look.syntax,
-                support: look.support,
-                receiver: look.receiver,
+                swatches: look.swatches,
             };
         }
 
@@ -821,26 +862,10 @@ impl Scheme {
                 read(look::title(text, self.mode), BODY),
                 look::muted(text, grounds.page[grounds.page.len() / 2]),
             ),
-            (None, true) => (oklch(0.988, 0.0, 0.0), oklch(0.65, 0.013, 283.0)),
-            (None, false) => (oklch(0.17, 0.012, 283.0), oklch(0.5, 0.015, 283.0)),
+            (None, true) => (oklch(0.988, 0.0, 0.0), muted(self.mode)),
+            (None, false) => (oklch(0.17, 0.012, 283.0), muted(self.mode)),
         };
-        let syntax = if is_dark {
-            [
-                oklch(0.727, 0.166, 23.0),
-                oklch(0.809, 0.127, 307.0),
-                oklch(0.81, 0.13, 66.0),
-                oklch(0.862, 0.08, 243.0),
-                oklch(0.785, 0.113, 249.0),
-            ]
-        } else {
-            [
-                oklch(0.52, 0.2, 23.0),
-                oklch(0.5, 0.2, 300.0),
-                oklch(0.5, 0.13, 50.0),
-                oklch(0.47, 0.11, 200.0),
-                oklch(0.48, 0.16, 258.0),
-            ]
-        };
+        let muted = read(muted, contrast::TEXT);
         let red = marks.danger.unwrap_or(RED);
         let seen = |color| contrast::readable(color, &grounds.page, self.mode, MARK);
         // The same hues as text.
@@ -854,8 +879,7 @@ impl Scheme {
         Roles {
             body: read(body, BODY),
             title,
-            muted: read(muted, contrast::TEXT),
-            comment: read(muted, contrast::TEXT),
+            muted,
             link: as_text(primary.0),
             // Focus takes the accent color.
             focus: primary.0,
@@ -868,9 +892,7 @@ impl Scheme {
             success: marks.success.map_or(GREEN, seen),
             warning: marks.warning.map_or(YELLOW, seen),
             code: oklch_alpha(0.52, 0.16, 280.0, if is_dark { 0.09 } else { 0.05 }),
-            syntax,
-            support: None,
-            receiver: None,
+            swatches: swatches(self.mode, muted),
         }
     }
 
@@ -901,8 +923,19 @@ impl Scheme {
         Grounds { sidebar, page, all }
     }
 
-    /// Work out every color from the description.
+    /// Work out every color from the description but those of
+    /// [code](code::Inks).
     pub fn design(&self) -> Design {
+        self.colors().0
+    }
+
+    /// What the app is drawn with, and what the words of code are drawn with.
+    pub fn wear(&self) -> (Theme, code::Inks) {
+        let (design, inks) = self.colors();
+        (design.into(), inks)
+    }
+
+    fn colors(&self) -> (Design, code::Inks) {
         let is_dark = self.is_dark();
         let lifts = self.lifts();
         let grounds = self.grounds();
@@ -920,14 +953,8 @@ impl Scheme {
         } else {
             Design::light()
         };
-        // Text that was colored once stays so for a theme of the same name.
-        let name = if self.code == code::Colors::NONE {
-            self.id.clone()
-        } else {
-            format!("{} {:?}", self.id, self.code).into()
-        };
         let mut design = design
-            .with_name(name)
+            .with_name(self.id.clone())
             .with_font_sans(crate::font::UI)
             .with_font_mono(crate::font::MONO);
         backdrop::set(&mut design, &self.window, self.direction, self.veils);
@@ -1012,13 +1039,15 @@ impl Scheme {
         design.sidebar.border = on(ink(lifts.line), sidebar);
         design.input = on(ink(lifts.input), page);
 
-        let [keywords, functions, types, strings, values] = roles.syntax;
-        let inks = code::Inks {
-            parts: [keywords, functions, types, strings, values, roles.comment],
-            support: roles.support,
-            receiver: roles.receiver,
-        };
-        self.code.apply(&mut design, inks, &grounds.page, self.mode);
+        if self.code != code::Colors::NONE {
+            self.code.dress(&mut design);
+            // Code within a line that was colored once stays so for a theme of
+            // the same name.
+            design.name = format!("{} {:?}", self.id, design.code);
+        }
+        let inks = self
+            .code
+            .inks(&design, &roles.swatches, &grounds.page, self.mode);
 
         // A light accent behind light text has to stay faint.
         let selection = (0..=9_u8)
@@ -1038,7 +1067,7 @@ impl Scheme {
             on_action_hover: design.primary.foreground,
             edge: 1.0,
         });
-        design
+        (design, inks)
     }
 }
 

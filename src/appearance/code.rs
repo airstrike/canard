@@ -127,7 +127,8 @@ mod tests {
     #[test]
     fn code_has_the_colors_of_the_theme_until_others_are_chosen() {
         let mut state = appearance::State::load();
-        let look = |state: &appearance::State| state.theme().design().clone();
+        let look =
+            |state: &appearance::State| (state.theme().design().clone(), state.inks().clone());
         let before = look(&state);
         let dracula = Choice::Published("dracula".into());
         state.update(appearance::Message::Code(Message::Choose(dracula.clone())));

@@ -20,7 +20,7 @@ mod tint;
 
 pub(crate) use palette::{
     DIM, bar, code_link, lit, lit_mention, mark, markdown, mention, peer, peer_fill, rank,
-    rank_fill, receiver, ring, selection, soft, syntax,
+    rank_fill, ring, selection, soft,
 };
 pub use scheme::Scheme;
 pub use size::*;
@@ -199,10 +199,7 @@ mod tests {
                 check("selected text", body, &[selected]);
             }
             let code = behind(theme.code.base, &grounds.page);
-            for color in theme.chart {
-                check("code", color, &code);
-            }
-            check("a comment", theme.code.tint_text, &code);
+            check("code", theme.code.foreground, &code);
             for role in [&theme.primary, &theme.destructive] {
                 check("a button", role.foreground, &[role.base]);
             }

@@ -1,7 +1,8 @@
 //! The themes that come with iced.
 //!
 //! Each is made from the six colors that iced has for it. Its ground is the
-//! page, and everything around the page is a shade of that.
+//! page, and everything around the page is a shade of that. Code has the colors
+//! that the makers of each give to it, which iced doesn't know.
 //!
 //! `licenses/Themes.txt` names who made them.
 
@@ -12,6 +13,7 @@ use icedcn::Color;
 
 use super::look::{self, Look};
 use super::{Entry, Mode, Scheme};
+use crate::theme::code::{self, Swatches};
 
 /// Keeps "Light" and "Dark" apart from Canard's own.
 const PREFIX: &str = "classic-";
@@ -33,7 +35,22 @@ pub(super) fn is_id(id: &str) -> bool {
 /// The theme with this id.
 pub(super) fn find(id: &str) -> Option<Scheme> {
     let theme = is_id(id).then(|| Theme::ALL.iter().find(|theme| entry(theme).id == id))??;
-    Some(entry(theme).wearing(look(theme.seed())))
+    let entry = entry(theme);
+    let look = look(theme.seed(), swatches(&entry.id, theme.seed()));
+    Some(entry.wearing(look))
+}
+
+/// The colors that its makers give to code. "Light" and "Dark" have none, and
+/// take those of Canard's own.
+fn swatches(id: &str, seed: Seed) -> Swatches {
+    let published = id.strip_prefix(PREFIX).and_then(code::known);
+    published.map_or_else(
+        || {
+            let mode = look::mode(seed.background);
+            super::swatches(mode, super::muted(mode))
+        },
+        Swatches::Published,
+    )
 }
 
 fn entry(theme: &'static Theme) -> Entry {
@@ -45,7 +62,7 @@ fn entry(theme: &'static Theme) -> Entry {
     }
 }
 
-fn look(seed: Seed) -> Look {
+fn look(seed: Seed, swatches: Swatches) -> Look {
     let [page, text, accent, success, warning, danger] = [
         seed.background,
         seed.text,
@@ -92,10 +109,7 @@ fn look(seed: Seed) -> Look {
         danger,
         // Sunk into the page.
         code: sidebar.alpha(0.6),
-        comment: muted,
-        syntax: [link, warning, link.alpha(0.5).over(text), success, danger],
-        support: None,
-        receiver: None,
+        swatches,
     }
 }
 
@@ -143,6 +157,18 @@ mod tests {
             ]
         );
         assert_eq!(names.concat().len(), Theme::ALL.len());
+    }
+
+    #[test]
+    fn code_has_the_colors_of_the_makers_of_each_theme() {
+        for theme in Theme::ALL {
+            let entry = entry(theme);
+            let is_ours = matches!(entry.name, "Light" | "Dark");
+            match find(&entry.id).unwrap().look.unwrap().swatches {
+                Swatches::Plain { .. } => assert!(is_ours, "{}", entry.name),
+                Swatches::Published(published) => assert_eq!(published.name, entry.name),
+            }
+        }
     }
 
     #[test]

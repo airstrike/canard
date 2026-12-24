@@ -1,12 +1,14 @@
 //! Markdown with Canard's typography.
 
+mod common;
 mod named;
 mod rust;
+mod words;
 
 use std::ops::Range;
 
 use iced::advanced::text::{Highlight, Span};
-use iced::font::{Style, Weight};
+use iced::font::Weight;
 use iced::widget::text::{Highlighter, LineHeight, Wrapping, highlighter};
 use iced::widget::{column, container, markdown, rich_text, row, rule, span};
 use iced::{Code, Em};
@@ -15,6 +17,7 @@ use icedcn::widget;
 use named::Named;
 
 use crate::component::emoji::{self, Run};
+use crate::theme::code::Inks;
 use crate::{Element, Fill, Renderer, Shrink, Theme, Widget, font, padding, theme};
 
 pub use markdown::Uri;
@@ -104,12 +107,13 @@ pub fn mention(position: usize) -> String {
 
 /// Render parsed Markdown at the body size, with its `mentions`, publishing `on_link` for each
 /// link that is pressed. The colors of its text come from `theme`, which has
-/// to be the one the app is drawn with. Where it `is_dim`, what has a color of
+/// to be the one the app is drawn with, and those of code from `inks`. Where it `is_dim`, what has a color of
 /// its own is dimmer, such as links and code. The rest has that of what is
 /// around it.
 pub fn view<'a, Message: 'static>(
     content: &'a Content,
     theme: &Theme,
+    inks: &Inks,
     mentions: Vec<Mention>,
     is_dim: bool,
     on_link: impl Fn(Uri) -> Message + 'a,
@@ -118,7 +122,7 @@ pub fn view<'a, Message: 'static>(
         theme: theme::markdown(theme),
         is_large: is_only_emoji(&content.parsed),
         mentions,
-        rust: Some(&content.rust),
+        code: Some((&content.rust, inks.clone())),
         is_dim,
     };
     let items = content.parsed.items();
@@ -136,7 +140,7 @@ pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
         theme: theme::markdown(theme),
         is_large: false,
         mentions: Vec::new(),
-        rust: None,
+        code: None,
         is_dim: false,
     };
     let settings = markdown::Settings {
@@ -176,8 +180,8 @@ struct Viewer<'a> {
     /// Whether there are no words, so that emoji take their place.
     is_large: bool,
     mentions: Vec<Mention>,
-    /// The code in the text that is drawn from here.
-    rust: Option<&'a rust::Blocks>,
+    /// What blocks of code are drawn from, if there can be some.
+    code: Option<(&'a rust::Blocks, Inks)>,
     is_dim: bool,
 }
 
@@ -307,7 +311,7 @@ impl Viewer<'_> {
         } else {
             emoji::Size::Text
         };
-        let spans = text.spans(settings, &self.theme, &highlight);
+        let spans = text.spans(settings, &self.theme, &common::mark);
         let mut parts = Vec::with_capacity(spans.len());
         let mut names = Vec::new();
         for span in spans.iter() {
@@ -360,7 +364,7 @@ impl Viewer<'_> {
                 }
                 markdown::Item::CodeBlock { lines, .. } => {
                     for text in lines {
-                        let words = text.spans(settings, &self.theme, &highlight);
+                        let words = text.spans(settings, &self.theme, &common::mark);
                         let words = words.iter().map(|span| span.text.clone());
                         parts.extend(words.map(Span::new));
                         parts.push(Span::new(" "));
@@ -401,7 +405,7 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
     }
 
     fn highlighter(&self) -> &dyn Highlighter<Code, Theme> {
-        &highlight
+        &common::mark
     }
 
     fn on_link_click(url: Uri) -> Uri {
@@ -448,24 +452,22 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
         code: &'a str,
         lines: &'a [markdown::Text],
     ) -> impl Widget<Uri, Theme, Renderer> + 'a {
-        let lines: Vec<Vec<Span<'a, Uri>>> =
-            match self.rust.and_then(|blocks| blocks.get(language, code)) {
+        let font = settings.code_block_font;
+        let marked = lines
+            .iter()
+            .map(|line| line.spans(settings, self.theme(), &common::mark));
+        let lines: Vec<Vec<Span<'a, Uri>>> = match &self.code {
+            Some((rust, inks)) => match rust.get(language, code) {
                 Some(lines) => {
-                    let font = settings.code_block_font;
-                    let draw = |line| rust::spans(code, line, self.theme(), font);
+                    let draw = |line| rust::spans(code, line, inks, font);
                     lines.iter().map(draw).collect()
                 }
-                None => {
-                    let draw = |line: &markdown::Text| {
-                        let mut spans = line
-                            .spans(settings, self.theme(), self.highlighter())
-                            .to_vec();
-                        sort_support(&mut spans, self.theme());
-                        spans
-                    };
-                    lines.iter().map(draw).collect()
-                }
-            };
+                None => marked.map(|it| common::spans(&it, inks, font)).collect(),
+            },
+            None => marked
+                .map(|it| it.iter().map(|it| Span::new(it.text.clone())).collect())
+                .collect(),
+        };
         let lines = column(lines.into_iter().map(|line| {
             let spans: Vec<_> = line.into_iter().map(|it| self.shaded(it)).collect();
             rich_text(spans)
@@ -546,25 +548,6 @@ fn space(parts: &mut Vec<Span<'static, Uri>>) {
     }
 }
 
-/// Give what comes with a language the color of functions, unless it is a macro.
-/// The highlighter has both in one class.
-fn sort_support(spans: &mut [Span<'static, Uri>], theme: &Theme) {
-    let [support, function] = [Code::Support, Code::Function]
-        .map(|code| theme::syntax(theme, code).map(iced::Color::from));
-    for span in spans {
-        if span.color == support && !span.text.ends_with('!') {
-            span.color = function;
-        }
-    }
-}
-
-fn highlight(code: Code, theme: &Theme) -> highlighter::Style {
-    highlighter::Style {
-        color: theme::syntax(theme, code).map(Into::into),
-        style: (code == Code::Comment).then_some(Style::Italic),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -573,9 +556,9 @@ mod tests {
     /// The words of a message as they are drawn.
     fn words(source: &str) -> Vec<String> {
         let content = parse(source);
-        let theme = testing::theme();
+        let (theme, inks) = (testing::theme(), testing::inks());
         let mut ui = testing::view(
-            view(&content, &theme, Vec::new(), false, |_| ()),
+            view(&content, &theme, &inks, Vec::new(), false, |_| ()),
             (600.0, 800.0),
         );
         testing::words(&mut ui)
@@ -613,9 +596,10 @@ mod tests {
             is_quiet: false,
         };
         let mentions = vec![known, Mention::Unknown("#secret".into())];
+        let inks = testing::inks();
         let theme = testing::theme();
         let mut ui = testing::view(
-            view(&content, &theme, mentions, false, |it| it),
+            view(&content, &theme, &inks, mentions, false, |it| it),
             (600.0, 80.0),
         );
         let words = testing::words(&mut ui).concat();
@@ -631,6 +615,7 @@ mod tests {
     fn a_name_lights_up_under_the_pointer_whether_it_leads_somewhere_or_not() {
         let content = parse(&format!("{} and more", mention(0)));
         let theme = testing::theme();
+        let inks = testing::inks();
         const SIZE: (f32, f32) = (400.0, 40.0);
         for (link, is_quiet) in [(Some("there".into()), false), (None, false), (None, true)] {
             let words = "@night watch".to_owned();
@@ -639,7 +624,7 @@ mod tests {
                 link,
                 is_quiet,
             };
-            let look = || view(&content, &theme, vec![name.clone()], false, |it| it);
+            let look = || view(&content, &theme, &inks, vec![name.clone()], false, |it| it);
             let draw = |at| testing::picture(look(), SIZE, Some(at), &theme, 1.0).pixels;
             let (on, beside) = ((20.0, 10.0), (390.0, 35.0));
             assert_ne!(draw(on), draw(beside));
@@ -660,7 +645,7 @@ mod tests {
                     theme: theme::markdown(&theme),
                     is_large: false,
                     mentions: Vec::new(),
-                    rust: None,
+                    code: None,
                     is_dim,
                 };
                 let [markdown::Item::Paragraph(text), _] = content.parsed.items() else {
@@ -687,48 +672,399 @@ mod tests {
         }
     }
 
-    #[test]
-    fn what_comes_with_a_language_has_the_color_of_functions() {
-        let content = parse("```python\nreturn print(len(a))\n```");
-        let paper = theme::scheme::find("paper-light").unwrap();
-        let theme = Theme::from(&paper);
-        let [markdown::Item::CodeBlock { lines, .. }] = content.parsed.items() else {
-            panic!("one block");
+    /// The words of the first block of a text with their colors.
+    fn colored(source: &str, inks: &Inks) -> Vec<(String, Option<iced::Color>)> {
+        let content = parse(source);
+        let markdown::Item::CodeBlock {
+            language,
+            code,
+            lines,
+        } = &content.parsed.items()[0]
+        else {
+            panic!("a block");
         };
-        let mut spans: Vec<_> = lines
+        let drawn: Vec<Vec<Span<'_, Uri>>> = match content.rust.get(language.as_deref(), code) {
+            Some(found) => found
+                .iter()
+                .map(|line| rust::spans(code, line, inks, font::MONO))
+                .collect(),
+            None => lines
+                .iter()
+                .map(|line| line.spans(settings(), &testing::theme(), &common::mark))
+                .map(|line| common::spans(&line, inks, font::MONO))
+                .collect(),
+        };
+        let words = drawn.into_iter().flatten();
+        words
+            .map(|it| (it.text.trim().to_owned(), it.color))
+            .collect()
+    }
+
+    /// One word of every kind that Rust can have, and maybe more of some.
+    const EVERY_KIND: &str = "```rust\n// comment\n#![allow(dead)]\n#[derive(Debug)]\npub struct Duck<'pond, T> { field: &'pond str, list: Vec<T> }\nconst MAX: u8 = 0;\nuse inner::Bill;\nimpl Pond {\n    fn name(&mut self, argument: Self) -> bool {\n        let local = \"string\\n\";\n        if local > 12 || true { log!(Mood::Sad(3), Mood::Happy, self.access, None) }\n        self.map(|it| it)\n    }\n}\n```";
+
+    #[test]
+    fn code_has_the_colors_that_the_makers_of_a_theme_gave_it() {
+        use theme::code::Kind::*;
+
+        let words = [
+            ("// comment", Comment),
+            ("#", Hash),
+            ("[", Frame),
+            ("allow", Attribute),
+            ("derive", Attribute),
+            ("Debug", Derived),
+            ("pub", Pub),
+            ("struct", Storage),
+            ("Duck", Declared),
+            ("<", Angle),
+            ("'", Tick),
+            ("pond", Lifetime),
+            ("{", Punctuation),
+            ("field", Field),
+            (":", Colon),
+            ("&", Borrow),
+            ("str", Primitive),
+            (",", Separator),
+            ("Vec", Library),
+            ("const", Const),
+            ("MAX", Constant),
+            ("=", Operator),
+            ("use", Import),
+            ("inner", Namespace),
+            ("::", Path),
+            ("impl", Keyword),
+            ("Pond", Type),
+            ("fn", Fn),
+            ("name", Function),
+            ("mut", Mut),
+            ("self", Receiver),
+            ("argument", Parameter),
+            ("Self", SelfType),
+            ("->", Arrow),
+            ("let", Storage),
+            ("local", Variable),
+            ("\"", Quote),
+            ("string", String),
+            ("\\", Backslash),
+            ("n", Escape),
+            ("if", Control),
+            ("||", Comparison),
+            ("12", Number),
+            ("true", Boolean),
+            ("log!", Macro),
+            ("Sad", Filled),
+            ("Happy", Variant),
+            ("access", Access),
+            ("None", Prelude),
+            ("|", Bar),
+        ];
+        for kind in theme::code::Kind::ALL {
+            let is_there = words.iter().any(|it| it.1 == kind);
+            // Rust has none of these, or shows them as a word of another kind.
+            let is_elsewhere = matches!(kind, Plain | This | Radix | Invalid);
+            assert_ne!(is_there, is_elsewhere, "{kind:?}");
+        }
+        let canard = theme::scheme::find("canard").unwrap();
+        let classic = theme::scheme::Family::Classic.schemes();
+        let classic = classic.into_iter().filter_map(|scheme| {
+            let id = scheme.id.strip_prefix("classic-")?;
+            Some((theme::code::known(id)?, scheme.clone()))
+        });
+        let separate = theme::code::PUBLISHED
             .iter()
-            .flat_map(|line| line.spans(settings(), &theme, &highlight).to_vec())
-            .collect();
-        sort_support(&mut spans, &theme);
-        for (word, code) in [
-            ("return", Code::Keyword),
-            ("print", Code::Function),
-            ("len", Code::Function),
-        ] {
-            let span = spans.iter().find(|it| it.text.trim() == word).expect(word);
-            let wanted = theme::syntax(&theme, code).map(iced::Color::from);
-            assert_eq!(span.color, wanted, "{word}");
+            .map(|it| (it, canard.clone().with_code(it.into())));
+        let mut count = 0;
+        for (published, scheme) in classic.chain(separate) {
+            count += 1;
+            let (worn, inks) = scheme.wear();
+            let drawn = colored(EVERY_KIND, &inks);
+            for (word, kind) in words {
+                let color = drawn.iter().find(|it| it.0 == word).expect(word).1;
+                let color = icedcn::Color::from_srgb(color.unwrap());
+                let ink = iced::Color::from_packed_rgb8(published.ink(kind).unwrap());
+                let ground = worn.code.base.over(worn.neutral.base);
+                let ratio = |ink| theme::contrast::ratio(ink, ground);
+                if ratio(icedcn::Color::from_srgb(ink)) >= 3.0 {
+                    let color = iced::Color::from(color).into_rgba8();
+                    assert_eq!(color, ink.into_rgba8(), "{word} in {}", scheme.id);
+                } else {
+                    // The few that can hardly be seen are moved.
+                    assert!(ratio(color) >= 3.0, "{word} in {}", scheme.id);
+                }
+            }
+        }
+        assert_eq!(count, 20 + 14);
+    }
+
+    /// These themes are Canard's own, and nobody else says how code looks in
+    /// them. A `+` is for the gradient.
+    #[test]
+    fn themes_without_makers_keep_the_colors_they_had() {
+        type Row = (&'static [&'static str], [u32; 7], Option<u32>);
+        /// Keywords, functions, types, strings, values, comments and macros,
+        /// and `self`.
+        const ROWS: &[Row] = &[
+            (
+                &["canard"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0x96979f, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["canard+"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xa1a2a9, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["ash"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xa8a8af, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["ash+"],
+                [
+                    0xff837f, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xc9cace, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["dark", "midnight", "midnight+"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0x8e8e97, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["dark+"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xa3a4ab, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["paper-dark", "paper-dark+"],
+                [
+                    0xb07396, 0x79a7ad, 0xd6a132, 0xa3b35f, 0xe0593f, 0x9a917c, 0x79a7ad,
+                ],
+                Some(0xe0593f),
+            ),
+            (
+                &[
+                    "icedcn-dark",
+                    "icedcn-dark+",
+                    "icedcn-darker",
+                    "icedcn-darker+",
+                ],
+                [
+                    0xb8bfc6, 0x9ecbff, 0xffffff, 0x85e89d, 0xffab70, 0xa1a1a1, 0x9ecbff,
+                ],
+                Some(0xf97583),
+            ),
+            (
+                &["night-ferry", "juniper"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xa6a6ad, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["night-ferry+"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xc3c3c8, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["juniper+"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xbababf, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["embers", "cocoa"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0x9f9fa7, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["embers+"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xb5b5bb, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["cocoa+", "damson+"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xaeafb5, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["damson"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0x9d9da5, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["comet"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xaaaab1, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["comet+"],
+                [
+                    0xfe7674, 0xd6aaff, 0xfaaf5f, 0xa4d8ff, 0x7ebffe, 0xb3b3b9, 0xd6aaff,
+                ],
+                None,
+            ),
+            (
+                &["light", "light+"],
+                [
+                    0xc2152c, 0x773ac1, 0x9b4805, 0x006c73, 0x1659b5, 0x62626c, 0x773ac1,
+                ],
+                None,
+            ),
+            (
+                &["paper-light", "paper-light+"],
+                [
+                    0x5a5751, 0x1e5fa8, 0x2b2620, 0x216609, 0xa55000, 0x6a6760, 0x5c21a5,
+                ],
+                Some(0xbc3824),
+            ),
+            (
+                &["icedcn-light"],
+                [
+                    0x6a6f75, 0x49709e, 0x000000, 0x027334, 0xa15c27, 0x707070, 0x49709e,
+                ],
+                Some(0xaf505a),
+            ),
+            (
+                &["icedcn-light+"],
+                [
+                    0x676c72, 0x476d9a, 0x000000, 0x027334, 0x9c5926, 0x6d6d6d, 0x476d9a,
+                ],
+                Some(0xa94d57),
+            ),
+            (
+                &["apricot", "shortbread+", "lagoon", "lilac", "lilac+"],
+                [
+                    0xc2152c, 0x773ac1, 0x9b4805, 0x006c73, 0x1659b5, 0x575760, 0x773ac1,
+                ],
+                None,
+            ),
+            (
+                &["apricot+", "first-light+"],
+                [
+                    0xc2152c, 0x773ac1, 0x9b4805, 0x006c73, 0x1659b5, 0x54545d, 0x773ac1,
+                ],
+                None,
+            ),
+            (
+                &["shortbread", "meadow"],
+                [
+                    0xc2152c, 0x773ac1, 0x9b4805, 0x006c73, 0x1659b5, 0x5c5d66, 0x773ac1,
+                ],
+                None,
+            ),
+            (
+                &["meadow+", "first-light"],
+                [
+                    0xc2152c, 0x773ac1, 0x9b4805, 0x006c73, 0x1659b5, 0x595a63, 0x773ac1,
+                ],
+                None,
+            ),
+            (
+                &["lagoon+"],
+                [
+                    0xc2152c, 0x773ac1, 0x9b4805, 0x006c73, 0x1659b5, 0x4f4f57, 0x773ac1,
+                ],
+                None,
+            ),
+        ];
+        const RUST: &str = "```rust\n/*a*/ #[derive(Debug)] #[serde(b)] pub struct Duck<'c, T> { d: &'c str, e: Vec<T> }\nconst MAX: u8 = 1;\nimpl Duck { fn f(&mut self, g: Self) -> bool { let h = \"i\\n\"; if h != 'j' { k::l!(true) } Mood::Sad(self.m?).o(None) } }\n```";
+        const PYTHON: &str = "```python\n# a\nclass Duck(Bird):\n    async def f(self, g: bool = True) -> str:\n        return f\"i\\n\" + print(MAX, 3.5, self.m) and 2\n```";
+        let mut seen = Vec::new();
+        for (names, parts, receiver) in ROWS {
+            for name in *names {
+                let id = name.trim_end_matches('+');
+                let scheme = theme::scheme::find(id).unwrap();
+                seen.push(id);
+                let inks = Inks::from(&scheme.with_gradient(name.ends_with('+')));
+                let [rust, python] = [RUST, PYTHON].map(|it| colored(it, &inks));
+                let check = |words: &[(String, Option<iced::Color>)], listed: &str, ink| {
+                    let ink: Option<u32> = ink;
+                    for word in listed.split(' ') {
+                        let color = words.iter().find(|it| it.0 == word).expect(word).1;
+                        let is_near = match (color.map(iced::Color::into_rgba8), ink) {
+                            (Some(color), Some(ink)) => ink.to_be_bytes()[1..]
+                                .iter()
+                                .zip(color)
+                                .all(|(wanted, found)| wanted.abs_diff(found) <= 1),
+                            (color, ink) => color.is_none() && ink.is_none(),
+                        };
+                        assert!(is_near, "{word} in {name}: {color:?}");
+                    }
+                };
+                let [
+                    keywords,
+                    functions,
+                    types,
+                    strings,
+                    values,
+                    comments,
+                    macros,
+                ] = parts.map(Some);
+                check(
+                    &rust,
+                    "pub struct & ' c str const u8 = impl fn mut Self bool let if != ?",
+                    keywords,
+                );
+                check(&rust, "Vec f o", functions);
+                check(&rust, "Debug Duck T k Mood Sad None", types);
+                check(&rust, "\" i j", strings);
+                check(&rust, "MAX 1 \\ n true", values);
+                check(&rust, "/*a*/", comments);
+                check(&rust, "derive serde l!", macros);
+                check(&rust, "self", *receiver);
+                check(&rust, "# { d : , ; g -> h :: . m )", None);
+                check(&python, "class async def = return + and", keywords);
+                check(&python, "f bool str print", functions);
+                check(&python, "Duck Bird", types);
+                check(&python, "\" i", strings);
+                check(&python, "True \\ n 3 5 2", values);
+                check(&python, "# a", comments);
+                check(&python, "( self , g : -> MAX . m", None);
+            }
+        }
+        for scheme in theme::scheme::Family::ALL
+            .into_iter()
+            .flat_map(theme::scheme::Family::schemes)
+            .filter(|it| !it.id.starts_with("classic-"))
+        {
+            let times = seen.iter().filter(|it| **it == scheme.id).count();
+            assert_eq!(times, 2, "{}", scheme.id);
         }
     }
 
     #[test]
     fn code_in_other_languages_is_left_to_iced() {
-        let theme = Theme::from(&theme::scheme::find("paper-light").unwrap());
         for source in [
             "```python\n# a\ndef b(c):\n    print(len(c), 'd', 1)\n```",
             "```js\nconst a = `b`; console.log(a)\n```",
             "```\nfn a() {}\n```",
         ] {
-            let spans = |content: &markdown::Content| -> Vec<_> {
-                let [markdown::Item::CodeBlock { lines, .. }] = content.items() else {
-                    panic!("one block");
-                };
-                let lines = lines.iter();
-                lines
-                    .flat_map(|it| it.spans(settings(), &theme, &highlight).to_vec())
-                    .map(|it| (it.text, it.color, it.font))
-                    .collect()
-            };
             assert_eq!(prepared(source), source);
             let content = parse(source);
             let markdown::Item::CodeBlock { language, code, .. } = &content.parsed.items()[0]
@@ -736,8 +1072,6 @@ mod tests {
                 panic!("a block");
             };
             assert!(content.rust.get(language.as_deref(), code).is_none());
-            let found = spans(&content.parsed);
-            assert_eq!(found, spans(&markdown::Content::parse(source)));
         }
     }
 

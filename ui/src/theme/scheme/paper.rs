@@ -7,6 +7,7 @@
 //! values of the colors were taken, no code. See `licenses/Themes.txt`.
 
 use super::look::{Look, rgb};
+use crate::theme::code::Swatches;
 
 pub(super) fn light() -> Look {
     Look {
@@ -25,10 +26,11 @@ pub(super) fn light() -> Look {
         // Grays that lean toward sepia as little as those of icedcn lean toward
         // blue.
         code: rgb(0xebe7da),
-        comment: rgb(0x6a6760),
-        syntax: [0x5a5751, 0x1e5fa8, 0x2b2620, 0x216609, 0xa55000].map(rgb),
-        support: Some(rgb(0x5c21a5)),
-        receiver: Some(rgb(0xcc3e28)),
+        swatches: Swatches::Plain {
+            parts: [0x5a5751, 0x1e5fa8, 0x2b2620, 0x216609, 0xa55000, 0x6a6760].map(rgb),
+            macros: Some(rgb(0x5c21a5)),
+            receiver: Some(rgb(0xcc3e28)),
+        },
     }
 }
 
@@ -47,9 +49,10 @@ pub(super) fn dark() -> Look {
         warning: rgb(0xd6a132),
         danger: rgb(0xe0593f),
         code: rgb(0x181713).alpha(0.6),
-        comment: rgb(0x9a917c),
-        syntax: [0xb07396, 0x79a7ad, 0xd6a132, 0xa3b35f, 0xe0593f].map(rgb),
-        support: None,
-        receiver: Some(rgb(0xe0593f)),
+        swatches: Swatches::Plain {
+            parts: [0xb07396, 0x79a7ad, 0xd6a132, 0xa3b35f, 0xe0593f, 0x9a917c].map(rgb),
+            macros: None,
+            receiver: Some(rgb(0xe0593f)),
+        },
     }
 }

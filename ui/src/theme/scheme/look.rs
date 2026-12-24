@@ -4,6 +4,7 @@ use iced::theme::palette;
 use icedcn::Color;
 
 use super::Mode;
+use crate::theme::code::Swatches;
 
 /// The colors of a theme that has more of its own than a window and an accent.
 /// Text and code are only starting points: where they can't be read they get
@@ -28,13 +29,8 @@ pub(in crate::theme) struct Look {
     pub(super) danger: Color,
     /// Behind code.
     pub(super) code: Color,
-    pub(super) comment: Color,
-    /// Keywords, functions, types, strings and values.
-    pub(super) syntax: [Color; 5],
-    /// Macros and what else comes with a language, if not as functions.
-    pub(super) support: Option<Color>,
-    /// `self`, if not as other text.
-    pub(super) receiver: Option<Color>,
+    /// The colors of its words.
+    pub(super) swatches: Swatches,
 }
 
 impl Look {

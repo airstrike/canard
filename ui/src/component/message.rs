@@ -422,9 +422,11 @@ mod tests {
             "Hello **you**, `code` and [this](https://a.example)\n\n```rust\nlet a = 1;\n```",
         );
         let theme = crate::testing::theme();
+        let inks = crate::testing::inks();
         let draw = |stage| {
             let is_dim = matches!(stage, Stage::Sending { .. });
-            let body = crate::content::markdown::view(&content, &theme, Vec::new(), is_dim, |_| "");
+            let body =
+                crate::content::markdown::view(&content, &theme, &inks, Vec::new(), is_dim, |_| "");
             let post = post(body).stage(stage);
             crate::testing::picture(post.into(), (300.0, 160.0), None, &theme, 1.0).pixels
         };

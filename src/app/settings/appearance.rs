@@ -269,15 +269,22 @@ fn code_theme<'a>(
             vec![item(CUSTOM, Choice::Custom)],
         ],
     );
-    let sample = markdown::view(&sample.0, state.theme(), Vec::new(), false, |link| {
-        // The sample has none.
-        super::Message::Search(link.to_string())
-    });
+    let sample = markdown::view(
+        &sample.0,
+        state.theme(),
+        state.inks(),
+        Vec::new(),
+        false,
+        |link| {
+            // The sample has none.
+            super::Message::Search(link.to_string())
+        },
+    );
     let mut below = vec![sample];
     if *current == Choice::Custom {
         let chips = code::Part::ALL.map(|part| {
             let own = state.code.saved.custom.get(part);
-            let tint = own.unwrap_or_else(|| code::tint(state.theme(), part));
+            let tint = own.unwrap_or_else(|| code::tint(state.theme(), state.inks(), part));
             color::chip(color::Color {
                 name: part.name(),
                 tint,
