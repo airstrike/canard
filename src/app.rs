@@ -257,9 +257,7 @@ impl App {
             self.gallery.leave();
         }
         if self.place() != place {
-            self.members.leave();
-            self.profile.leave();
-            self.search.put_away();
+            self.close_panels();
             self.card = None;
             self.reacted = None;
         }
@@ -276,35 +274,19 @@ impl App {
         action
     }
 
-    fn handle(&mut self, message: Message, client: Option<&Client>) -> Action<Instruction, Message> {
+    fn handle(
+        &mut self,
+        message: Message,
+        client: Option<&Client>,
+    ) -> Action<Instruction, Message> {
         match message {
             Message::Gallery(msg) => Action::task(self.gallery(msg, client)),
             Message::Typing(msg) => {
                 Action::task(self.typing.update(msg, client).map(Message::Typing))
             }
             Message::LeaveMembers => {
-                self.members.leave();
-                self.profile.leave();
-                self.search.put_away();
+                self.close_panels();
                 Action::none()
-            }
-            Message::Search(msg) => {
-                if matches!(msg, search::Message::Open(_)) {
-                    // The search panel takes the place of a topic beside the
-                    // channel and of the member list.
-                    self.close_beside();
-                    self.members.leave();
-                    self.profile.leave();
-                }
-                let action = self.search.update(msg, client);
-                let task = action.task.map(Message::Search);
-                match action.instruction {
-                    Some(search::Instruction::GoTo { place, id }) => {
-                        let went = self.go_to(place, id, client);
-                        Action::task(Task::batch([task, went]))
-                    }
-                    None => Action::task(task),
-                }
             }
             Message::Header(msg) => match msg {
                 header::Message::Leave => Action::task(self.chat.go_up().map(Message::Chat)),
@@ -315,9 +297,9 @@ impl App {
                     self.close_beside();
                     Action::none()
                 }
-                header::Message::Threads(msg) => self.handle(Message::Threads(msg), client),
+                header::Message::Threads(msg) => self.threads(msg, client),
                 header::Message::Context(target) => self.open_menu(target),
-                header::Message::Search(msg) => self.handle(Message::Search(msg), client),
+                header::Message::Search(msg) => self.search(msg, client),
                 header::Message::Menu(msg) => self.context(msg, client),
                 header::Message::ToggleMembers(room) => {
                     let is_taken = self.has_beside() || self.search.is_shown(room);
@@ -364,7 +346,8 @@ impl App {
                     || self.members.is_shown(over)
                     || self.profile.is_shown(over)
                 {
-                    return self.handle(Message::LeaveMembers, client);
+                    self.close_panels();
+                    return Action::none();
                 }
                 if self.is_covered() {
                     return Action::none();
@@ -398,6 +381,8 @@ impl App {
                 Action::task(self.open(chat::Spot { place, pane }, client))
             }
             Message::GoTo { place, id } => Action::task(self.go_to(place, id, client)),
+            Message::Search(msg) => self.search(msg, client),
+            Message::Menu(msg) => self.menu(msg, client),
             Message::Settings(msg) => {
                 let action = self.settings.update(msg, Instant::now());
                 action
@@ -413,134 +398,9 @@ impl App {
                         settings::Instruction::SignOut => Instruction::SignOut,
                     })
             }
-            Message::Menu(msg) => match msg {
-                menu::Message::HideMuted(hides_muted) => {
-                    self.streams.hides_muted = hides_muted;
-                    Action::instruction(Instruction::Persist)
-                }
-                menu::Message::ShowAs(common) => {
-                    self.streams.layouts.fallback = common;
-                    Action::instruction(Instruction::Persist)
-                }
-                menu::Message::Notify(change) => Action::instruction(Instruction::Notify(change)),
-                menu::Message::CollapseGroups => Action::instruction(Instruction::CollapseGroups),
-                menu::Message::CopyAddress => Action::instruction(Instruction::CopyAddress),
-                menu::Message::OpenInBrowser => Action::instruction(Instruction::OpenInBrowser),
-                menu::Message::ReadAll => {
-                    let read = context::Request::Read(None);
-                    let action = self.context(context::Message::Ask(read), client);
-                    action.with_instruction(Instruction::Switch)
-                }
-                menu::Message::Settings => {
-                    self.settings.open();
-                    Action::instruction(Instruction::Switch)
-                }
-                menu::Message::SignOut => {
-                    self.settings.ask_sign_out();
-                    Action::instruction(Instruction::Switch)
-                }
-            },
-            Message::Stream(stream::Message::JoinedLoaded(joined)) => {
-                let newest = joined.own.iter().chain(&joined.recent);
-                if let Some(id) = newest.map(|message| message.id).max() {
-                    self.chat.learn_newest(id);
-                }
-                let loaded = stream::Message::JoinedLoaded(joined);
-                self.stream(loaded, client)
-            }
             Message::Stream(msg) => self.stream(msg, client),
-            Message::Forum(msg) => {
-                let action = self.forum.update(msg, client, self.streams.channel());
-                let task = action.task.map(Message::Forum);
-                let beside = |stream_id, topic: String| chat::Spot {
-                    place: chat::Place::topic(stream_id, &topic),
-                    pane: chat::Pane::Beside,
-                };
-                let followed = match (action.instruction, self.streams.channel()) {
-                    (Some(forum::Instruction::Open(topic)), Some(stream_id)) => {
-                        self.open(beside(stream_id, topic), client)
-                    }
-                    // Open the new post only if the user is still in the
-                    // channel and has not opened something else.
-                    (Some(forum::Instruction::Published { stream_id, title }), Some(open))
-                        if stream_id == open
-                            && self.chat.selected_topic.is_none()
-                            && (self.threads.is_composing() || !self.chat.is_home()) =>
-                    {
-                        self.open(beside(stream_id, title), client)
-                    }
-                    (Some(forum::Instruction::Pictures(msg)), _) => self.gallery(msg, client),
-                    (Some(forum::Instruction::Arrange { stream_id, view }), _) => {
-                        self.streams.layouts.choose(stream_id, view);
-                        self.arrange(stream_id);
-                        return Action::task(task).with_instruction(Instruction::Persist);
-                    }
-                    (Some(forum::Instruction::Loaded { stream_id, linked }), _) => {
-                        let links = client.map_or_else(Task::none, |client| {
-                            let links = self.gallery.read_links(linked, client);
-                            links.map(Message::Gallery)
-                        });
-                        let action = Action::task(Task::batch([task, links]));
-                        // Pick a list or a gallery once enough posts are
-                        // loaded, and keep it while the channel is open.
-                        if self.streams.layouts.is_undecided(stream_id) && self.arrange(stream_id) {
-                            return action.with_instruction(Instruction::Persist);
-                        }
-                        return action;
-                    }
-                    (Some(forum::Instruction::Reactions { message_id, emoji }), _) => {
-                        self.reacted = Some(Reacted { message_id, emoji });
-                        Task::none()
-                    }
-                    (Some(forum::Instruction::Context(target)), _) => {
-                        self.context.open(target);
-                        Task::none()
-                    }
-                    (Some(forum::Instruction::Reload), Some(stream_id)) => match client {
-                        Some(client) => self.streams.reload(stream_id, client).map(Message::Stream),
-                        None => Task::none(),
-                    },
-                    _ => Task::none(),
-                };
-                Action::task(Task::batch([task, followed]))
-            }
-            Message::Threads(msg) => {
-                let is_opened = matches!(msg, thread::Message::List(true));
-                match self.threads.update(msg) {
-                    Some(thread::Instruction::Open(topic)) => {
-                        let Some(stream_id) = self.streams.channel() else {
-                            return Action::none();
-                        };
-                        let place = chat::Place::topic(stream_id, &topic);
-                        Action::task(self.open(place.into(), client))
-                    }
-                    Some(thread::Instruction::Compose) => {
-                        let Some(stream_id) = self.streams.channel() else {
-                            return Action::none();
-                        };
-                        // The form for a new thread is beside the chat, so go
-                        // back to the chat if a topic fills the main pane.
-                        let chat = if self.chat.topic(chat::Pane::Main).is_some() {
-                            self.chat.go_up().map(Message::Chat)
-                        } else {
-                            self.chat.close_beside();
-                            Task::none()
-                        };
-                        self.search.close();
-                        self.forum.begin(stream_id);
-                        let focus = component::thread::form::focus();
-                        Action::task(Task::batch([chat, focus]))
-                    }
-                    Some(thread::Instruction::RequestAvatar(id)) => {
-                        Action::instruction(Instruction::AvatarRequest(id))
-                    }
-                    Some(thread::Instruction::Forum(msg)) => {
-                        self.handle(Message::Forum(msg), client)
-                    }
-                    None if is_opened => Action::task(component::thread::list::focus()),
-                    None => Action::none(),
-                }
-            }
+            Message::Forum(msg) => self.forum(msg, client),
+            Message::Threads(msg) => self.threads(msg, client),
             Message::Chat(msg) => self.chat(msg, chat::Pane::Main, client),
             Message::Beside(msg) => self.chat(msg, chat::Pane::Beside, client),
         }
@@ -552,6 +412,12 @@ impl App {
         message: stream::Message,
         client: Option<&Client>,
     ) -> Action<Instruction, Message> {
+        if let stream::Message::JoinedLoaded(joined) = &message {
+            let newest = joined.own.iter().chain(&joined.recent);
+            if let Some(id) = newest.map(|message| message.id).max() {
+                self.chat.learn_newest(id);
+            }
+        }
         match self.streams.update(message) {
             Some(stream::Instruction::Open(place)) => Action::task(self.open(place, client)),
             Some(stream::Instruction::Learn(messages)) => {
@@ -565,6 +431,167 @@ impl App {
             Some(stream::Instruction::Persist) => Action::instruction(Instruction::Persist),
             Some(stream::Instruction::Context(target)) => self.open_menu(target),
             None => Action::none(),
+        }
+    }
+
+    /// Handle a message of the list of posts, or of the cards of threads.
+    fn forum(
+        &mut self,
+        message: forum::Message,
+        client: Option<&Client>,
+    ) -> Action<Instruction, Message> {
+        let action = self.forum.update(message, client, self.streams.channel());
+        let task = action.task.map(Message::Forum);
+        let beside = |stream_id, topic: String| chat::Spot {
+            place: chat::Place::topic(stream_id, &topic),
+            pane: chat::Pane::Beside,
+        };
+        let followed = match (action.instruction, self.streams.channel()) {
+            (Some(forum::Instruction::Open(topic)), Some(stream_id)) => {
+                self.open(beside(stream_id, topic), client)
+            }
+            // Open the new post only if the user is still in the
+            // channel and has not opened something else.
+            (Some(forum::Instruction::Published { stream_id, title }), Some(open))
+                if stream_id == open
+                    && self.chat.selected_topic.is_none()
+                    && (self.threads.is_composing() || !self.chat.is_home()) =>
+            {
+                self.open(beside(stream_id, title), client)
+            }
+            (Some(forum::Instruction::Pictures(msg)), _) => self.gallery(msg, client),
+            (Some(forum::Instruction::Arrange { stream_id, view }), _) => {
+                self.streams.layouts.choose(stream_id, view);
+                self.arrange(stream_id);
+                return Action::task(task).with_instruction(Instruction::Persist);
+            }
+            (Some(forum::Instruction::Loaded { stream_id, linked }), _) => {
+                let links = client.map_or_else(Task::none, |client| {
+                    let links = self.gallery.read_links(linked, client);
+                    links.map(Message::Gallery)
+                });
+                let action = Action::task(Task::batch([task, links]));
+                // Pick a list or a gallery once enough posts are
+                // loaded, and keep it while the channel is open.
+                if self.streams.layouts.is_undecided(stream_id) && self.arrange(stream_id) {
+                    return action.with_instruction(Instruction::Persist);
+                }
+                return action;
+            }
+            (Some(forum::Instruction::Reactions { message_id, emoji }), _) => {
+                self.reacted = Some(Reacted { message_id, emoji });
+                Task::none()
+            }
+            (Some(forum::Instruction::Context(target)), _) => {
+                self.context.open(target);
+                Task::none()
+            }
+            (Some(forum::Instruction::Reload), Some(stream_id)) => match client {
+                Some(client) => self.streams.reload(stream_id, client).map(Message::Stream),
+                None => Task::none(),
+            },
+            _ => Task::none(),
+        };
+        Action::task(Task::batch([task, followed]))
+    }
+
+    /// Handle a message of the thread list or of the form for a new thread.
+    fn threads(
+        &mut self,
+        message: thread::Message,
+        client: Option<&Client>,
+    ) -> Action<Instruction, Message> {
+        let is_opened = matches!(message, thread::Message::List(true));
+        match self.threads.update(message) {
+            Some(thread::Instruction::Open(topic)) => {
+                let Some(stream_id) = self.streams.channel() else {
+                    return Action::none();
+                };
+                let place = chat::Place::topic(stream_id, &topic);
+                Action::task(self.open(place.into(), client))
+            }
+            Some(thread::Instruction::Compose) => {
+                let Some(stream_id) = self.streams.channel() else {
+                    return Action::none();
+                };
+                // The form for a new thread is beside the chat, so go
+                // back to the chat if a topic fills the main pane.
+                let chat = if self.chat.topic(chat::Pane::Main).is_some() {
+                    self.chat.go_up().map(Message::Chat)
+                } else {
+                    self.chat.close_beside();
+                    Task::none()
+                };
+                self.search.close();
+                self.forum.begin(stream_id);
+                let focus = component::thread::form::focus();
+                Action::task(Task::batch([chat, focus]))
+            }
+            Some(thread::Instruction::RequestAvatar(id)) => {
+                Action::instruction(Instruction::AvatarRequest(id))
+            }
+            Some(thread::Instruction::Forum(msg)) => self.forum(msg, client),
+            None if is_opened => Action::task(component::thread::list::focus()),
+            None => Action::none(),
+        }
+    }
+
+    /// Handle a message of the search.
+    fn search(
+        &mut self,
+        message: search::Message,
+        client: Option<&Client>,
+    ) -> Action<Instruction, Message> {
+        if matches!(message, search::Message::Open(_)) {
+            // The search panel takes the place of a topic beside the
+            // channel and of the member list.
+            self.close_beside();
+            self.members.leave();
+            self.profile.leave();
+        }
+        let action = self.search.update(message, client);
+        let task = action.task.map(Message::Search);
+        match action.instruction {
+            Some(search::Instruction::GoTo { place, id }) => {
+                let went = self.go_to(place, id, client);
+                Action::task(Task::batch([task, went]))
+            }
+            None => Action::task(task),
+        }
+    }
+
+    /// Handle a message of the menu of the organization.
+    fn menu(
+        &mut self,
+        message: menu::Message,
+        client: Option<&Client>,
+    ) -> Action<Instruction, Message> {
+        match message {
+            menu::Message::HideMuted(hides_muted) => {
+                self.streams.hides_muted = hides_muted;
+                Action::instruction(Instruction::Persist)
+            }
+            menu::Message::ShowAs(common) => {
+                self.streams.layouts.fallback = common;
+                Action::instruction(Instruction::Persist)
+            }
+            menu::Message::Notify(change) => Action::instruction(Instruction::Notify(change)),
+            menu::Message::CollapseGroups => Action::instruction(Instruction::CollapseGroups),
+            menu::Message::CopyAddress => Action::instruction(Instruction::CopyAddress),
+            menu::Message::OpenInBrowser => Action::instruction(Instruction::OpenInBrowser),
+            menu::Message::ReadAll => {
+                let read = context::Request::Read(None);
+                let action = self.context(context::Message::Ask(read), client);
+                action.with_instruction(Instruction::Switch)
+            }
+            menu::Message::Settings => {
+                self.settings.open();
+                Action::instruction(Instruction::Switch)
+            }
+            menu::Message::SignOut => {
+                self.settings.ask_sign_out();
+                Action::instruction(Instruction::Switch)
+            }
         }
     }
 
@@ -640,7 +667,7 @@ impl App {
             }
             Some(chat::Instruction::ShowThreads) => {
                 let shown = thread::Message::List(true);
-                return self.handle(Message::Threads(shown), client);
+                return self.threads(shown, client);
             }
             Some(chat::Instruction::Profile { id, edges }) => {
                 let opened = self.profile(profile::Message::Open { id, edges }, client);
@@ -739,10 +766,10 @@ impl App {
         };
         match instruction {
             context::Instruction::Chat(pane, msg) => self.chat(msg, pane, client),
-            context::Instruction::Stream(msg) => self.handle(Message::Stream(msg), client),
+            context::Instruction::Stream(msg) => self.stream(msg, client),
             context::Instruction::Gallery(msg) => Action::task(self.gallery(msg, client)),
-            context::Instruction::Forum(msg) => self.handle(Message::Forum(msg), client),
-            context::Instruction::Organization(msg) => self.handle(Message::Menu(msg), client),
+            context::Instruction::Forum(msg) => self.forum(msg, client),
+            context::Instruction::Organization(msg) => self.menu(msg, client),
             context::Instruction::Mute(place, value) => {
                 Action::instruction(Instruction::Mute(place, value))
             }
@@ -820,6 +847,14 @@ impl App {
     fn close_beside(&mut self) {
         self.chat.close_beside();
         self.threads.leave();
+    }
+
+    /// Close the member list, the user profile or the search that covers the
+    /// conversation in a narrow window.
+    fn close_panels(&mut self) {
+        self.members.leave();
+        self.profile.leave();
+        self.search.put_away();
     }
 
     /// The pane for a place that is opened from outside the sidebar. A thread
