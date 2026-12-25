@@ -21,7 +21,6 @@ use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
 
 /// The kind of channel, which decides its icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum Channel {
     /// Open to everyone in the organization.
     #[default]

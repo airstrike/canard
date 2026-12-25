@@ -8,7 +8,6 @@ use crate::{Theme, theme};
 
 /// The meaning of a color in text and icons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum Tone {
     /// Headings, and the names of unread or open conversations.
     Title,

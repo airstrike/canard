@@ -10,7 +10,6 @@ use crate::{ContentFit, Element, icon, layout, padding, theme};
 
 /// How far the upload of an attachment is.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum State<'a> {
     /// Uploading to the server.
     Uploading,
