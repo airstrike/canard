@@ -77,8 +77,8 @@ fn message_ids(event: &serde_json::Value) -> Vec<i64> {
 ///
 /// Events are keyed by `"type"` with an optional `"op"` field. Per-variant
 /// field-level quirks live in the relevant `from_value` / `from_wire`
-/// helpers (e.g. `Message::from_value` handles the `subject`/`topic`
-/// legacy naming).
+/// helpers (e.g. [`Name::from_value`] reads a topic from `topic` or
+/// `subject`).
 fn parse_event(event: &serde_json::Value, policy: &channel::Policy) -> Option<Event> {
     let event_type = event.get("type").and_then(|v| v.as_str())?;
 
@@ -106,15 +106,11 @@ fn parse_event(event: &serde_json::Value, policy: &channel::Policy) -> Option<Ev
                 .get("rendered_content")
                 .and_then(|v| v.as_str())
                 .map(String::from);
-            let topic = event
-                .get("subject")
-                .and_then(|v| v.as_str())
-                .map(Name::from);
             Some(Event::UpdateMessage {
                 message_id,
                 content,
                 rendered_content,
-                topic,
+                topic: Name::from_value(event),
                 message_ids: message_ids(event),
                 new_stream_id: event.get("new_stream_id").and_then(|v| v.as_i64()),
                 stream_id: event.get("stream_id").and_then(|v| v.as_i64()),
@@ -249,6 +245,30 @@ mod tests {
             }
             other => panic!("expected Message, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_live_message_and_a_move_can_name_the_topic_either_way() {
+        let read = |names: serde_json::Value| {
+            let mut message = serde_json::json!({"id": 100, "sender_id": 42, "stream_id": 5});
+            let mut update = serde_json::json!({"type": "update_message", "message_id": 100});
+            for (key, name) in names.as_object().unwrap() {
+                message[key] = name.clone();
+                update[key] = name.clone();
+            }
+            let message = serde_json::json!({"type": "message", "message": message});
+            match (parse_event(&message), parse_event(&update)) {
+                (Some(Event::Message(message)), Some(Event::UpdateMessage { topic, .. })) => {
+                    [message.topic, topic.unwrap()]
+                }
+                other => panic!("expected a message and an update, got {other:?}"),
+            }
+        };
+        let boats = [Name::from("boats"), Name::from("boats")];
+        assert_eq!(read(serde_json::json!({"topic": "boats"})), boats);
+        assert_eq!(read(serde_json::json!({"subject": "boats"})), boats);
+        let both = serde_json::json!({"topic": "boats", "subject": "ships"});
+        assert_eq!(read(both), boats);
     }
 
     #[test]
