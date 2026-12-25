@@ -19,7 +19,6 @@ use serde::{Deserialize, Serialize};
 /// [`Policy::DisableEmptyTopic`] once inheritance is resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
 pub enum Policy {
     /// Defer to the realm-level default (`realm_topics_policy`).
     Inherit,

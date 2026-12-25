@@ -33,7 +33,7 @@ pub fn rank(user: &User) -> Option<Rank> {
         Role::Owner => Some(Rank::Owner),
         Role::Administrator => Some(Rank::Administrator),
         Role::Moderator => Some(Rank::Moderator),
-        _ => None,
+        Role::Member | Role::Guest => None,
     }
 }
 

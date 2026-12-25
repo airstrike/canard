@@ -86,7 +86,7 @@ impl<'a> Shape<'a> {
         let allows_chat = match policy {
             Some(topics::Policy::EmptyTopicOnly) => return chat(false),
             Some(topics::Policy::DisableEmptyTopic) => false,
-            Some(_) => return chat(true),
+            Some(topics::Policy::Inherit | topics::Policy::AllowEmptyTopic) => return chat(true),
             None => true,
         };
         let topics = state.topics.get(&stream.id).map(Vec::as_slice);

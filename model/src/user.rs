@@ -90,7 +90,6 @@ impl User {
 /// The role of a user in the organization.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
 pub enum Role {
     Owner,
     Administrator,

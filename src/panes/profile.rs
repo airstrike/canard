@@ -208,8 +208,8 @@ fn role(role: Role) -> &'static str {
         Role::Owner => "Owner",
         Role::Administrator => "Administrator",
         Role::Moderator => "Moderator",
+        Role::Member => "Member",
         Role::Guest => "Guest",
-        _ => "Member",
     }
 }
 
@@ -243,7 +243,7 @@ fn words(org: &Org, field: &Field, value: &str) -> Option<String> {
             let names: Vec<&str> = ids.iter().filter_map(|id| org.name_of(*id)).collect();
             (!names.is_empty()).then(|| names.join(", "))
         }
-        _ => Some(value.to_owned()),
+        Kind::Text | Kind::Paragraph | Kind::Link | Kind::Pronouns => Some(value.to_owned()),
     }
 }
 

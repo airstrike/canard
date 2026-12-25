@@ -45,7 +45,11 @@ pub fn allows_topics(org: &org::Org, stream: &stream::Stream) -> bool {
 pub(super) fn is_by_topic(state: &State, org: &org::Org, stream: &stream::Stream) -> bool {
     match effective_policy(stream, org.realm_topics_policy) {
         Some(stream::topics::Policy::DisableEmptyTopic) => true,
-        Some(_) => false,
+        Some(
+            stream::topics::Policy::Inherit
+            | stream::topics::Policy::AllowEmptyTopic
+            | stream::topics::Policy::EmptyTopicOnly,
+        ) => false,
         None => state.count(org, stream.id) >= 2,
     }
 }

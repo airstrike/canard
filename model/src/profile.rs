@@ -16,7 +16,6 @@ pub struct Field {
 /// The type of a field, which decides how its values are shown.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
 pub enum Kind {
     /// A line of text. Also used for types that are not known here.
     #[default]
