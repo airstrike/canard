@@ -440,59 +440,65 @@ impl App {
         message: forum::Message,
         client: Option<&Client>,
     ) -> Action<Instruction, Message> {
-        let action = self.forum.update(message, client, self.streams.channel());
+        let open = self.streams.channel();
+        let action = self.forum.update(message, client, open);
         let task = action.task.map(Message::Forum);
         let beside = |stream_id, topic: String| chat::Spot {
             place: chat::Place::topic(stream_id, &topic),
             pane: chat::Pane::Beside,
         };
-        let followed = match (action.instruction, self.streams.channel()) {
-            (Some(forum::Instruction::Open(topic)), Some(stream_id)) => {
-                self.open(beside(stream_id, topic), client)
-            }
-            // Open the new post only if the user is still in the
-            // channel and has not opened something else.
-            (Some(forum::Instruction::Published { stream_id, title }), Some(open))
-                if stream_id == open
+        let followed = match action.instruction {
+            Some(forum::Instruction::Open(topic)) => match open {
+                Some(stream_id) => Action::task(self.open(beside(stream_id, topic), client)),
+                None => Action::none(),
+            },
+            Some(forum::Instruction::Published { stream_id, title }) => {
+                // Open the new post only if the user is still in the channel
+                // and has not opened something else.
+                let is_awaited = open == Some(stream_id)
                     && self.chat.selected_topic.is_none()
-                    && (self.threads.is_composing() || !self.chat.is_home()) =>
-            {
-                self.open(beside(stream_id, title), client)
+                    && (self.threads.is_composing() || !self.chat.is_home());
+                if is_awaited {
+                    Action::task(self.open(beside(stream_id, title), client))
+                } else {
+                    Action::none()
+                }
             }
-            (Some(forum::Instruction::Pictures(msg)), _) => self.gallery(msg, client),
-            (Some(forum::Instruction::Arrange { stream_id, view }), _) => {
-                self.streams.layouts.choose(stream_id, view);
-                self.arrange(stream_id);
-                return Action::task(task).with_instruction(Instruction::Persist);
-            }
-            (Some(forum::Instruction::Loaded { stream_id, linked }), _) => {
+            Some(forum::Instruction::Reload) => match open.zip(client) {
+                Some((stream_id, client)) => {
+                    let topics = self.streams.reload(stream_id, client);
+                    Action::task(topics.map(Message::Stream))
+                }
+                None => Action::none(),
+            },
+            Some(forum::Instruction::Pictures(msg)) => Action::task(self.gallery(msg, client)),
+            Some(forum::Instruction::Loaded { stream_id, linked }) => {
                 let links = client.map_or_else(Task::none, |client| {
                     let links = self.gallery.read_links(linked, client);
                     links.map(Message::Gallery)
                 });
-                let action = Action::task(Task::batch([task, links]));
-                // Pick a list or a gallery once enough posts are
-                // loaded, and keep it while the channel is open.
+                let links = Action::task(links);
+                // Pick a list or a gallery once enough posts are loaded, and
+                // keep it while the channel is open.
                 if self.streams.layouts.is_undecided(stream_id) && self.arrange(stream_id) {
-                    return action.with_instruction(Instruction::Persist);
+                    links.with_instruction(Instruction::Persist)
+                } else {
+                    links
                 }
-                return action;
             }
-            (Some(forum::Instruction::Reactions { message_id, emoji }), _) => {
+            Some(forum::Instruction::Arrange { stream_id, view }) => {
+                self.streams.layouts.choose(stream_id, view);
+                self.arrange(stream_id);
+                Action::instruction(Instruction::Persist)
+            }
+            Some(forum::Instruction::Reactions { message_id, emoji }) => {
                 self.reacted = Some(Reacted { message_id, emoji });
-                Task::none()
+                Action::none()
             }
-            (Some(forum::Instruction::Context(target)), _) => {
-                self.context.open(target);
-                Task::none()
-            }
-            (Some(forum::Instruction::Reload), Some(stream_id)) => match client {
-                Some(client) => self.streams.reload(stream_id, client).map(Message::Stream),
-                None => Task::none(),
-            },
-            _ => Task::none(),
+            Some(forum::Instruction::Context(target)) => self.open_menu(target),
+            None => Action::none(),
         };
-        Action::task(Task::batch([task, followed]))
+        followed.batch(task)
     }
 
     /// Handle a message of the thread list or of the form for a new thread.
