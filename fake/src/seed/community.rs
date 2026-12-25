@@ -11,7 +11,6 @@ use crate::picture;
 
 /// An organization the server can pretend to host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Community {
     /// A workshop that builds tide gauges: busy, with everything in it.
     Tidepool,

@@ -6,7 +6,6 @@ use serde_json::json;
 
 /// A request the server refuses.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
 pub enum Error {
     /// The request itself is wrong. Carries the words Zulip would use.
     #[error("{0}")]

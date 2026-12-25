@@ -42,7 +42,6 @@ pub struct Conditions {
 
 /// The sign-in methods that a server can offer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Login {
     /// With a password, or with GitHub.
     #[default]
@@ -55,7 +54,6 @@ pub enum Login {
 
 /// Whether requests of one kind succeed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Outcome {
     /// They succeed.
     #[default]
