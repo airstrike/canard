@@ -173,7 +173,7 @@ pub fn presence(org: &org::Org, user_id: i64) -> Presence {
     match org.presence.get(&user_id) {
         Some(Status::Active) => Presence::Active,
         Some(Status::Idle) => Presence::Idle,
-        _ => Presence::Offline,
+        Some(Status::Offline) | None => Presence::Offline,
     }
 }
 

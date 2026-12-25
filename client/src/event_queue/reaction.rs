@@ -2,7 +2,6 @@
 
 /// The operation conveyed by a `reaction` event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Op {
     /// A reaction was added.
     Add,

@@ -27,7 +27,6 @@ pub use connection::connect;
     clippy::large_enum_variant,
     reason = "only the start of a connection is large, and few signals wait at once"
 )]
-#[non_exhaustive]
 pub enum Signal {
     /// Successfully registered and received initial state.
     Connected(Initial),
@@ -39,7 +38,6 @@ pub enum Signal {
 
 /// Initial state received when registering an event queue.
 #[derive(Debug, Clone, Default)]
-#[non_exhaustive]
 pub struct Initial {
     /// Streams the user is subscribed to.
     pub subscriptions: Vec<canard_model::stream::Stream>,
@@ -96,7 +94,6 @@ pub struct Initial {
 
 /// Typed events from the Zulip event queue.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum Event {
     /// A new message.
     Message(canard_model::message::Message),

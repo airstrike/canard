@@ -5,7 +5,6 @@ use serde_json::Value;
 
 /// A change to a user, from a `realm_user` event.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum Change {
     /// They joined the organization.
     Added(User),

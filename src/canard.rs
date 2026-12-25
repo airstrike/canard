@@ -753,7 +753,7 @@ impl Canard {
                     event_queue::Signal::Disconnected => {
                         tracing::warn!("Org {id:?} event queue disconnected, reconnecting");
                     }
-                    _ => {}
+                    event_queue::Signal::Dispatch(_) => {}
                 }
                 let news = match &signal {
                     event_queue::Signal::Dispatch(event_queue::Event::Message(message)) => {
@@ -769,7 +769,9 @@ impl Canard {
                         });
                         listed.collect()
                     }
-                    _ => Vec::new(),
+                    event_queue::Signal::Dispatch(_) | event_queue::Signal::Disconnected => {
+                        Vec::new()
+                    }
                 };
                 let handled = org.handle_signal(signal);
                 let handled = handled.map(move |msg| Message::Org { id, msg });
@@ -1550,11 +1552,13 @@ mod tests {
 
     /// The message for a connection of `org` to its server.
     fn connected(org: &org::Org, streams: Vec<Stream>) -> Message {
-        let mut initial = event_queue::Initial::default();
-        initial.subscriptions = streams;
-        initial.realm_users = org.users.clone();
-        initial.realm_name = org.info.name.clone();
-        initial.self_user_id = 1;
+        let initial = event_queue::Initial {
+            subscriptions: streams,
+            realm_users: org.users.clone(),
+            realm_name: org.info.name.clone(),
+            self_user_id: 1,
+            ..event_queue::Initial::default()
+        };
         Message::EventQueue {
             id: org.id,
             signal: event_queue::Signal::Connected(initial),

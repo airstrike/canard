@@ -8,7 +8,6 @@ pub(crate) type Result<T> = std::result::Result<T, Error>;
 /// Errors returned by the Zulip client. They are `Clone` because the app keeps
 /// them in its messages.
 #[derive(Debug, Clone, thiserror::Error)]
-#[non_exhaustive]
 pub enum Error {
     #[error("HTTP error: {0}")]
     Http(#[source] Arc<reqwest::Error>),

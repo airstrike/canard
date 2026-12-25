@@ -10,7 +10,6 @@ use super::{direct, typing};
 
 /// A change to one property of a channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Change {
     /// It was renamed.
     Name(String),

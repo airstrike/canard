@@ -709,10 +709,11 @@ mod tests {
         assert_eq!(org.unread.sent, None);
 
         // The server still lists them as unread after a reconnect.
-        let mut initial = Initial::default();
-        initial.self_user_id = 1;
-        initial.unread = messages();
-        let _ = org.connect(initial);
+        let _ = org.connect(Initial {
+            self_user_id: 1,
+            unread: messages(),
+            ..Initial::default()
+        });
         assert_eq!(org.unread.first(&channel()), None);
         assert_eq!(org.unread.sent, Some(vec![50, 51, 52]));
         let _ = org.update_unread(Message::Sent(Ok(())));
@@ -726,11 +727,12 @@ mod tests {
         let mut org = org(vec![]);
         org.unread.hidden.restore(hidden::Start::due(0));
         let mut connect = |ids: &[i64], is_cut| {
-            let mut initial = Initial::default();
-            initial.self_user_id = 1;
-            initial.unread = ids.iter().map(|id| unread(*id, OPEN, "boats")).collect();
-            initial.is_unread_cut = is_cut;
-            let _ = org.connect(initial);
+            let _ = org.connect(Initial {
+                self_user_id: 1,
+                unread: ids.iter().map(|id| unread(*id, OPEN, "boats")).collect(),
+                is_unread_cut: is_cut,
+                ..Initial::default()
+            });
             org.unread.after(&channel(), 0)
         };
         assert_eq!(connect(&[50, 51], true), [0_i64; 0]);

@@ -35,7 +35,6 @@ pub(super) fn recent(body: &Value, me: i64) -> Vec<Recent> {
 /// settings of the server. The server can still reject a message. Messages to
 /// bots and to oneself are always allowed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Rights {
     /// Whether they may start a conversation. If not, they can only reply.
     pub starts: bool,

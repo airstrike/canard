@@ -9,12 +9,13 @@ use crate::panes::context::{self, Part, Request, Target};
 
 /// The rights of a user who is allowed to do everything.
 fn rights() -> Rights {
-    let mut rights = Rights::default();
-    rights.edit = Right::Granted;
-    rights.delete = Right::Granted;
-    rights.rename = Right::Granted;
-    rights.resolve = Right::Granted;
-    rights
+    Rights {
+        edit: Right::Granted,
+        delete: Right::Granted,
+        rename: Right::Granted,
+        resolve: Right::Granted,
+        ..Rights::default()
+    }
 }
 
 fn harbor() -> Canard {

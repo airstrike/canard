@@ -284,11 +284,13 @@ async fn missed_messages_are_summarized_in_one_notification() {
     let me = canard.orgs[0].me();
     let org = &canard.orgs[0];
     let last = org.newest.unwrap();
-    let mut initial = event_queue::Initial::default();
-    initial.self_user_id = me;
-    initial.subscriptions.clone_from(&org.streams);
-    initial.realm_users.clone_from(&org.users);
-    initial.realm_name = org.name().to_owned();
+    let mut initial = event_queue::Initial {
+        self_user_id: me,
+        subscriptions: org.streams.clone(),
+        realm_users: org.users.clone(),
+        realm_name: org.name().to_owned(),
+        ..event_queue::Initial::default()
+    };
     let unread = |id, place: unread::Place, is_mention| unread::Message {
         id,
         place,

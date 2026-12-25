@@ -5,7 +5,6 @@ use serde_json::Value;
 
 /// A change to the folders of the organization.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Change {
     Added(Folder),
     Updated {

@@ -16,7 +16,6 @@ use serde_json::Value;
 
 /// A user's high-level presence status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Status {
     /// The user is actively using a client.
     Active,

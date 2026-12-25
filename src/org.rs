@@ -621,7 +621,6 @@ impl Org {
                 Task::none()
             }
             event_queue::Signal::Dispatch(event) => self.handle_event(event),
-            _ => Task::none(),
         }
     }
 
@@ -652,7 +651,6 @@ impl Org {
                 };
                 to.extend(from.extract_if(.., is_moved));
             }
-            _ => {}
         }
     }
 
@@ -680,7 +678,6 @@ impl Org {
                     }
                 }
             }
-            _ => {}
         }
     }
 
@@ -734,7 +731,10 @@ impl Org {
                         event_queue::channel::Change::MentionsOfAll(value) => {
                             stream.notifies_mentions_of_all = value;
                         }
-                        _ => {}
+                        // The arms above handle these.
+                        event_queue::channel::Change::Name(_)
+                        | event_queue::channel::Change::Muted(_)
+                        | event_queue::channel::Change::AllMessages(_) => {}
                     }
                 }
             }
@@ -790,7 +790,7 @@ impl Org {
                     return self.revisit();
                 }
                 // Other changes to a channel come as separate events.
-                _ => {}
+                event_queue::subscription::Op::Update => {}
             },
             other => {
                 self.follow_messages(&other);
@@ -952,7 +952,6 @@ impl Org {
                 let open = panes::profile::Message::Open { id, edges };
                 Some(panes::Message::Profile(open))
             }
-            _ => None,
         }
     }
 
@@ -1127,10 +1126,11 @@ mod tests {
         let joined = event_queue::user::Change::Added(newcomer(90));
         let _ = org.handle_event(event_queue::Event::User(joined));
         assert!(is_loading(&org, 90) && !is_loading(&org, 91));
-        let mut initial = event_queue::Initial::default();
-        initial.realm_users = vec![ada.clone(), newcomer(91)];
-        initial.self_user_id = ada.id;
-        let _ = org.connect(initial);
+        let _ = org.connect(event_queue::Initial {
+            realm_users: vec![ada.clone(), newcomer(91)],
+            self_user_id: ada.id,
+            ..event_queue::Initial::default()
+        });
         assert!(is_loading(&org, 91));
     }
 
@@ -1147,10 +1147,11 @@ mod tests {
         let state = |org: &Org| format!("{:?}", org.avatar_cache.get(&ada.id));
         let _ = org.handle_avatar_request(ada.id);
         assert_eq!(state(&org), "Some(Failed)", "not over and over");
-        let mut initial = event_queue::Initial::default();
-        initial.realm_users = vec![ada.clone()];
-        initial.self_user_id = ada.id;
-        let _ = org.connect(initial);
+        let _ = org.connect(event_queue::Initial {
+            realm_users: vec![ada.clone()],
+            self_user_id: ada.id,
+            ..event_queue::Initial::default()
+        });
         assert_eq!(state(&org), "Some(Loading)");
     }
 

@@ -1222,7 +1222,23 @@ impl Panes {
                 self.chat.handle_reaction(message_id, reaction, op);
                 Task::none()
             }
-            _ => Task::none(),
+            // The organization handles these itself.
+            event_queue::Event::Subscription { .. }
+            | event_queue::Event::Channel { .. }
+            | event_queue::Event::Topic(_)
+            | event_queue::Event::Rights(_)
+            | event_queue::Event::Direct(_)
+            | event_queue::Event::Unread(_)
+            | event_queue::Event::CustomEmoji(_)
+            | event_queue::Event::Folder(_)
+            | event_queue::Event::User(_)
+            | event_queue::Event::Presence(_)
+            | event_queue::Event::Status { .. }
+            | event_queue::Event::Typing(_)
+            | event_queue::Event::TypingPolicy(_)
+            | event_queue::Event::Setting { .. } => Task::none(),
+            // The server only sends it to keep the connection open.
+            event_queue::Event::Heartbeat => Task::none(),
         }
     }
 

@@ -8,7 +8,6 @@ use serde_json::Value;
 
 /// The operation conveyed by a `typing` event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Op {
     /// The sender started typing.
     Start,
@@ -74,7 +73,6 @@ impl Notice {
 /// The timing of typing notifications, and where the signed-in user wants to
 /// send them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Policy {
     /// Whether the user sends typing notifications in direct messages.
     pub is_sent_direct: bool,

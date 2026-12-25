@@ -8,7 +8,6 @@ use crate::Secret;
 
 /// Why a `zulip://login` address can't be used to sign in.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
 pub enum Error {
     #[error("the callback has no query")]
     Query,

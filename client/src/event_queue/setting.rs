@@ -7,7 +7,6 @@ use serde_json::Value;
 
 /// A notification setting of the signed-in user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum Name {
     /// Notify of every message in channels that have no setting of their own.
     AllMessages,

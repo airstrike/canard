@@ -45,7 +45,6 @@ pub fn person(server: &str, id: i64) -> String {
 
 /// What a link to a server points to.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Target {
     Channel(i64),
     Topic {

@@ -12,7 +12,6 @@ use super::direct;
 /// Whether an action on a message is allowed, which can depend on the message's
 /// age.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum Right {
     #[default]
     Denied,
@@ -45,7 +44,6 @@ impl Right {
 /// What the signed-in user may do, according to the settings of the server. The
 /// server can still reject a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct Rights {
     /// Edit the content of their own messages.
     pub edit: Right,

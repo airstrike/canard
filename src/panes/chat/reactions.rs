@@ -363,7 +363,6 @@ pub fn apply(msg: &mut message::Message, reaction: Reaction, op: event_queue::re
         event_queue::reaction::Op::Remove => {
             msg.reactions.retain(|known| !is_same(known));
         }
-        _ => {}
     }
 }
 
