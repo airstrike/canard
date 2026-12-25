@@ -90,6 +90,11 @@ impl State {
         self.is_shown
     }
 
+    /// Whether the People page is shown.
+    pub fn is_people(&self) -> bool {
+        self.is_shown && self.open.is_none()
+    }
+
     /// The open conversation, even if an organization is shown instead of this
     /// page.
     pub fn open(&self) -> Option<&Conversation> {

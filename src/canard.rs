@@ -322,7 +322,7 @@ impl Canard {
             return position.unwrap_or(self.active_org);
         }
         let is_known = |org: &org::Org| org.self_user.is_some() && org.panes.is_some();
-        if !self.home.is_shown() || self.orgs.get(self.active_org).is_some_and(is_known) {
+        if !self.home.is_people() || self.orgs.get(self.active_org).is_some_and(is_known) {
             return self.active_org;
         }
         let known = self.orgs.iter().position(is_known);
@@ -331,7 +331,7 @@ impl Canard {
 
     /// The open conversation with its organization. `None` on the People page.
     fn place(&self) -> Option<(&org::Org, chat::Place)> {
-        if self.home.is_shown() && self.home.shown().is_none() {
+        if self.home.is_people() {
             return None;
         }
         let org = self.orgs.get(self.active())?;
@@ -601,7 +601,7 @@ impl Canard {
         let open = self.home.shown().cloned();
         let position = match &open {
             Some(open) => self.orgs.iter().position(|org| org.id == open.org),
-            None if self.home.is_shown() => None,
+            None if self.home.is_people() => None,
             None => Some(self.active_org),
         };
         let Some(org) = position.and_then(|it| self.orgs.get_mut(it)) else {
@@ -625,17 +625,25 @@ impl Canard {
         Task::batch(arranged)
     }
 
+    /// The organization whose conversation the user is looking at. `None` if the
+    /// window doesn't have the focus, and on pages that show no messages: the
+    /// login screen and the People page.
+    fn watched(&self) -> Option<org::Id> {
+        let is_looking = self.is_focused && matches!(self.screen, Screen::Main);
+        if !is_looking || self.home.is_people() {
+            return None;
+        }
+        self.orgs.get(self.active()).map(|org| org.id)
+    }
+
     /// Mark the messages in the open conversation as read if the window has the
     /// focus, and send typing notifications.
     fn read(&mut self) -> Task<Message> {
-        let is_looking = self.is_focused && matches!(self.screen, Screen::Main);
-        // The People page shows no messages.
-        let is_page = self.home.is_shown() && self.home.shown().is_none();
-        let active = self.active();
+        let watched = self.watched();
         let mut tasks = Vec::new();
-        for (position, org) in self.orgs.iter_mut().enumerate() {
+        for org in &mut self.orgs {
             let id = org.id;
-            let read = org.read_visible(is_looking && !is_page && position == active);
+            let read = org.read_visible(watched == Some(id));
             let typing = org.follow_typing();
             tasks.push(Task::batch([read, typing]).map(move |msg| Message::Org { id, msg }));
         }
@@ -645,10 +653,7 @@ impl Canard {
     /// Show notifications for new messages in an organization. Each is marked
     /// with whether its conversation is open in the focused window.
     fn notify(&mut self, id: org::Id, news: Vec<notification::News>) -> Task<Message> {
-        let is_looking = self.is_focused && matches!(self.screen, Screen::Main);
-        let is_page = self.home.is_shown() && self.home.shown().is_none();
-        let is_here =
-            is_looking && !is_page && self.orgs.get(self.active()).is_some_and(|it| it.id == id);
+        let is_here = self.watched() == Some(id);
         let several = self.orgs.len() > 1;
         let Some(org) = self.orgs.iter().find(|org| org.id == id) else {
             return Task::none();
@@ -963,9 +968,7 @@ impl Canard {
                     }),
                     None => Task::none(),
                 },
-                shortcut::Action::Search if self.home.is_shown() && self.home.open().is_none() => {
-                    people::focus()
-                }
+                shortcut::Action::Search if self.home.is_people() => people::focus(),
                 shortcut::Action::Search => {
                     let Some(id) = self.orgs.get(self.active()).map(|org| org.id) else {
                         return Task::none();
@@ -1134,7 +1137,7 @@ impl Canard {
             } else {
                 panes::sidebar(panes, org, self.now).map(route).boxed()
             };
-            let page = if is_home && self.home.shown().is_none() {
+            let page = if self.home.is_people() {
                 let page = home::page(&self.home, &self.orgs);
                 page.map(Message::Home).boxed()
             } else {
