@@ -203,7 +203,7 @@ impl Org {
             layouts: Layouts::default(),
             newest: None,
         };
-        let start = disk::load(disk::UNREAD, &org.account);
+        let start = disk::load(disk::Folder::Unread, &org.account);
         let start = start.unwrap_or_else(|| unread::hidden::Start::due(panes::chat::time::now()));
         org.unread.hidden.restore(start);
         // Save this before the connection is made, because the app can be
@@ -212,7 +212,7 @@ impl Org {
         if let Some(cached) = cache::load(&org.account) {
             org.restore(cached);
         }
-        if let Some(kept) = disk::load::<Layouts>(disk::CHANNELS, &org.account) {
+        if let Some(kept) = disk::load::<Layouts>(disk::Folder::Channels, &org.account) {
             if let Some(panes) = &mut org.panes {
                 panes.streams.layouts.clone_from(&kept);
             }
@@ -526,7 +526,7 @@ impl Org {
     pub fn keep_unsent(&self) -> std::io::Result<()> {
         match self.panes.as_ref().map(Panes::unsent) {
             Some(unsent) if !unsent.is_empty() => {
-                disk::persist(disk::UNSENT, &self.account, &unsent)
+                disk::persist(disk::Folder::Unsent, &self.account, &unsent)
             }
             _ => Ok(()),
         }
@@ -536,7 +536,7 @@ impl Org {
     /// restored yet, they stay saved.
     pub fn drop_unsent(&self) {
         if self.panes.is_some() {
-            disk::remove(disk::UNSENT, &self.account);
+            disk::remove(disk::Folder::Unsent, &self.account);
         }
     }
 
@@ -578,7 +578,7 @@ impl Org {
     fn keep_layouts(&mut self) {
         let shown = self.panes.as_ref().map(|panes| &panes.streams.layouts);
         if let Some(layouts) = shown.filter(|it| **it != self.layouts) {
-            disk::save(disk::CHANNELS, &self.account, layouts);
+            disk::save(disk::Folder::Channels, &self.account, layouts);
             self.layouts.clone_from(layouts);
         }
     }
@@ -1080,9 +1080,9 @@ pub fn tiles<'a, Message: Clone + 'static>(
 /// Restore drafts and unsent messages from before the restart, and delete their
 /// file. From then on, they are only kept in memory, like other drafts.
 fn restore_unsent(panes: &mut Panes, account: &session::Account) {
-    if let Some(unsent) = disk::load(disk::UNSENT, account) {
+    if let Some(unsent) = disk::load(disk::Folder::Unsent, account) {
         panes.take_up(unsent);
-        disk::remove(disk::UNSENT, account);
+        disk::remove(disk::Folder::Unsent, account);
     }
 }
 

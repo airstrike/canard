@@ -135,7 +135,7 @@ struct Pending {
 impl State {
     /// Load the choices that are saved on this computer.
     pub fn load(account: &Account) -> Self {
-        let local: Local = disk::load(disk::ALERTS, account).unwrap_or_default();
+        let local: Local = disk::load(disk::Folder::Alerts, account).unwrap_or_default();
         Self {
             saved: local.clone(),
             local,
@@ -305,7 +305,7 @@ impl Org {
 
     fn save_choices(&mut self) {
         if self.alerts.local != self.alerts.saved {
-            disk::save(disk::ALERTS, &self.account, &self.alerts.local);
+            disk::save(disk::Folder::Alerts, &self.account, &self.alerts.local);
             self.alerts.saved.clone_from(&self.alerts.local);
         }
     }

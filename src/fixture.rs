@@ -75,9 +75,9 @@ pub fn account() -> session::Account {
 /// while. Otherwise, messages that are unread on the server wouldn't show as
 /// unread.
 pub fn prepare(account: &session::Account) {
-    if org::disk::load::<hidden::Start>(org::disk::UNREAD, account).is_none() {
+    if org::disk::load::<hidden::Start>(org::disk::Folder::Unread, account).is_none() {
         let start = hidden::Start::default();
-        org::disk::save(org::disk::UNREAD, account, &start);
+        org::disk::save(org::disk::Folder::Unread, account, &start);
     }
 }
 

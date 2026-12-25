@@ -451,7 +451,7 @@ impl Org {
     pub(super) fn keep_unread(&mut self) {
         if self.unread.saved.as_ref() != Some(self.unread.hidden.start()) {
             self.unread.saved = Some(self.unread.hidden.start().clone());
-            disk::save(disk::UNREAD, &self.account, &self.unread.saved);
+            disk::save(disk::Folder::Unread, &self.account, &self.unread.saved);
         }
     }
 

@@ -131,7 +131,7 @@ async fn when_an_account_was_added_is_written_down_before_it_connects() {
         ..fixture::account()
     };
     let added_at = || {
-        let kept: Option<serde_json::Value> = org::disk::load(org::disk::UNREAD, &account);
+        let kept: Option<serde_json::Value> = org::disk::load(org::disk::Folder::Unread, &account);
         kept.and_then(|kept| kept["added"].as_i64())
     };
     let before = jiff::Timestamp::now().as_second();
