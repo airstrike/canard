@@ -149,34 +149,6 @@ impl Canard {
             listed.map(Message::Menu),
         ]);
 
-        if accounts.is_empty() {
-            let auth = auth::Auth::new();
-            let start = Task::batch([start, auth.focus().map(Message::Auth)]);
-            return (
-                Self {
-                    screen: Screen::Auth(auth),
-                    orgs: Vec::new(),
-                    active_org: 0,
-                    home: home::State::default(),
-                    switcher: None,
-                    is_listing: false,
-                    next_id: 0,
-                    now: panes::chat::time::now(),
-                    is_focused: false,
-                    appearance: appearance::State::load(),
-                    visits: visit::Visits::load(),
-                    placement: placement::State::load(),
-                    notification,
-                    update,
-                    update_item,
-                    pending: None,
-                    error,
-                    removed: Vec::new(),
-                },
-                start,
-            );
-        }
-
         let mut canard = Self {
             screen: Screen::Main,
             orgs: Vec::with_capacity(accounts.len()),
@@ -197,6 +169,13 @@ impl Canard {
             error,
             removed: Vec::new(),
         };
+        if accounts.is_empty() {
+            let auth = auth::Auth::new();
+            let focus = auth.focus().map(Message::Auth);
+            canard.screen = Screen::Auth(auth);
+            return (canard, Task::batch([start, focus]));
+        }
+
         let mut tasks: Vec<Task<Message>> = accounts
             .into_iter()
             .map(|account| canard.add_org(account))
