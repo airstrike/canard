@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - When you opened a picture, you could see the conversation through the “Open in Browser” button. [`e0d75c6`](https://github.com/airstrike/canard/commit/e0d75c6e983456d9245c377a2a39658e7b3c5c83)
 - When you opened a direct message, pictures from the channel you left kept loading, so pictures in the direct message could take longer to appear. [`908efa3`](https://github.com/airstrike/canard/commit/908efa3b0621611f8103493d1a74a6f3bfee9185)
+- When someone wrote to a topic with different capital letters, such as “Lunch” instead of “lunch”, you didn’t see the message in the open topic, and the sidebar could show the topic twice. [`70faa41`](https://github.com/airstrike/canard/commit/70faa41513291ac56ff95bf33dd9f7324bbad384)
 
 ## [0.1.2] - 2026-12-24
 
