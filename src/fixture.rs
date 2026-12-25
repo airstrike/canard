@@ -121,7 +121,7 @@ pub fn org() -> org::Org {
 
     let mut panes = Panes::new(&org.account.server_url);
     panes.chat.me = Some(1);
-    let _ = panes.streams.select(chat::Base::Channel(OPEN), None);
+    let _ = panes.streams.select(chat::Base::Channel(OPEN), &nowhere());
     let topics = [("night shift", 11), ("timetable", 9), ("", 8)]
         .map(|(name, max_id)| Topic {
             name: name.into(),
@@ -147,7 +147,7 @@ pub fn org() -> org::Org {
         let open = chat::Base::Channel(OPEN);
         let _ = panes
             .chat
-            .update(history, None, Some(&open), chat::Pane::Main);
+            .update(history, &nowhere(), Some(&open), chat::Pane::Main);
     }
     for message in messages().into_iter().chain(threads()) {
         panes
@@ -164,7 +164,7 @@ pub fn org() -> org::Org {
                 answers: forum::cards::Answers::default(),
             }),
         });
-        let _ = panes.forum.update(loaded, None, Some(OPEN));
+        let _ = panes.forum.update(loaded, &nowhere(), Some(OPEN));
     }
     panes.forum.record(&threads());
     let topics = posts().into_iter().map(|(topic, _)| topic).collect();
@@ -191,7 +191,7 @@ pub fn org() -> org::Org {
                 answers: forum::cards::Answers::default(),
             }),
         });
-        let _ = panes.forum.update(loaded, None, Some(FORUM));
+        let _ = panes.forum.update(loaded, &nowhere(), Some(FORUM));
     }
     panes
         .forum
@@ -421,6 +421,11 @@ pub async fn server() -> (fake::Server, Client) {
         .expect("a free port");
     let client = Client::new(server.url(), "wren@tidepool.test", KEY);
     (server, client)
+}
+
+/// A client of a server that does not answer.
+pub fn nowhere() -> Client {
+    Client::new("http://127.0.0.1:1", "a@b.example", "none")
 }
 
 /// A visitor for link previews that only knows one site, the one of

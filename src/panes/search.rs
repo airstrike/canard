@@ -156,7 +156,7 @@ impl State {
             search.is_stale = true;
             search.load = Load::More;
         }
-        self.ask(Some(client))
+        self.ask(client)
     }
 
     /// Set what is searched. The results of another scope are dropped.
@@ -182,11 +182,7 @@ impl State {
     }
 
     /// React to a message.
-    pub fn update(
-        &mut self,
-        message: Message,
-        client: Option<&Client>,
-    ) -> Action<Instruction, Message> {
+    pub fn update(&mut self, message: Message, client: &Client) -> Action<Instruction, Message> {
         match message {
             Message::Open(room) => {
                 self.is_over = room == Room::Over;
@@ -254,8 +250,8 @@ impl State {
 
     /// Request results, or more of them, unless a request is running or all are
     /// loaded.
-    fn ask(&mut self, client: Option<&Client>) -> Task<Message> {
-        let (Some(client), Some(search)) = (client, &mut self.search) else {
+    fn ask(&mut self, client: &Client) -> Task<Message> {
+        let Some(search) = &mut self.search else {
             return Task::none();
         };
         if !matches!(search.load, Load::More | Load::Failed) {
@@ -446,8 +442,8 @@ mod tests {
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut state = State::default();
         let submit = |words: &str, state: &mut State| {
-            let _ = state.update(Message::Type(words.into()), None);
-            let _ = state.update(Message::Submit, Some(&client));
+            let _ = state.update(Message::Type(words.into()), &client);
+            let _ = state.update(Message::Submit, &client);
             state.asked
         };
         let old = submit("one", &mut state);
@@ -460,14 +456,14 @@ mod tests {
             }),
         };
         let load = |state: &State| state.search.as_ref().map(|it| it.load);
-        let _ = state.update(answer(old), None);
+        let _ = state.update(answer(old), &client);
         assert_eq!(load(&state), Some(Load::Loading(new)));
-        let _ = state.update(answer(new), None);
+        let _ = state.update(answer(new), &client);
         assert_eq!(load(&state), Some(Load::Done));
 
         let late = submit("three", &mut state);
-        let _ = state.update(Message::Close, None);
-        let _ = state.update(answer(late), None);
+        let _ = state.update(Message::Close, &client);
+        let _ = state.update(answer(late), &client);
         assert_eq!(load(&state), None, "a search that was closed stays closed");
     }
 }

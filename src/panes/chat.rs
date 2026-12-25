@@ -409,12 +409,7 @@ impl State {
 
     /// Set which topic is the open channel's own chat, and load it if it is
     /// visible.
-    pub fn set_home(
-        &mut self,
-        base: &Base,
-        home: Option<&Name>,
-        client: Option<&Client>,
-    ) -> Task<Message> {
+    pub fn set_home(&mut self, base: &Base, home: Option<&Name>, client: &Client) -> Task<Message> {
         self.home = home.cloned();
         self.keep_target(base);
         // While moved topics are looked for, one of them can have the old name
@@ -566,7 +561,7 @@ impl State {
     pub fn update(
         &mut self,
         message: Message,
-        client: Option<&Client>,
+        client: &Client,
         open: Option<&Base>,
         pane: Pane,
     ) -> Action<Instruction, Message> {
@@ -677,14 +672,13 @@ impl State {
                         Vec::new()
                     }
                 };
-                return match client {
-                    Some(client) if relocations.is_empty() => {
-                        Action::task(self.catch_up(client, open))
-                    }
-                    _ => Action::instruction(Instruction::Located {
+                return if relocations.is_empty() {
+                    Action::task(self.catch_up(client, open))
+                } else {
+                    Action::instruction(Instruction::Located {
                         relocations,
                         channels,
-                    }),
+                    })
                 };
             }
             Message::Reactions(msg) => {
@@ -709,34 +703,34 @@ impl State {
                 let stream_id = open.as_ref().and_then(Place::stream_id);
                 let action = self.composer.update(msg, client, open, pane);
                 let written = action.task.map(Message::Composer);
-                return match (action.instruction, client) {
-                    (Some(composer::Instruction::Send { draft, to }), Some(client)) => {
+                return match action.instruction {
+                    Some(composer::Instruction::Send { draft, to }) => {
                         let sent = self.send(draft, to, pane, client);
                         Action::task(Task::batch([written, sent]))
                     }
-                    (Some(composer::Instruction::Uploaded(uploaded)), ..) => {
+                    Some(composer::Instruction::Uploaded(uploaded)) => {
                         Action::task(written).with_instruction(Instruction::Uploaded(uploaded))
                     }
-                    (Some(composer::Instruction::Context(target)), ..) => {
+                    Some(composer::Instruction::Context(target)) => {
                         Action::instruction(Instruction::Context(target))
                     }
-                    (Some(composer::Instruction::Choose(topic)), ..) => {
+                    Some(composer::Instruction::Choose(topic)) => {
                         if let Some(stream_id) = stream_id.filter(|_| self.unrolls(pane)) {
                             self.choose(stream_id, topic);
                         }
                         Action::task(written)
                     }
-                    (Some(composer::Instruction::EditLast), ..) => {
+                    Some(composer::Instruction::EditLast) => {
                         Action::task(written).with_instruction(Instruction::EditLast(pane))
                     }
-                    (Some(composer::Instruction::Follow(link)), ..) => {
+                    Some(composer::Instruction::Follow(link)) => {
                         Action::task(written).with_instruction(Instruction::Follow(link))
                     }
-                    (Some(composer::Instruction::Leave), ..) => {
+                    Some(composer::Instruction::Leave) => {
                         self.close_beside();
                         Action::task(written)
                     }
-                    _ => Action::task(written),
+                    None => Action::task(written),
                 };
             }
             Message::Pictures(msg) => return Action::instruction(Instruction::Pictures(msg)),
@@ -765,9 +759,6 @@ impl State {
             }
             Message::Near(part) => Action::task(self.load_passage(part, client)),
             Message::Retry(id) => {
-                let Some(client) = client else {
-                    return Action::none();
-                };
                 let Some(request) = self.outbox.retry(id, time::now()) else {
                     return Action::none();
                 };
@@ -787,9 +778,6 @@ impl State {
                 };
                 // If the message did arrive, it must not go back into the
                 // composer. So ask the server first.
-                let Some(client) = client else {
-                    return Action::none();
-                };
                 let others = self.outbox.arrived().clone();
                 let answer = request.confirm(client.clone(), others);
                 Action::task(Task::perform(answer, move |found| Message::Verified {
@@ -947,14 +935,11 @@ impl State {
     }
 
     /// Load the messages of a place, unless they are loaded or loading.
-    fn load(&mut self, place: Place, client: Option<&Client>) -> Task<Message> {
+    fn load(&mut self, place: Place, client: &Client) -> Task<Message> {
         // A channel as a whole has no messages of its own, unless it is
         // unrolled.
         let is_conversation = self.feed.is_some() || !matches!(place, Place::Channel(_));
-        let Some(client) = client.filter(|_| is_conversation) else {
-            return Task::none();
-        };
-        if !self.history.begin(&place) {
+        if !is_conversation || !self.history.begin(&place) {
             return Task::none();
         }
         let page = history::load(client.clone(), place.clone());
@@ -963,10 +948,7 @@ impl State {
 
     /// Load older messages of a place, unless there are none or they are
     /// loading.
-    fn load_older(&mut self, place: Place, client: Option<&Client>) -> Task<Message> {
-        let Some(client) = client else {
-            return Task::none();
-        };
+    fn load_older(&mut self, place: Place, client: &Client) -> Task<Message> {
         let Some(from) = self.history.begin_older(&place) else {
             return Task::none();
         };
@@ -978,7 +960,7 @@ impl State {
     /// for a moment. If the message is in the list already, only scroll to it.
     /// Otherwise load the messages around it. The current messages stay visible
     /// until then.
-    pub fn go_to(&mut self, spot: Spot, id: i64, client: Option<&Client>) -> Task<Message> {
+    pub fn go_to(&mut self, spot: Spot, id: i64, client: &Client) -> Task<Message> {
         let Spot { place, pane } = spot;
         // This replaces an earlier jump that still loads.
         self.history.pending = None;
@@ -1005,24 +987,16 @@ impl State {
 
     /// Load a part of the open passage, or the messages around the one to jump
     /// to. Does nothing if that part is loaded or loading.
-    fn load_passage(&mut self, part: Part, client: Option<&Client>) -> Task<Message> {
+    fn load_passage(&mut self, part: Part, client: &Client) -> Task<Message> {
         let pending = self
             .history
             .pending
             .as_mut()
             .filter(|_| part == Part::Around);
-        let is_pending = pending.is_some();
         let Some(passage) = pending.or(self.history.passage.as_mut()) else {
             return Task::none();
         };
         let id = passage.id;
-        let Some(client) = client else {
-            if !is_pending {
-                return Task::none();
-            }
-            passage.fail(part);
-            return dismiss(id);
-        };
         let Some(from) = passage.begin(part) else {
             return Task::none();
         };
@@ -1124,7 +1098,7 @@ impl State {
         stream_id: i64,
         topic: Name,
         pane: Pane,
-        client: Option<&Client>,
+        client: &Client,
     ) -> Task<Message> {
         // The chat stays where it was scrolled while a thread opens beside it.
         let chat = self.place_in(Pane::Main, &Base::Channel(stream_id));
@@ -1164,7 +1138,7 @@ impl State {
 
     /// Load the messages of a direct conversation, unless they are loaded or
     /// loading. A channel waits for [`set_home`](Self::set_home).
-    pub fn request_history(&mut self, base: &Base, client: Option<&Client>) -> Task<Message> {
+    pub fn request_history(&mut self, base: &Base, client: &Client) -> Task<Message> {
         self.load(base.narrowed(None), client)
     }
 
@@ -1195,7 +1169,7 @@ impl State {
         let topics = topics.into_iter().filter(|topic| !topic.name.is_empty());
         let whole = base.map(|base| self.place_in(Pane::Main, base));
         let whole = whole.filter(|place| place.name().is_none_or(Name::is_empty));
-        let whole = whole.map_or_else(Task::none, |place| self.load(place, Some(client)));
+        let whole = whole.map_or_else(Task::none, |place| self.load(place, client));
         let topics = topics.map(|topic| {
             let known = self.history.known_in(&topic);
             (topic, known)
@@ -1222,7 +1196,7 @@ impl State {
         };
         Task::batch([Pane::Main, Pane::Beside].map(|pane| {
             let place = self.place_in(pane, base);
-            self.load(place, Some(client))
+            self.load(place, client)
         }))
     }
 
@@ -1858,7 +1832,7 @@ mod tests {
         while let Some(message) = messages.pop() {
             let pane = chat.pane();
             let task = chat
-                .update(message, Some(client), Some(&Base::Channel(GENERAL)), pane)
+                .update(message, client, Some(&Base::Channel(GENERAL)), pane)
                 .task;
             messages.extend(testing::finish(task).await);
         }
@@ -1882,14 +1856,19 @@ mod tests {
 
     /// Load the channel, with this topic as its own chat.
     async fn enter(chat: &mut State, client: &Client, home: &str) {
-        let loaded = chat.set_home(&Base::Channel(GENERAL), Some(&home.into()), Some(client));
+        let loaded = chat.set_home(&Base::Channel(GENERAL), Some(&home.into()), client);
         for message in testing::finish(loaded).await {
             finish(chat, client, message).await;
         }
     }
 
     fn update(chat: &mut State, message: Message) {
-        let _ = chat.update(message, None, Some(&Base::Channel(GENERAL)), chat.pane());
+        let _ = chat.update(
+            message,
+            &fixture::nowhere(),
+            Some(&Base::Channel(GENERAL)),
+            chat.pane(),
+        );
     }
 
     fn text(chat: &State) -> String {
@@ -2010,7 +1989,7 @@ mod tests {
             0,
             "it is not known what is between"
         );
-        let load = chat.set_home(&base, None, Some(&client));
+        let load = chat.set_home(&base, None, &client);
         for message in testing::finish(load).await {
             finish(&mut chat, &client, message).await;
         }
@@ -2025,7 +2004,7 @@ mod tests {
         // Jumping to a message shows it among the messages of all topics.
         let mut chat = State::new("https://harbor.example");
         chat.unroll(Some(Some(Name::UNNAMED)));
-        let went = chat.go_to(spot(&whole), first, Some(&client));
+        let went = chat.go_to(spot(&whole), first, &client);
         for message in testing::finish(went).await {
             finish(&mut chat, &client, message).await;
         }
@@ -2041,7 +2020,7 @@ mod tests {
         for pane in [Pane::Main, Pane::Beside] {
             let mut chat = chat();
             chat.home = Some(Name::default());
-            let _ = chat.narrow(GENERAL, "boats".into(), pane, None);
+            let _ = chat.narrow(GENERAL, "boats".into(), pane, &fixture::nowhere());
             finish(&mut chat, &client, typed("ahoy")).await;
             // Enter that was meant for the chat does nothing here.
             finish(&mut chat, &client, submit("")).await;
@@ -2146,7 +2125,7 @@ mod tests {
                 let message = Message::Composer(message);
                 let _ = chat.update(
                     message,
-                    Some(&client),
+                    &client,
                     Some(&Base::Channel(GENERAL)),
                     Pane::Beside,
                 );
@@ -2260,23 +2239,13 @@ mod tests {
         let (_server, client) = fixture::server().await;
         let (mut chat, id) = editing(&client).await;
         finish(&mut chat, &client, typed("!")).await;
-        let saved = chat.update(
-            save(),
-            Some(&client),
-            Some(&Base::Channel(GENERAL)),
-            Pane::Main,
-        );
+        let saved = chat.update(save(), &client, Some(&Base::Channel(GENERAL)), Pane::Main);
         let late = testing::finish(saved.task).await;
         update(&mut chat, Message::Composer(composer::Message::CancelEdit));
         let _ = chat.edit(id, Pane::Main, &Base::Channel(GENERAL));
         finish(&mut chat, &client, typed(", all")).await;
         let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
-        let saved = chat.update(
-            save(),
-            Some(&nowhere),
-            Some(&Base::Channel(GENERAL)),
-            Pane::Main,
-        );
+        let saved = chat.update(save(), &nowhere, Some(&Base::Channel(GENERAL)), Pane::Main);
         for answer in late.into_iter().chain(testing::finish(saved.task).await) {
             finish(&mut chat, &client, answer).await;
             assert!(chat.composer.is_editing(&current(&chat)));
@@ -2289,12 +2258,7 @@ mod tests {
         let (_server, client) = fixture::server().await;
         let (mut chat, _) = editing(&client).await;
         finish(&mut chat, &client, typed(", all")).await;
-        let saved = chat.update(
-            save(),
-            Some(&client),
-            Some(&Base::Channel(GENERAL)),
-            Pane::Main,
-        );
+        let saved = chat.update(save(), &client, Some(&Base::Channel(GENERAL)), Pane::Main);
         finish(&mut chat, &client, typed(" of you")).await;
         for answer in testing::finish(saved.task).await {
             finish(&mut chat, &client, answer).await;
@@ -2322,7 +2286,7 @@ mod tests {
             }
             let other = if open == "boats" { "ships" } else { "boats" };
             for topic in [other, open] {
-                let _ = chat.narrow(GENERAL, topic.into(), Pane::Main, None);
+                let _ = chat.narrow(GENERAL, topic.into(), Pane::Main, &fixture::nowhere());
                 let index = usize::from(topic == "ships");
                 let _ = chat.edit(ids[index], Pane::Main, &Base::Channel(GENERAL));
                 update(&mut chat, typed("!"));
@@ -2415,7 +2379,7 @@ mod tests {
             let mut arrived = Vec::new();
             for topic in topics {
                 server.set("sends", "lost").unwrap();
-                let _ = chat.narrow(GENERAL, topic.into(), Pane::Main, None);
+                let _ = chat.narrow(GENERAL, topic.into(), Pane::Main, &fixture::nowhere());
                 finish(&mut chat, &client, typed("ok")).await;
                 finish(&mut chat, &client, submit(topic)).await;
                 let own = api::message::newest_sent(&client).await;
@@ -2471,7 +2435,7 @@ mod tests {
         let id = id.unwrap();
         let loaded = loaded(&client, Place::topic(GENERAL, "boats")).await;
         finish(&mut chat, &client, loaded).await;
-        let _ = chat.narrow(GENERAL, "boats".into(), Pane::Main, None);
+        let _ = chat.narrow(GENERAL, "boats".into(), Pane::Main, &fixture::nowhere());
         update(&mut chat, typed("an answer"));
         let first =
             testing::finish(chat.resume(&client, Some(&Base::Channel(GENERAL)), vec![GENERAL]))
@@ -2484,12 +2448,7 @@ mod tests {
                 .await;
         let mut found = Vec::new();
         for answer in first.into_iter().chain(second) {
-            let action = chat.update(
-                answer,
-                Some(&client),
-                Some(&Base::Channel(GENERAL)),
-                Pane::Main,
-            );
+            let action = chat.update(answer, &client, Some(&Base::Channel(GENERAL)), Pane::Main);
             if let Some(Instruction::Located { relocations, .. }) = action.instruction {
                 found.extend(relocations.into_iter().map(|it| it.to.name));
             }
@@ -2506,7 +2465,7 @@ mod tests {
                 id.unwrap();
             }
             let mut chat = State::new("https://harbor.example");
-            let narrowed = chat.narrow(GENERAL, "boats".into(), Pane::Main, Some(&client));
+            let narrowed = chat.narrow(GENERAL, "boats".into(), Pane::Main, &client);
             // The answer can also arrive after the topic was renamed.
             let mut answers = testing::finish(narrowed).await;
             if is_answered {
@@ -2564,7 +2523,7 @@ mod tests {
             finish(&mut chat, &client, typed("ahoy")).await;
             let sent = chat.update(
                 submit("boats"),
-                Some(&client),
+                &client,
                 Some(&Base::Channel(GENERAL)),
                 Pane::Main,
             );
@@ -2600,7 +2559,7 @@ mod tests {
             finish(&mut chat, &client, typed("ahoy")).await;
             let sent = chat.update(
                 submit("boats"),
-                Some(&client),
+                &client,
                 Some(&Base::Channel(GENERAL)),
                 Pane::Main,
             );
@@ -2754,7 +2713,12 @@ mod tests {
         let mut chat = with_thread();
         update(&mut chat, Message::SelectTopic("boats".into()));
         let main = |chat: &mut State, message| {
-            let _ = chat.update(message, None, Some(&Base::Channel(GENERAL)), Pane::Main);
+            let _ = chat.update(
+                message,
+                &fixture::nowhere(),
+                Some(&Base::Channel(GENERAL)),
+                Pane::Main,
+            );
         };
         let written = |chat: &State, pane| {
             let draft = chat
@@ -2809,7 +2773,7 @@ mod tests {
         // The composer of the chat does not take it either.
         let _ = chat.update(
             Message::Edit(id),
-            Some(&client),
+            &client,
             Some(&Base::Channel(GENERAL)),
             Pane::Main,
         );
@@ -2849,11 +2813,15 @@ mod tests {
             image: testing::bitmap(),
         });
         update(&mut chat, pasted);
+        let failed = Message::Composer(composer::Message::UploadCompleted {
+            id: chat.composer.draft(&place).attachments[0].id,
+            result: Err(fixture::lost().into()),
+        });
+        update(&mut chat, failed);
         update(&mut chat, typed("ahoy"));
-        let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let _ = chat.update(
             submit("boats"),
-            Some(&client),
+            &fixture::nowhere(),
             Some(&Base::Channel(GENERAL)),
             chat.pane(),
         );
@@ -2880,7 +2848,7 @@ mod tests {
 
     fn take_the_new_name(pane: Pane) {
         let mut chat = with_thread();
-        let _ = chat.narrow(GENERAL, "boats".into(), pane, None);
+        let _ = chat.narrow(GENERAL, "boats".into(), pane, &fixture::nowhere());
         update(&mut chat, reply());
         update(&mut chat, typed("Fixed"));
         chat.relocate(
@@ -2912,7 +2880,7 @@ mod tests {
     #[test]
     fn what_is_written_for_a_thread_that_went_out_of_reach_stays_with_it() {
         let mut chat = with_thread();
-        let _ = chat.narrow(GENERAL, "boats".into(), Pane::Beside, None);
+        let _ = chat.narrow(GENERAL, "boats".into(), Pane::Beside, &fixture::nowhere());
         update(&mut chat, typed("Fixed"));
         let lost = Relocation {
             is_unsubscribed: true,
@@ -2938,8 +2906,8 @@ mod tests {
             ..fixture::message(id, 2, topic, 100 + id, "")
         };
         let mut chat = chat();
-        let _ = chat.set_home(&Base::Channel(GENERAL), Some(Name::UNNAMED), Some(&client));
-        let _ = chat.narrow(GENERAL, "boats".into(), pane, Some(&client));
+        let _ = chat.set_home(&Base::Channel(GENERAL), Some(Name::UNNAMED), &client);
+        let _ = chat.narrow(GENERAL, "boats".into(), pane, &client);
         chat.relocate(
             &renamed(Topic::new(GENERAL, "leaks")),
             Some(&Base::Channel(GENERAL)),
@@ -2967,7 +2935,7 @@ mod tests {
         assert_eq!(chat.history.load(&Place::topic(GENERAL, "boats")), None);
 
         // A thread that moves to another channel is not reopened either.
-        let _ = chat.narrow(GENERAL, "rope".into(), pane, Some(&client));
+        let _ = chat.narrow(GENERAL, "rope".into(), pane, &client);
         let gone = Relocation {
             ids: vec![5],
             from: Topic::new(GENERAL, "rope"),
@@ -3025,7 +2993,7 @@ mod tests {
         let mut chat = State::new("https://harbor.example");
         let log = fixture::logged(|| {
             let update = |chat: &mut State, message| {
-                let _ = chat.update(message, None, Some(&base), Pane::Main);
+                let _ = chat.update(message, &fixture::nowhere(), Some(&base), Pane::Main);
             };
             let loaded = |page| Message::HistoryLoaded {
                 place: place.clone(),
@@ -3047,7 +3015,7 @@ mod tests {
             };
             update(&mut chat, older);
             let nowhere = Client::new("http://127.0.0.1:1", "a@b.example", "none");
-            let _ = chat.go_to(spot(&place), 7, Some(&nowhere));
+            let _ = chat.go_to(spot(&place), 7, &nowhere);
             let around = Message::PassageLoaded {
                 id: chat.history.pending.as_ref().unwrap().id,
                 part: Part::Around,
@@ -3065,7 +3033,7 @@ mod tests {
     fn a_failed_request_for_messages_is_repeated() {
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut chat = State::new("https://harbor.example");
-        let _ = chat.set_home(&Base::Channel(GENERAL), Some(Name::UNNAMED), Some(&client));
+        let _ = chat.set_home(&Base::Channel(GENERAL), Some(Name::UNNAMED), &client);
         let place = current(&chat);
         assert_eq!(chat.history.load(&place), Some(Load::Loading));
         let failed = Message::HistoryLoaded {
@@ -3076,7 +3044,7 @@ mod tests {
         assert_eq!(chat.history.load(&place), Some(Load::Failed));
         let _ = chat.update(
             Message::Reload,
-            Some(&client),
+            &client,
             Some(&Base::Channel(GENERAL)),
             chat.pane(),
         );
@@ -3130,7 +3098,7 @@ mod tests {
         let panes = org.panes.as_mut().unwrap();
         let _ = panes.chat.update(
             message,
-            None,
+            &fixture::nowhere(),
             Some(&Base::Channel(fixture::OPEN)),
             Pane::Main,
         );

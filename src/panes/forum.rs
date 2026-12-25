@@ -299,7 +299,7 @@ impl State {
     pub fn update(
         &mut self,
         message: Message,
-        client: Option<&Client>,
+        client: &Client,
         stream_id: Option<i64>,
     ) -> Action<Instruction, Message> {
         // Handle these first, because they don't depend on the open channel.
@@ -360,10 +360,6 @@ impl State {
             Message::Publish => {
                 let title = draft.title.trim().to_owned();
                 let content = draft.content.text().trim().to_owned();
-                let Some(client) = client else {
-                    draft.error = Some("No connection.".into());
-                    return Action::none();
-                };
                 if content.is_empty() || draft.sending.is_some() {
                     return Action::none();
                 }
@@ -807,11 +803,6 @@ mod tests {
 
     const FORUM: i64 = 2;
 
-    /// A client of a server that does not answer.
-    fn nowhere() -> Client {
-        Client::new("http://127.0.0.1:1", "a@b.example", "none")
-    }
-
     fn write(forum: &mut State, title: &str, text: &str) {
         let paste = Edit::Paste(std::sync::Arc::new(text.to_owned()));
         for message in [
@@ -819,7 +810,7 @@ mod tests {
             Message::Compose,
             Message::Write(text_editor::Action::Edit(paste)),
         ] {
-            let _ = forum.update(message, None, Some(FORUM));
+            let _ = forum.update(message, &fixture::nowhere(), Some(FORUM));
         }
     }
 
@@ -862,7 +853,7 @@ mod tests {
     fn a_post_that_was_not_sent_keeps_its_text() {
         let mut forum = State::new();
         write(&mut forum, "Rust", "It is back.");
-        let _ = forum.update(Message::Publish, Some(&nowhere()), Some(FORUM));
+        let _ = forum.update(Message::Publish, &fixture::nowhere(), Some(FORUM));
         let failed = Message::Published {
             id: 0,
             stream_id: FORUM,
@@ -876,7 +867,7 @@ mod tests {
         };
         assert!(
             forum
-                .update(failed, None, Some(FORUM))
+                .update(failed, &fixture::nowhere(), Some(FORUM))
                 .instruction
                 .is_none()
         );
@@ -895,14 +886,12 @@ mod tests {
             Message::Compose,
             Message::Write(text_editor::Action::Edit(Edit::Insert('?'))),
         ] {
-            let _ = forum.update(message, Some(&client), Some(HELP));
+            let _ = forum.update(message, &client, Some(HELP));
         }
-        let task = forum
-            .update(Message::Publish, Some(&client), Some(HELP))
-            .task;
+        let task = forum.update(Message::Publish, &client, Some(HELP)).task;
         let mut opened = None;
         for message in testing::finish(task).await {
-            opened = forum.update(message, Some(&client), Some(HELP)).instruction;
+            opened = forum.update(message, &client, Some(HELP)).instruction;
         }
         let Some(Instruction::Published { title, .. }) = opened else {
             panic!("the new post opens");
@@ -918,15 +907,15 @@ mod tests {
     fn a_draft_started_after_cancelling_outlives_the_post_before_it() {
         let mut forum = State::new();
         write(&mut forum, "Rust", "It is back.");
-        let _ = forum.update(Message::Publish, Some(&nowhere()), Some(FORUM));
-        let _ = forum.update(Message::Discard, None, Some(FORUM));
+        let _ = forum.update(Message::Publish, &fixture::nowhere(), Some(FORUM));
+        let _ = forum.update(Message::Discard, &fixture::nowhere(), Some(FORUM));
         write(&mut forum, "Paint", "Which one?");
         let published = Message::Published {
             id: 0,
             stream_id: FORUM,
             result: Ok(7),
         };
-        let action = forum.update(published, None, Some(FORUM));
+        let action = forum.update(published, &fixture::nowhere(), Some(FORUM));
         assert!(action.instruction.is_none());
         assert_eq!(forum.drafts[&FORUM].title, "Paint");
     }

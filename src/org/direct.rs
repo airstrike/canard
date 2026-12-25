@@ -158,7 +158,7 @@ impl Org {
         match &mut self.panes {
             Some(panes) if is_own && panes.streams.people() != Some(people) => {
                 let place = Place::Direct(people.clone());
-                let opened = panes.open(place.into(), Some(&self.client));
+                let opened = panes.open(place.into(), &self.client);
                 opened.map(super::Message::Panes)
             }
             _ => Task::none(),
@@ -181,9 +181,7 @@ impl Org {
             self.streams.iter().any(|stream| Some(stream.id) == id)
         };
         match below.filter(is_there) {
-            Some(spot) => panes
-                .open(spot, Some(&self.client))
-                .map(super::Message::Panes),
+            Some(spot) => panes.open(spot, &self.client).map(super::Message::Panes),
             None => self.revisit(),
         }
     }
@@ -371,9 +369,7 @@ mod tests {
         let path = upload::Path::parse(client.base_url(), "/user_uploads/1/lamp.png").unwrap();
         let shown = gallery::Message::Shown(gallery::Source::Upload(path));
         let panes = org.panes.as_mut().unwrap();
-        let load = panes
-            .update(panes::Message::Gallery(shown), Some(&client))
-            .task;
+        let load = panes.update(panes::Message::Gallery(shown), &client).task;
         let _ = org.open_direct(&with(&[1, 2]));
         // A load that is not cancelled ends with a message, even if it fails.
         assert!(testing::finish(load).await.is_empty());

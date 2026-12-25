@@ -162,15 +162,15 @@ impl State {
     }
 
     /// React to a message.
-    pub fn update(&mut self, message: Message, client: Option<&Client>) -> Task<Message> {
+    pub fn update(&mut self, message: Message, client: &Client) -> Task<Message> {
         match message {
             Message::Expired(number) => {
                 self.typists.retain(|it| it.number != number);
                 Task::none()
             }
-            Message::Paused(key) if key == self.keys => match (self.sent.take(), client) {
-                (Some(sent), Some(client)) => send(client, sent.to, Op::Stop),
-                _ => Task::none(),
+            Message::Paused(key) if key == self.keys => match self.sent.take() {
+                Some(sent) => send(client, sent.to, Op::Stop),
+                None => Task::none(),
             },
             Message::Paused(_) => Task::none(),
         }

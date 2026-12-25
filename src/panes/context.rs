@@ -172,11 +172,7 @@ impl State {
     }
 
     /// React to a message.
-    pub fn update(
-        &mut self,
-        message: Message,
-        client: Option<&Client>,
-    ) -> Action<Instruction, Message> {
+    pub fn update(&mut self, message: Message, client: &Client) -> Action<Instruction, Message> {
         if !matches!(message, Message::Done { .. }) {
             self.open = None;
         }
@@ -255,10 +251,7 @@ pub fn can_edit(org: &Org, message: &message::Message, now: i64) -> bool {
     is_own && org.rights.edit.covers(now - message.timestamp)
 }
 
-fn send(request: Request, client: Option<&Client>) -> Task<Message> {
-    let Some(client) = client else {
-        return Task::none();
-    };
+fn send(request: Request, client: &Client) -> Task<Message> {
     let sent = request.clone().perform(client.clone());
     Task::perform(sent, move |result| Message::Done {
         request: request.clone(),

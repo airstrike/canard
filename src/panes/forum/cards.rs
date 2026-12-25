@@ -195,11 +195,11 @@ impl Cards {
                 self.queue.push_back((stream_id, topic.clone()));
             }
         }
-        self.load(Some(client))
+        self.load(client)
     }
 
     /// A card scrolled into view.
-    pub fn show(&mut self, stream_id: i64, topic: Topic, client: Option<&Client>) -> Task<Loaded> {
+    pub fn show(&mut self, stream_id: i64, topic: Topic, client: &Client) -> Task<Loaded> {
         let known = self.post(stream_id, &topic.name);
         if !matches!(known, Some(Post::Loading | Post::Ready(_))) {
             let key = (stream_id, topic.name.clone());
@@ -220,7 +220,7 @@ impl Cards {
     }
 
     /// Handle the result of loading a card, and load the next ones.
-    pub fn finish(&mut self, loaded: Loaded, client: Option<&Client>) -> Task<Loaded> {
+    pub fn finish(&mut self, loaded: Loaded, client: &Client) -> Task<Loaded> {
         let key = (loaded.stream_id, loaded.topic);
         self.loading.remove(&key);
         let post = match loaded.result {
@@ -248,10 +248,7 @@ impl Cards {
     }
 
     /// Load the cards that are waiting, up to [`MAX_LOADING`] at a time.
-    fn load(&mut self, client: Option<&Client>) -> Task<Loaded> {
-        let Some(client) = client else {
-            return Task::none();
-        };
+    fn load(&mut self, client: &Client) -> Task<Loaded> {
         let mut tasks = Vec::new();
         while self.loading.len() < MAX_LOADING
             && let Some((stream_id, topic)) = self.queue.pop_front()
@@ -377,7 +374,7 @@ impl Cards {
                 self.reload(key);
             }
         }
-        self.load(Some(client))
+        self.load(client)
     }
 
     /// Queue a card to load again. The id of its newest message is not known.
@@ -421,7 +418,7 @@ impl Cards {
                 self.reload(key);
             }
         }
-        (channels, self.load(Some(client)))
+        (channels, self.load(client))
     }
 }
 
@@ -467,11 +464,6 @@ mod tests {
 
     const FORUM: i64 = 2;
 
-    /// A client of a server that does not answer.
-    fn nowhere() -> Client {
-        Client::new("http://127.0.0.1:1", "a@b.example", "none")
-    }
-
     fn topic(index: usize) -> Topic {
         Topic {
             name: index.to_string().into(),
@@ -481,10 +473,10 @@ mod tests {
 
     #[test]
     fn only_a_few_cards_load_at_a_time_and_hidden_ones_never_do() {
-        let client = nowhere();
+        let client = fixture::nowhere();
         let mut cards = Cards::default();
         for index in 0..10 {
-            let _ = cards.show(FORUM, topic(index), Some(&client));
+            let _ = cards.show(FORUM, topic(index), &client);
         }
         assert_eq!(cards.loading.len(), MAX_LOADING);
         cards.hide(FORUM, &"4".into());
@@ -493,7 +485,7 @@ mod tests {
             topic: "0".into(),
             result: Err(fixture::lost()),
         };
-        let _ = cards.finish(failed, Some(&client));
+        let _ = cards.finish(failed, &client);
         assert_eq!(cards.loading.len(), MAX_LOADING);
         assert!(cards.loading.contains(&(FORUM, "5".into())));
         assert!(!cards.loading.contains(&(FORUM, "4".into())));
@@ -501,15 +493,15 @@ mod tests {
 
     #[test]
     fn a_card_that_waited_when_the_forum_was_left_loads_on_return() {
-        let client = nowhere();
+        let client = fixture::nowhere();
         let mut cards = Cards::default();
         for index in 0..=MAX_LOADING {
-            let _ = cards.show(FORUM, topic(index), Some(&client));
+            let _ = cards.show(FORUM, topic(index), &client);
         }
         let last = topic(MAX_LOADING);
         cards.leave();
         assert!(cards.post(FORUM, &last.name).is_none());
-        let _ = cards.show(FORUM, last, Some(&client));
+        let _ = cards.show(FORUM, last, &client);
         assert_eq!(cards.queue.len(), 1);
     }
 
@@ -524,9 +516,9 @@ mod tests {
             max_id: i64::MAX,
         };
         let mut cards = Cards::default();
-        let task = cards.show(PROJECTS, shown, Some(&client));
+        let task = cards.show(PROJECTS, shown, &client);
         for loaded in ui::testing::finish(task).await {
-            let _ = cards.finish(loaded, Some(&client));
+            let _ = cards.finish(loaded, &client);
         }
         let label = |cards: &Cards| cards.answers(PROJECTS, &NAME.into()).unwrap().label();
         assert_eq!(label(&cards), "2");
@@ -542,7 +534,7 @@ mod tests {
         assert_eq!(label(&cards), "2");
         assert!(cards.latest(PROJECTS, &NAME.into()).is_none());
         for loaded in ui::testing::finish(task).await {
-            let _ = cards.finish(loaded, Some(&client));
+            let _ = cards.finish(loaded, &client);
         }
         assert!(
             cards.latest(PROJECTS, &NAME.into()).is_some(),
@@ -598,7 +590,7 @@ mod tests {
             is_whole: true,
             is_unsubscribed: false,
         };
-        let _ = cards.relocate(&relocation, false, &nowhere());
+        let _ = cards.relocate(&relocation, false, &fixture::nowhere());
         let new = "\u{2714} boats";
         assert!(matches!(
             cards.post(FORUM, &new.into()),
@@ -625,7 +617,7 @@ mod tests {
             is_whole: true,
             is_unsubscribed: false,
         };
-        let _ = cards.relocate(&relocation, true, &nowhere());
+        let _ = cards.relocate(&relocation, true, &fixture::nowhere());
         assert!(cards.post(FORUM, &"boats".into()).is_none());
         assert!(
             cards.post(FORUM, &"ships".into()).is_none(),

@@ -276,7 +276,7 @@ impl State {
     pub fn update(
         &mut self,
         message: Message,
-        client: Option<&Client>,
+        client: &Client,
         open: Option<Place>,
         pane: Pane,
     ) -> Action<Instruction, Message> {
@@ -361,9 +361,9 @@ impl State {
                     self.end_edit(number);
                     return Action::none();
                 }
-                let Some(client) = client.filter(|_| edit.is_ready()) else {
+                if !edit.is_ready() {
                     return Action::none();
-                };
+                }
                 let saved = edit.save(client);
                 Action::task(saved.map(move |result| Message::EditSaved { number, result }))
             }
@@ -380,9 +380,7 @@ impl State {
                     return Action::none();
                 };
                 let draft = self.draft_mut(place);
-                // Without a client the draft stays, to be sent once the
-                // connection is back.
-                if client.is_none() || !draft.is_ready() {
+                if !draft.is_ready() {
                     return Action::none();
                 }
                 let draft = draft.take();
@@ -609,12 +607,7 @@ impl State {
     }
 
     /// Add a picture to the draft of a place, and upload it.
-    fn attach(
-        &mut self,
-        place: Place,
-        pasted: clipboard::Image,
-        client: Option<&Client>,
-    ) -> Task<Message> {
+    fn attach(&mut self, place: Place, pasted: clipboard::Image, client: &Client) -> Task<Message> {
         let id = self.next_id;
         self.next_id += 1;
         let filename = format!("paste-{id}.png");
@@ -624,29 +617,19 @@ impl State {
             width: size.width,
             height: size.height,
         };
-        let (state, task) = match client {
-            Some(client) => {
-                let upload = attachment::upload(client.clone(), filename.clone(), pixels);
-                let task = Task::perform(upload, move |result| Message::UploadCompleted {
-                    id,
-                    result,
-                });
-                (Upload::Uploading, task)
-            }
-            None => {
-                let error = attachment::Error::Disconnected;
-                (Upload::Failed { error }, Task::none())
-            }
-        };
+        let upload = attachment::upload(client.clone(), filename.clone(), pixels);
         self.draft_mut(place).attachments.push(Attachment {
             id,
             filename,
             // Built once: each clone shares its id, so the renderer keeps its
             // texture.
             handle: image::Handle::from_rgba(size.width, size.height, rgba),
-            state,
+            state: Upload::Uploading,
         });
-        task
+        Task::perform(upload, move |result| Message::UploadCompleted {
+            id,
+            result,
+        })
     }
 }
 

@@ -335,7 +335,7 @@ impl State {
     }
 
     /// Open a channel or a direct conversation.
-    pub fn select(&mut self, base: Base, client: Option<&Client>) -> Task<Message> {
+    pub fn select(&mut self, base: Base, client: &Client) -> Task<Message> {
         let is_open = self.selected.as_ref() == Some(&base);
         let channel = base.channel();
         self.selected = Some(base);
@@ -349,10 +349,10 @@ impl State {
             self.counts.insert(id, topics.len());
         }
         // Request topics if not already loaded.
-        match client {
-            Some(client) if !self.topics_requested.contains(&id) => self.reload(id, client),
-            _ => Task::none(),
+        if self.topics_requested.contains(&id) {
+            return Task::none();
         }
+        self.reload(id, client)
     }
 
     /// React to a message.
@@ -758,18 +758,18 @@ mod tests {
             topics: Ok(Vec::new()),
         };
         panes.streams.update(loaded);
-        let _ = panes.streams.select(Base::Channel(3), None);
+        let _ = panes.streams.select(Base::Channel(3), &fixture::nowhere());
         for topic in ["one", "two"] {
             record(&mut org, other_channel(topic), joined::Author::Other);
         }
         let is = |org: &org::Org| kind(&org.panes.as_ref().unwrap().streams, org, &org.streams[2]);
         assert_eq!(is(&org), Channel::Public);
         let panes = org.panes.as_mut().unwrap();
-        let _ = panes.streams.select(Base::Channel(3), None);
+        let _ = panes.streams.select(Base::Channel(3), &fixture::nowhere());
         assert_eq!(is(&org), Channel::Public);
         let panes = org.panes.as_mut().unwrap();
-        let _ = panes.streams.select(Base::Channel(1), None);
-        let _ = panes.streams.select(Base::Channel(3), None);
+        let _ = panes.streams.select(Base::Channel(1), &fixture::nowhere());
+        let _ = panes.streams.select(Base::Channel(3), &fixture::nowhere());
         assert_eq!(is(&org), Channel::Forum);
     }
 

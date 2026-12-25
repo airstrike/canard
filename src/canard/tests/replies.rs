@@ -309,9 +309,9 @@ async fn a_late_response_does_not_reopen_a_conversation_that_was_left() {
     // Then the user goes to a message that is loaded, or to the end.
     for goes_on in [true, false] {
         let panes = canard.orgs[0].panes.as_mut().unwrap();
-        let first = panes.chat.go_to(spot.clone(), id, Some(&client));
+        let first = panes.chat.go_to(spot.clone(), id, &client);
         if goes_on {
-            let _ = panes.chat.go_to(spot.clone(), near, Some(&client));
+            let _ = panes.chat.go_to(spot.clone(), near, &client);
         } else {
             let _ = canard.update(chat(chat::Message::ScrollToEnd));
         }
@@ -386,9 +386,7 @@ async fn previews() {
     let panes = canard.orgs[0].panes.as_mut().unwrap();
     let place = chat::Place::topic(GENERAL, "");
     let pane = chat::Pane::Main;
-    let went = panes
-        .chat
-        .go_to(chat::Spot { place, pane }, 1, Some(&client));
+    let went = panes.chat.go_to(chat::Spot { place, pane }, 1, &client);
     for message in testing::finish(went).await {
         let _ = canard.update(chat(message));
     }

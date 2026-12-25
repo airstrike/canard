@@ -69,24 +69,20 @@ impl State {
     pub fn update(
         &mut self,
         message: Message,
-        client: Option<&Client>,
+        client: &Client,
         pane: Pane,
     ) -> Action<Instruction, Message> {
         match message {
             Message::Add { message_id, emoji } => {
                 self.picker = None;
-                let Some(client) = client.cloned() else {
-                    return Action::none();
-                };
+                let client = client.clone();
                 self.favorites.record(&emoji);
                 let added = async move { api::reaction::add(&client, message_id, &emoji).await };
                 Action::task(Task::perform(added, Message::Answered))
                     .with_instruction(Instruction::Persist)
             }
             Message::Remove { message_id, emoji } => {
-                let Some(client) = client.cloned() else {
-                    return Action::none();
-                };
+                let client = client.clone();
                 let removed =
                     async move { api::reaction::remove(&client, message_id, &emoji).await };
                 Action::task(Task::perform(removed, Message::Answered))
@@ -401,14 +397,14 @@ mod tests {
         emoji
     }
 
-    fn client() -> Client {
-        Client::new("http://127.0.0.1:1", "a@b.example", "none")
-    }
-
     /// The emoji that Enter in the picker adds, after a search.
     fn chosen(state: &mut State, emoji: &org::emoji::State, query: &str) -> Option<Emoji> {
-        let _ = state.update(Message::TogglePicker(8), None, Pane::Main);
-        let _ = state.update(Message::Search(query.into()), None, Pane::Main);
+        let _ = state.update(Message::TogglePicker(8), &fixture::nowhere(), Pane::Main);
+        let _ = state.update(
+            Message::Search(query.into()),
+            &fixture::nowhere(),
+            Pane::Main,
+        );
         let picker = state.picker(8, Pane::Main, emoji, |it| it)?;
         let post = component::message::post(ui::component::text::body("Hello").into());
         let post = post.picker(picker, Message::ClosePicker);
@@ -447,7 +443,7 @@ mod tests {
             message_id: 8,
             emoji: duck(),
         };
-        let _ = state.update(add, Some(&client()), Pane::Main);
+        let _ = state.update(add, &fixture::nowhere(), Pane::Main);
         assert_eq!(titles(&state)[..2], ["Frequently Used", "Custom"]);
         let groups = state.groups(&emoji, " ");
         assert_eq!(groups[0].1[0].emoji, duck());
@@ -468,7 +464,7 @@ mod tests {
         let theme = ui::testing::theme();
         let mut state = State::default();
         let join = toggle(&message, duck(), Some(1));
-        let _ = state.update(join, Some(&client()), Pane::Main);
+        let _ = state.update(join, &fixture::nowhere(), Pane::Main);
         let offered = state.favorites.offered(|it| emoji.can_show(it));
         assert!(offered.contains(&duck()));
         for bar in [

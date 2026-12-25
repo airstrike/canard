@@ -243,11 +243,7 @@ impl Panes {
     }
 
     /// React to a message.
-    pub fn update(
-        &mut self,
-        message: Message,
-        client: Option<&Client>,
-    ) -> Action<Instruction, Message> {
+    pub fn update(&mut self, message: Message, client: &Client) -> Action<Instruction, Message> {
         let action = self.navigate(|panes| panes.handle(message, client));
         if self.chat.pane() == chat::Pane::Beside {
             // The topic opens where the search results are.
@@ -282,11 +278,7 @@ impl Panes {
         result
     }
 
-    fn handle(
-        &mut self,
-        message: Message,
-        client: Option<&Client>,
-    ) -> Action<Instruction, Message> {
+    fn handle(&mut self, message: Message, client: &Client) -> Action<Instruction, Message> {
         match message {
             Message::Gallery(msg) => Action::task(self.gallery(msg, client)),
             Message::Typing(msg) => {
@@ -418,7 +410,7 @@ impl Panes {
     fn stream(
         &mut self,
         message: stream::Message,
-        client: Option<&Client>,
+        client: &Client,
     ) -> Action<Instruction, Message> {
         if let stream::Message::JoinedLoaded(joined) = &message {
             let newest = joined.own.iter().chain(&joined.recent);
@@ -445,11 +437,7 @@ impl Panes {
     }
 
     /// Handle a message of the list of posts, or of the cards of threads.
-    fn forum(
-        &mut self,
-        message: forum::Message,
-        client: Option<&Client>,
-    ) -> Action<Instruction, Message> {
+    fn forum(&mut self, message: forum::Message, client: &Client) -> Action<Instruction, Message> {
         let open = self.streams.channel();
         let action = self.forum.update(message, client, open);
         let task = action.task.map(Message::Forum);
@@ -477,8 +465,8 @@ impl Panes {
                     Action::none()
                 }
             }
-            forum::Instruction::Reload => match open.zip(client) {
-                Some((stream_id, client)) => {
+            forum::Instruction::Reload => match open {
+                Some(stream_id) => {
                     let topics = self.streams.reload(stream_id, client);
                     Action::task(topics.map(Message::Stream))
                 }
@@ -486,11 +474,8 @@ impl Panes {
             },
             forum::Instruction::Pictures(msg) => Action::task(self.gallery(msg, client)),
             forum::Instruction::Loaded { stream_id, linked } => {
-                let links = client.map_or_else(Task::none, |client| {
-                    let links = self.gallery.read_links(linked, client);
-                    links.map(Message::Gallery)
-                });
-                let links = Action::task(links);
+                let links = self.gallery.read_links(linked, client);
+                let links = Action::task(links.map(Message::Gallery));
                 // Pick a list or a gallery once enough posts are loaded, and
                 // keep it while the channel is open.
                 if self.streams.layouts.is_undecided(stream_id) && self.arrange(stream_id) {
@@ -517,7 +502,7 @@ impl Panes {
     fn threads(
         &mut self,
         message: thread::Message,
-        client: Option<&Client>,
+        client: &Client,
     ) -> Action<Instruction, Message> {
         let is_opened = matches!(message, thread::Message::List(true));
         let Some(instruction) = self.threads.update(message) else {
@@ -563,7 +548,7 @@ impl Panes {
     fn search(
         &mut self,
         message: search::Message,
-        client: Option<&Client>,
+        client: &Client,
     ) -> Action<Instruction, Message> {
         if matches!(message, search::Message::Open(_)) {
             // The search panel takes the place of a topic beside the
@@ -584,11 +569,7 @@ impl Panes {
     }
 
     /// Handle a message of the menu of the organization.
-    fn menu(
-        &mut self,
-        message: menu::Message,
-        client: Option<&Client>,
-    ) -> Action<Instruction, Message> {
+    fn menu(&mut self, message: menu::Message, client: &Client) -> Action<Instruction, Message> {
         match message {
             menu::Message::HideMuted(hides_muted) => {
                 self.streams.hides_muted = hides_muted;
@@ -623,7 +604,7 @@ impl Panes {
         &mut self,
         message: chat::Message,
         pane: chat::Pane,
-        client: Option<&Client>,
+        client: &Client,
     ) -> Action<Instruction, Message> {
         let open = self.streams.selected.as_ref();
         if let chat::Message::Composer(message) = &message
@@ -652,24 +633,19 @@ impl Panes {
             chat::Instruction::Loaded(base) => {
                 let messages = self.chat.messages(&base);
                 self.forum.record(messages);
-                client.map_or_else(Action::none, |client| {
-                    let messages = messages.iter().chain(self.chat.passage_messages());
-                    let linked = messages.filter(|it| content::has_previews(it));
-                    let links = self.gallery.read_links(linked.map(|it| it.id), client);
-                    Action::task(links.map(Message::Gallery))
-                })
+                let messages = messages.iter().chain(self.chat.passage_messages());
+                let linked = messages.filter(|it| content::has_previews(it));
+                let links = self.gallery.read_links(linked.map(|it| it.id), client);
+                Action::task(links.map(Message::Gallery))
             }
             chat::Instruction::Located {
                 relocations,
                 channels,
-            } => client.map_or_else(Action::none, |client| {
-                Action::task(self.follow(relocations, &channels, client))
-            }),
+            } => Action::task(self.follow(relocations, &channels, client)),
             chat::Instruction::Persist => Action::instruction(Instruction::Persist),
             chat::Instruction::Pictures(msg) => Action::task(self.gallery(msg, client)),
             chat::Instruction::Uploaded(chat::composer::Uploaded { url, thumbnail }) => {
-                let path = client.and_then(|it| upload::Path::parse(it.base_url(), &url));
-                if let Some(path) = path {
+                if let Some(path) = upload::Path::parse(client.base_url(), &url) {
                     self.gallery.keep(&path, thumbnail);
                 }
                 Action::none()
@@ -703,7 +679,7 @@ impl Panes {
     fn profile(
         &mut self,
         message: profile::Message,
-        client: Option<&Client>,
+        client: &Client,
     ) -> Action<Instruction, Message> {
         match message {
             profile::Message::Open { id, edges } => {
@@ -730,14 +706,14 @@ impl Panes {
             profile::Message::Send => {
                 let message = self.card.as_ref().and_then(profile::Card::message);
                 let message = message.map(|(id, words)| (id, words.to_owned()));
-                let (Some((id, words)), Some(client)) = (message, client) else {
+                let Some((id, words)) = message else {
                     return Action::none();
                 };
                 self.card = None;
                 self.reacted = None;
                 let people = People::new(self.chat.me.into_iter().chain([id]));
                 let place = chat::Place::Direct(people.clone());
-                let opened = self.enter(place.into(), Some(client));
+                let opened = self.enter(place.into(), client);
                 let sent = self.chat.say(delivery::To::Direct(people), &words, client);
                 Action::task(Task::batch([opened, sent.map(Message::Chat)]))
             }
@@ -767,7 +743,7 @@ impl Panes {
     fn context(
         &mut self,
         message: context::Message,
-        client: Option<&Client>,
+        client: &Client,
     ) -> Action<Instruction, Message> {
         let action = self.context.update(message, client);
         let task = action.task.map(Message::Context);
@@ -840,7 +816,7 @@ impl Panes {
             Front::Posts | Front::Unknown => (None, None),
         };
         self.chat.unroll(unnamed);
-        let messages = self.chat.set_home(base, home, Some(client));
+        let messages = self.chat.set_home(base, home, client);
         let messages = messages.map(Message::Chat);
         let has_chat = home.is_some() && self.chat.is_home();
         let Some(stream_id) = base.channel().filter(|_| has_chat) else {
@@ -884,11 +860,8 @@ impl Panes {
         }
     }
 
-    fn gallery(&mut self, message: gallery::Message, client: Option<&Client>) -> Task<Message> {
-        match client {
-            Some(client) => self.gallery.update(message, client).map(Message::Gallery),
-            None => Task::none(),
-        }
+    fn gallery(&mut self, message: gallery::Message, client: &Client) -> Task<Message> {
+        self.gallery.update(message, client).map(Message::Gallery)
     }
 
     /// Whether the member list, or the user profile in a direct conversation,
@@ -984,7 +957,7 @@ impl Panes {
             self.previous = Some(spot);
             return Task::none();
         }
-        self.open(spot, Some(client))
+        self.open(spot, client)
     }
 
     /// Close the open channel, because the sidebar has none.
@@ -1039,11 +1012,11 @@ impl Panes {
     }
 
     /// Open a place in a pane.
-    pub fn open(&mut self, spot: chat::Spot, client: Option<&Client>) -> Task<Message> {
+    pub fn open(&mut self, spot: chat::Spot, client: &Client) -> Task<Message> {
         self.navigate(|panes| panes.enter(spot, client))
     }
 
-    fn enter(&mut self, spot: chat::Spot, client: Option<&Client>) -> Task<Message> {
+    fn enter(&mut self, spot: chat::Spot, client: &Client) -> Task<Message> {
         let chat::Spot { place, pane } = spot;
         self.threads.close();
         let base = place.base();
@@ -1132,7 +1105,7 @@ impl Panes {
     }
 
     /// Open the place of a message, and scroll to the message.
-    fn go_to(&mut self, place: chat::Place, id: i64, client: Option<&Client>) -> Task<Message> {
+    fn go_to(&mut self, place: chat::Place, id: i64, client: &Client) -> Task<Message> {
         let pane = self.pane_for(&place);
         // If the conversation is open already, only its scroll position
         // changes.
@@ -1288,7 +1261,7 @@ impl Panes {
         let changed = changed.flat_map(|it| [it.from.stream_id, it.to.stream_id]);
         tasks.push(self.reload_topics(changed.collect::<HashSet<i64>>(), client));
         if let Some(spot) = destination {
-            tasks.push(self.enter(spot, Some(client)));
+            tasks.push(self.enter(spot, client));
         }
         let messages = self.chat.catch_up(client, self.streams.selected.as_ref());
         tasks.push(messages.map(Message::Chat));
@@ -1332,7 +1305,7 @@ impl Panes {
         let cards = self.forum.relocate(relocation, joins, client);
         let cards = cards.map(Message::Forum);
         let opened = match destination {
-            Some(spot) => self.enter(spot, Some(client)),
+            Some(spot) => self.enter(spot, client),
             None => Task::none(),
         };
         // The new topic can have more messages than the ones that moved.
@@ -1537,13 +1510,8 @@ mod tests {
     use ui::runtime::keyboard::key::Named;
     use ui::testing;
 
-    /// A client of a server that does not answer.
-    fn nowhere() -> Client {
-        Client::new("http://127.0.0.1:1", "a@b.example", "none")
-    }
-
     fn update(panes: &mut Panes, message: Message) {
-        let _ = panes.update(message, Some(&nowhere()));
+        let _ = panes.update(message, &fixture::nowhere());
     }
 
     fn typed() -> text_editor::Action {
@@ -1691,7 +1659,7 @@ mod tests {
             is_whole: true,
             is_unsubscribed: false,
         };
-        let _ = panes.handle_event(event(&relocation), &nowhere(), &[]);
+        let _ = panes.handle_event(event(&relocation), &fixture::nowhere(), &[]);
         assert_eq!(
             panes.chat.selected_topic.as_ref().map(Name::as_str),
             Some(resolved)
@@ -1724,7 +1692,7 @@ mod tests {
                 old_topic: Some("night shift".into()),
                 is_whole_topic: true,
             };
-            let _ = panes.handle_event(moved, &nowhere(), &[OPEN, GENERAL]);
+            let _ = panes.handle_event(moved, &fixture::nowhere(), &[OPEN, GENERAL]);
             assert_eq!(
                 panes.place(),
                 Some(chat::Place::topic(stream_id, "late shift"))
@@ -1750,7 +1718,7 @@ mod tests {
         for names in [["tide", "rope"], ["rope", "tide"]] {
             let mut panes = Panes::new("https://harbor.example");
             let tide = chat::Place::topic(GENERAL, "tide");
-            let _ = panes.restore(tide.clone().into(), &nowhere());
+            let _ = panes.restore(tide.clone().into(), &fixture::nowhere());
             listed(&mut panes, names[0]);
             let is_there = names[0] == "tide";
             assert_eq!(panes.place() == Some(tide.clone()), is_there);
@@ -1794,12 +1762,16 @@ mod tests {
                 stream_id: Some(GENERAL),
                 ..fixture::message(id, 2, topic, 100, topic)
             };
-            let _ = panes.handle_event(event_queue::Event::Message(message), &nowhere(), &[]);
+            let _ = panes.handle_event(
+                event_queue::Event::Message(message),
+                &fixture::nowhere(),
+                &[],
+            );
         }
         let deleted = event_queue::Event::DeleteMessage {
             message_ids: vec![60],
         };
-        let _ = panes.handle_event(deleted, &nowhere(), &[]);
+        let _ = panes.handle_event(deleted, &fixture::nowhere(), &[]);
         update(&mut panes, Message::Stream(topics(&["lunch"])));
         let composer = chat::Message::Composer(chat::composer::Message::Typed(typed()));
         update(&mut panes, Message::Chat(composer));
@@ -1870,7 +1842,9 @@ mod tests {
 
         let (_server, client) = fixture::server().await;
         let mut panes = Panes::new(client.base_url());
-        let _ = panes.streams.select(chat::Base::Channel(GENERAL), None);
+        let _ = panes
+            .streams
+            .select(chat::Base::Channel(GENERAL), &fixture::nowhere());
         panes.chat.selected_topic = Some("boats".into());
         let place = panes.place().unwrap();
         let send = |message| Message::Chat(chat::Message::Composer(message));
@@ -1882,7 +1856,7 @@ mod tests {
         for message in [send(paste), send(submit)] {
             let mut messages = vec![message];
             while let Some(message) = messages.pop() {
-                let task = panes.update(message, Some(&client)).task;
+                let task = panes.update(message, &client).task;
                 messages.extend(testing::finish(task).await);
             }
         }

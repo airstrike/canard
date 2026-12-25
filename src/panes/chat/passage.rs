@@ -113,11 +113,6 @@ impl Passage {
         })
     }
 
-    /// Mark a part as failed.
-    pub fn fail(&mut self, part: Part) {
-        *self.load_mut(part) = Load::Failed;
-    }
-
     /// Apply the server's answer for a part.
     pub fn finish(&mut self, part: Part, page: Result<Page, Error>) {
         let page = match page {

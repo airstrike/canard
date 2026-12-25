@@ -261,7 +261,7 @@ async fn the_message_of_a_result_is_highlighted_for_a_moment() {
     let client = canard.orgs[0].client.clone();
     let place = chat::Place::topic(BUOY_LOG, "");
     let panes = canard.orgs[0].panes.as_mut().unwrap();
-    let task = panes.chat.go_to(spot(&place), old, Some(&client));
+    let task = panes.chat.go_to(spot(&place), old, &client);
     let answer = testing::finish(task).await.remove(0);
     let marking = canard.update(chat(answer));
     assert_eq!(state(&canard).chat.marked(), Some(old));
@@ -280,8 +280,8 @@ async fn a_late_response_does_not_reopen_a_passage() {
     let place = chat::Place::topic(BUOY_LOG, "");
     let panes = canard.orgs[0].panes.as_mut().unwrap();
     let last = *found.last().unwrap();
-    let first = panes.chat.go_to(spot(&place), found[0], Some(&client));
-    let second = panes.chat.go_to(spot(&place), last, Some(&client));
+    let first = panes.chat.go_to(spot(&place), found[0], &client);
+    let second = panes.chat.go_to(spot(&place), last, &client);
     for task in [second, first] {
         for answer in testing::finish(task).await {
             let _ = canard.update(chat(answer));

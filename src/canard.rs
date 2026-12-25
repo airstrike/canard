@@ -832,7 +832,7 @@ impl Canard {
                         let Some(panes) = org.panes.as_mut() else {
                             return Task::none();
                         };
-                        let action = panes.update(inner, Some(&org.client));
+                        let action = panes.update(inner, &org.client);
                         let task = action.task.map(move |m| Message::Org {
                             id,
                             msg: org::Message::Panes(m),
