@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use canard_client::error::Error;
 use canard_client::{Client, api, upload};
+use canard_model::topic::Name;
 use ui::runtime::clipboard;
 
 use crate::panes::chat::Place;
@@ -117,7 +118,8 @@ impl Request {
                     api::flag::read_direct(client, people).await?;
                 } else {
                     let id = place.and_then(Place::stream_id);
-                    api::flag::read(client, id, place.and_then(Place::name)).await?;
+                    let topic = place.and_then(Place::name).map(Name::as_str);
+                    api::flag::read(client, id, topic).await?;
                 }
             }
             Self::Unread { place, id } => match place {
@@ -125,7 +127,7 @@ impl Request {
                     api::flag::unread_direct_from(client, &people, id).await?;
                 }
                 Place::Topic(Topic { stream_id, name }) => {
-                    api::flag::unread_from(client, stream_id, &name, id).await?;
+                    api::flag::unread_from(client, stream_id, name.as_str(), id).await?;
                 }
                 Place::Channel(_) => return Err(Failure::Gone),
             },
@@ -146,7 +148,7 @@ impl Request {
             Self::Leave { id, .. } => api::stream::leave(client, id).await?,
             Self::Rename { place, name, .. } => {
                 let topic = place.as_topic().ok_or(Failure::Gone)?;
-                let (id, topic) = (topic.stream_id, &topic.name);
+                let (id, topic) = (topic.stream_id, topic.name.as_str());
                 let newest = api::message::newest_of_topic(client, id, topic).await?;
                 let newest = newest.ok_or(Failure::Gone)?;
                 api::message::rename_topic(client, newest.id, &name).await?;

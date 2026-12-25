@@ -54,7 +54,7 @@ pub fn parse(message: &message::Message) -> Option<Card> {
     let content = content.trim();
     push(content)
         .or_else(|| reference(content))
-        .or_else(|| event(content, &message.topic))
+        .or_else(|| event(content, message.topic.as_str()))
 }
 
 /// A name on GitHub, such as `octocat` or `dependabot[bot]`, or a silent

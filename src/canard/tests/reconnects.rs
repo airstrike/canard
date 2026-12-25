@@ -95,7 +95,7 @@ async fn a_topic_that_was_renamed_meanwhile_is_still_open_with_its_draft() {
             })
         );
         assert_eq!(panes.chat.composer.text(&ships).text().trim(), "an answer");
-        assert_eq!(panes.chat.message(id).unwrap().topic, "ships");
+        assert_eq!(panes.chat.message(id).unwrap().topic, "ships".into());
 
         let submit = chat::composer::Message::Submit(ships);
         finish(&mut canard, write(pane, submit)).await;
@@ -140,7 +140,7 @@ async fn a_topic_that_only_lost_a_message_meanwhile_stays_open() {
     let panes = state(&canard);
     let boats = chat::Place::topic(GENERAL, "boats");
     assert_eq!(panes.place(), Some(boats));
-    assert_eq!(panes.chat.message(id).unwrap().topic, "boats");
+    assert_eq!(panes.chat.message(id).unwrap().topic, "boats".into());
 }
 
 #[tokio::test]
@@ -151,7 +151,7 @@ async fn search_results_are_loaded_again_after_a_reconnect() {
     finish(&mut canard, say(search::Message::Submit)).await;
     let topics = |canard: &Canard| -> Vec<String> {
         let found = state(canard).search.found();
-        found.map(|it| it.topic.clone()).collect()
+        found.map(|it| it.topic.to_string()).collect()
     };
     assert_eq!(topics(&canard), ["boats"]);
     visit(&mut canard, HELP).await;
@@ -224,8 +224,8 @@ async fn topics_that_took_the_names_of_others_meanwhile_keep_their_drafts() {
         let open = state(&canard).place();
         assert_eq!(open, Some(chat::Place::topic(GENERAL, first)));
         let chat = &state(&canard).chat;
-        assert_eq!(chat.message(ids[0]).unwrap().topic, free);
-        assert_eq!(chat.message(ids[1]).unwrap().topic, first);
+        assert_eq!(chat.message(ids[0]).unwrap().topic, free.into());
+        assert_eq!(chat.message(ids[1]).unwrap().topic, first.into());
     }
 }
 
@@ -278,8 +278,8 @@ async fn a_new_topic_with_the_old_name_is_not_the_one_that_was_renamed() {
     let ships = chat::Place::topic(GENERAL, "ships");
     assert_eq!(state(&canard).place(), Some(ships));
     let chat = &state(&canard).chat;
-    assert_eq!(chat.message(new.unwrap()).unwrap().topic, "boats");
-    assert_eq!(chat.message(id).unwrap().topic, "ships");
+    assert_eq!(chat.message(new.unwrap()).unwrap().topic, "boats".into());
+    assert_eq!(chat.message(id).unwrap().topic, "ships".into());
 }
 
 #[tokio::test]
@@ -350,7 +350,7 @@ async fn a_retry_finds_what_arrived_before_its_topic_was_renamed() {
 /// Move a whole topic from the forum to another channel, and let the app handle
 /// the event. If `is_lost`, the user is not subscribed to that channel.
 async fn move_live(canard: &mut Canard, client: &Client, id: i64, to: Topic, is_lost: bool) {
-    move_to(client, id, "change_all", (to.stream_id, &to.name)).await;
+    move_to(client, id, "change_all", (to.stream_id, to.name.as_str())).await;
     if is_lost {
         api::stream::leave(client, to.stream_id).await.unwrap();
         let streams = &mut canard.orgs[0].streams;
@@ -377,7 +377,7 @@ async fn in_a_post(pane: chat::Pane) -> (fake::Server, Canard, Client, i64) {
     let client = canard.orgs[0].client.clone();
     let id = api::message::send(&client, HELP, "boats", "ahoy").await;
     visit(&mut canard, HELP).await;
-    let topic = "boats".to_owned();
+    let topic = "boats".into();
     let open = match pane {
         chat::Pane::Main => panes::Message::Stream(stream::Message::SelectTopic {
             stream_id: HELP,

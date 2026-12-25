@@ -31,6 +31,7 @@ use canard_model::emoji::Emoji;
 use canard_model::message;
 use canard_model::people::People;
 use canard_model::reaction::Reaction;
+use canard_model::topic::Name;
 use ui::component::anchor::Edges;
 use ui::component::conversation::{self, Item, Viewport};
 use ui::component::{self, context, notice};
@@ -114,9 +115,9 @@ pub enum Message {
     /// Discard a failed message.
     Discard(u64),
     /// Open a thread beside the channel.
-    SelectTopic(String),
+    SelectTopic(Name),
     /// Choose the topic that new messages go to, in an unrolled channel.
-    WriteTo(String),
+    WriteTo(Name),
     /// Show all threads of the channel.
     ShowThreads,
     /// The server said which topics some messages are in that were known before
@@ -233,14 +234,14 @@ pub struct State {
     outbox: Outbox,
     /// The topic that is the open channel's own chat. `None` if the channel has
     /// none, or it is not known yet.
-    home: Option<String>,
+    home: Option<Name>,
     /// Set while the open channel is unrolled: it shows the messages of all
     /// topics.
     feed: Option<feed::State>,
     /// The topic that new messages go to, for each unrolled channel.
     targets: Targets,
     /// The open thread or post. `None` if only the channel is open.
-    pub selected_topic: Option<String>,
+    pub selected_topic: Option<Name>,
     /// Whether that thread is open beside the channel, and not in the main
     /// pane.
     is_beside: bool,
@@ -297,23 +298,23 @@ impl State {
     }
 
     /// The thread or the post that is open in a pane.
-    pub fn topic(&self, pane: Pane) -> Option<&str> {
+    pub fn topic(&self, pane: Pane) -> Option<&Name> {
         let is_there = self.is_beside == (pane == Pane::Beside);
-        self.selected_topic.as_deref().filter(|_| is_there)
+        self.selected_topic.as_ref().filter(|_| is_there)
     }
 
     /// The conversation that is open in a pane while `base` is open. This is
     /// the channel as a whole if the channel is unrolled, has no chat of its
     /// own, or if that is not known yet.
     pub fn place_in(&self, pane: Pane, base: &Base) -> Place {
-        let home = self.home.as_deref().filter(|_| pane == Pane::Main);
+        let home = self.home.as_ref().filter(|_| pane == Pane::Main);
         base.narrowed(self.topic(pane).or(home))
     }
 
     /// What is open while `base` is open: a thread or post, or the channel
     /// itself.
     pub fn place(&self, base: &Base) -> Place {
-        base.narrowed(self.selected_topic.as_deref())
+        base.narrowed(self.selected_topic.as_ref())
     }
 
     /// Whether the main pane shows the open channel's own chat or all of its
@@ -334,16 +335,14 @@ impl State {
 
     /// Unroll the open channel, or stop that with `None`. `unnamed` is the
     /// topic for messages without a chosen topic, if the channel has one.
-    pub fn unroll(&mut self, unnamed: Option<Option<&str>>) {
+    pub fn unroll(&mut self, unnamed: Option<Option<&Name>>) {
         let Some(unnamed) = unnamed else {
             self.feed = None;
             self.composer.stop_choosing();
             return;
         };
         let feed = self.feed.get_or_insert_default();
-        if feed.unnamed.as_deref() != unnamed {
-            feed.unnamed = unnamed.map(str::to_owned);
-        }
+        feed.unnamed = unnamed.cloned();
     }
 
     /// Where the composer of a pane writes to while `base` is open. In an
@@ -354,7 +353,7 @@ impl State {
         let (Place::Channel(stream_id), Some(feed)) = (&place, &self.feed) else {
             return place;
         };
-        let edited = feed.edited.as_deref();
+        let edited = feed.edited.as_ref();
         let edited = edited.map(|name| Place::topic(*stream_id, name));
         edited
             .filter(|it| self.composer.is_editing(it))
@@ -368,16 +367,16 @@ impl State {
         if let Some(name) = self.targets.get(stream_id) {
             return Place::topic(stream_id, name);
         }
-        let newest = self.shown(&whole).last().map(|it| it.topic.as_str());
-        let named = newest.filter(|name| !api::message::is_unnamed(name));
-        let topic = named.or(feed.unnamed.as_deref());
+        let newest = self.shown(&whole).last().map(|it| &it.topic);
+        let named = newest.filter(|name| !api::message::is_unnamed(name.as_str()));
+        let topic = named.or(feed.unnamed.as_ref());
         topic.map_or(whole, |name| Place::topic(stream_id, name))
     }
 
     /// Choose the topic that new messages go to in an unrolled channel. The
     /// draft for the previous topic moves along. Returns false if the topic
     /// can't change because an edit with changed text is open.
-    fn choose(&mut self, stream_id: i64, topic: String) -> bool {
+    fn choose(&mut self, stream_id: i64, topic: Name) -> bool {
         let Some(feed) = &self.feed else {
             return false;
         };
@@ -404,7 +403,7 @@ impl State {
             && self.is_writing(&target)
             && let Some(name) = target.name()
         {
-            self.targets.set(stream_id, name.to_owned());
+            self.targets.set(stream_id, name.clone());
         }
     }
 
@@ -413,12 +412,10 @@ impl State {
     pub fn set_home(
         &mut self,
         base: &Base,
-        home: Option<&str>,
+        home: Option<&Name>,
         client: Option<&Client>,
     ) -> Task<Message> {
-        if self.home.as_deref() != home {
-            self.home = home.map(str::to_owned);
-        }
+        self.home = home.cloned();
         self.keep_target(base);
         // While moved topics are looked for, one of them can have the old name
         // of another.
@@ -494,12 +491,12 @@ impl State {
         &'a self,
         stream_id: i64,
         topics: &[canard_model::topic::Topic],
-    ) -> Vec<&'a str> {
+    ) -> Vec<&'a Name> {
         let written = self.composer.topics().chain(self.outbox.failed());
         let here = written.filter(|topic| topic.stream_id == stream_id);
-        let names = here.map(|topic| topic.name.as_str());
-        let is_stray = |name: &&str| !topics.iter().any(|it| it.name == *name);
-        let names: BTreeSet<&str> = names.filter(is_stray).collect();
+        let names = here.map(|topic| &topic.name);
+        let is_stray = |name: &&Name| !topics.iter().any(|it| it.name == **name);
+        let names: BTreeSet<&Name> = names.filter(is_stray).collect();
         names.into_iter().collect()
     }
 
@@ -1125,7 +1122,7 @@ impl State {
     pub fn narrow(
         &mut self,
         stream_id: i64,
-        topic: String,
+        topic: Name,
         pane: Pane,
         client: Option<&Client>,
     ) -> Task<Message> {
@@ -1157,7 +1154,7 @@ impl State {
     pub fn close_beside(&mut self) {
         if self.is_beside {
             let closed = self.selected_topic.take();
-            let is_closed = |it: &mut Passage| it.place.name() == closed.as_deref();
+            let is_closed = |it: &mut Passage| it.place.name() == closed.as_ref();
             self.history.pending.take_if(is_closed);
             self.is_beside = false;
             self.reading.close(Pane::Beside);
@@ -1197,7 +1194,7 @@ impl State {
         // renamed, so it does not have to wait.
         let topics = topics.into_iter().filter(|topic| !topic.name.is_empty());
         let whole = base.map(|base| self.place_in(Pane::Main, base));
-        let whole = whole.filter(|place| place.name().is_none_or(str::is_empty));
+        let whole = whole.filter(|place| place.name().is_none_or(Name::is_empty));
         let whole = whole.map_or_else(Task::none, |place| self.load(place, Some(client)));
         let topics = topics.map(|topic| {
             let known = self.history.known_in(&topic);
@@ -1343,7 +1340,7 @@ impl State {
         let Some(Base::Channel(stream_id)) = base else {
             return;
         };
-        let moved = |name: &String| relocation::of_topic(moves, *stream_id, name);
+        let moved = |name: &Name| relocation::of_topic(moves, *stream_id, name);
         let edited = self.feed.as_mut().and_then(|feed| feed.edited.as_mut());
         if let Some(edited) = edited
             && let Some(moved) = moved(edited).filter(|it| it.follows())
@@ -1545,9 +1542,13 @@ impl<'a> Event<'a> {
 
     /// The topic of the message, or the one it is being sent to. That topic can
     /// have been renamed since the message was written.
-    fn topic(self) -> &'a str {
+    fn topic(self) -> &'a Name {
         match self {
-            Self::Outgoing(outgoing) => outgoing.request.to.topic().map_or("", |it| &it.name),
+            Self::Outgoing(outgoing) => outgoing
+                .request
+                .to
+                .topic()
+                .map_or(Name::UNNAMED, |it| &it.name),
             Self::Message(_) | Self::Thread(_) => &self.message().topic,
         }
     }
@@ -1631,16 +1632,18 @@ fn transcript<'a>(
     let first = first.or(messages.first().filter(|_| gap.is_some()).map(|it| it.id));
 
     let is_unrolled = state.unrolls(pane);
-    let heading = |topic: &str| {
-        let write = can_write.then(|| Message::WriteTo(topic.to_owned()));
-        let open = Message::SelectTopic(topic.to_owned());
-        let line = conversation::topic(stream::topic_name(topic).to_owned(), open, write);
+    let channel = open.channel();
+    let heading = |topic: &Name| {
+        let write = can_write.then(|| Message::WriteTo(topic.clone()));
+        let open = Message::SelectTopic(topic.clone());
+        let title = channel.map_or_else(|| stream::topic_name(topic), |it| it.title(topic));
+        let line = conversation::topic(title.to_owned(), open, write);
         let target = Target::Topic(Place::topic(whole, topic));
         context::target(line, Message::Context(target))
     };
     // A thread shows the date above its first message too, to say when it
     // began.
-    let is_thread = open.channel().is_some_and(|it| it.thread(&place).is_some());
+    let is_thread = channel.is_some_and(|it| it.thread(&place).is_some());
     let mut previous: Option<&message::Message> = None;
     let mut last_thread = None;
     let mut last_topic = None;
@@ -1789,7 +1792,7 @@ fn card<'a>(
             words,
             time::ago(latest.timestamp, settings.now),
         ),
-        Message::SelectTopic(name.to_owned()),
+        Message::SelectTopic(name.clone()),
         Message::ShowThreads,
     )
     .open(state.topic(Pane::Beside) == Some(name))
@@ -1879,7 +1882,7 @@ mod tests {
 
     /// Load the channel, with this topic as its own chat.
     async fn enter(chat: &mut State, client: &Client, home: &str) {
-        let loaded = chat.set_home(&Base::Channel(GENERAL), Some(home), Some(client));
+        let loaded = chat.set_home(&Base::Channel(GENERAL), Some(&home.into()), Some(client));
         for message in testing::finish(loaded).await {
             finish(chat, client, message).await;
         }
@@ -2001,7 +2004,7 @@ mod tests {
         // Messages of an old thread are loaded already.
         let boats = loaded(&client, Place::topic(GENERAL, "boats")).await;
         finish(&mut chat, &client, boats).await;
-        chat.unroll(Some(Some("")));
+        chat.unroll(Some(Some(Name::UNNAMED)));
         assert_eq!(
             chat.shown(&whole).count(),
             0,
@@ -2021,13 +2024,13 @@ mod tests {
 
         // Jumping to a message shows it among the messages of all topics.
         let mut chat = State::new("https://harbor.example");
-        chat.unroll(Some(Some("")));
+        chat.unroll(Some(Some(Name::UNNAMED)));
         let went = chat.go_to(spot(&whole), first, Some(&client));
         for message in testing::finish(went).await {
             finish(&mut chat, &client, message).await;
         }
         assert!(has_first(&chat));
-        assert!(chat.shown(&whole).any(|it| it.topic == "tea"));
+        assert!(chat.shown(&whole).any(|it| it.topic.as_str() == "tea"));
         finish(&mut chat, &client, Message::Near(Part::Newer)).await;
         assert!(chat.shown(&whole).any(|it| it.content == "line 59"));
     }
@@ -2037,7 +2040,7 @@ mod tests {
         let (_server, client) = fixture::server().await;
         for pane in [Pane::Main, Pane::Beside] {
             let mut chat = chat();
-            chat.home = Some(String::new());
+            chat.home = Some(Name::default());
             let _ = chat.narrow(GENERAL, "boats".into(), pane, None);
             finish(&mut chat, &client, typed("ahoy")).await;
             // Enter that was meant for the chat does nothing here.
@@ -2122,7 +2125,7 @@ mod tests {
         // Another thread can be open by then.
         for next in [None, Some("lunch")] {
             let mut chat = chat();
-            chat.home = Some(String::new());
+            chat.home = Some(Name::default());
             update(&mut chat, typed("a draft"));
             let all = text_editor::Action::SelectAll;
             update(&mut chat, Message::Composer(composer::Message::Typed(all)));
@@ -2491,7 +2494,7 @@ mod tests {
                 found.extend(relocations.into_iter().map(|it| it.to.name));
             }
         }
-        assert_eq!(found, ["ships"]);
+        assert_eq!(found, ["ships".into()]);
     }
 
     #[tokio::test]
@@ -2703,7 +2706,7 @@ mod tests {
     /// A chat with message 2, and a thread with message 1.
     fn with_thread() -> State {
         let mut chat = chat();
-        chat.home = Some(String::new());
+        chat.home = Some(Name::default());
         chat.insert_message(message::Message {
             stream_id: Some(GENERAL),
             ..fixture::message(2, 2, "", 200, "Lunch?")
@@ -2733,8 +2736,8 @@ mod tests {
         update(&mut chat, typed("for the thread"));
         // Another channel can have a chat and a thread with the same names.
         chat.leave();
-        chat.home = Some(String::new());
-        for topic in [None, Some("boats".to_owned())] {
+        chat.home = Some(Name::default());
+        for topic in [None, Some("boats".into())] {
             chat.selected_topic = topic;
             let place = chat.place_in(Pane::Main, &Base::Channel(HELP));
             assert!(chat.composer.draft(&place).is_empty());
@@ -2884,12 +2887,12 @@ mod tests {
             &renamed(Topic::new(GENERAL, "leaks")),
             Some(&Base::Channel(GENERAL)),
         );
-        assert_eq!(chat.topic(pane), Some("leaks"));
+        assert_eq!(chat.topic(pane), Some(&"leaks".into()));
         assert_eq!(text(&chat), "Fixed");
         assert!(chat.composer.draft(&current(&chat)).reply.is_some());
         assert_eq!(
             chat.history.messages(&Base::Channel(GENERAL))[0].topic,
-            "leaks"
+            "leaks".into()
         );
 
         // The thread moves to another channel, so it closes.
@@ -2918,7 +2921,7 @@ mod tests {
         chat.relocate(&lost, Some(&Base::Channel(GENERAL)));
         assert_eq!(current(&chat), Place::topic(GENERAL, "boats"));
         assert_eq!(text(&chat), "Fixed");
-        assert_eq!(chat.unlisted(GENERAL, &[]), ["boats"]);
+        assert_eq!(chat.unlisted(GENERAL, &[]), [&"boats".into()]);
     }
 
     #[test]
@@ -2935,7 +2938,7 @@ mod tests {
             ..fixture::message(id, 2, topic, 100 + id, "")
         };
         let mut chat = chat();
-        let _ = chat.set_home(&Base::Channel(GENERAL), Some(""), Some(&client));
+        let _ = chat.set_home(&Base::Channel(GENERAL), Some(Name::UNNAMED), Some(&client));
         let _ = chat.narrow(GENERAL, "boats".into(), pane, Some(&client));
         chat.relocate(
             &renamed(Topic::new(GENERAL, "leaks")),
@@ -2957,7 +2960,7 @@ mod tests {
             update(&mut chat, Message::HistoryLoaded { place, page });
             let known = chat.history.messages(&Base::Channel(GENERAL));
             assert_eq!(known.len(), 2);
-            assert!(known.iter().all(|it| it.topic == "leaks"));
+            assert!(known.iter().all(|it| it.topic.as_str() == "leaks"));
         }
         let ready = Some(Load::Ready { has_oldest: true });
         assert_eq!(chat.history.load(&open), ready);
@@ -3062,7 +3065,7 @@ mod tests {
     fn a_failed_request_for_messages_is_repeated() {
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
         let mut chat = State::new("https://harbor.example");
-        let _ = chat.set_home(&Base::Channel(GENERAL), Some(""), Some(&client));
+        let _ = chat.set_home(&Base::Channel(GENERAL), Some(Name::UNNAMED), Some(&client));
         let place = current(&chat);
         assert_eq!(chat.history.load(&place), Some(Load::Loading));
         let failed = Message::HistoryLoaded {

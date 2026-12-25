@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use canard_model::people::People;
+use canard_model::topic::Name;
 use serde::{Deserialize, Serialize};
 
 use crate::panes::chat::{Base, Pane, Place, Spot};
@@ -94,7 +95,7 @@ struct Visit {
     account: Key,
     channel: i64,
     #[serde(default)]
-    topic: Option<String>,
+    topic: Option<Name>,
     /// Whether the topic was open in the pane next to the channel.
     #[serde(default)]
     beside: bool,
@@ -108,7 +109,7 @@ struct Seen {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     channel: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    topic: Option<String>,
+    topic: Option<Name>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     people: Option<People>,
     #[serde(default)]
@@ -134,7 +135,7 @@ impl Visits {
                 .into_iter()
                 .map(|visit| {
                     let base = Base::Channel(visit.channel);
-                    let place = base.narrowed(visit.topic.as_deref());
+                    let place = base.narrowed(visit.topic.as_ref());
                     let pane = if visit.beside {
                         Pane::Beside
                     } else {
@@ -156,7 +157,7 @@ impl Visits {
                     };
                     Some(Recent {
                         account: seen.account,
-                        place: base.narrowed(seen.topic.as_deref()),
+                        place: base.narrowed(seen.topic.as_ref()),
                         time: seen.time,
                     })
                 })
@@ -177,7 +178,7 @@ impl Visits {
                     Some(Visit {
                         account: account.clone(),
                         channel: place.stream_id()?,
-                        topic: place.name().map(str::to_owned),
+                        topic: place.name().cloned(),
                         beside: *pane == Pane::Beside,
                     })
                 })
@@ -194,7 +195,7 @@ impl Visits {
                 .map(|it| Seen {
                     account: it.account.clone(),
                     channel: it.place.stream_id(),
-                    topic: it.place.name().map(str::to_owned),
+                    topic: it.place.name().cloned(),
                     people: it.place.base().people().cloned(),
                     time: it.time,
                 })

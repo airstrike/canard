@@ -26,7 +26,7 @@ use canard_model::people::People;
 use canard_model::profile;
 use canard_model::status;
 use canard_model::stream;
-use canard_model::topic::Visibility;
+use canard_model::topic::{Name, Visibility};
 use canard_model::user;
 use ui::Element;
 use ui::component::anchor::Edges;
@@ -273,6 +273,15 @@ impl Org {
         self.person(id).map(|user| user.full_name.as_str())
     }
 
+    /// The name of a topic with the upper and lower case of the topic list. The
+    /// messages in the topic can have others.
+    pub fn spelled<'a>(&'a self, stream_id: i64, name: &'a Name) -> &'a Name {
+        match &self.panes {
+            Some(panes) => panes.streams.listing(stream_id).spelled(name),
+            None => name,
+        }
+    }
+
     /// The link to a message. `None` if its channel is not known.
     pub fn address_of(&self, message: &message::Message) -> Option<String> {
         let server = self.client.base_url();
@@ -280,7 +289,7 @@ impl Org {
             return Some(link::direct(server, &message.conversation()?, message.id));
         };
         let stream = self.streams.iter().find(|stream| stream.id == stream_id)?;
-        let (channel, topic) = (&stream.name, &message.topic);
+        let (channel, topic) = (&stream.name, message.topic.as_str());
         Some(link::message(server, stream_id, channel, topic, message.id))
     }
 
@@ -928,7 +937,7 @@ impl Org {
                 // The topic may have been renamed since the link was made.
                 let known = message.zip(self.panes.as_ref());
                 let known = known.and_then(|(id, panes)| Topic::of(panes.chat.message(id)?));
-                let topic = known.unwrap_or(Topic { stream_id, name });
+                let topic = known.unwrap_or_else(|| Topic::new(stream_id, name));
                 has(topic.stream_id)
                     .then(|| go(Place::topic(topic.stream_id, &topic.name), message))
             }

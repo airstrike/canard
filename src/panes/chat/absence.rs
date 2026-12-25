@@ -101,7 +101,7 @@ impl Search {
                     continue;
                 }
                 let Topic { stream_id, name } = &asked;
-                if !api::message::has_before(&client, *stream_id, name, *newest).await? {
+                if !api::message::has_before(&client, *stream_id, name.as_str(), *newest).await? {
                     left.insert(asked);
                 }
             }

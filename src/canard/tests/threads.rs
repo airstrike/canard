@@ -279,7 +279,10 @@ async fn opening_a_channel_asks_for_no_more_than_what_is_in_view() {
     // One of the messages contains a link, so there is one more request for the
     // rendered message.
     assert_eq!(number, 33 + 1, "one for each");
-    assert_eq!(thread::started(state(&canard), RANDOM, "").len(), 33);
+    assert_eq!(
+        thread::started(state(&canard), RANDOM, &"".into()).len(),
+        33
+    );
 }
 
 #[tokio::test]
@@ -407,7 +410,10 @@ async fn a_new_thread_needs_a_name_of_its_own() {
     assert_eq!(newest(&canard, "Oars").await.as_deref(), Some("Anyone?"));
     assert_eq!(newest(&canard, "").await.as_deref(), Some("to the chat"));
     // The pane shows the created thread.
-    assert_eq!(state(&canard).chat.topic(Pane::Beside), Some("Oars"));
+    assert_eq!(
+        state(&canard).chat.topic(Pane::Beside),
+        Some(&"Oars".into())
+    );
     assert!(!shows(&canard, "Thread Name"));
     write(&mut canard, Pane::Beside, "Two of them", true).await;
     assert_eq!(
@@ -421,7 +427,7 @@ async fn where_a_thread_opens_depends_on_where_it_was_chosen() {
     let (_server, mut canard, _, ids) = boats().await;
     let pane = |canard: &Canard| {
         let panes = state(canard);
-        assert_eq!(panes.chat.selected_topic.as_deref(), Some("boats"));
+        assert_eq!(panes.chat.selected_topic.as_ref(), Some(&"boats".into()));
         panes.chat.pane()
     };
     press_on(&mut canard, "I need two.", false).await;
@@ -518,7 +524,7 @@ async fn the_list_is_closed_with_escape_and_a_press_outside() {
     for message in messages {
         finish(&mut canard, message).await;
     }
-    assert_eq!(state(&canard).chat.topic(Pane::Main), Some("boats"));
+    assert_eq!(state(&canard).chat.topic(Pane::Main), Some(&"boats".into()));
 }
 
 #[tokio::test]
@@ -625,7 +631,10 @@ async fn an_older_server_has_a_chat_or_posts_by_what_is_there() {
     let page = api::message::get(&client, api::message::Range::newest(&narrow, 1)).await;
     let newest = page.unwrap().messages.pop().unwrap();
     assert_eq!(newest.content, "to the chat");
-    assert!(api::message::is_unnamed(&newest.topic), "in the chat");
+    assert!(
+        api::message::is_unnamed(newest.topic.as_str()),
+        "in the chat"
+    );
     // The channel stays a chat while it is open, even if a thread is added.
     let other = neighbour(&canard, 11, "odalys");
     say(&mut canard, &other, GENERAL, "boats", "Who has oars?").await;
@@ -655,7 +664,7 @@ async fn the_menu_of_a_thread_moves_it_beside_the_chat_and_in_its_place() {
         for message in messages {
             finish(&mut canard, message).await;
         }
-        assert_eq!(state(&canard).chat.topic(pane), Some("boats"));
+        assert_eq!(state(&canard).chat.topic(pane), Some(&"boats".into()));
     }
 }
 

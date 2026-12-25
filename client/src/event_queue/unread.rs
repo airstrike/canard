@@ -44,7 +44,7 @@ impl Change {
                     let place = match detail.get("type")?.as_str()? {
                         "stream" => Place::Topic {
                             stream_id: detail.get("stream_id")?.as_i64()?,
-                            topic: detail.get("topic")?.as_str()?.to_owned(),
+                            topic: detail.get("topic")?.as_str()?.into(),
                         },
                         _ => direct(ids(detail.get("user_ids")), me),
                     };
@@ -78,7 +78,7 @@ pub(super) fn from_register(body: &Value, me: i64) -> Vec<Message> {
     let topics = list("streams").into_iter().flatten().filter_map(|it| {
         let place = Place::Topic {
             stream_id: it.get("stream_id")?.as_i64()?,
-            topic: it.get("topic")?.as_str()?.to_owned(),
+            topic: it.get("topic")?.as_str()?.into(),
         };
         Some((place, it))
     });

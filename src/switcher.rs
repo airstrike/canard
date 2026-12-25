@@ -7,6 +7,7 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use canard_model::people::People;
+use canard_model::topic::Name;
 use ui::component::switcher::{self, Step, Switcher};
 use ui::interaction::sensor;
 use ui::runtime::Task;
@@ -175,7 +176,7 @@ impl State {
                 // The topic that is the channel's own chat is left out, because
                 // the entry of the channel leads to it.
                 let home = Shape::of(&panes.streams, org, channel).home();
-                let topics = topics.iter().filter(|topic| Some(&*topic.name) != home);
+                let topics = topics.iter().filter(|topic| Some(&topic.name) != home);
                 self.entries.extend(topics.map(|topic| {
                     let place = Place::topic(channel.id, &topic.name);
                     let time = recent.get(&place).copied().unwrap_or_default();
@@ -308,7 +309,7 @@ fn overview(orgs: &[Org], visits: &Visits, open: Option<&Target>) -> Vec<Target>
             let shape = Shape::of(&panes.streams, org, channel);
             let has_topics = shape.has_topics();
             // For the channel's own chat, the entry is the channel.
-            let place = |name: &str| match shape.home() {
+            let place = |name: &Name| match shape.home() {
                 Some(home) if home == name => whole.clone(),
                 _ => Place::topic(channel.id, name),
             };
@@ -376,7 +377,7 @@ fn is_there(org: &Org, place: &Place) -> bool {
             let topics = org.panes.as_ref().map(|panes| panes.streams.listing(id));
             let is_gone = match (place.name(), topics) {
                 (Some(name), Some(Listing::Known(topics))) => {
-                    !topics.iter().any(|topic| topic.name == name)
+                    !topics.iter().any(|topic| topic.name == *name)
                 }
                 _ => false,
             };
@@ -403,7 +404,7 @@ fn describe(org: &Org, target: Target) -> Option<Found> {
             let channel = org.streams.iter().find(|channel| channel.id == id)?;
             match place.name() {
                 Some(topic) => (
-                    stream::topic_name(topic).to_owned(),
+                    stream::topic_name(org.spelled(id, topic)).to_owned(),
                     Some(channel.name.clone()),
                 ),
                 None => (channel.name.clone(), None),

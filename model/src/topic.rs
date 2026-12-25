@@ -10,7 +10,7 @@ pub use name::Name;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Topic {
     /// The topic name.
-    pub name: String,
+    pub name: Name,
     /// The message ID of the most recent message in this topic.
     #[serde(default)]
     pub max_id: i64,
@@ -92,7 +92,7 @@ mod tests {
     fn deserialize_with_missing_optional_fields() {
         let json = r#"{"name": "some topic"}"#;
         let topic: Topic = serde_json::from_str(json).unwrap();
-        assert_eq!(topic.name, "some topic");
+        assert_eq!(topic.name.as_str(), "some topic");
         assert_eq!(topic.max_id, 0);
     }
 

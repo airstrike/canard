@@ -3,6 +3,7 @@
 use canard_model::message;
 use canard_model::people::People;
 use canard_model::place;
+use canard_model::topic::Name;
 use serde::{Deserialize, Serialize};
 
 use crate::panes::delivery::To;
@@ -53,7 +54,7 @@ impl Base {
 
     /// The channel with this topic, or as a whole. A direct conversation has no
     /// topics.
-    pub fn narrowed(&self, topic: Option<&str>) -> Place {
+    pub fn narrowed(&self, topic: Option<&Name>) -> Place {
         match (self, topic) {
             (Self::Channel(id), Some(name)) => Place::topic(*id, name),
             (Self::Channel(id), None) => Place::Channel(*id),
@@ -101,7 +102,7 @@ impl From<place::Place> for Place {
     /// The conversation that an unread message is in.
     fn from(place: place::Place) -> Self {
         match place {
-            place::Place::Topic { stream_id, topic } => Self::topic(stream_id, &topic),
+            place::Place::Topic { stream_id, topic } => Self::topic(stream_id, topic),
             place::Place::Direct(people) => Self::Direct(people),
         }
     }
@@ -133,7 +134,7 @@ impl Place {
     }
 
     /// A topic of a channel.
-    pub fn topic(stream_id: i64, name: &str) -> Self {
+    pub fn topic(stream_id: i64, name: impl Into<Name>) -> Self {
         Self::Topic(Topic::new(stream_id, name))
     }
 
@@ -154,8 +155,8 @@ impl Place {
     }
 
     /// The name of the topic. `None` if this is not a topic.
-    pub fn name(&self) -> Option<&str> {
-        self.as_topic().map(|topic| topic.name.as_str())
+    pub fn name(&self) -> Option<&Name> {
+        self.as_topic().map(|topic| &topic.name)
     }
 
     /// The topic. `None` if this is not a topic.

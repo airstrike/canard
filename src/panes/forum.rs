@@ -11,7 +11,7 @@ use canard_model::emoji::Emoji;
 use canard_model::message;
 use canard_model::reaction::Reaction;
 use canard_model::stream::Stream;
-use canard_model::topic::Topic;
+use canard_model::topic::{Name, Topic};
 use serde::{Deserialize, Serialize};
 use ui::component::{context, forum, notice};
 use ui::content::text_editor;
@@ -59,11 +59,11 @@ pub enum Message {
         result: Result<i64, Box<Failure>>,
     },
     /// A card was pressed.
-    Open(String),
+    Open(Name),
     /// The card of a topic scrolled into view.
     Show(Topic),
     /// The card of a topic left the view.
-    Hide(String),
+    Hide(Name),
     /// The messages for a card have loaded, or failed to load.
     Loaded(cards::Loaded),
     /// The last card scrolled into view.
@@ -89,9 +89,9 @@ pub enum Message {
 /// What the parent has to do.
 pub enum Instruction {
     /// Open this topic of the forum.
-    Open(String),
+    Open(Name),
     /// The new post was sent. Open it if the user is still waiting for it.
-    Published { stream_id: i64, title: String },
+    Published { stream_id: i64, title: Name },
     /// Load the topics of the forum again.
     Reload,
     /// A message about a picture. The other panes show the same pictures.
@@ -122,7 +122,7 @@ pub struct List<'a> {
     /// The loaded pictures.
     pub gallery: &'a Gallery,
     /// The topic that is open beside it.
-    pub open: Option<&'a str>,
+    pub open: Option<&'a Name>,
 }
 
 /// The draft of a new post or thread. Its title also filters the posts.
@@ -164,12 +164,10 @@ impl Draft {
     /// Whether a topic with this title exists. Always `false` while the post is
     /// being sent, because the matching topic can be the post itself.
     pub fn is_taken(&self, topics: &[Topic]) -> bool {
-        let title = self.title.trim().to_lowercase();
+        let title = Name::from(self.title.trim());
         self.sending.is_none()
             && !title.is_empty()
-            && topics
-                .iter()
-                .any(|topic| topic.name.to_lowercase() == title)
+            && topics.iter().any(|topic| topic.name == title)
     }
 }
 
@@ -436,7 +434,7 @@ impl State {
         };
         match result {
             Ok(_) => {
-                let title = draft.title.trim().to_owned();
+                let title = Name::from(draft.title.trim());
                 self.drafts.remove(&stream_id);
                 Action::instruction(Instruction::Published { stream_id, title })
             }
@@ -702,7 +700,7 @@ fn cover<'a>(
         .unread(tally.is_unread)
         .mentions(tally.mentions)
         .answers(answers.map(cards::Answers::label))
-        .open(list.open == Some(&*topic.name));
+        .open(list.open == Some(&topic.name));
     let first = match state.cards.post(stream_id, &topic.name) {
         Some(Post::Ready(Some(first))) => first,
         Some(Post::Failed | Post::Ready(None)) => {
@@ -770,7 +768,7 @@ fn card<'a>(
             .answers(list.stream.id, &topic.name)
             .map(cards::Answers::label),
     )
-    .open(list.open == Some(&*topic.name));
+    .open(list.open == Some(&topic.name));
     let card = match state.cards.post(list.stream.id, &topic.name) {
         Some(Post::Ready(Some(first))) => {
             let user = org.person(first.sender_id);
@@ -909,8 +907,8 @@ mod tests {
         let Some(Instruction::Published { title, .. }) = opened else {
             panic!("the new post opens");
         };
-        assert_eq!(title, "A gull took my lunch");
-        let first = api::message::first_of_topic(&client, HELP, &title)
+        assert_eq!(title.as_str(), "A gull took my lunch");
+        let first = api::message::first_of_topic(&client, HELP, title.as_str())
             .await
             .unwrap();
         assert_eq!(first.unwrap().content, "?");

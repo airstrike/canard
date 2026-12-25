@@ -248,9 +248,7 @@ pub async fn has_before(
         after: 0,
     };
     let messages = get(client, range).await?.messages;
-    // The server ignores case in topic names, so it can return messages of a
-    // topic whose name differs only in case.
-    Ok(messages.iter().any(|it| it.id <= id && it.topic == topic))
+    Ok(messages.iter().any(|it| it.id <= id))
 }
 
 /// The newest messages that a user sent, in any conversation, up to `count`.

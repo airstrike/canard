@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use canard_client::error::Error;
 use canard_client::event_queue::topic::Preference;
 use canard_client::{Client, api};
-use canard_model::topic::Visibility;
+use canard_model::topic::{Name, Visibility};
 use ui::runtime::Task;
 
 use super::Org;
@@ -46,15 +46,15 @@ impl State {
         self.topics = topics
             .into_iter()
             .map(|topic| {
-                let place = Place::topic(topic.stream_id, &topic.topic);
-                (key(&place), topic.visibility)
+                let place = Place::topic(topic.stream_id, topic.topic);
+                (place, topic.visibility)
             })
             .collect();
     }
 
     /// Whether a topic is muted. That also depends on whether its channel is.
-    pub fn is_topic_muted(&self, stream_id: i64, topic: &str, is_channel_muted: bool) -> bool {
-        let chosen = self.topics.get(&key(&Place::topic(stream_id, topic)));
+    pub fn is_topic_muted(&self, stream_id: i64, topic: &Name, is_channel_muted: bool) -> bool {
+        let chosen = self.topics.get(&Place::topic(stream_id, topic));
         chosen
             .copied()
             .unwrap_or_default()
@@ -72,14 +72,6 @@ impl State {
             }
             None => Some(value),
         }
-    }
-}
-
-/// Zulip ignores upper and lower case in topic names.
-fn key(place: &Place) -> Place {
-    match place.as_topic() {
-        Some(topic) => Place::topic(topic.stream_id, &topic.name.to_lowercase()),
-        None => place.clone(),
     }
 }
 
@@ -104,7 +96,7 @@ impl Org {
     pub fn choose(&mut self, place: Place, wanted: Visibility) -> Task<Answer> {
         let known = self.chosen(&place);
         self.show(&place, wanted);
-        if let Some(pending) = self.muting.pending.get_mut(&key(&place)) {
+        if let Some(pending) = self.muting.pending.get_mut(&place) {
             pending.wanted = wanted;
             return Task::none();
         }
@@ -114,7 +106,7 @@ impl Org {
     /// Handle the response of the server to a change. Sends the next change if
     /// there is one.
     pub fn finish_mute(&mut self, Answer { place, result }: Answer) -> Task<Answer> {
-        let Some(pending) = self.muting.pending.remove(&key(&place)) else {
+        let Some(pending) = self.muting.pending.remove(&place) else {
             return Task::none();
         };
         let Pending {
@@ -137,7 +129,7 @@ impl Org {
 
     /// The server reported a change to a channel or a topic.
     pub fn receive_mute(&mut self, place: &Place, value: Visibility) {
-        if let Some(value) = self.muting.receive(&key(place), value) {
+        if let Some(value) = self.muting.receive(place, value) {
             self.show(place, value);
         }
     }
@@ -149,7 +141,7 @@ impl Org {
             known,
             is_reported: false,
         };
-        self.muting.pending.insert(key(&place), pending);
+        self.muting.pending.insert(place.clone(), pending);
         let request = request(self.client.clone(), place.clone(), value);
         Task::perform(request, move |result| Answer {
             place: place.clone(),
@@ -166,7 +158,7 @@ impl Org {
     pub fn chosen(&self, place: &Place) -> Visibility {
         match place {
             Place::Topic(_) => {
-                let chosen = self.muting.topics.get(&key(place));
+                let chosen = self.muting.topics.get(place);
                 chosen.copied().unwrap_or_default()
             }
             Place::Channel(id) => Visibility::muting(self.is_channel_muted(*id), false),
@@ -176,7 +168,7 @@ impl Org {
 
     fn show(&mut self, place: &Place, value: Visibility) {
         if place.as_topic().is_some() {
-            self.muting.topics.insert(key(place), value);
+            self.muting.topics.insert(place.clone(), value);
             return;
         }
         let mut streams = self.streams.iter_mut();
@@ -189,7 +181,7 @@ impl Org {
 async fn request(client: Client, place: Place, value: Visibility) -> Result<(), Error> {
     match place {
         Place::Topic(Topic { stream_id, name }) => {
-            api::stream::set_visibility(&client, stream_id, &name, value).await
+            api::stream::set_visibility(&client, stream_id, name.as_str(), value).await
         }
         Place::Channel(id) => api::stream::mute(&client, id, value == Visibility::Muted).await,
         Place::Direct(_) => Ok(()),
@@ -220,7 +212,7 @@ mod tests {
         let event = match place.name() {
             Some(topic) => Event::Topic(Preference {
                 stream_id: OPEN,
-                topic: topic.to_lowercase(),
+                topic: topic.as_str().to_lowercase().into(),
                 visibility: Visibility::muting(is_muted, false),
             }),
             None => Event::Channel {

@@ -114,7 +114,7 @@ async fn all_topics_of_a_channel_are_one_conversation_with_their_names() {
     let open = chat::Message::SelectTopic("boats".into());
     chat(&mut canard, open).await;
     let panes = state(&canard);
-    assert_eq!(panes.chat.topic(Pane::Beside), Some("boats"));
+    assert_eq!(panes.chat.topic(Pane::Beside), Some(&"boats".into()));
     let main = panes.conversation_in(Pane::Main);
     assert_eq!(main, Some(Place::channel(GENERAL)));
 }
@@ -134,7 +134,10 @@ async fn the_menus_unroll_a_channel_and_open_the_thread_of_a_message() {
     let open = context::Message::Open(Target::Post { id, pane, part });
     finish(&mut canard, panes(panes::Message::Context(open))).await;
     press_on(&mut canard, &["Open Thread"]).await;
-    assert_eq!(state(&canard).chat.topic(Pane::Beside), Some("boats"));
+    assert_eq!(
+        state(&canard).chat.topic(Pane::Beside),
+        Some(&"boats".into())
+    );
 
     choose(&mut canard, GENERAL, None).await;
     assert!(!shows(&canard, "Posting in"));
@@ -355,7 +358,7 @@ async fn a_message_that_was_not_sent_comes_back_with_its_topic() {
     server.set("sends", "fail").unwrap();
     write(&mut canard, Pane::Main, "I have oars").await;
     compose(&mut canard, composer::Message::Submit(topic("boats"))).await;
-    chat(&mut canard, chat::Message::WriteTo(String::new())).await;
+    chat(&mut canard, chat::Message::WriteTo("".into())).await;
     assert!(shows(&canard, "I have oars"));
     let id = (0..9).find(|id| state(&canard).chat.outgoing(*id).is_some());
     let edit = chat::Message::Edit(id.unwrap());
@@ -394,7 +397,7 @@ async fn a_message_on_its_way_is_below_the_name_that_its_topic_has_now() {
         write(&mut canard, Pane::Main, text).await;
         compose(&mut canard, composer::Message::Submit(topic(name))).await;
     }
-    chat(&mut canard, chat::Message::WriteTo(String::new())).await;
+    chat(&mut canard, chat::Message::WriteTo("".into())).await;
     let names = |canard: &Canard, name: &str| {
         let words = words(canard);
         let at = |text: &str| words.iter().rposition(|it| it == text).unwrap();
@@ -418,7 +421,10 @@ async fn names_in_messages_open_a_thread_or_a_card() {
     write(&mut canard, Pane::Main, "Me").await;
     let link = format!("/#narrow/channel/{GENERAL}-general/topic/boats");
     chat(&mut canard, chat::Message::LinkClicked(link)).await;
-    assert_eq!(state(&canard).chat.topic(Pane::Beside), Some("boats"));
+    assert_eq!(
+        state(&canard).chat.topic(Pane::Beside),
+        Some(&"boats".into())
+    );
     let main = state(&canard).conversation_in(Pane::Main);
     assert_eq!(main, Some(Place::channel(GENERAL)));
     finish(&mut canard, panes(panes::Message::Escape)).await;

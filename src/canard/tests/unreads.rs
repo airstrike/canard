@@ -156,7 +156,7 @@ async fn a_message_marked_as_unread_stays_so_until_one_comes_back() {
         id,
         place: unread::Place::Topic {
             stream_id: GENERAL,
-            topic: String::new(),
+            topic: "".into(),
         },
         is_mention: true,
     };

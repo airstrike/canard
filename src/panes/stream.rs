@@ -40,12 +40,12 @@ pub enum Message {
     /// Open a topic of any channel in the main pane.
     SelectTopic {
         stream_id: i64,
-        topic: String,
+        topic: topic::Name,
     },
     /// Open a topic beside its channel.
     Split {
         stream_id: i64,
-        topic: String,
+        topic: topic::Name,
     },
     TopicsLoaded {
         stream_id: i64,
@@ -98,6 +98,16 @@ impl<'a> Listing<'a> {
             Self::Loading | Self::Failed => &[],
         }
     }
+
+    /// The name of a topic with the upper and lower case of this list. The
+    /// messages in the topic can have others.
+    pub fn spelled<'b>(self, name: &'b topic::Name) -> &'b topic::Name
+    where
+        'a: 'b,
+    {
+        let mut names = self.topics().iter().map(|topic| &topic.name);
+        names.find(|it| *it == name).unwrap_or(name)
+    }
 }
 
 /// The state of the sidebar.
@@ -111,7 +121,7 @@ pub struct State {
     counts: HashMap<i64, usize>,
     /// The topic that all messages in the open channel went to, from before a
     /// second topic was created.
-    sole: Option<String>,
+    sole: Option<topic::Name>,
     /// The channels whose topics could not be loaded.
     failed: HashSet<i64>,
     /// The topics the signed-in user takes part in.
@@ -201,7 +211,7 @@ impl State {
             return;
         }
         match self.topics.get(&stream_id).map(Vec::as_slice) {
-            Some([]) => self.sole = Some(String::new()),
+            Some([]) => self.sole = Some(topic::Name::default()),
             Some([only]) => self.sole = Some(only.name.clone()),
             _ => {}
         }
@@ -209,8 +219,8 @@ impl State {
 
     /// The topic that all messages in this channel went to when it was
     /// opened, if it is open and had only one.
-    fn sole(&self, stream_id: i64) -> Option<&str> {
-        let sole = self.sole.as_deref();
+    fn sole(&self, stream_id: i64) -> Option<&topic::Name> {
+        let sole = self.sole.as_ref();
         sole.filter(|_| self.channel() == Some(stream_id))
     }
 
@@ -350,10 +360,10 @@ impl State {
         match message {
             Message::Select(id) => Some(Instruction::Open(Place::channel(id).into())),
             Message::SelectTopic { stream_id, topic } => {
-                Some(Instruction::Open(Place::topic(stream_id, &topic).into()))
+                Some(Instruction::Open(Place::topic(stream_id, topic).into()))
             }
             Message::Split { stream_id, topic } => Some(Instruction::Open(Spot {
-                place: Place::topic(stream_id, &topic),
+                place: Place::topic(stream_id, topic),
                 pane: Pane::Beside,
             })),
             Message::Direct(people) => Some(Instruction::Open(Place::Direct(people).into())),
@@ -462,13 +472,18 @@ fn unread_thread(state: &State, org: &org::Org, channel: &Place) -> Option<Place
 /// The unread state and mention count on the row of a channel. The unread state
 /// is that of its own chat. The mentions also include threads that have no row
 /// of their own, so not the `listed` ones.
-fn mark(org: &org::Org, stream_id: i64, home: Option<&str>, listed: &[&str]) -> org::unread::Tally {
+fn mark(
+    org: &org::Org,
+    stream_id: i64,
+    home: Option<&topic::Name>,
+    listed: &[&topic::Name],
+) -> org::unread::Tally {
     let whole = Place::channel(stream_id);
     let Some(home) = home else {
         return org.tally(&whole);
     };
     let tally = org.tally(&Place::topic(stream_id, home));
-    let rows = listed.iter().map(|name| Place::topic(stream_id, name));
+    let rows = listed.iter().map(|name| Place::topic(stream_id, *name));
     let listed: usize = rows.map(|place| org.unread.mentions(&place)).sum();
     org::unread::Tally {
         mentions: org.unread.mentions(&whole).saturating_sub(listed),
@@ -484,7 +499,7 @@ pub fn rows<'a>(
     state: &'a State,
     chat: &'a chat::State,
     org: &'a org::Org,
-    open: Option<(&'a str, Pane)>,
+    open: Option<(&'a topic::Name, Pane)>,
     now: i64,
 ) -> Vec<Element<'a, Message>> {
     let mut rows: Vec<Element<'a, Message>> = Vec::new();
@@ -536,24 +551,20 @@ fn listed<'a>(
     chat: &'a chat::State,
     org: &'a org::Org,
     stream: &'a Stream,
-    open: Option<&'a str>,
+    open: Option<&'a topic::Name>,
     now: i64,
-) -> Vec<&'a str> {
+) -> Vec<&'a topic::Name> {
     let stream_id = stream.id;
     let home = Shape::of(state, org, stream).home();
-    let tally = move |topic: &str| org.tally(&Place::topic(stream_id, topic));
+    let tally = move |topic: &topic::Name| org.tally(&Place::topic(stream_id, topic));
     let mut topics = state.joined.recent(stream_id, now);
     topics.retain(|name| Some(*name) != home);
-    let mut unread: Vec<(&str, i64)> = org
+    let mut unread: Vec<(&topic::Name, i64)> = org
         .unread
         .topics(stream_id)
         .filter(|(topic, _)| Some(*topic) != home)
         .filter(|(topic, _)| tally(topic) != org::unread::Tally::default())
-        .filter(|(topic, _)| {
-            // Topic names are case-insensitive.
-            let name = topic.to_lowercase();
-            !topics.iter().any(|known| known.to_lowercase() == name)
-        })
+        .filter(|(topic, _)| !topics.contains(topic))
         .collect();
     unread.sort_by_key(|(_, newest)| std::cmp::Reverse(*newest));
     let room = joined::MAX_TOPICS.saturating_sub(topics.len());
@@ -565,18 +576,20 @@ fn listed<'a>(
             topics.push(name);
         }
     }
-    topics
+    let listing = state.listing(stream_id);
+    let topics = topics.into_iter().map(|name| listing.spelled(name));
+    topics.collect()
 }
 
 /// The rows of these `topics` of a channel.
 fn topics<'a>(
     org: &'a org::Org,
     stream: &'a Stream,
-    topics: Vec<&'a str>,
-    open: Option<(&'a str, Pane)>,
+    topics: Vec<&'a topic::Name>,
+    open: Option<(&'a topic::Name, Pane)>,
 ) -> impl Iterator<Item = Element<'a, Message>> {
     let stream_id = stream.id;
-    let tally = move |topic: &str| org.tally(&Place::topic(stream_id, topic));
+    let tally = move |topic: &topic::Name| org.tally(&Place::topic(stream_id, topic));
     let count = topics.len();
     topics.into_iter().enumerate().map(move |(index, topic)| {
         let tally = tally(topic);
@@ -588,7 +601,7 @@ fn topics<'a>(
             .mentions(tally.mentions)
             .on_press(Message::SelectTopic {
                 stream_id,
-                topic: topic.to_owned(),
+                topic: topic.clone(),
             });
         let target = Target::Topic(Place::topic(stream_id, topic));
         context::target(row, Message::Context(target)).into()
@@ -597,17 +610,17 @@ fn topics<'a>(
 
 /// The title of a post or a thread. The topic with an empty name gets the name
 /// "general chat".
-pub fn topic_name(name: &str) -> &str {
+pub fn topic_name(name: &topic::Name) -> &str {
     if name.is_empty() {
         "general chat"
     } else {
-        name
+        name.as_str()
     }
 }
 
 /// The channel and the topic as text, with a `separator` between them. A topic
 /// with an empty name is the channel's own chat, so only the channel is shown.
-pub fn path(channel: &str, separator: char, topic: &str) -> String {
+pub fn path(channel: &str, separator: char, topic: &topic::Name) -> String {
     if topic.is_empty() {
         format!("#{channel}")
     } else {
@@ -650,7 +663,10 @@ mod tests {
     }
 
     /// The sidebar while the topic `open` fills the main pane.
-    fn sidebar_at<'a>(org: &'a org::Org, open: Option<&'a str>) -> testing::View<'a, Message> {
+    fn sidebar_at<'a>(
+        org: &'a org::Org,
+        open: Option<&'a topic::Name>,
+    ) -> testing::View<'a, Message> {
         let panes = org.panes.as_ref().unwrap();
         let open = open.map(|topic| (topic, Pane::Main));
         let rows = rows(&panes.streams, &panes.chat, org, open, fixture::NOW);
@@ -708,7 +724,7 @@ mod tests {
         let messages: Vec<_> = ui.into_messages().collect();
         assert!(matches!(
             &messages[..],
-            [Message::SelectTopic { stream_id: 3, topic }] if topic == "lost keys"
+            [Message::SelectTopic { stream_id: 3, topic }] if topic.as_str() == "lost keys"
         ));
     }
 
@@ -717,7 +733,7 @@ mod tests {
         for topic in ["", "lost keys"] {
             let mut org = fixture::org();
             record(&mut org, other_channel(topic), joined::Author::Oneself);
-            assert!(sidebar(&org).find(topic_name(topic)).is_err());
+            assert!(sidebar(&org).find(topic_name(&topic.into())).is_err());
             let loaded = Message::TopicsLoaded {
                 stream_id: 3,
                 topics: Ok(vec![topic::Topic {
@@ -726,10 +742,10 @@ mod tests {
                 }]),
             };
             org.panes.as_mut().unwrap().streams.update(loaded);
-            assert!(sidebar(&org).find(topic_name(topic)).is_err());
+            assert!(sidebar(&org).find(topic_name(&topic.into())).is_err());
             // Another user starts a second topic.
             record(&mut org, other_channel("found keys"), joined::Author::Other);
-            assert!(sidebar(&org).find(topic_name(topic)).is_ok());
+            assert!(sidebar(&org).find(topic_name(&topic.into())).is_ok());
         }
     }
 
@@ -762,7 +778,7 @@ mod tests {
         let org = fixture::org();
         let shows = |open| sidebar_at(&org, open).find("years ago").is_ok();
         assert!(!shows(None));
-        assert!(shows(Some("years ago")));
+        assert!(shows(Some(&"years ago".into())));
     }
 
     #[test]

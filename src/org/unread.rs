@@ -10,6 +10,7 @@ use canard_client::event_queue::unread::{self, Change};
 use canard_client::{Client, api};
 use canard_model::message;
 use canard_model::people::People;
+use canard_model::topic::Name;
 use ui::runtime::Task;
 
 use super::{Org, disk};
@@ -41,7 +42,8 @@ pub struct Tally {
 /// The unread messages of an organization.
 #[derive(Default)]
 pub struct State {
-    conversations: BTreeMap<unread::Place, Conversation>,
+    /// The unread messages of each conversation.
+    conversations: BTreeMap<unread::Place, BTreeSet<i64>>,
     /// The conversation of each unread message.
     places: HashMap<i64, unread::Place>,
     mentions: BTreeSet<i64>,
@@ -56,14 +58,6 @@ pub struct State {
     pub hidden: hidden::State,
     /// The state of `hidden` as it is on disk.
     saved: Option<hidden::Start>,
-}
-
-#[derive(Default)]
-struct Conversation {
-    /// The topic with its original upper and lower case. Empty for direct
-    /// conversations.
-    name: String,
-    ids: BTreeSet<i64>,
 }
 
 impl State {
@@ -174,13 +168,13 @@ impl State {
 
     /// The oldest unread message of a conversation or channel.
     pub fn first(&self, place: &Place) -> Option<i64> {
-        let first = self.within(place).filter_map(|it| it.ids.first());
+        let first = self.within(place).filter_map(BTreeSet::first);
         first.min().copied()
     }
 
     /// Whether a message is unread and in this conversation or channel.
     pub fn has(&self, place: &Place, id: i64) -> bool {
-        self.within(place).any(|it| it.ids.contains(&id))
+        self.within(place).any(|ids| ids.contains(&id))
     }
 
     /// Whether a message is unread, in any conversation.
@@ -198,7 +192,7 @@ impl State {
     /// this one, in order.
     pub fn after(&self, place: &Place, id: i64) -> Vec<i64> {
         let newer = self.within(place);
-        let newer = newer.flat_map(|it| it.ids.range(id.saturating_add(1)..));
+        let newer = newer.flat_map(|ids| ids.range(id.saturating_add(1)..));
         let mut newer: Vec<i64> = newer.copied().collect();
         newer.sort_unstable();
         newer
@@ -206,15 +200,15 @@ impl State {
 
     /// The topics of a channel that have unread messages, with the id of the
     /// newest one.
-    pub fn topics(&self, stream_id: i64) -> impl Iterator<Item = (&str, i64)> {
+    pub fn topics(&self, stream_id: i64) -> impl Iterator<Item = (&Name, i64)> {
         let topics = self.of_channel(stream_id);
-        topics.filter_map(|it| Some((it.name.as_str(), *it.ids.last()?)))
+        topics.filter_map(|(name, ids)| Some((name, *ids.last()?)))
     }
 
     /// The number of unread messages in a conversation or channel that mention
     /// the user.
     pub fn mentions(&self, place: &Place) -> usize {
-        let topic = place.name().map(str::to_lowercase);
+        let topic = place.name();
         let is_here = |id: &&i64| match (self.places.get(id), place) {
             (Some(unread::Place::Direct(people)), Place::Direct(open)) => people == open,
             (
@@ -223,9 +217,7 @@ impl State {
                     topic: name,
                 }),
                 Place::Channel(_) | Place::Topic(_),
-            ) => {
-                Some(*stream_id) == place.stream_id() && topic.as_ref().is_none_or(|it| it == name)
-            }
+            ) => Some(*stream_id) == place.stream_id() && topic.is_none_or(|it| it == name),
             _ => false,
         };
         self.mentions.iter().filter(is_here).count()
@@ -235,14 +227,14 @@ impl State {
     pub fn count(&self, people: &People) -> usize {
         let direct = unread::Place::Direct(people.clone());
         let conversation = self.conversations.get(&direct);
-        conversation.map_or(0, |it| it.ids.len())
+        conversation.map_or(0, BTreeSet::len)
     }
 
     /// The number of unread messages in all direct conversations.
     pub fn direct(&self) -> usize {
         let conversations = self.conversations.iter();
         let direct = conversations.filter(|(at, _)| matches!(at, unread::Place::Direct(_)));
-        direct.map(|(_, it)| it.ids.len()).sum()
+        direct.map(|(_, ids)| ids.len()).sum()
     }
 
     /// The oldest message of a conversation or channel that is unread on the
@@ -316,20 +308,8 @@ impl State {
             is_mention,
         } = message;
         self.remove(id);
-        let (place, name) = match place {
-            unread::Place::Topic { stream_id, topic } => {
-                let place = unread::Place::Topic {
-                    stream_id,
-                    // Zulip ignores upper and lower case in topic names.
-                    topic: topic.to_lowercase(),
-                };
-                (place, topic)
-            }
-            direct @ unread::Place::Direct(_) => (direct, String::new()),
-        };
-        let conversation = self.conversations.entry(place.clone()).or_default();
-        conversation.name = name;
-        conversation.ids.insert(id);
+        let ids = self.conversations.entry(place.clone()).or_default();
+        ids.insert(id);
         self.places.insert(id, place);
         if is_mention {
             self.mentions.insert(id);
@@ -342,22 +322,22 @@ impl State {
             return false;
         };
         self.mentions.remove(&id);
-        if let Some(conversation) = self.conversations.get_mut(&place) {
-            conversation.ids.remove(&id);
-            if conversation.ids.is_empty() {
+        if let Some(ids) = self.conversations.get_mut(&place) {
+            ids.remove(&id);
+            if ids.is_empty() {
                 self.conversations.remove(&place);
             }
         }
         true
     }
 
-    fn within(&self, place: &Place) -> impl Iterator<Item = &Conversation> {
-        let topic = place.name().map(str::to_lowercase);
+    /// The unread messages of each conversation in a place.
+    fn within(&self, place: &Place) -> impl Iterator<Item = &BTreeSet<i64>> {
+        let topic = place.name();
         let topics = place.stream_id().map(|id| self.of_channel(id));
-        let topics = topics.into_iter().flatten().filter(move |it| {
-            let topic = topic.as_ref();
-            topic.is_none_or(|topic| *topic == it.name.to_lowercase())
-        });
+        let topics = topics.into_iter().flatten();
+        let topics = topics.filter(move |(name, _)| topic.is_none_or(|it| it == *name));
+        let topics = topics.map(|(_, ids)| ids);
         let direct = match place {
             Place::Direct(people) => {
                 let direct = unread::Place::Direct(people.clone());
@@ -368,13 +348,18 @@ impl State {
         topics.chain(direct)
     }
 
-    fn of_channel(&self, stream_id: i64) -> impl Iterator<Item = &Conversation> {
+    /// The topics of a channel with their unread messages.
+    fn of_channel(&self, stream_id: i64) -> impl Iterator<Item = (&Name, &BTreeSet<i64>)> {
         let start = |stream_id| unread::Place::Topic {
             stream_id,
-            topic: String::new(),
+            topic: Name::default(),
         };
         let topics = start(stream_id)..start(stream_id.saturating_add(1));
-        self.conversations.range(topics).map(|(_, topic)| topic)
+        let topics = self.conversations.range(topics);
+        topics.filter_map(|(place, ids)| match place {
+            unread::Place::Topic { topic, .. } => Some((topic, ids)),
+            unread::Place::Direct(_) => None,
+        })
     }
 }
 
@@ -386,7 +371,7 @@ impl Org {
             Place::Topic(_) => self.unread.first(place).is_some() && !self.is_muted(place),
             Place::Channel(id) => {
                 let is_muted = self.is_muted(place);
-                let is_heard = |topic: &str| !self.muting.is_topic_muted(*id, topic, is_muted);
+                let is_heard = |topic: &Name| !self.muting.is_topic_muted(*id, topic, is_muted);
                 self.unread.topics(*id).any(|(topic, _)| is_heard(topic))
             }
             Place::Direct(people) => {
@@ -406,9 +391,9 @@ impl Org {
     /// The number of unread direct messages and mentions, including muted ones.
     pub fn personal(&self) -> usize {
         let conversations = self.unread.conversations.iter();
-        let counts = conversations.map(|(place, conversation)| match place {
-            unread::Place::Direct(_) => conversation.ids.len(),
-            _ => conversation.ids.intersection(&self.unread.mentions).count(),
+        let counts = conversations.map(|(place, ids)| match place {
+            unread::Place::Direct(_) => ids.len(),
+            _ => ids.intersection(&self.unread.mentions).count(),
         });
         counts.sum()
     }
@@ -602,7 +587,7 @@ mod tests {
         message.people = vec![2, 1];
         receive(&mut org, Event::Message(message));
         let place = unread::Place::Direct(People::new([1, 2]));
-        assert_eq!(org.unread.conversations[&place].ids.len(), 1);
+        assert_eq!(org.unread.conversations[&place].len(), 1);
         let expected = Tally {
             is_unread: true,
             mentions: 1,
@@ -662,7 +647,7 @@ mod tests {
         receive(&mut org, moved(vec![49, 51], None, "Vessels"));
         assert_eq!(org.unread.first(&topic("boats")), None);
         let topics: Vec<_> = org.unread.topics(OPEN).collect();
-        assert_eq!(topics, [("lunch", 52), ("Vessels", 51)]);
+        assert_eq!(topics, [(&"lunch".into(), 52), (&"Vessels".into(), 51)]);
 
         let message_ids = vec![52];
         receive(&mut org, Event::DeleteMessage { message_ids });

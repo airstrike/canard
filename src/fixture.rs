@@ -139,7 +139,7 @@ pub fn org() -> org::Org {
         let history = chat::Message::HistoryLoaded {
             place: chat::Place::topic(OPEN, topic),
             page: Ok(Page {
-                messages: messages.filter(|it| it.topic == topic).collect(),
+                messages: messages.filter(|it| it.topic == topic.into()).collect(),
                 has_oldest: true,
                 has_newest: true,
             }),

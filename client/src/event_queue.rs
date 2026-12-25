@@ -106,7 +106,7 @@ pub enum Event {
         message_id: i64,
         content: Option<String>,
         rendered_content: Option<String>,
-        topic: Option<String>,
+        topic: Option<canard_model::topic::Name>,
         /// Every message that `topic` and `new_stream_id` apply to, including
         /// `message_id`. `content` only applies to `message_id`.
         message_ids: Vec<i64>,
@@ -115,7 +115,7 @@ pub enum Event {
         /// The channel they were in before.
         stream_id: Option<i64>,
         /// The topic they were in before, if they were moved to another one.
-        old_topic: Option<String>,
+        old_topic: Option<canard_model::topic::Name>,
         /// Whether the whole topic was moved, including messages that Canard
         /// hasn't loaded.
         is_whole_topic: bool,

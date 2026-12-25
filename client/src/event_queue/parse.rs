@@ -1,5 +1,7 @@
 //! Converts the JSON of events to [`Event`]s.
 
+use canard_model::topic::Name;
+
 use super::registration::parse_subscriptions;
 use super::{
     Event, channel, emoji, folder, reaction, setting, subscription, topic, typing, unread, user,
@@ -107,7 +109,7 @@ fn parse_event(event: &serde_json::Value, policy: &channel::Policy) -> Option<Ev
             let topic = event
                 .get("subject")
                 .and_then(|v| v.as_str())
-                .map(String::from);
+                .map(Name::from);
             Some(Event::UpdateMessage {
                 message_id,
                 content,
@@ -119,7 +121,7 @@ fn parse_event(event: &serde_json::Value, policy: &channel::Policy) -> Option<Ev
                 old_topic: event
                     .get("orig_subject")
                     .and_then(|v| v.as_str())
-                    .map(String::from),
+                    .map(Name::from),
                 is_whole_topic: event.get("propagate_mode").and_then(|v| v.as_str())
                     == Some("change_all"),
             })
@@ -242,7 +244,7 @@ mod tests {
         match parsed {
             Event::Message(msg) => {
                 assert_eq!(msg.id, 100);
-                assert_eq!(msg.topic, "greetings");
+                assert_eq!(msg.topic.as_str(), "greetings");
                 assert_eq!(msg.flags, vec!["read"]);
             }
             other => panic!("expected Message, got {other:?}"),
@@ -303,7 +305,7 @@ mod tests {
             } => {
                 assert_eq!(message_id, 100);
                 assert_eq!(rendered_content.as_deref(), Some("<p>edited</p>"));
-                assert_eq!(topic.as_deref(), Some("new topic"));
+                assert_eq!(topic.as_ref().map(Name::as_str), Some("new topic"));
             }
             other => panic!("expected UpdateMessage, got {other:?}"),
         }
@@ -364,8 +366,8 @@ mod tests {
             panic!("expected an update");
         };
         assert_eq!(stream_id, Some(5));
-        assert_eq!(old_topic.as_deref(), Some("boats"));
-        assert_eq!(topic.as_deref(), Some("\u{2714} boats"));
+        assert_eq!(old_topic.as_ref().map(Name::as_str), Some("boats"));
+        assert_eq!(topic.as_ref().map(Name::as_str), Some("\u{2714} boats"));
         assert!(is_whole_topic);
     }
 

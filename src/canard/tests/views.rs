@@ -233,9 +233,9 @@ async fn the_person_stays_at_their_thread_and_every_draft_is_kept() {
     // In the list of posts, the channel's own chat is a post too. After that,
     // it is shown as the chat again.
     choose(&mut canard, GENERAL, Some(LIST)).await;
-    let open = forum::Message::Open(String::new());
+    let open = forum::Message::Open("".into());
     finish(&mut canard, panes(panes::Message::Forum(open))).await;
-    assert_eq!(state(&canard).chat.topic(Pane::Beside), Some(""));
+    assert_eq!(state(&canard).chat.topic(Pane::Beside), Some(&"".into()));
     assert!(shows(&canard, "for all"));
     choose(&mut canard, GENERAL, None).await;
     assert_eq!(state(&canard).chat.selected_topic, None);
@@ -330,7 +330,11 @@ async fn a_message_opens_in_the_view_of_its_channel() {
         finish(&mut canard, panes(message.clone())).await;
         let main = state(&canard).conversation_in(Pane::Main);
         assert_eq!(main, Some(chat.clone()));
-        assert_eq!(state(&canard).chat.topic(Pane::Main), Some(""), "a post");
+        assert_eq!(
+            state(&canard).chat.topic(Pane::Main),
+            Some(&"".into()),
+            "a post"
+        );
 
         choose(&mut canard, GENERAL, None).await;
         visit(&mut canard, from).await;
@@ -371,7 +375,7 @@ async fn the_switcher_opens_a_channel_in_its_current_layout() {
     choose(&mut canard, GENERAL, Some(LIST)).await;
     let open = stream::Message::SelectTopic {
         stream_id: GENERAL,
-        topic: String::new(),
+        topic: "".into(),
     };
     finish(&mut canard, panes(panes::Message::Stream(open))).await;
     visit(&mut canard, ENGINEERING).await;

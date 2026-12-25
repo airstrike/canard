@@ -4,6 +4,7 @@
 use std::cmp::Reverse;
 
 use canard_model::people::People;
+use canard_model::topic::Name;
 use serde::Deserialize;
 
 /// A message that the signed-in user sent.
@@ -15,7 +16,7 @@ pub struct Sent {
     people: Option<People>,
     /// The channel and topic it is in, followed by the ones it was in before,
     /// newest first, as far as the server says. Empty for a direct message.
-    places: Vec<(i64, String)>,
+    places: Vec<(i64, Name)>,
     /// Whether it was edited or moved, but the server doesn't say where it was
     /// before.
     is_uncertain: bool,
@@ -28,7 +29,7 @@ impl Sent {
     }
 
     /// Whether it is in this topic.
-    pub fn is_in(&self, stream_id: i64, topic: &str) -> bool {
+    pub fn is_in(&self, stream_id: i64, topic: &Name) -> bool {
         self.places
             .first()
             .is_some_and(|place| is_same(place, stream_id, topic))
@@ -36,7 +37,7 @@ impl Sent {
 
     /// Whether it was in this topic at some point, or may have been because the
     /// server doesn't say.
-    pub fn was_in(&self, stream_id: i64, topic: &str) -> bool {
+    pub fn was_in(&self, stream_id: i64, topic: &Name) -> bool {
         let mut places = self.places.iter();
         self.is_uncertain || places.any(|place| is_same(place, stream_id, topic))
     }
@@ -48,14 +49,14 @@ pub fn is_unnamed(topic: &str) -> bool {
     ["", "(no topic)", "general chat"].contains(&name.as_str())
 }
 
-/// Whether a topic is the same as this one. Case is ignored, and "(no topic)"
-/// from older servers is the same as an empty name.
-fn is_same((channel, name): &(i64, String), stream_id: i64, topic: &str) -> bool {
-    let plain = |name: &str| {
-        if is_unnamed(name) {
-            String::new()
+/// Whether a topic is the same as this one. "(no topic)" from older servers is
+/// the same as an empty name.
+fn is_same((channel, name): &(i64, Name), stream_id: i64, topic: &Name) -> bool {
+    let plain = |name: &Name| {
+        if is_unnamed(name.as_str()) {
+            Name::default()
         } else {
-            name.trim().to_lowercase()
+            Name::from(name.as_str().trim())
         }
     };
     *channel == stream_id && plain(name) == plain(topic)
@@ -72,7 +73,7 @@ pub(super) struct Raw {
     #[serde(default)]
     display_recipient: serde_json::Value,
     #[serde(default)]
-    subject: String,
+    subject: Name,
     /// Missing if the message was never edited or moved, or if the organization
     /// hides the history.
     #[serde(default)]
@@ -89,7 +90,7 @@ struct Change {
     #[serde(default)]
     timestamp: i64,
     #[serde(default, alias = "prev_subject")]
-    prev_topic: Option<String>,
+    prev_topic: Option<Name>,
     #[serde(default)]
     prev_stream: Option<i64>,
 }
@@ -151,20 +152,20 @@ mod tests {
             {"timestamp": 20, "prev_content": "ahoi"},
             {"timestamp": 10, "prev_subject": "Boats", "prev_stream": 6, "stream": 2},
         ]}));
-        assert!(sent.is_in(2, "ships") && sent.was_in(2, "ships"));
-        assert!(sent.was_in(2, "rafts") && sent.was_in(6, "boats"));
-        assert!(!sent.is_in(2, "rafts"));
-        assert!(!sent.was_in(6, "rafts") && !sent.was_in(2, "boats"));
+        assert!(sent.is_in(2, &"ships".into()) && sent.was_in(2, &"ships".into()));
+        assert!(sent.was_in(2, &"rafts".into()) && sent.was_in(6, &"boats".into()));
+        assert!(!sent.is_in(2, &"rafts".into()));
+        assert!(!sent.was_in(6, &"rafts".into()) && !sent.was_in(2, &"boats".into()));
     }
 
     #[test]
     fn a_message_without_a_visible_history_can_be_from_any_topic() {
         for time in ["last_moved_timestamp", "last_edit_timestamp"] {
-            assert!(read(&json!({time: 30})).was_in(6, "boats"));
+            assert!(read(&json!({time: 30})).was_in(6, &"boats".into()));
         }
-        assert!(!read(&json!({})).was_in(6, "boats"));
+        assert!(!read(&json!({})).was_in(6, &"boats".into()));
         let edited = json!({"last_edit_timestamp": 30, "edit_history": [{"timestamp": 30}]});
-        assert!(!read(&edited).was_in(6, "boats"));
+        assert!(!read(&edited).was_in(6, &"boats".into()));
     }
 
     #[test]
@@ -175,14 +176,14 @@ mod tests {
         let sent = sent.read().unwrap();
         assert!(sent.is_with(&People::new([2, 9])));
         assert!(!sent.is_with(&People::new([2])) && !sent.is_with(&People::new([2, 3, 9])));
-        assert!(!sent.is_in(2, "") && !sent.was_in(2, ""));
+        assert!(!sent.is_in(2, &"".into()) && !sent.was_in(2, &"".into()));
         assert!(!read(&json!({"subject": ""})).is_with(&People::new([2])));
     }
 
     #[test]
     fn the_topic_without_a_name_is_the_same_on_every_server() {
         for name in ["", "(no topic)", "general chat"] {
-            assert!(read(&json!({"subject": name})).is_in(2, ""));
+            assert!(read(&json!({"subject": name})).is_in(2, &"".into()));
         }
     }
 }

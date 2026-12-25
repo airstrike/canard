@@ -180,7 +180,7 @@ impl History {
                 To::Topic(_) => Vec::new(),
                 To::Direct(people) => people.ids().to_vec(),
             },
-            topic: place.name().unwrap_or_default().to_owned(),
+            topic: place.name().cloned().unwrap_or_default(),
             content: request.content.clone(),
             rendered_content: String::new(),
             timestamp: last.max().map_or(now, |last| last.max(now)),
@@ -600,7 +600,7 @@ pub fn narrow(client: &Client, place: &Place) -> String {
     match place {
         Place::Channel(id) => api::message::channel_narrow(*id),
         Place::Topic(Topic { stream_id, name }) => {
-            api::message::topic_narrow(client, *stream_id, name)
+            api::message::topic_narrow(client, *stream_id, name.as_str())
         }
         Place::Direct(people) => api::message::direct_narrow(client, people),
     }

@@ -2,6 +2,7 @@
 //! `@**Ada**` or `#**boats>A leak**`.
 
 use canard_client::link;
+use canard_model::topic::Name;
 use ui::content::markdown::Mention;
 
 use crate::org::Org;
@@ -33,7 +34,7 @@ pub enum Reference {
     },
     Topic {
         channel: String,
-        name: String,
+        name: Name,
         /// The id of a message in the topic, if it is a link to one.
         message: Option<i64>,
     },
@@ -66,7 +67,7 @@ impl Reference {
             let (name, message) = numbered.map_or((topic, None), |(name, id)| (name, Some(id)));
             return Some(Self::Topic {
                 channel: channel.to_owned(),
-                name: name.to_owned(),
+                name: name.into(),
                 message,
             });
         }
@@ -154,8 +155,8 @@ impl Reference {
             } => find(channel).map(|stream| Mention::Known {
                 words: self.words(),
                 link: Some(match message {
-                    Some(id) => link::message(server, stream.id, channel, name, *id),
-                    None => link::topic(server, stream.id, channel, name),
+                    Some(id) => link::message(server, stream.id, channel, name.as_str(), *id),
+                    None => link::topic(server, stream.id, channel, name.as_str()),
                 }),
                 is_quiet: false,
             }),

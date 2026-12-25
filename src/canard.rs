@@ -1444,6 +1444,7 @@ fn start_event_queue(client: &Client, id: org::Id) -> Task<Message> {
 mod tests {
     mod about;
     mod alerts;
+    mod capitals;
     mod channels;
     mod directs;
     mod embeds;
@@ -1562,7 +1563,7 @@ mod tests {
 
     fn place(canard: &Canard) -> Option<(i64, Option<String>)> {
         let place = canard.orgs[canard.active_org].panes.as_ref()?.place()?;
-        Some((place.stream_id()?, place.name().map(str::to_owned)))
+        Some((place.stream_id()?, place.name().map(ToString::to_string)))
     }
 
     /// The message for a connection of `org` to its server.
@@ -1959,7 +1960,7 @@ mod tests {
         let _ = canard.update(panes(panes::Message::Stream(stream::Message::Select(2))));
         let before = listed(&canard);
         let (joined, other, third) = (
-            fixture::posts()[1].0.name.clone(),
+            fixture::posts()[1].0.name.to_string(),
             "Spare propeller",
             "Oars",
         );

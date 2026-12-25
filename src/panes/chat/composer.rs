@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use canard_client::Client;
 use canard_client::error::Error;
 use canard_model::people::People;
+use canard_model::topic::Name;
 use ui::component::composer::Binding;
 use ui::component::{Tone, composer, context, destination, reply};
 use ui::content::{image, text_editor};
@@ -32,7 +33,6 @@ use super::place::{Pane, Place};
 use crate::panes::context::Target;
 use crate::panes::delivery::To;
 use crate::panes::relocation::{Relocation, Topic};
-use crate::panes::stream;
 
 pub use attachment::Uploaded;
 pub use draft::{Draft, Reply};
@@ -49,9 +49,9 @@ pub enum Message {
     /// The text in the topic search field changed.
     FindTopic(String),
     /// A topic in the list was reached with the arrow keys, at this position.
-    ReachTopic { topic: String, position: usize },
+    ReachTopic { topic: Name, position: usize },
     /// Write to this topic.
-    TopicChosen(String),
+    TopicChosen(Name),
     /// Close the list of topics without a change.
     CancelChoice,
     /// Paste a picture from the clipboard. The editor pastes text itself.
@@ -118,7 +118,7 @@ pub enum Instruction {
     /// Send this draft. It is no longer in the composer.
     Send { draft: Draft, to: To },
     /// Choose this topic for new messages.
-    Choose(String),
+    Choose(Name),
     /// Close the thread beside the channel.
     Leave,
     /// Open this link.
@@ -673,8 +673,7 @@ pub fn view<'a>(
     let placeholder = match open {
         Open::Channel(open) if unrolled => match place.name() {
             Some(topic) => {
-                let topic = stream::topic_name(topic);
-                format!("Message #{} > {topic}", open.stream.name)
+                format!("Message #{} > {}", open.stream.name, open.title(topic))
             }
             None => format!("Message #{}", open.stream.name),
         },
@@ -685,7 +684,7 @@ pub fn view<'a>(
         Open::Direct(open) => format!("Message {}", open.address(several)),
     };
     let destination = open.channel().filter(|_| unrolled).map(|open| {
-        let topic = place.name().map(|it| stream::topic_name(it).to_owned());
+        let topic = place.name().map(|it| open.title(it).to_owned());
         let search = state.search.as_ref();
         let choice = search.map(|search| choice::view(open, search, place.name()));
         destination(topic, Message::ChooseTopic, Message::CancelChoice).choice(choice)

@@ -233,7 +233,7 @@ async fn unread_there(client: &Client, stream_id: i64, topic: Option<&str>) -> B
 
 fn topic_of(message: &unread::Message) -> (i64, String) {
     match &message.place {
-        unread::Place::Topic { stream_id, topic } => (*stream_id, topic.clone()),
+        unread::Place::Topic { stream_id, topic } => (*stream_id, topic.to_string()),
         unread::Place::Direct(_) => unreachable!("they are all in channels"),
     }
 }
@@ -291,7 +291,7 @@ async fn what_is_hidden_is_read_once_someone_looks_at_the_end_of_its_chat() {
 async fn what_is_hidden_is_read_only_as_far_as_the_person_came() {
     let (newcomer, mut canard, (id, topic), hidden) = latecomer().await;
     let last = *hidden.first().unwrap();
-    let place = chat::Place::topic(id, &topic);
+    let place = chat::Place::topic(id, topic.as_str());
     let read = canard.orgs[0].read(&place, last);
     for message in testing::finish(read).await {
         let _ = canard.orgs[0].update_unread(message);
@@ -304,7 +304,7 @@ async fn what_is_hidden_is_read_only_as_far_as_the_person_came() {
 async fn hidden_messages_stay_hidden_if_the_server_was_not_told_that_they_were_read() {
     let (newcomer, mut canard, (id, topic), hidden) = latecomer().await;
     newcomer.server.set("changes", "fail").unwrap();
-    let place = chat::Place::topic(id, &topic);
+    let place = chat::Place::topic(id, topic.as_str());
     let read = canard.orgs[0].read(&place, i64::MAX);
     for message in testing::finish(read).await {
         // The app tries again after a pause. The test doesn't wait for that.
@@ -331,7 +331,7 @@ async fn marking_as_read_covers_what_is_hidden() {
         };
         let thread = newcomer.early.iter().map(topic_of);
         let thread = thread.filter(|(_, it)| !it.is_empty()).min().unwrap();
-        let place = chat::Place::topic(thread.0, &thread.1);
+        let place = chat::Place::topic(thread.0, thread.1.as_str());
         finish(&mut canard, mark(Some(place))).await;
         let left = unread_there(&client, thread.0, Some(&thread.1)).await;
         assert!(left.is_empty(), "a thread, old: {old}");

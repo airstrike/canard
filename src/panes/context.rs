@@ -409,12 +409,13 @@ pub fn topic<'a>(panes: &Panes, org: &Org, place: &Place, now: i64) -> Option<Gr
         stream_id: id,
         ref name,
     } = *place.as_topic()?;
-    let name = name.as_str();
+    // Requests and links use the name as it is now.
+    let name = panes.streams.listing(id).spelled(name);
     let stream = org.streams.iter().find(|stream| stream.id == id)?;
     let shape = stream::Shape::of(&panes.streams, org, stream);
     let is_in_full =
         panes.streams.channel() == Some(id) && panes.chat.topic(Pane::Main) == Some(name);
-    let (stream_id, topic) = (id, name.to_owned());
+    let (stream_id, topic) = (id, name.clone());
     let view = if is_in_full {
         let split = stream::Message::Split { stream_id, topic };
         menu::item(icon::columns, "Open in Split View", Message::Stream(split))
@@ -436,10 +437,10 @@ pub fn topic<'a>(panes: &Panes, org: &Org, place: &Place, now: i64) -> Option<Gr
         // The app only knows the loaded messages, so the server can still
         // refuse.
         let mut known = panes.chat.messages(&Base::Channel(id)).iter().rev();
-        let newest = known.find(|message| message.topic == name);
+        let newest = known.find(|message| message.topic == *name);
         let age = newest.map_or(0, |message| now.saturating_sub(message.timestamp));
         if org.rights.rename.covers(age) && !name.is_empty() {
-            let ask = Message::Ask(rename(name.to_owned()));
+            let ask = Message::Ask(rename(name.to_string()));
             changes.push(menu::item(
                 icon::pencil,
                 shape.word("Edit Thread", "Edit Post"),
@@ -447,8 +448,9 @@ pub fn topic<'a>(panes: &Panes, org: &Org, place: &Place, now: i64) -> Option<Gr
             ));
         }
         if org.rights.resolve.covers(age) && !name.is_empty() {
-            let open = name.trim_start_matches(RESOLVED).trim_start();
-            changes.push(if open.len() < name.len() {
+            let written = name.as_str();
+            let open = written.trim_start_matches(RESOLVED).trim_start();
+            changes.push(if open.len() < written.len() {
                 let resolve = Message::Send(rename(open.to_owned()));
                 menu::item(icon::rotate_ccw, "Mark as Unresolved", resolve)
             } else {
@@ -457,7 +459,7 @@ pub fn topic<'a>(panes: &Panes, org: &Org, place: &Place, now: i64) -> Option<Gr
             });
         }
     }
-    let address = link::topic(org.client.base_url(), id, &stream.name, name);
+    let address = link::topic(org.client.base_url(), id, &stream.name, name.as_str());
     Some(vec![
         vec![view],
         vec![menu::item(icon::check_check, "Mark as Read", read)],

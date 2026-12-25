@@ -2,6 +2,7 @@
 
 use canard_client::api;
 use canard_model::stream::{Stream, topics};
+use canard_model::topic::Name;
 
 use super::layouts::{Fallback, View};
 use super::{State, kind};
@@ -16,14 +17,14 @@ pub enum Shape<'a> {
     Chat {
         /// The topic that is this chat. Usually it has an empty name. If the
         /// channel needs topics but has only one, it is that topic.
-        home: &'a str,
+        home: &'a Name,
         /// Whether the channel can have other topics, which are its threads.
         has_threads: bool,
     },
     /// The messages of all its topics in one list. The topics are its threads.
     Unrolled {
         /// The topic for messages without a topic, if the channel allows them.
-        unnamed: Option<&'a str>,
+        unnamed: Option<&'a Name>,
     },
     /// Not known, because the topics are still loading.
     Unknown,
@@ -75,7 +76,7 @@ impl<'a> Shape<'a> {
     /// several topics when it was opened.
     fn initial(state: &'a State, org: &org::Org, stream: &Stream) -> Self {
         let chat = |has_threads| Self::Chat {
-            home: "",
+            home: Name::UNNAMED,
             has_threads,
         };
         if kind::particular(stream).is_none() && kind::is_by_topic(state, org, stream) {
@@ -90,7 +91,7 @@ impl<'a> Shape<'a> {
         };
         let topics = state.topics.get(&stream.id).map(Vec::as_slice);
         let only = match topics {
-            Some([only]) => Some(only.name.as_str()),
+            Some([only]) => Some(&only.name),
             _ => None,
         };
         let sole = state.sole(stream.id).or(only);
@@ -108,7 +109,7 @@ impl<'a> Shape<'a> {
     }
 
     /// The topic that is the channel's own chat, if it has one.
-    pub fn home(self) -> Option<&'a str> {
+    pub fn home(self) -> Option<&'a Name> {
         match self {
             Self::Chat { home, .. } => Some(home),
             Self::Posts | Self::Unrolled { .. } | Self::Unknown => None,
@@ -138,10 +139,10 @@ impl<'a> Shape<'a> {
 
 /// The topic for messages without a topic. Older servers have a name for it,
 /// such as "(no topic)", which is then in their topic lists.
-fn unnamed(state: &State, stream_id: i64) -> &str {
+fn unnamed(state: &State, stream_id: i64) -> &Name {
     let mut names = state.listing(stream_id).topics().iter();
-    let unnamed = names.find(|topic| api::message::is_unnamed(&topic.name));
-    unnamed.map_or("", |topic| topic.name.as_str())
+    let unnamed = names.find(|topic| api::message::is_unnamed(topic.name.as_str()));
+    unnamed.map_or(Name::UNNAMED, |topic| &topic.name)
 }
 
 #[cfg(test)]
@@ -177,7 +178,7 @@ mod tests {
     }
 
     fn chat(home: &str) -> String {
-        format!("Chat {{ home: {home:?}, has_threads: true }}")
+        format!("Chat {{ home: Name({home:?}), has_threads: true }}")
     }
 
     fn allows(it: &mut Stream) {
@@ -243,7 +244,7 @@ mod tests {
         let as_posts = |it: &mut Layouts| it.choose(9, Some(POSTS));
         let names = Some(&["iced", "rust"][..]);
         assert_eq!(shown(names, named, as_chat), "Posts");
-        let expected = "Chat { home: \"\", has_threads: false }";
+        let expected = "Chat { home: Name(\"\"), has_threads: false }";
         assert_eq!(shown(names, unnamed, as_posts), expected);
         assert_eq!(shown(names, unnamed, all_posts), expected);
     }
@@ -257,7 +258,7 @@ mod tests {
         for chose in [own as fn(&mut Layouts), all] {
             assert_eq!(
                 shown(names, allows, chose),
-                "Unrolled { unnamed: Some(\"\") }"
+                "Unrolled { unnamed: Some(Name(\"\")) }"
             );
             assert_eq!(
                 shown(names, announcements, chose),
@@ -279,7 +280,7 @@ mod tests {
     fn a_policy_without_named_topics_never_shows_any() {
         let unnamed = |it: &mut Stream| it.topics_policy = Some(topics::Policy::EmptyTopicOnly);
         for names in [None, Some(&["", "old"][..])] {
-            let expected = "Chat { home: \"\", has_threads: false }";
+            let expected = "Chat { home: Name(\"\"), has_threads: false }";
             assert_eq!(shape(names, unnamed), expected);
         }
     }

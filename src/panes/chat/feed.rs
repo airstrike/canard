@@ -3,31 +3,33 @@
 
 use std::collections::HashMap;
 
+use canard_model::topic::Name;
+
 use crate::panes::relocation::{self, Relocation};
 
 /// The state of the open channel while it is unrolled.
 #[derive(Debug, Default)]
 pub struct State {
     /// The topic for messages without a topic, if the channel allows them.
-    pub unnamed: Option<String>,
+    pub unnamed: Option<Name>,
     /// The topic of the message that is being edited. The composer belongs to
     /// this topic until the edit ends.
-    pub edited: Option<String>,
+    pub edited: Option<Name>,
 }
 
 /// The topic that new messages go to in each unrolled channel, once the user
 /// chose one or began to type.
 #[derive(Debug, Default)]
-pub struct Targets(HashMap<i64, String>);
+pub struct Targets(HashMap<i64, Name>);
 
 impl Targets {
     /// The chosen topic of a channel.
-    pub fn get(&self, stream_id: i64) -> Option<&str> {
-        self.0.get(&stream_id).map(String::as_str)
+    pub fn get(&self, stream_id: i64) -> Option<&Name> {
+        self.0.get(&stream_id)
     }
 
     /// Choose this topic for a channel.
-    pub fn set(&mut self, stream_id: i64, topic: String) {
+    pub fn set(&mut self, stream_id: i64, topic: Name) {
         self.0.insert(stream_id, topic);
     }
 
@@ -38,8 +40,8 @@ impl Targets {
     }
 
     /// All chosen topics, with the ids of their channels.
-    pub fn iter(&self) -> impl Iterator<Item = (i64, &str)> {
-        self.0.iter().map(|(id, name)| (*id, name.as_str()))
+    pub fn iter(&self) -> impl Iterator<Item = (i64, &Name)> {
+        self.0.iter().map(|(id, name)| (*id, name))
     }
 
     /// Apply moves of topics. If a topic moved to another channel, its draft

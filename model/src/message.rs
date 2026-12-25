@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::people::People;
 use crate::place::Place;
 use crate::reaction;
+use crate::topic;
 
 /// A Zulip message.
 #[derive(Debug, Clone, Serialize)]
@@ -24,7 +25,7 @@ pub struct Message {
     /// Zulip's REST API uses the legacy JSON key `"subject"`; feature level
     /// 276+ also sends `"topic"`. Deserialized via a custom `Deserialize`
     /// impl that accepts either or both keys — see [`Message::deserialize`].
-    pub topic: String,
+    pub topic: topic::Name,
     /// Raw markdown content.
     pub content: String,
     /// Server-rendered HTML content.
@@ -64,9 +65,9 @@ impl<'de> Deserialize<'de> for Message {
             #[serde(default)]
             display_recipient: serde_json::Value,
             #[serde(default)]
-            subject: Option<String>,
+            subject: Option<topic::Name>,
             #[serde(default)]
-            topic: Option<String>,
+            topic: Option<topic::Name>,
             #[serde(default)]
             content: String,
             #[serde(default)]
@@ -149,7 +150,7 @@ impl Message {
                 .get("subject")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
-                .to_string(),
+                .into(),
             content: v
                 .get("content")
                 .and_then(|v| v.as_str())
@@ -257,7 +258,7 @@ mod tests {
         assert_eq!(msg.id, 1);
         assert_eq!(msg.sender_id, 2);
         assert_eq!(msg.stream_id, None);
-        assert_eq!(msg.topic, "");
+        assert_eq!(msg.topic.as_str(), "");
         assert_eq!(msg.content, "");
         assert_eq!(msg.rendered_content, "");
         assert_eq!(msg.timestamp, 1700000000);
@@ -276,7 +277,7 @@ mod tests {
         let json =
             r#"{"id": 1, "sender_id": 2, "timestamp": 0, "subject": "lamps: where to order"}"#;
         let msg: Message = serde_json::from_str(json).unwrap();
-        assert_eq!(msg.topic, "lamps: where to order");
+        assert_eq!(msg.topic.as_str(), "lamps: where to order");
     }
 
     #[test]
@@ -285,14 +286,14 @@ mod tests {
         let json =
             r#"{"id": 1, "sender_id": 2, "timestamp": 0, "subject": "legacy", "topic": "modern"}"#;
         let msg: Message = serde_json::from_str(json).unwrap();
-        assert_eq!(msg.topic, "modern");
+        assert_eq!(msg.topic.as_str(), "modern");
     }
 
     #[test]
     fn deserialize_uses_topic_when_only_topic_present() {
         let json = r#"{"id": 1, "sender_id": 2, "timestamp": 0, "topic": "modern"}"#;
         let msg: Message = serde_json::from_str(json).unwrap();
-        assert_eq!(msg.topic, "modern");
+        assert_eq!(msg.topic.as_str(), "modern");
     }
 
     #[test]
@@ -331,7 +332,7 @@ mod tests {
         assert_eq!(msg.id, 100);
         assert_eq!(msg.sender_id, 42);
         assert_eq!(msg.stream_id, Some(5));
-        assert_eq!(msg.topic, "greetings");
+        assert_eq!(msg.topic.as_str(), "greetings");
         assert_eq!(msg.content, "hello");
         assert_eq!(msg.rendered_content, "<p>hello</p>");
         assert_eq!(msg.timestamp, 1700000000);
@@ -361,7 +362,7 @@ mod tests {
         assert_eq!(msg.id, 1);
         assert_eq!(msg.sender_id, 2);
         assert_eq!(msg.stream_id, None);
-        assert_eq!(msg.topic, "");
+        assert_eq!(msg.topic.as_str(), "");
         assert_eq!(msg.content, "");
         assert_eq!(msg.rendered_content, "");
         assert_eq!(msg.timestamp, 0);

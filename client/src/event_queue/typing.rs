@@ -53,7 +53,7 @@ impl Notice {
         let place = match event.get("message_type").and_then(Value::as_str) {
             Some("stream" | "channel") => Place::Topic {
                 stream_id: event.get("stream_id")?.as_i64()?,
-                topic: event.get("topic")?.as_str()?.to_owned(),
+                topic: event.get("topic")?.as_str()?.into(),
             },
             // Servers before feature level 58 don't send a `message_type`, and
             // only have typing notifications in direct messages.

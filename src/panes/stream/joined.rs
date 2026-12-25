@@ -1,9 +1,10 @@
 //! The topics that the signed-in user takes part in.
 
 use canard_model::message;
+use canard_model::topic::Name;
 use serde::{Deserialize, Serialize};
 
-use crate::panes::relocation::{self, Relocation};
+use crate::panes::relocation::Relocation;
 
 /// A topic that nobody wrote in for this long is no longer shown.
 pub const MAX_AGE: i64 = 7 * 24 * 60 * 60;
@@ -14,7 +15,7 @@ pub const MAX_TOPICS: usize = 5;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Topic {
     stream_id: i64,
-    name: String,
+    name: Name,
     /// When anyone last wrote in it.
     activity: i64,
 }
@@ -33,6 +34,17 @@ pub enum Author {
 pub struct Topics(Vec<Topic>);
 
 impl Topics {
+    /// Add a topic. If it is known already, the one with the newer activity
+    /// stays.
+    fn add(&mut self, topic: Topic) {
+        let is_same = |it: &&mut Topic| it.stream_id == topic.stream_id && it.name == topic.name;
+        match self.0.iter_mut().find(is_same) {
+            Some(known) if known.activity < topic.activity => *known = topic,
+            Some(_) => {}
+            None => self.0.push(topic),
+        }
+    }
+
     /// Add a new message. A message by the signed-in user adds its topic.
     /// Returns whether anything changed.
     pub fn record(&mut self, message: &message::Message, author: Author) -> bool {
@@ -69,26 +81,19 @@ impl Topics {
     /// Apply a rename of a topic, or its move to another channel.
     pub fn relocate(&mut self, relocation: &Relocation) {
         let Relocation { from, to, .. } = relocation;
-        let position = |topics: &[Topic], place: &relocation::Topic| {
-            topics
-                .iter()
-                .position(|it| it.stream_id == place.stream_id && it.name == place.name)
-        };
         if !relocation.is_whole {
             return;
         }
-        let Some(old) = position(&self.0, from) else {
+        let is_old = |it: &Topic| it.stream_id == from.stream_id && it.name == from.name;
+        let Some(old) = self.0.iter().position(is_old) else {
             return;
         };
         let activity = self.0.remove(old).activity;
-        match position(&self.0, to) {
-            Some(known) => self.0[known].activity = self.0[known].activity.max(activity),
-            None => self.0.push(Topic {
-                stream_id: to.stream_id,
-                name: to.name.clone(),
-                activity,
-            }),
-        }
+        self.add(Topic {
+            stream_id: to.stream_id,
+            name: to.name.clone(),
+            activity,
+        });
     }
 
     /// Update the topics from the messages that the server sent: the user's
@@ -114,7 +119,7 @@ impl Topics {
 
     /// The topics of a channel that were active within [`MAX_AGE`] before the
     /// time `now`, the most recently active first.
-    pub fn recent(&self, stream_id: i64, now: i64) -> Vec<&str> {
+    pub fn recent(&self, stream_id: i64, now: i64) -> Vec<&Name> {
         let mut topics: Vec<&Topic> = self
             .0
             .iter()
@@ -126,7 +131,7 @@ impl Topics {
         topics
             .into_iter()
             .take(MAX_TOPICS)
-            .map(|topic| topic.name.as_str())
+            .map(|topic| &topic.name)
             .collect()
     }
 }
@@ -145,12 +150,17 @@ mod tests {
         topics
     }
 
+    fn recent(topics: &Topics) -> Vec<&str> {
+        let names = topics.recent(OPEN, NOW).into_iter();
+        names.map(Name::as_str).collect()
+    }
+
     #[test]
     fn a_topic_that_went_quiet_is_hidden_and_a_new_message_brings_it_back() {
         let mut topics = joined("boats", NOW - 8 * DAY);
         assert!(topics.recent(OPEN, NOW).is_empty());
         assert!(topics.record(&message(2, 2, "boats", NOW, ""), Author::Other));
-        assert_eq!(topics.recent(OPEN, NOW), ["boats"]);
+        assert_eq!(recent(&topics), ["boats"]);
     }
 
     #[test]
@@ -163,7 +173,7 @@ mod tests {
                 message(3, 2, "someone else's", NOW, ""),
             ],
         );
-        assert_eq!(topics.recent(OPEN, NOW), ["boats"]);
+        assert_eq!(recent(&topics), ["boats"]);
     }
 
     #[test]
@@ -175,7 +185,7 @@ mod tests {
                 Author::Oneself,
             );
         }
-        assert_eq!(topics.recent(OPEN, NOW), ["5", "4", "3", "2", "1"]);
+        assert_eq!(recent(&topics), ["5", "4", "3", "2", "1"]);
     }
 
     #[test]
@@ -186,6 +196,6 @@ mod tests {
             message(2, 2, "another", NOW, ""),
         ];
         topics.refresh(&renamed[..1], &renamed);
-        assert_eq!(topics.recent(OPEN, NOW), ["new name"]);
+        assert_eq!(recent(&topics), ["new name"]);
     }
 }

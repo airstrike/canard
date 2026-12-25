@@ -4,6 +4,7 @@ use std::fmt;
 
 use canard_model::people::People;
 use canard_model::place::Place;
+use canard_model::topic::Name;
 use serde::{Deserialize, Serialize};
 
 use crate::session::Account;
@@ -19,7 +20,7 @@ pub struct Target {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     channel: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    topic: Option<String>,
+    topic: Option<Name>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     people: Option<People>,
 }

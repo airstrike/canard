@@ -2,12 +2,12 @@
 
 use canard_model::people::People;
 use canard_model::stream::Stream;
-use canard_model::topic::Topic;
+use canard_model::topic::{Name, Topic};
 use ui::component::conversation;
 
 use super::place::{Base, Place};
 use crate::org::Org;
-use crate::panes::stream::{self, Shape};
+use crate::panes::stream::{self, Listing, Shape};
 
 /// The open channel or direct conversation, with what is needed to draw it.
 #[derive(Clone, Copy)]
@@ -86,9 +86,20 @@ pub struct Channel<'a> {
 impl<'a> Channel<'a> {
     /// The name of the thread or post at `place`. `None` for the channel's own
     /// chat.
-    pub fn thread<'b>(&self, place: &'b Place) -> Option<&'b str> {
+    pub fn thread<'b>(&self, place: &'b Place) -> Option<&'b str>
+    where
+        'a: 'b,
+    {
         let name = place.name().filter(|name| self.shape.home() != Some(name));
-        name.map(stream::topic_name)
+        name.map(|name| self.title(name))
+    }
+
+    /// The title of a topic, with the upper and lower case of the topic list.
+    pub fn title<'b>(&self, name: &'b Name) -> &'b str
+    where
+        'a: 'b,
+    {
+        stream::topic_name(Listing::Known(self.topics).spelled(name))
     }
 
     /// Why the user can't write here. `None` if they can.
@@ -111,12 +122,13 @@ mod tests {
     #[test]
     fn the_general_chat_of_a_channel_is_not_a_thread() {
         let stream = fixture::channel(9, "watercooler", "");
-        let thread = |home, name| {
+        let thread = |home: &str, name: &str| {
+            let home = Name::from(home);
             let open = Channel {
                 stream: &stream,
                 kind: conversation::Channel::Public,
                 shape: Shape::Chat {
-                    home,
+                    home: &home,
                     has_threads: true,
                 },
                 topics: &[],

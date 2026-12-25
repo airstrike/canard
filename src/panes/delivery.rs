@@ -110,7 +110,7 @@ impl Message {
         let content = &self.content;
         let sent = match &self.to {
             To::Topic(Topic { stream_id, name }) => {
-                api::message::send(client, *stream_id, name, content).await
+                api::message::send(client, *stream_id, name.as_str(), content).await
             }
             To::Direct(people) => api::message::send_direct(client, people, content).await,
         };

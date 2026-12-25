@@ -177,13 +177,12 @@ impl State {
     }
 }
 
-/// Whether someone who types in `typed` is typing in the open `place`. Topic
-/// names are case-insensitive.
+/// Whether someone who types in `typed` is typing in the open `place`.
 fn is_in(place: &Place, typed: &place::Place) -> bool {
     match (place, typed) {
         (Place::Channel(id), place::Place::Topic { stream_id, .. }) => id == stream_id,
         (Place::Topic(open), place::Place::Topic { stream_id, topic }) => {
-            open.stream_id == *stream_id && open.name.to_lowercase() == topic.to_lowercase()
+            open.stream_id == *stream_id && open.name == *topic
         }
         (Place::Direct(open), place::Place::Direct(people)) => open == people,
         _ => false,

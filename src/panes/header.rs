@@ -1,12 +1,12 @@
 //! The header above the conversation, with buttons for the open place.
 
+use canard_model::topic::Name;
 use ui::component::{self, Header, menu, window};
 use ui::content::markdown;
 use ui::{Element, Widget, icon};
 
 use super::chat::content;
 use super::direct::avatar;
-use super::stream;
 use super::{Panes, alerts, chat, context, search, thread};
 use crate::org::Org;
 
@@ -51,7 +51,7 @@ pub fn view<'a>(
         Message::LinkClicked,
     );
     if let Some(topic) = topic {
-        let title = stream::topic_name(topic).to_owned();
+        let title = open.title(topic).to_owned();
         header = if open.shape.is_threaded() {
             header.thread(title, Message::Leave)
         } else {
@@ -182,8 +182,9 @@ pub fn beside<'a>(
     now: i64,
 ) -> Element<'a, Message> {
     let stream = open.stream;
-    let name = panes.chat.topic(chat::Pane::Beside).unwrap_or_default();
-    let title = stream::topic_name(name).to_owned();
+    let name = panes.chat.topic(chat::Pane::Beside);
+    let name = name.unwrap_or(Name::UNNAMED);
+    let title = open.title(name).to_owned();
     let place = chat::Place::topic(stream.id, name);
     let is_thread = open.shape.is_threaded();
     let header = if is_alone {

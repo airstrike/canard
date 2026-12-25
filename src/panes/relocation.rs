@@ -2,6 +2,7 @@
 
 use canard_client::event_queue::Event;
 use canard_model::message;
+use canard_model::topic::Name;
 use serde::{Deserialize, Serialize};
 
 /// A topic of a channel.
@@ -9,12 +10,12 @@ use serde::{Deserialize, Serialize};
 pub struct Topic {
     pub stream_id: i64,
     /// Empty for the channel's own chat.
-    pub name: String,
+    pub name: Name,
 }
 
 impl Topic {
     /// The topic with this name.
-    pub fn new(stream_id: i64, name: impl Into<String>) -> Self {
+    pub fn new(stream_id: i64, name: impl Into<Name>) -> Self {
         Self {
             stream_id,
             name: name.into(),
@@ -102,7 +103,11 @@ impl Relocation {
 
 /// The move of the whole topic with this name. The moves happened at once, so
 /// one topic can have the name that another had before.
-pub fn of_topic<'a>(moves: &'a [Relocation], stream_id: i64, name: &str) -> Option<&'a Relocation> {
-    let is_from = |from: &Topic| from.stream_id == stream_id && from.name == name;
+pub fn of_topic<'a>(
+    moves: &'a [Relocation],
+    stream_id: i64,
+    name: &Name,
+) -> Option<&'a Relocation> {
+    let is_from = |from: &Topic| from.stream_id == stream_id && from.name == *name;
     moves.iter().find(|it| it.is_whole && is_from(&it.from))
 }

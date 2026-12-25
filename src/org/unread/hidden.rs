@@ -127,15 +127,12 @@ impl State {
 
     /// The hidden messages of a channel or topic, in order.
     pub(super) fn within(&self, place: &Place) -> impl Iterator<Item = i64> {
-        let topic = place.name().map(str::to_lowercase);
+        let topic = place.name();
         let is_here = move |message: &&unread::Message| match &message.place {
             unread::Place::Topic {
                 stream_id,
                 topic: name,
-            } => {
-                Some(*stream_id) == place.stream_id()
-                    && topic.as_ref().is_none_or(|it| *it == name.to_lowercase())
-            }
+            } => Some(*stream_id) == place.stream_id() && topic.is_none_or(|it| it == name),
             unread::Place::Direct(_) => false,
         };
         self.messages

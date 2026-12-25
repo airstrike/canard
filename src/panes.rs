@@ -33,7 +33,7 @@ use canard_client::{Client, event_queue, upload};
 use canard_model::message;
 use canard_model::people::People;
 use canard_model::stream::Stream;
-use canard_model::topic::Visibility;
+use canard_model::topic::{Name, Visibility};
 use ui::component::{self, window};
 use ui::runtime::Task;
 use ui::{Action, Element, Widget};
@@ -167,11 +167,11 @@ pub struct Panes {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Front {
     /// The topic that is the channel's own chat.
-    Chat(String),
+    Chat(Name),
     /// The messages of all its topics in one list. `unnamed` is the topic for
     /// messages without a topic, if the channel allows them.
     Unrolled {
-        unnamed: Option<String>,
+        unnamed: Option<Name>,
     },
     Posts,
     /// Not known, because the topics are still loading.
@@ -181,9 +181,9 @@ pub enum Front {
 impl From<stream::Shape<'_>> for Front {
     fn from(shape: stream::Shape<'_>) -> Self {
         match shape {
-            stream::Shape::Chat { home, .. } => Self::Chat(home.to_owned()),
+            stream::Shape::Chat { home, .. } => Self::Chat(home.clone()),
             stream::Shape::Unrolled { unnamed } => Self::Unrolled {
-                unnamed: unnamed.map(str::to_owned),
+                unnamed: unnamed.cloned(),
             },
             stream::Shape::Posts => Self::Posts,
             stream::Shape::Unknown => Self::Unknown,
@@ -453,8 +453,8 @@ impl Panes {
         let open = self.streams.channel();
         let action = self.forum.update(message, client, open);
         let task = action.task.map(Message::Forum);
-        let beside = |stream_id, topic: String| chat::Spot {
-            place: chat::Place::topic(stream_id, &topic),
+        let beside = |stream_id, topic: Name| chat::Spot {
+            place: chat::Place::topic(stream_id, topic),
             pane: chat::Pane::Beside,
         };
         let Some(instruction) = action.instruction else {
@@ -532,7 +532,7 @@ impl Panes {
                 let Some(stream_id) = self.streams.channel() else {
                     return Action::none();
                 };
-                let place = chat::Place::topic(stream_id, &topic);
+                let place = chat::Place::topic(stream_id, topic);
                 Action::task(self.enter(place.into(), client))
             }
             thread::Instruction::Compose => {
@@ -835,8 +835,8 @@ impl Panes {
             return Task::none();
         };
         let (home, unnamed) = match front {
-            Front::Chat(home) => (Some(home.as_str()), None),
-            Front::Unrolled { unnamed } => (None, Some(unnamed.as_deref())),
+            Front::Chat(home) => (Some(home), None),
+            Front::Unrolled { unnamed } => (None, Some(unnamed.as_ref())),
             Front::Posts | Front::Unknown => (None, None),
         };
         self.chat.unroll(unnamed);
@@ -1029,7 +1029,7 @@ impl Panes {
         else {
             return;
         };
-        let is_missing = !topics.iter().any(|topic| topic.name == name);
+        let is_missing = !topics.iter().any(|topic| topic.name == *name);
         if is_missing && !self.chat.is_writing(&place) {
             match &mut self.previous {
                 Some(previous) => *previous = chat::Place::channel(stream_id).into(),
@@ -1395,7 +1395,7 @@ pub fn route(pane: chat::Pane) -> fn(chat::Message) -> Message {
 /// The sidebar of the open organization: its name with the menu, and its
 /// channels.
 pub fn sidebar<'a>(panes: &'a Panes, org: &'a org::Org, now: i64) -> Element<'a, Message> {
-    let topic = panes.chat.selected_topic.as_deref();
+    let topic = panes.chat.selected_topic.as_ref();
     let open = topic.map(|topic| (topic, panes.chat.pane()));
     let rows = stream::rows(&panes.streams, &panes.chat, org, open, now)
         .into_iter()
@@ -1577,7 +1577,10 @@ mod tests {
     fn a_new_post_opens_for_someone_who_waits_for_it() {
         let mut panes = publishing();
         update(&mut panes, published());
-        assert_eq!(panes.chat.selected_topic.as_deref(), Some("Oars for sale"));
+        assert_eq!(
+            panes.chat.selected_topic.as_ref().map(Name::as_str),
+            Some("Oars for sale")
+        );
     }
 
     #[test]
@@ -1590,7 +1593,7 @@ mod tests {
         update(&mut panes, Message::Stream(open));
         update(&mut panes, published());
         assert_eq!(
-            panes.chat.selected_topic.as_deref(),
+            panes.chat.selected_topic.as_ref().map(Name::as_str),
             Some("Spare propeller")
         );
 
@@ -1604,10 +1607,13 @@ mod tests {
     #[test]
     fn a_thread_opens_beside_its_chat_and_the_sidebar_opens_it_in_full() {
         let mut panes = fixture::org().panes.unwrap();
-        let topic = || "night shift".to_owned();
+        let topic = || Name::from("night shift");
         let shown = || Message::Chat(chat::Message::SelectTopic(topic()));
         update(&mut panes, shown());
-        assert_eq!(panes.chat.topic(chat::Pane::Beside), Some("night shift"));
+        assert_eq!(
+            panes.chat.topic(chat::Pane::Beside),
+            Some(&"night shift".into())
+        );
         assert_eq!(panes.main_place(), Some(chat::Place::topic(OPEN, "")));
         assert!(!panes.shows_members(window::Room::Beside));
 
@@ -1616,7 +1622,10 @@ mod tests {
             topic: topic(),
         });
         update(&mut panes, Message::Header(header::Message::Menu(open)));
-        assert_eq!(panes.chat.topic(chat::Pane::Main), Some("night shift"));
+        assert_eq!(
+            panes.chat.topic(chat::Pane::Main),
+            Some(&"night shift".into())
+        );
         assert!(panes.shows_members(window::Room::Beside));
 
         update(&mut panes, Message::Stream(stream::Message::Select(OPEN)));
@@ -1627,7 +1636,10 @@ mod tests {
             topic: topic(),
         };
         update(&mut panes, Message::Stream(open));
-        assert_eq!(panes.chat.topic(chat::Pane::Main), Some("night shift"));
+        assert_eq!(
+            panes.chat.topic(chat::Pane::Main),
+            Some(&"night shift".into())
+        );
         assert_eq!(panes.chat.topic(chat::Pane::Beside), None);
     }
 
@@ -1680,9 +1692,12 @@ mod tests {
             is_unsubscribed: false,
         };
         let _ = panes.handle_event(event(&relocation), &nowhere(), &[]);
-        assert_eq!(panes.chat.selected_topic.as_deref(), Some(resolved));
+        assert_eq!(
+            panes.chat.selected_topic.as_ref().map(Name::as_str),
+            Some(resolved)
+        );
         let joined = panes.streams.joined.recent(OPEN, 100);
-        assert!(joined.contains(&resolved) && !joined.contains(&"night shift"));
+        assert!(joined.contains(&&resolved.into()) && !joined.contains(&&"night shift".into()));
         let topics = panes.streams.listing(OPEN).topics();
         let names: Vec<&str> = topics.iter().map(|topic| topic.name.as_str()).collect();
         assert!(names.contains(&resolved) && !names.contains(&"night shift"));
@@ -1823,11 +1838,14 @@ mod tests {
         };
         assert_eq!(topic(&panes), None);
         update(&mut panes, Message::Beside(key()));
-        assert_eq!(topic(&panes).as_deref(), Some("night shift"));
+        assert_eq!(
+            topic(&panes).as_ref().map(Name::as_str),
+            Some("night shift")
+        );
         // The topic beside the channel still has its draft, but the last key
         // was in the main pane.
         update(&mut panes, Message::Chat(key()));
-        assert_eq!(topic(&panes).as_deref(), Some(""));
+        assert_eq!(topic(&panes).as_ref().map(Name::as_str), Some(""));
 
         // Text that was pasted for another place does not count for this one.
         let pasted = chat::composer::Message::TextPasted {

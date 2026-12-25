@@ -8,7 +8,7 @@ use canard_client::error::Error;
 use canard_client::{Client, api, event_queue};
 use canard_model::message;
 use canard_model::reaction::Reaction;
-use canard_model::topic::Topic;
+use canard_model::topic::{Name, Topic};
 use ui::runtime::Task;
 
 use crate::panes::chat::{content, reactions};
@@ -69,7 +69,7 @@ pub enum Post {
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub stream_id: i64,
-    pub topic: String,
+    pub topic: Name,
     pub result: Result<Preview, Error>,
 }
 
@@ -85,22 +85,22 @@ pub struct Preview {
 /// The loaded messages of each card, and the cards that are waiting to load.
 #[derive(Default)]
 pub struct Cards {
-    posts: HashMap<(i64, String), Post>,
+    posts: HashMap<(i64, Name), Post>,
     /// The newest known message of each topic.
-    latest: HashMap<(i64, String), Box<message::Message>>,
+    latest: HashMap<(i64, Name), Box<message::Message>>,
     /// The cards that are waiting to load.
     queue: VecDeque<(i64, Topic)>,
     /// The answers of the topics whose first message is loaded.
-    answers: HashMap<(i64, String), Answers>,
-    loading: HashSet<(i64, String)>,
+    answers: HashMap<(i64, Name), Answers>,
+    loading: HashSet<(i64, Name)>,
     /// The start times of the most recent loads.
     requests: VecDeque<Instant>,
 }
 
 impl Cards {
     /// The first message of a topic, if it was requested.
-    pub fn post(&self, stream_id: i64, topic: &str) -> Option<&Post> {
-        self.posts.get(&(stream_id, topic.to_owned()))
+    pub fn post(&self, stream_id: i64, topic: &Name) -> Option<&Post> {
+        self.posts.get(&(stream_id, topic.clone()))
     }
 
     /// The message with this id, if it is the first one of a topic.
@@ -113,19 +113,19 @@ impl Cards {
     }
 
     /// The time of the newest known message of a topic.
-    pub fn activity(&self, stream_id: i64, topic: &str) -> Option<i64> {
+    pub fn activity(&self, stream_id: i64, topic: &Name) -> Option<i64> {
         self.latest(stream_id, topic).map(|newest| newest.timestamp)
     }
 
     /// The newest known message of a topic.
-    pub fn latest(&self, stream_id: i64, topic: &str) -> Option<&message::Message> {
-        let newest = self.latest.get(&(stream_id, topic.to_owned()));
+    pub fn latest(&self, stream_id: i64, topic: &Name) -> Option<&message::Message> {
+        let newest = self.latest.get(&(stream_id, topic.clone()));
         newest.map(Box::as_ref)
     }
 
     /// Everyone who is known to have written in a topic, starting with its
     /// author.
-    pub fn people(&self, stream_id: i64, topic: &str) -> Vec<i64> {
+    pub fn people(&self, stream_id: i64, topic: &Name) -> Vec<i64> {
         let Some(Post::Ready(Some(first))) = self.post(stream_id, topic) else {
             return Vec::new();
         };
@@ -142,8 +142,8 @@ impl Cards {
     }
 
     /// The answers to a post, if they are loaded.
-    pub fn answers(&self, stream_id: i64, topic: &str) -> Option<&Answers> {
-        self.answers.get(&(stream_id, topic.to_owned()))
+    pub fn answers(&self, stream_id: i64, topic: &Name) -> Option<&Answers> {
+        self.answers.get(&(stream_id, topic.clone()))
     }
 
     /// The layout that suits a forum with these topics: a gallery if most of
@@ -210,12 +210,12 @@ impl Cards {
     }
 
     /// A card left the view.
-    pub fn hide(&mut self, stream_id: i64, name: &str) {
+    pub fn hide(&mut self, stream_id: i64, name: &Name) {
         let before = self.queue.len();
         self.queue
-            .retain(|(stream, topic)| *stream != stream_id || topic.name != name);
+            .retain(|(stream, topic)| *stream != stream_id || topic.name != *name);
         if self.queue.len() < before {
-            self.posts.remove(&(stream_id, name.to_owned()));
+            self.posts.remove(&(stream_id, name.clone()));
         }
     }
 
@@ -378,7 +378,7 @@ impl Cards {
     }
 
     /// Queue a card to load again. The id of its newest message is not known.
-    fn reload(&mut self, (stream_id, name): (i64, String)) {
+    fn reload(&mut self, (stream_id, name): (i64, Name)) {
         let max_id = i64::MAX;
         self.queue.push_back((stream_id, Topic { name, max_id }));
     }
@@ -393,7 +393,7 @@ impl Cards {
     /// Remove deleted messages, and reload the cards that showed them. Returns
     /// the channels of those cards, because their topics can be gone.
     pub fn delete(&mut self, ids: &[i64], client: &Client) -> (Vec<i64>, Task<Loaded>) {
-        let mut lost: Vec<(i64, String)> = Vec::new();
+        let mut lost: Vec<(i64, Name)> = Vec::new();
         self.latest.retain(|key, latest| {
             let is_there = !ids.contains(&latest.id);
             if !is_there {
@@ -429,7 +429,7 @@ async fn preview(
     knows_newest: bool,
 ) -> Result<Preview, Error> {
     let count = 1 + MAX_ANSWERS;
-    let start = api::message::start_of_topic(client, stream_id, &topic.name, count).await?;
+    let start = api::message::start_of_topic(client, stream_id, topic.name.as_str(), count).await?;
     let mut messages = start.messages.into_iter();
     let first = messages.next();
     let answers: Vec<message::Message> = messages.collect();
@@ -447,7 +447,7 @@ async fn preview(
     } else if last.is_some() {
         last
     } else {
-        api::message::newest_of_topic(client, stream_id, &topic.name).await?
+        api::message::newest_of_topic(client, stream_id, topic.name.as_str()).await?
     };
     Ok(Preview {
         first: first.map(Box::new),
@@ -471,7 +471,7 @@ mod tests {
 
     fn topic(index: usize) -> Topic {
         Topic {
-            name: index.to_string(),
+            name: index.to_string().into(),
             max_id: 9,
         }
     }
@@ -484,7 +484,7 @@ mod tests {
             let _ = cards.show(FORUM, topic(index), Some(&client));
         }
         assert_eq!(cards.loading.len(), MAX_LOADING);
-        cards.hide(FORUM, "4");
+        cards.hide(FORUM, &"4".into());
         let failed = Loaded {
             stream_id: FORUM,
             topic: "0".into(),
@@ -525,23 +525,26 @@ mod tests {
         for loaded in ui::testing::finish(task).await {
             let _ = cards.finish(loaded, Some(&client));
         }
-        let label = |cards: &Cards| cards.answers(PROJECTS, NAME).unwrap().label();
+        let label = |cards: &Cards| cards.answers(PROJECTS, &NAME.into()).unwrap().label();
         assert_eq!(label(&cards), "2");
 
         let mut answer = fixture::message(1_000_000, 1, NAME, fixture::NOW, "And now?");
         answer.stream_id = Some(PROJECTS);
         cards.record([&answer, &answer]);
         assert_eq!(label(&cards), "3");
-        assert_eq!(cards.latest(PROJECTS, NAME).unwrap().id, answer.id);
-        assert!(cards.people(PROJECTS, NAME).contains(&1));
+        assert_eq!(cards.latest(PROJECTS, &NAME.into()).unwrap().id, answer.id);
+        assert!(cards.people(PROJECTS, &NAME.into()).contains(&1));
         let (channels, task) = cards.delete(&[answer.id], &client);
         assert_eq!(channels, [PROJECTS]);
         assert_eq!(label(&cards), "2");
-        assert!(cards.latest(PROJECTS, NAME).is_none());
+        assert!(cards.latest(PROJECTS, &NAME.into()).is_none());
         for loaded in ui::testing::finish(task).await {
             let _ = cards.finish(loaded, Some(&client));
         }
-        assert!(cards.latest(PROJECTS, NAME).is_some(), "the one before");
+        assert!(
+            cards.latest(PROJECTS, &NAME.into()).is_some(),
+            "the one before"
+        );
     }
 
     #[test]
@@ -551,14 +554,14 @@ mod tests {
 
         let topics: Vec<Topic> = (0..7)
             .map(|index| Topic {
-                name: index.to_string(),
+                name: index.to_string().into(),
                 max_id: index,
             })
             .collect();
         let fitting = |contents: &[&str]| {
             let mut cards = Cards::default();
             for (topic, content) in topics.iter().rev().zip(contents) {
-                let first = fixture::message(topic.max_id, 1, &topic.name, 100, content);
+                let first = fixture::message(topic.max_id, 1, topic.name.as_str(), 100, content);
                 let post = Post::Ready(Some(Box::new(first)));
                 cards.posts.insert((FORUM, topic.name.clone()), post);
             }
@@ -594,8 +597,11 @@ mod tests {
         };
         let _ = cards.relocate(&relocation, false, &nowhere());
         let new = "\u{2714} boats";
-        assert!(matches!(cards.post(FORUM, new), Some(Post::Ready(Some(_)))));
-        assert_eq!(cards.activity(FORUM, new), Some(100));
+        assert!(matches!(
+            cards.post(FORUM, &new.into()),
+            Some(Post::Ready(Some(_)))
+        ));
+        assert_eq!(cards.activity(FORUM, &new.into()), Some(100));
         assert_eq!(cards.posts.len(), 1);
     }
 
@@ -617,9 +623,12 @@ mod tests {
             is_unsubscribed: false,
         };
         let _ = cards.relocate(&relocation, true, &nowhere());
-        assert!(cards.post(FORUM, "boats").is_none());
-        assert!(cards.post(FORUM, "ships").is_none(), "it is asked for");
-        assert_eq!(cards.latest(FORUM, "ships").unwrap().id, 5);
+        assert!(cards.post(FORUM, &"boats".into()).is_none());
+        assert!(
+            cards.post(FORUM, &"ships".into()).is_none(),
+            "it is asked for"
+        );
+        assert_eq!(cards.latest(FORUM, &"ships".into()).unwrap().id, 5);
     }
 
     #[test]

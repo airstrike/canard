@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 
 use canard_client::api;
-use canard_model::topic::Topic;
+use canard_model::topic::{Name, Topic};
 use ui::component::destination::{Choice, Kind, Row};
 
 use crate::panes::chat::open;
@@ -21,7 +21,7 @@ const MAX_NAME: usize = 60;
 pub struct Search {
     query: String,
     /// The topic that was reached with the arrow keys, if they were used.
-    pub reached: Option<String>,
+    pub reached: Option<Name>,
 }
 
 impl Search {
@@ -38,7 +38,7 @@ impl Search {
 pub fn view<'a>(
     open: open::Channel<'a>,
     search: &'a Search,
-    current: Option<&str>,
+    current: Option<&Name>,
 ) -> Choice<'a, super::Message> {
     let unnamed = match open.shape {
         Shape::Unrolled { unnamed } => unnamed,
@@ -46,12 +46,13 @@ pub fn view<'a>(
     };
     let mut topics: Vec<&Topic> = open.topics.iter().collect();
     topics.sort_by_key(|topic| Reverse(topic.max_id));
-    let named = topics.iter().map(|topic| topic.name.as_str());
-    let named = named.filter(|name| !api::message::is_unnamed(name) && Some(*name) != unnamed);
-    let names: Vec<&'a str> = unnamed.into_iter().chain(named).collect();
+    let named = topics.iter().map(|topic| &topic.name);
+    let named =
+        named.filter(|name| !api::message::is_unnamed(name.as_str()) && Some(*name) != unnamed);
+    let names: Vec<&'a Name> = unnamed.into_iter().chain(named).collect();
 
     let query = search.query.trim().to_lowercase();
-    let title = |name: &str| stream::topic_name(name).to_lowercase();
+    let title = |name: &Name| stream::topic_name(name).to_lowercase();
     let is_known = names.iter().any(|name| title(name) == query);
     // A name that stands for "no topic" is not offered as a new topic, since
     // the channel may not allow messages without one.
@@ -71,12 +72,14 @@ pub fn view<'a>(
         } else {
             Kind::Topic
         };
-        (kind, (*name).to_owned())
+        (kind, (*name).clone())
     });
-    let found: Vec<(Kind, String)> = found.chain(new.map(|name| (Kind::New, name))).collect();
+    let found: Vec<(Kind, Name)> = found
+        .chain(new.map(|name| (Kind::New, name.into())))
+        .collect();
 
-    let at = |wanted: &str| found.iter().position(|(_, name)| name == wanted);
-    let reached = search.reached.as_deref().and_then(at);
+    let at = |wanted: &Name| found.iter().position(|(_, name)| name == wanted);
+    let reached = search.reached.as_ref().and_then(at);
     let current = current.filter(|_| query.is_empty()).and_then(at);
     let rows = found
         .iter()

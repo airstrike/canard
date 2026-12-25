@@ -326,11 +326,11 @@ fn updated(id: i64, ids: &[i64], content: Option<&str>, topic: Option<&str>) -> 
         message_id: id,
         content: content.map(str::to_owned),
         rendered_content: content.map(|words| format!("<p>{words}</p>")),
-        topic: topic.map(str::to_owned),
+        topic: topic.map(Into::into),
         message_ids: ids.to_vec(),
         new_stream_id: None,
         stream_id: Some(BUOY_LOG),
-        old_topic: topic.map(|_| String::new()),
+        old_topic: topic.map(|_| "".into()),
         is_whole_topic: topic.is_some(),
     })
 }

@@ -321,7 +321,8 @@ fn results_of<'a>(
                 let Some(stream) = message.stream_id.and_then(is_its) else {
                     continue;
                 };
-                let words = stream::path(&stream.name, '\u{203a}', &message.topic);
+                let topic = org.spelled(stream.id, &message.topic);
+                let words = stream::path(&stream.name, '\u{203a}', topic);
                 (Place::topic(stream.id, &message.topic), Some(words))
             }
         };

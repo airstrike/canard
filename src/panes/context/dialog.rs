@@ -2,6 +2,7 @@
 //! name, or reports a failure.
 
 use canard_client::api;
+use canard_model::topic::Name;
 use ui::Element;
 use ui::component::{Tone, View, button, column, form, modal, text};
 use ui::runtime::Task;
@@ -77,10 +78,10 @@ impl Dialog {
             return;
         }
         if let Request::Rename { place, .. } | Request::Read(Some(place)) = &mut self.request {
-            let is_typed = place.name() != Some(self.name.as_str());
+            let is_typed = place.name().map(Name::as_str) != Some(&self.name);
             place.relocate(moves);
             if !is_typed {
-                self.name = place.name().unwrap_or_default().to_owned();
+                self.name = place.name().map(Name::to_string).unwrap_or_default();
             }
         }
     }
@@ -103,7 +104,7 @@ impl Dialog {
                     let name = self.name.trim();
                     // The topic with an empty name is the channel's own chat,
                     // not a thread.
-                    !api::message::is_unnamed(name) && place.name() != Some(name)
+                    !api::message::is_unnamed(name) && place.name().map(Name::as_str) != Some(name)
                 }
                 _ => true,
             }

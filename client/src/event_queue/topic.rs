@@ -1,13 +1,13 @@
 //! The visibility that the signed-in user chose for single topics.
 
-use canard_model::topic::Visibility;
+use canard_model::topic::{Name, Visibility};
 use serde_json::Value;
 
 /// A topic that the signed-in user muted, unmuted or followed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preference {
     pub stream_id: i64,
-    pub topic: String,
+    pub topic: Name,
     pub visibility: Visibility,
 }
 
@@ -17,7 +17,7 @@ impl Preference {
     pub(crate) fn from_value(value: &Value) -> Option<Self> {
         Some(Self {
             stream_id: value.get("stream_id")?.as_i64()?,
-            topic: value.get("topic_name")?.as_str()?.to_owned(),
+            topic: value.get("topic_name")?.as_str()?.into(),
             visibility: Visibility::from_policy(value.get("visibility_policy")?.as_i64()?),
         })
     }

@@ -254,7 +254,7 @@ async fn renaming_a_topic_names_every_message_in_it() {
     })
     .await;
     assert_eq!((id, moved), (sent[1], sent));
-    assert_eq!(name.as_deref(), Some("found gloves"));
+    assert_eq!(name, Some("found gloves".into()));
 }
 
 #[tokio::test]
@@ -299,7 +299,7 @@ async fn forums_need_a_topic() {
         .await
         .unwrap();
     let topics = api::stream::get_topics(&client, HELP).await.unwrap();
-    assert_eq!(topics[0].name, "Lid won't close");
+    assert_eq!(topics[0].name.as_str(), "Lid won't close");
     assert!(topics.len() >= 4);
 }
 
@@ -493,7 +493,7 @@ async fn muting_reaches_every_client_of_the_person() {
     let [known] = &initial.topics[..] else {
         panic!("one topic is muted from the start");
     };
-    assert_eq!(known.topic, "lost and found");
+    assert_eq!(known.topic.as_str(), "lost and found");
     assert_eq!(known.visibility, Visibility::Muted);
 
     api::stream::mute(&client, RANDOM, true).await.unwrap();
@@ -515,7 +515,7 @@ async fn muting_reaches_every_client_of_the_person() {
     });
     let topic = topic.await;
     assert_eq!((topic.stream_id, topic.visibility), (RANDOM, policy));
-    assert_eq!(topic.topic, "ferries");
+    assert_eq!(topic.topic.as_str(), "ferries");
 }
 
 #[tokio::test]
@@ -593,7 +593,7 @@ async fn messages_are_changed_starred_and_read_by_those_who_may() {
         Event::UpdateMessage { topic, .. } => topic,
         _ => None,
     });
-    assert_eq!(topic.await, "low tides");
+    assert_eq!(topic.await.as_str(), "low tides");
     api::message::delete(&client, id).await.unwrap();
     let deleted = event(&mut signals, |event| match event {
         Event::DeleteMessage { message_ids } => Some(message_ids),
@@ -614,11 +614,11 @@ async fn messages_are_changed_starred_and_read_by_those_who_may() {
     )
     .await;
     let last = &page.unwrap().messages[0];
-    api::flag::unread_from(&client, GENERAL, &last.topic, last.id)
+    api::flag::unread_from(&client, GENERAL, last.topic.as_str(), last.id)
         .await
         .unwrap();
     assert_eq!(count().await, 1);
-    api::flag::read(&client, Some(GENERAL), Some(&last.topic))
+    api::flag::read(&client, Some(GENERAL), Some(last.topic.as_str()))
         .await
         .unwrap();
     assert_eq!(count().await, 0);

@@ -2,7 +2,7 @@
 //! where they start, the list of all threads, and the form for a new one.
 
 use canard_model::message;
-use canard_model::topic::Topic;
+use canard_model::topic::{Name, Topic};
 use ui::component::{Tone, avatar, context, notice, thread};
 use ui::content::text_editor;
 use ui::interaction::sensor;
@@ -34,7 +34,7 @@ pub enum Message {
     /// Filter the list by name.
     Find(String),
     /// Go to a thread.
-    Open(String),
+    Open(Name),
     /// The last card scrolled into view.
     More,
     /// Start a thread.
@@ -50,7 +50,7 @@ pub enum Message {
 /// What the parent has to do.
 pub enum Instruction {
     /// Open this thread.
-    Open(String),
+    Open(Name),
     /// Open the form for a new thread beside the chat.
     Compose,
     /// Load the avatar of a user.
@@ -152,7 +152,7 @@ impl State {
 /// A thread whose first message is loaded.
 #[derive(Clone, Copy)]
 pub struct Thread<'a> {
-    pub name: &'a str,
+    pub name: &'a Name,
     pub first: &'a message::Message,
     /// The newest message. The same as `first` if there are no answers.
     pub latest: &'a message::Message,
@@ -168,12 +168,12 @@ impl Thread<'_> {
 
 /// The threads of a channel whose first message is loaded, in the order they
 /// started. `home` is the topic that is the channel's own chat.
-pub fn started<'a>(panes: &'a Panes, stream_id: i64, home: &str) -> Vec<Thread<'a>> {
+pub fn started<'a>(panes: &'a Panes, stream_id: i64, home: &Name) -> Vec<Thread<'a>> {
     let topics = panes.streams.listing(stream_id).topics().iter();
     let threads = topics
-        .filter(|topic| topic.name != home)
+        .filter(|topic| topic.name != *home)
         .filter_map(|topic| {
-            let name = topic.name.as_str();
+            let name = &topic.name;
             let Post::Ready(Some(first)) = panes.forum.cards.post(stream_id, name)? else {
                 return None;
             };
@@ -273,9 +273,9 @@ pub fn list<'a>(
             return list.on_posts(as_posts).into();
         }
     };
-    let topics = topics.iter().filter(|topic| Some(&*topic.name) != home);
+    let topics = topics.iter().filter(|topic| Some(&topic.name) != home);
     let mut topics: Vec<&Topic> = topics
-        .filter(|topic| topic.name.to_lowercase().contains(&query))
+        .filter(|topic| topic.name.as_str().to_lowercase().contains(&query))
         .collect();
     // Message ids grow with time, so this sorts by activity.
     topics.sort_by_key(|topic| std::cmp::Reverse(topic.max_id));
@@ -289,7 +289,7 @@ pub fn list<'a>(
     let older = topics.split_off(first_old.unwrap_or(topics.len()));
     let (joined, active): (Vec<&Topic>, Vec<&Topic>) = topics
         .into_iter()
-        .partition(|topic| joined.contains(&topic.name.as_str()));
+        .partition(|topic| joined.contains(&&topic.name));
     let threads = |count: usize| if count == 1 { "thread" } else { "threads" };
     let groups = [
         (
@@ -358,14 +358,14 @@ fn card<'a>(
     names: name::Style,
     now: i64,
 ) -> Element<'a, Message> {
-    let name = topic.name.as_str();
+    let name = &topic.name;
     let place = Place::topic(stream_id, name);
     let tally = org.tally(&place);
     let cards = &panes.forum.cards;
-    let card = thread::card(stream::topic_name(name), Message::Open(name.to_owned()))
+    let card = thread::card(stream::topic_name(name), Message::Open(name.clone()))
         .unread(tally.is_unread)
         .mentions(tally.mentions)
-        .open(panes.chat.selected_topic.as_deref() == Some(name));
+        .open(panes.chat.selected_topic.as_ref() == Some(name));
     let card = match cards.post(stream_id, name) {
         Some(Post::Ready(Some(first))) => {
             let latest = cards.latest(stream_id, name).unwrap_or(first);

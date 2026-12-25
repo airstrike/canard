@@ -316,6 +316,7 @@ impl State {
 fn location(place: &Place, org: &Org, several: bool) -> Option<String> {
     let place = match place {
         Place::Topic { stream_id, topic } => {
+            let topic = org.spelled(*stream_id, topic);
             let channel = org.streams.iter().find(|stream| stream.id == *stream_id);
             Some(match channel {
                 Some(channel) => stream::path(&channel.name, '>', topic),

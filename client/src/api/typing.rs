@@ -27,7 +27,7 @@ pub async fn send(client: &zulip::Client, place: &Place, op: Op) -> error::Resul
                 return Ok(());
             }
             form.push(("type", "stream".to_owned()));
-            form.push(("topic", client.topic(topic).to_owned()));
+            form.push(("topic", client.topic(topic.as_str()).to_owned()));
             form.push(if client.has(FIELDS) {
                 ("stream_id", stream_id.to_string())
             } else {
