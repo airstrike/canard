@@ -736,10 +736,17 @@ impl Org {
     pub fn handle_signal(&mut self, signal: event_queue::Signal) -> Task<Message> {
         match signal {
             event_queue::Signal::Connected(initial) => {
+                tracing::info!(
+                    "Org {:?} connected: {} streams, {} users",
+                    self.id,
+                    initial.subscriptions.len(),
+                    initial.realm_users.len()
+                );
                 self.is_connected = true;
                 self.connect(initial)
             }
             event_queue::Signal::Disconnected => {
+                tracing::warn!("Org {:?} event queue disconnected, reconnecting", self.id);
                 self.is_connected = false;
                 Task::none()
             }

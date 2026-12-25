@@ -742,19 +742,6 @@ impl Canard {
                 let Some(org) = self.orgs.iter_mut().find(|org| org.id == id) else {
                     return Task::none();
                 };
-                match &signal {
-                    event_queue::Signal::Connected(initial) => {
-                        tracing::info!(
-                            "Org {id:?} connected: {} streams, {} users",
-                            initial.subscriptions.len(),
-                            initial.realm_users.len()
-                        );
-                    }
-                    event_queue::Signal::Disconnected => {
-                        tracing::warn!("Org {id:?} event queue disconnected, reconnecting");
-                    }
-                    event_queue::Signal::Dispatch(_) => {}
-                }
                 let news = match &signal {
                     event_queue::Signal::Dispatch(event_queue::Event::Message(message)) => {
                         let now = panes::chat::time::now();
