@@ -7,8 +7,8 @@ use ui::runtime::Task;
 use ui::{Action, Element};
 
 use super::Conversation;
-use crate::app::direct::avatar;
 use crate::org::{self, Org};
+use crate::panes::direct::avatar;
 
 /// A message of the dialog.
 #[derive(Debug, Clone)]

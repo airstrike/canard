@@ -5,7 +5,7 @@ use canard_client::event_queue::{Event, subscription};
 use canard_model::topic::Visibility;
 
 use super::*;
-use crate::app::context::{self, Part, Request, Target};
+use crate::panes::context::{self, Part, Request, Target};
 
 /// The rights of a user who is allowed to do everything.
 fn rights() -> Rights {
@@ -24,7 +24,7 @@ fn harbor() -> Canard {
 }
 
 fn context(message: context::Message) -> Message {
-    app(app::Message::Context(message))
+    panes(panes::Message::Context(message))
 }
 
 /// Right-click the last text with these words.
@@ -59,8 +59,8 @@ fn post(id: i64, part: Part) -> Target {
 /// The items of the open menu.
 fn items(canard: &Canard) -> Vec<String> {
     let org = &canard.orgs[0];
-    let app = org.app.as_ref().unwrap();
-    let groups = context::groups(app, org, canard.now).unwrap_or_default();
+    let panes = org.panes.as_ref().unwrap();
+    let groups = context::groups(panes, org, canard.now).unwrap_or_default();
     let menu = ui::component::context::area(
         ui::component::text::body("").into(),
         Some(groups),
@@ -74,9 +74,9 @@ fn items(canard: &Canard) -> Vec<String> {
 }
 
 fn draft(canard: &Canard) -> String {
-    let app = canard.orgs[0].app.as_ref().unwrap();
-    let place = app.conversation_in(app.chat.pane()).unwrap();
-    app.chat.composer.text(&place).text()
+    let panes = canard.orgs[0].panes.as_ref().unwrap();
+    let place = panes.conversation_in(panes.chat.pane()).unwrap();
+    panes.chat.composer.text(&place).text()
 }
 
 /// Saves pictures of the menus and their dialogs.
@@ -143,7 +143,9 @@ pub fn previews(folder: &std::path::Path, only: Option<&str>, mut canard: Canard
         let point = Some((700.0, 940.0));
         let before = main.view();
         let mut later = harbor();
-        let _ = later.update(app(app::Message::Settings(app::settings::Message::Open)));
+        let _ = later.update(panes(panes::Message::Settings(
+            panes::settings::Message::Open,
+        )));
         let views = [(before, point), (later.view(), point)];
         let picture = testing::picture_in_turn(views, WINDOW, &theme);
         save(path("above", 1), picture);
@@ -385,8 +387,8 @@ fn an_open_menu_and_a_question_follow_their_topic() {
     let _ = canard.orgs[0].handle_event(relocation("night shift", "late shift"));
     choose_last(&mut canard, "Edit Thread");
     let confirmed = |canard: &Canard| {
-        let app = canard.orgs[0].app.as_ref().unwrap();
-        let mut dialog = app.context.dialog().unwrap().clone();
+        let panes = canard.orgs[0].panes.as_ref().unwrap();
+        let mut dialog = panes.context.dialog().unwrap().clone();
         // Without a change, the dialog can't be confirmed.
         assert_eq!(dialog.confirm(), None);
         dialog.rename("early shift".into());
@@ -412,8 +414,8 @@ fn a_topic_gets_a_name_that_is_not_empty_and_not_the_same() {
         let _ = canard.update(context(context::Message::Dialog(
             context::dialog::Message::Rename(name.into()),
         )));
-        let app = canard.orgs[0].app.as_ref().unwrap();
-        app.context.dialog().unwrap().clone().confirm()
+        let panes = canard.orgs[0].panes.as_ref().unwrap();
+        panes.context.dialog().unwrap().clone().confirm()
     };
     assert_eq!(asks(&mut canard, "night shift "), None);
     assert_eq!(asks(&mut canard, "  "), None);
@@ -440,7 +442,7 @@ fn a_person_is_mentioned_where_one_writes() {
     assert!(draft(&canard).ends_with("@**Noor Haddad|5** "));
     // A forum that shows its posts has no composer for the mention.
     let select = stream::Message::Select(fixture::FORUM);
-    let _ = canard.update(app(app::Message::Stream(select)));
+    let _ = canard.update(panes(panes::Message::Stream(select)));
     open(&mut canard, Target::Person(5));
     assert!(!items(&canard).contains(&"Mention".to_owned()));
 }
@@ -514,7 +516,7 @@ fn selected_words_can_be_copied() {
     testing::click_right(&mut ui, "Ferry times change on Monday.");
     let opened = ui.into_messages().find_map(|message| match message {
         Message::Org {
-            msg: org::Message::App(app::Message::Chat(chat::Message::Context(target))),
+            msg: org::Message::Panes(panes::Message::Chat(chat::Message::Context(target))),
             ..
         } => Some(target),
         _ => None,

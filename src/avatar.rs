@@ -4,7 +4,7 @@ use canard_client::{Client, api};
 use ui::content::image;
 use ui::theme;
 
-use crate::app::gallery::bitmap;
+use crate::panes::gallery::bitmap;
 
 /// Pixel size of a decoded avatar: twice the largest size one is drawn at,
 /// so it is sharp on a 2× display. Also the `?s=N` query parameter for the

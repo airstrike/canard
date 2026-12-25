@@ -9,7 +9,7 @@ use ui::Theme;
 use ui::theme::code::Palette;
 use ui::theme::scheme::{self, Custom, Mode, Part, Scheme, Tint};
 
-use crate::app::name;
+use crate::panes::name;
 
 pub use pair::{Pair, Pick};
 

@@ -1,7 +1,6 @@
 // On Windows, release builds don't open a console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod app;
 mod appearance;
 mod auth;
 mod avatar;
@@ -17,6 +16,7 @@ mod logo;
 mod menubar;
 mod notification;
 mod org;
+mod panes;
 mod placement;
 mod session;
 mod shortcut;

@@ -8,8 +8,8 @@ use canard_client::event_queue::{Event, Signal};
 
 use super::harness::{draw, finish, receive, session, visit};
 use super::*;
-use crate::app::context::{self, Target};
-use crate::app::stream::layouts::Layout;
+use crate::panes::context::{self, Target};
+use crate::panes::stream::layouts::Layout;
 
 const PROJECTS: i64 = 20;
 const HELP: i64 = 6;
@@ -22,18 +22,18 @@ async fn read_on(canard: &mut Canard) {
         stream_id: READING,
         topic: PAPER.into(),
     };
-    finish(canard, app(app::Message::Stream(thread))).await;
+    finish(canard, panes(panes::Message::Stream(thread))).await;
 }
 
 fn layout(canard: &Canard, stream_id: i64) -> Layout {
-    let app = canard.orgs[0].app.as_ref().unwrap();
-    app.streams.layouts.of(stream_id)
+    let panes = canard.orgs[0].panes.as_ref().unwrap();
+    panes.streams.layouts.of(stream_id)
 }
 
 /// The layout of a forum after a restart of the app.
 fn kept_layout(canard: &Canard, stream_id: i64) -> Layout {
     let org = org::Org::new(org::Id(0), canard.orgs[0].account.clone());
-    org.app.unwrap().streams.layouts.of(stream_id)
+    org.panes.unwrap().streams.layouts.of(stream_id)
 }
 
 #[tokio::test]
@@ -57,7 +57,7 @@ async fn the_layout_that_was_chosen_stays() {
     visit(&mut canard, PROJECTS).await;
     draw(&mut canard, WINDOW).await;
     let open = context::Message::Open(Target::Channel(PROJECTS));
-    let _ = canard.update(app(app::Message::Context(open)));
+    let _ = canard.update(panes(panes::Message::Context(open)));
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
         testing::wait(&mut ui);

@@ -12,11 +12,11 @@ use ui::interaction::sensor;
 use ui::runtime::Task;
 use ui::{Action, Element, Widget};
 
-use crate::app::chat::{Base, Place};
-use crate::app::context::RESOLVED;
-use crate::app::direct::avatar;
-use crate::app::stream::{self, Listing, Shape};
 use crate::org::{self, Org};
+use crate::panes::chat::{Base, Place};
+use crate::panes::context::RESOLVED;
+use crate::panes::direct::avatar;
+use crate::panes::stream::{self, Listing, Shape};
 use crate::visit::Visits;
 use finder::{Entry, Kind, Query};
 
@@ -160,12 +160,12 @@ impl State {
         }
         let before = self.entries.len();
         for org in orgs {
-            let Some(app) = &org.app else {
+            let Some(panes) = &org.panes else {
                 continue;
             };
             let recent = recent(org, visits);
             for channel in &org.streams {
-                let Listing::Known(topics) = app.streams.listing(channel.id) else {
+                let Listing::Known(topics) = panes.streams.listing(channel.id) else {
                     continue;
                 };
                 if !self.channels.insert((org.id, channel.id)) {
@@ -174,7 +174,7 @@ impl State {
                 let parent = format!("{} {}", channel.name, org.name());
                 // The topic that is the channel's own chat is left out, because
                 // the entry of the channel leads to it.
-                let home = Shape::of(&app.streams, org, channel).home();
+                let home = Shape::of(&panes.streams, org, channel).home();
                 let topics = topics.iter().filter(|topic| Some(&*topic.name) != home);
                 self.entries.extend(topics.map(|topic| {
                     let place = Place::topic(channel.id, &topic.name);
@@ -297,7 +297,7 @@ fn overview(orgs: &[Org], visits: &Visits, open: Option<&Target>) -> Vec<Target>
                 unread.push(((0, Reverse(time), 0), target(Place::Direct(people))));
             }
         }
-        let Some(app) = &org.app else {
+        let Some(panes) = &org.panes else {
             continue;
         };
         for channel in &org.streams {
@@ -305,7 +305,7 @@ fn overview(orgs: &[Org], visits: &Visits, open: Option<&Target>) -> Vec<Target>
             if org.tally(&whole) == org::unread::Tally::default() {
                 continue;
             }
-            let shape = Shape::of(&app.streams, org, channel);
+            let shape = Shape::of(&panes.streams, org, channel);
             let has_topics = shape.has_topics();
             // For the channel's own chat, the entry is the channel.
             let place = |name: &str| match shape.home() {
@@ -360,8 +360,8 @@ fn overview(orgs: &[Org], visits: &Visits, open: Option<&Target>) -> Vec<Target>
 fn whole(org: &Org, place: &Place) -> Place {
     let id = place.stream_id();
     let channel = org.streams.iter().find(|channel| Some(channel.id) == id);
-    let home = org.app.as_ref().zip(channel);
-    let home = home.and_then(|(app, it)| Shape::of(&app.streams, org, it).home());
+    let home = org.panes.as_ref().zip(channel);
+    let home = home.and_then(|(panes, it)| Shape::of(&panes.streams, org, it).home());
     match (id, home) {
         (Some(id), Some(home)) if place.name() == Some(home) => Place::channel(id),
         _ => place.clone(),
@@ -373,7 +373,7 @@ fn is_there(org: &Org, place: &Place) -> bool {
     match place.base() {
         Base::Direct(people) => org.is_in(&people),
         Base::Channel(id) => {
-            let topics = org.app.as_ref().map(|app| app.streams.listing(id));
+            let topics = org.panes.as_ref().map(|panes| panes.streams.listing(id));
             let is_gone = match (place.name(), topics) {
                 (Some(name), Some(Listing::Known(topics))) => {
                     !topics.iter().any(|topic| topic.name == name)
@@ -469,8 +469,8 @@ fn row<'a>(state: &'a State, orgs: &'a [Org], index: usize) -> Element<'a, Messa
                 Place::Topic(_) => switcher::topic(title, go),
                 Place::Channel(id) => {
                     let channel = org.streams.iter().find(|channel| channel.id == *id);
-                    let kind = org.app.as_ref().zip(channel);
-                    let kind = kind.map(|(app, it)| stream::kind(&app.streams, org, it));
+                    let kind = org.panes.as_ref().zip(channel);
+                    let kind = kind.map(|(panes, it)| stream::kind(&panes.streams, org, it));
                     switcher::channel(kind.unwrap_or_default(), title, go)
                 }
             };
@@ -504,14 +504,14 @@ pub fn load(orgs: &mut [Org]) -> Task<(org::Id, stream::Message)> {
 
     let mut tasks = Vec::new();
     for org in orgs.iter_mut().filter(|org| org.is_connected) {
-        let Some(app) = &mut org.app else {
+        let Some(panes) = &mut org.panes else {
             continue;
         };
         let id = org.id;
         let mut channels: Vec<_> = org.streams.iter().collect();
         channels.sort_by_key(|channel| (channel.is_archived, channel.is_muted));
         let channels = channels.into_iter().map(|channel| channel.id);
-        let loaded = app.streams.complete(channels, CHANNELS, &org.client);
+        let loaded = panes.streams.complete(channels, CHANNELS, &org.client);
         tasks.push(loaded.map(move |message| (id, message)));
     }
     Task::batch(tasks)

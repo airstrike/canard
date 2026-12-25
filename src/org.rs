@@ -1,7 +1,7 @@
 //! UI-side representation of a connected Zulip organization.
 //!
 //! Composes [`canard_model::org::Org`] as identity info (url/name/icon_url)
-//! with UI-only fields (decoded icon handle, event-queue client, running `App`)
+//! with UI-only fields (decoded icon handle, event-queue client, running `Panes`)
 //! plus realm-scoped state (users, self, presence, avatar cache).
 
 pub mod alerts;
@@ -34,14 +34,14 @@ use ui::component::{context, organization};
 use ui::content::image;
 use ui::runtime::{Task, task};
 
-use crate::app;
-use crate::app::chat::{Base, Place};
-use crate::app::relocation::{Relocation, Topic};
-use crate::app::stream::joined::Author;
-use crate::app::stream::layouts::Layouts;
 use crate::avatar;
 use crate::cache;
 use crate::logo;
+use crate::panes::chat::{Base, Place};
+use crate::panes::relocation::{Relocation, Topic};
+use crate::panes::stream::joined::Author;
+use crate::panes::stream::layouts::Layouts;
+use crate::panes::{self, Panes};
 use crate::session;
 
 /// Messages emitted by an [`Org`]'s own async work.
@@ -71,8 +71,8 @@ pub enum Message {
     Emoji(emoji::Message),
     /// The server responded with the times of the newest direct messages.
     Dated(direct::Times),
-    /// A message from the running `App`.
-    App(app::Message),
+    /// A message from the running `Panes`.
+    Panes(panes::Message),
 }
 
 /// The id of an organization in the app. It stays the same when others are
@@ -96,7 +96,7 @@ pub struct Org {
     /// The running event queue. Dropping this stops it.
     pub queue: Option<task::Handle>,
     /// `None` while the event queue is still connecting.
-    pub app: Option<app::App>,
+    pub panes: Option<Panes>,
     /// The authenticated user. `None` until the register response arrives.
     pub self_user: Option<user::User>,
     /// All users in the realm. Empty until the register response arrives.
@@ -142,14 +142,14 @@ pub struct Org {
     /// shown as online, although the app doesn't report that to the server.
     pub is_connected: bool,
     /// Cached avatar image states keyed by user id.
-    pub avatar_cache: HashMap<i64, app::avatar::State>,
+    pub avatar_cache: HashMap<i64, panes::avatar::State>,
     /// Cached topic counts per stream id. Loaded from disk at startup so
     /// the sidebar can pre-categorize streams into Channels (<=1 topic)
     /// vs Forums (2+ topics) before the prefetch completes. Updated as
-    /// each `TopicsUpdated` instruction bubbles up from `App`.
+    /// each `TopicsUpdated` instruction bubbles up from `Panes`.
     pub topic_counts: HashMap<i64, usize>,
     /// What was open before the restart.
-    pub visited: Option<app::chat::Spot>,
+    pub visited: Option<panes::chat::Spot>,
     /// Whether the server has sent the list of channels.
     knows_channels: bool,
     /// The layouts of channels, as they are saved on disk.
@@ -177,7 +177,7 @@ impl Org {
             account,
             client,
             queue: None,
-            app: None,
+            panes: None,
             self_user: None,
             users: Vec::new(),
             others: Vec::new(),
@@ -204,7 +204,7 @@ impl Org {
             newest: None,
         };
         let start = disk::load(disk::UNREAD, &org.account);
-        let start = start.unwrap_or_else(|| unread::hidden::Start::due(app::chat::time::now()));
+        let start = start.unwrap_or_else(|| unread::hidden::Start::due(panes::chat::time::now()));
         org.unread.hidden.restore(start);
         // Save this before the connection is made, because the app can be
         // closed before that.
@@ -213,8 +213,8 @@ impl Org {
             org.restore(cached);
         }
         if let Some(kept) = disk::load::<Layouts>(disk::CHANNELS, &org.account) {
-            if let Some(app) = &mut org.app {
-                app.streams.layouts.clone_from(&kept);
+            if let Some(panes) = &mut org.panes {
+                panes.streams.layouts.clone_from(&kept);
             }
             org.layouts = kept;
         }
@@ -233,12 +233,12 @@ impl Org {
     /// Show the cached state until the server has responded. The names of
     /// topics are not cached, only their number.
     fn restore(&mut self, cached: cache::Org) {
-        let mut app = app::App::restored(&self.account.server_url, cached.app);
-        restore_unsent(&mut app, &self.account);
-        self.app = Some(app);
+        let mut panes = Panes::restored(&self.account.server_url, cached.app);
+        restore_unsent(&mut panes, &self.account);
+        self.panes = Some(panes);
         self.info = cached.info;
-        if let Some(app) = &mut self.app {
-            app.chat.me = Some(cached.self_user.id);
+        if let Some(panes) = &mut self.panes {
+            panes.chat.me = Some(cached.self_user.id);
         }
         self.self_user = Some(cached.self_user);
         self.users = cached.users;
@@ -265,7 +265,7 @@ impl Org {
 
     /// The open channel or direct conversation.
     pub fn base(&self) -> Option<&Base> {
-        self.app.as_ref()?.streams.selected.as_ref()
+        self.panes.as_ref()?.streams.selected.as_ref()
     }
 
     /// The name of a user, if they are known.
@@ -293,8 +293,8 @@ impl Org {
     /// Pass the emoji names of the server to the chat, which shows messages
     /// with them.
     fn emojify(&mut self) {
-        if let Some(app) = &mut self.app {
-            app.chat.emojify(&self.emoji.catalog.standard);
+        if let Some(panes) = &mut self.panes {
+            panes.chat.emojify(&self.emoji.catalog.standard);
         }
     }
 
@@ -303,7 +303,7 @@ impl Org {
     /// open direct conversation stays open too, and only the channel below it
     /// changes.
     pub fn revisit(&mut self) -> Task<Message> {
-        let Some(app) = &mut self.app else {
+        let Some(panes) = &mut self.panes else {
             return Task::none();
         };
         let find = |id: i64| self.streams.iter().find(|stream| stream.id == id);
@@ -315,11 +315,11 @@ impl Org {
                 stream.is_some_and(|stream| !stream.is_archived)
             })
             .or_else(|| {
-                let first = app.streams.first(&self.streams, &self.folders);
-                first.map(|id| app::chat::Place::channel(id).into())
+                let first = panes.streams.first(&self.streams, &self.folders);
+                first.map(|id| panes::chat::Place::channel(id).into())
             });
-        if let Some(open) = app.channel_spot().map(|spot| spot.place) {
-            let is_moot = if app.is_restored() && !self.knows_channels {
+        if let Some(open) = panes.channel_spot().map(|spot| spot.place) {
+            let is_moot = if panes.is_restored() && !self.knows_channels {
                 wanted.as_ref().is_some_and(|spot| spot.place == open)
             } else {
                 open.stream_id().is_none_or(|id| find(id).is_some())
@@ -329,9 +329,9 @@ impl Org {
             }
         }
         match wanted {
-            Some(spot) => app.restore(spot, &self.client).map(Message::App),
+            Some(spot) => panes.restore(spot, &self.client).map(Message::Panes),
             None => {
-                app.close_channel();
+                panes.close_channel();
                 Task::none()
             }
         }
@@ -340,16 +340,17 @@ impl Org {
     /// The channel to open at the next start. `None` while the cached state is
     /// shown and the server hasn't sent the list of channels, because the open
     /// channel may only be a fallback.
-    pub fn spot(&self) -> Option<app::chat::Spot> {
-        let app = self.app.as_ref()?;
-        app.channel_spot()
-            .filter(|_| self.knows_channels || !app.is_restored())
+    pub fn spot(&self) -> Option<panes::chat::Spot> {
+        let panes = self.panes.as_ref()?;
+        panes
+            .channel_spot()
+            .filter(|_| self.knows_channels || !panes.is_restored())
     }
 
-    /// Transition from "registered but not connected" to "app built, icons fetching".
+    /// Transition from "registered but not connected" to "panes built, icons fetching".
     ///
     /// Populates realm-scoped state from the register response, constructs
-    /// the inner `App` for UI state, and returns a batched Task covering
+    /// the inner `Panes` for UI state, and returns a batched Task covering
     /// realm-icon download + avatar prefetch.
     pub fn connect(&mut self, initial: event_queue::Initial) -> Task<Message> {
         self.info.name = initial.realm_name;
@@ -432,8 +433,8 @@ impl Org {
 
         // Avatars that failed to load may work with the new connection.
         for state in self.avatar_cache.values_mut() {
-            if matches!(state, app::avatar::State::Failed) {
-                *state = app::avatar::State::Wanted;
+            if matches!(state, panes::avatar::State::Failed) {
+                *state = panes::avatar::State::Wanted;
             }
         }
         let wanted = self.request_wanted_avatars();
@@ -451,20 +452,20 @@ impl Org {
             .map(|id| self.handle_avatar_request(id))
             .collect();
 
-        // Ensure an App exists even if we had no cache. If a cached App is
-        // already here, keep it — its UI state (scroll, input draft) carries
+        // Ensure the Panes exist even if we had no cache. If cached Panes are
+        // already here, keep them — their UI state (scroll, input draft) carries
         // through a reconnect.
         let channels = self.streams.iter().map(|stream| stream.id).collect();
-        let app = self.app.get_or_insert_with(|| {
-            let mut app = app::App::new(&self.account.server_url);
-            app.streams.layouts.clone_from(&self.layouts);
-            restore_unsent(&mut app, &self.account);
-            app
+        let panes = self.panes.get_or_insert_with(|| {
+            let mut panes = Panes::new(&self.account.server_url);
+            panes.streams.layouts.clone_from(&self.layouts);
+            restore_unsent(&mut panes, &self.account);
+            panes
         });
-        app.chat.me = Some(self_user_id);
-        app.chat.reading.refresh();
-        app.typing.reset(initial.typing);
-        let resumed = app.resume(&self.client, channels).map(Message::App);
+        panes.chat.me = Some(self_user_id);
+        panes.chat.reading.refresh();
+        panes.typing.reset(initial.typing);
+        let resumed = panes.resume(&self.client, channels).map(Message::Panes);
         let revisited = self.revisit();
         self.knows_channels = true;
         self.emojify();
@@ -485,12 +486,12 @@ impl Org {
                 stream_ids.len()
             );
         }
-        let app = self
-            .app
-            .get_or_insert_with(|| app::App::new(&self.account.server_url));
-        let prefetched = app
+        let panes = self
+            .panes
+            .get_or_insert_with(|| Panes::new(&self.account.server_url));
+        let prefetched = panes
             .prefetch(self_user_id, stream_ids, &self.client)
-            .map(Message::App);
+            .map(Message::Panes);
 
         // Persist the refreshed realm snapshot so the next launch can
         // paint the sidebar instantly. Topic counts aren't known yet; the
@@ -509,12 +510,12 @@ impl Org {
 
     /// Whether a message is being sent.
     pub fn is_sending(&self) -> bool {
-        self.app.as_ref().is_some_and(app::App::is_sending)
+        self.panes.as_ref().is_some_and(Panes::is_sending)
     }
 
     /// Save drafts and unsent messages for the next start.
     pub fn keep_unsent(&self) -> std::io::Result<()> {
-        match self.app.as_ref().map(app::App::unsent) {
+        match self.panes.as_ref().map(Panes::unsent) {
             Some(unsent) if !unsent.is_empty() => {
                 disk::persist(disk::UNSENT, &self.account, &unsent)
             }
@@ -525,29 +526,29 @@ impl Org {
     /// Delete the saved drafts, because the app keeps running. If they were not
     /// restored yet, they stay saved.
     pub fn drop_unsent(&self) {
-        if self.app.is_some() {
+        if self.panes.is_some() {
             disk::remove(disk::UNSENT, &self.account);
         }
     }
 
     /// Open the settings, whatever else is open.
     pub fn open_settings(&mut self) {
-        if let Some(app) = &mut self.app {
-            app.settings.open();
+        if let Some(panes) = &mut self.panes {
+            panes.settings.open();
         }
     }
 
     /// Open the page about the app in the settings.
     pub fn open_about(&mut self) {
-        if let Some(app) = &mut self.app {
-            app.settings.open_at(app::settings::Section::About);
+        if let Some(panes) = &mut self.panes {
+            panes.settings.open_at(panes::settings::Section::About);
         }
     }
 
     /// Hide muted channels in the sidebar, or show them.
     pub fn hide_muted(&mut self, hides_muted: bool) {
-        if let Some(app) = &mut self.app {
-            app.streams.hides_muted = hides_muted;
+        if let Some(panes) = &mut self.panes {
+            panes.streams.hides_muted = hides_muted;
         }
         self.persist();
     }
@@ -555,18 +556,18 @@ impl Org {
     /// Collapse all channel groups that have a title, as only those can be
     /// expanded again.
     pub fn collapse_groups(&mut self) {
-        let groups = app::stream::group::groups(&self.streams, &self.folders, |_| true);
+        let groups = panes::stream::group::groups(&self.streams, &self.folders, |_| true);
         let keys = groups.iter().filter(|group| group.title.is_some());
         let keys = keys.map(|group| group.key);
-        if let Some(app) = &mut self.app {
-            app.streams.collapsed.extend(keys);
+        if let Some(panes) = &mut self.panes {
+            panes.streams.collapsed.extend(keys);
         }
         self.persist();
     }
 
     /// Save the layouts of channels, if they changed.
     fn keep_layouts(&mut self) {
-        let shown = self.app.as_ref().map(|app| &app.streams.layouts);
+        let shown = self.panes.as_ref().map(|panes| &panes.streams.layouts);
         if let Some(layouts) = shown.filter(|it| **it != self.layouts) {
             disk::save(disk::CHANNELS, &self.account, layouts);
             self.layouts.clone_from(layouts);
@@ -594,7 +595,7 @@ impl Org {
                 realm_topics_policy: self.realm_topics_policy,
                 folders: self.folders.clone(),
                 custom_emoji: self.emoji.custom().to_vec(),
-                app: self.app.as_ref().map(app::App::saved).unwrap_or_default(),
+                app: self.panes.as_ref().map(Panes::saved).unwrap_or_default(),
             },
         );
     }
@@ -675,7 +676,7 @@ impl Org {
     }
 
     /// Handle a real-time event. Realm-scoped mutations (presence, streams)
-    /// land here; everything else is forwarded to the inner `App`.
+    /// land here; everything else is forwarded to the inner `Panes`.
     pub fn handle_event(&mut self, event: event_queue::Event) -> Task<Message> {
         match event {
             event_queue::Event::Presence(info) => {
@@ -686,7 +687,7 @@ impl Org {
                 self.statuses.retain(|_, status| !status.is_empty());
             }
             event_queue::Event::Topic(preference) => {
-                let place = app::chat::Place::topic(preference.stream_id, &preference.topic);
+                let place = panes::chat::Place::topic(preference.stream_id, &preference.topic);
                 self.receive_mute(&place, preference.visibility);
             }
             event_queue::Event::Channel {
@@ -694,14 +695,14 @@ impl Org {
                 change: event_queue::channel::Change::Muted(is_muted),
             } => {
                 let value = Visibility::muting(is_muted, false);
-                self.receive_mute(&app::chat::Place::channel(stream_id), value);
+                self.receive_mute(&panes::chat::Place::channel(stream_id), value);
             }
             event_queue::Event::Channel {
                 stream_id,
                 change: event_queue::channel::Change::Name(name),
             } => {
-                if let Some(app) = &mut self.app {
-                    app.context.rename_channel(stream_id, &name);
+                if let Some(panes) = &mut self.panes {
+                    panes.context.rename_channel(stream_id, &name);
                 }
                 for stream in self.streams.iter_mut().filter(|it| it.id == stream_id) {
                     stream.name.clone_from(&name);
@@ -732,22 +733,22 @@ impl Org {
                 self.seen.receive(&change);
                 self.unread.apply(change.clone());
                 self.keep_unread();
-                if let Some(app) = &mut self.app {
-                    app.chat.reading.retain(&change, &self.unread);
+                if let Some(panes) = &mut self.panes {
+                    panes.chat.reading.retain(&change, &self.unread);
                 }
             }
             event_queue::Event::Rights(rights) => self.rights = rights,
             event_queue::Event::Direct(rights) => self.direct.rights = rights,
             event_queue::Event::Typing(notice) => {
                 let me = self.me();
-                if let Some(app) = &mut self.app {
-                    let changed = app.typing.handle(notice, me);
-                    return changed.map(app::Message::Typing).map(Message::App);
+                if let Some(panes) = &mut self.panes {
+                    let changed = panes.typing.handle(notice, me);
+                    return changed.map(panes::Message::Typing).map(Message::Panes);
                 }
             }
             event_queue::Event::TypingPolicy(policy) => {
-                if let Some(app) = &mut self.app {
-                    app.typing.policy = policy;
+                if let Some(panes) = &mut self.panes {
+                    panes.typing.policy = policy;
                 }
             }
             event_queue::Event::Folder(change) => self.change_folders(change),
@@ -784,23 +785,25 @@ impl Org {
             },
             other => {
                 self.follow_messages(&other);
-                if let (Some(app), event_queue::Event::Message(message)) = (&mut self.app, &other) {
+                if let (Some(panes), event_queue::Event::Message(message)) =
+                    (&mut self.panes, &other)
+                {
                     let own = self.self_user.as_ref().map(|user| user.id);
                     let author = if own == Some(message.sender_id) {
                         Author::Oneself
                     } else {
                         Author::Other
                     };
-                    let is_changed = app.streams.record(message, author);
+                    let is_changed = panes.streams.record(message, author);
                     if is_changed && author == Author::Oneself {
                         self.persist();
                     }
                 }
-                if let Some(app) = &mut self.app {
+                if let Some(panes) = &mut self.panes {
                     let changes_topics = Relocation::from_event(&other).is_some();
                     let channels: Vec<i64> = self.streams.iter().map(|it| it.id).collect();
-                    let task = app.handle_event(other, &self.client, &channels);
-                    let task = task.map(Message::App);
+                    let task = panes.handle_event(other, &self.client, &channels);
+                    let task = task.map(Message::Panes);
                     if changes_topics {
                         self.persist();
                     }
@@ -818,7 +821,7 @@ impl Org {
                 self.newest = self.newest.max(Some(message.id));
                 let place = message
                     .stream_id
-                    .map(|id| app::chat::Place::topic(id, &message.topic));
+                    .map(|id| panes::chat::Place::topic(id, &message.topic));
                 let is_muted = place.is_some_and(|place| self.is_muted(&place));
                 let is_muted = is_muted || self.alerts.local.is_muted;
                 self.unread.receive(message, self.me(), is_muted);
@@ -839,45 +842,45 @@ impl Org {
 
     /// Whether this conversation is open, and not covered by the settings.
     pub fn is_open(&self, place: &event_queue::unread::Place) -> bool {
-        let Some(app) = &self.app else {
+        let Some(panes) = &self.panes else {
             return false;
         };
-        let panes = [app::chat::Pane::Main, app::chat::Pane::Beside];
-        let place = app::chat::Place::from(place.clone());
-        !app.settings.is_open()
-            && panes
+        let sides = [panes::chat::Pane::Main, panes::chat::Pane::Beside];
+        let place = panes::chat::Place::from(place.clone());
+        !panes.settings.is_open()
+            && sides
                 .into_iter()
-                .filter_map(|pane| app.conversation_in(pane))
+                .filter_map(|pane| panes.conversation_in(pane))
                 .any(|open| open.holds(&place))
     }
 
     /// Choose what the open channel shows: its own chat, all messages or its
     /// posts. That can change when its topics change.
     pub fn arrange_channel(&mut self) -> Task<Message> {
-        let Some(app) = &self.app else {
+        let Some(panes) = &self.panes else {
             return Task::none();
         };
-        let open = app.streams.channel();
+        let open = panes.streams.channel();
         let open = open.and_then(|id| self.streams.iter().find(|stream| stream.id == id));
-        let shape = open.map(|stream| app::stream::Shape::of(&app.streams, self, stream));
-        let front = shape.map_or(app::Front::Unknown, app::Front::from);
-        let Some(app) = &mut self.app else {
+        let shape = open.map(|stream| panes::stream::Shape::of(&panes.streams, self, stream));
+        let front = shape.map_or(panes::Front::Unknown, panes::Front::from);
+        let Some(panes) = &mut self.panes else {
             return Task::none();
         };
-        let changed = app.set_front(&front, &self.client);
-        changed.map(Message::App)
+        let changed = panes.set_front(&front, &self.client);
+        changed.map(Message::Panes)
     }
 
     /// Mark the messages that the user sees as read. `watching` says whether
     /// this organization is shown in the focused window.
     pub fn read_visible(&mut self, watching: bool) -> Task<Message> {
-        let Some(app) = &self.app else {
+        let Some(panes) = &self.panes else {
             return Task::none();
         };
-        let watching = watching && !app.settings.is_open();
-        let open = [app::chat::Pane::Main, app::chat::Pane::Beside]
-            .map(|pane| (pane, app.conversation_in(pane)));
-        let Some(app) = &mut self.app else {
+        let watching = watching && !panes.settings.is_open();
+        let open = [panes::chat::Pane::Main, panes::chat::Pane::Beside]
+            .map(|pane| (pane, panes.conversation_in(pane)));
+        let Some(panes) = &mut self.panes else {
             return Task::none();
         };
         let mut read = Vec::new();
@@ -885,16 +888,17 @@ impl Org {
         for (pane, place) in open {
             let shown = place
                 .as_ref()
-                .map(|it| app.chat.extent(it))
+                .map(|it| panes.chat.extent(it))
                 .unwrap_or_default();
-            let last = app
-                .chat
-                .reading
-                .follow(pane, place.clone(), shown, watching, &self.unread);
-            if matches!(place, Some(app::chat::Place::Channel(_))) {
+            let last =
+                panes
+                    .chat
+                    .reading
+                    .follow(pane, place.clone(), shown, watching, &self.unread);
+            if matches!(place, Some(panes::chat::Place::Channel(_))) {
                 // Here messages of several topics are mixed, so each message is
                 // marked on its own when it was visible.
-                seen.extend(app.chat.reading.seen(pane, shown.last, watching));
+                seen.extend(panes.chat.reading.seen(pane, shown.last, watching));
             } else {
                 read.extend(place.zip(last));
             }
@@ -908,11 +912,11 @@ impl Org {
 
     /// The message that opens what a `link` leads to. `None` if that is not in
     /// this organization, or the user can't see it.
-    pub fn destination(&self, link: &str) -> Option<app::Message> {
+    pub fn destination(&self, link: &str) -> Option<panes::Message> {
         let has = |id: i64| self.streams.iter().any(|stream| stream.id == id);
         let go = |place, message| match message {
-            Some(id) => app::Message::GoTo { place, id },
-            None => app::Message::Visit(place),
+            Some(id) => panes::Message::GoTo { place, id },
+            None => panes::Message::Visit(place),
         };
         match Target::parse(self.client.base_url(), link)? {
             Target::Channel(id) => has(id).then(|| go(Place::channel(id), None)),
@@ -922,8 +926,8 @@ impl Org {
                 message,
             } => {
                 // The topic may have been renamed since the link was made.
-                let known = message.zip(self.app.as_ref());
-                let known = known.and_then(|(id, app)| Topic::of(app.chat.message(id)?));
+                let known = message.zip(self.panes.as_ref());
+                let known = known.and_then(|(id, panes)| Topic::of(panes.chat.message(id)?));
                 let topic = known.unwrap_or(Topic { stream_id, name });
                 has(topic.stream_id)
                     .then(|| go(Place::topic(topic.stream_id, &topic.name), message))
@@ -936,8 +940,8 @@ impl Org {
             Target::Person(id) => {
                 self.person(id)?;
                 let edges = Edges::WORD;
-                let open = app::profile::Message::Open { id, edges };
-                Some(app::Message::Profile(open))
+                let open = panes::profile::Message::Open { id, edges };
+                Some(panes::Message::Profile(open))
             }
             _ => None,
         }
@@ -946,20 +950,20 @@ impl Org {
     /// Edit the last message that the signed-in user sent in the open
     /// conversation. Does nothing if there is none, or if it is too old to be
     /// edited at the time `now`.
-    pub fn edit_last(&mut self, pane: app::chat::Pane, now: i64) -> Task<Message> {
+    pub fn edit_last(&mut self, pane: panes::chat::Pane, now: i64) -> Task<Message> {
         let me = self.me();
-        let Some(app) = &mut self.app else {
+        let Some(panes) = &mut self.panes else {
             return Task::none();
         };
-        let Some(base) = app.streams.selected.clone() else {
+        let Some(base) = panes.streams.selected.clone() else {
             return Task::none();
         };
         let is_archived = |id| self.streams.iter().any(|it| it.id == id && it.is_archived);
         if base.channel().is_some_and(is_archived) {
             return Task::none();
         }
-        let place = app.chat.place_in(pane, &base);
-        let own = app.chat.messages(&base).iter().rev();
+        let place = panes.chat.place_in(pane, &base);
+        let own = panes.chat.messages(&base).iter().rev();
         let last = own
             .filter(|message| place.shows(message))
             .find(|message| message.sender_id == me);
@@ -969,21 +973,21 @@ impl Org {
         if !self.rights.edit.covers(now.saturating_sub(sent)) {
             return Task::none();
         }
-        let edited = app.chat.edit(id, pane, &base);
-        edited.map(app::route(pane)).map(Message::App)
+        let edited = panes.chat.edit(id, pane, &base);
+        edited.map(panes::route(pane)).map(Message::Panes)
     }
 
     /// Tell the server whether the signed-in user is typing.
     pub fn follow_typing(&mut self) -> Task<Message> {
-        let to = match &self.app {
-            Some(app) if app.typing.is_due() => app.recipient(self),
+        let to = match &self.panes {
+            Some(panes) if panes.typing.is_due() => panes.recipient(self),
             _ => return Task::none(),
         };
-        let Some(app) = &mut self.app else {
+        let Some(panes) = &mut self.panes else {
             return Task::none();
         };
-        let sent = app.typing.follow(to, &self.client);
-        sent.map(app::Message::Typing).map(Message::App)
+        let sent = panes.typing.follow(to, &self.client);
+        sent.map(panes::Message::Typing).map(Message::Panes)
     }
 
     /// Handle a `chat::Instruction::RequestAvatar` bubbled up from the chat
@@ -992,23 +996,23 @@ impl Org {
         // Do nothing if already cached.
         if !matches!(
             self.avatar_cache.get(&user_id),
-            None | Some(app::avatar::State::Wanted)
+            None | Some(panes::avatar::State::Wanted)
         ) {
             return Task::none();
         }
         let Some(user) = self.person(user_id) else {
             self.avatar_cache
-                .insert(user_id, app::avatar::State::Wanted);
+                .insert(user_id, panes::avatar::State::Wanted);
             return Task::none();
         };
         let url = user.avatar_url.as_deref();
         let Some(url) = url.and_then(|url| self.client.resolve(url)) else {
             self.avatar_cache
-                .insert(user_id, app::avatar::State::Failed);
+                .insert(user_id, panes::avatar::State::Failed);
             return Task::none();
         };
         self.avatar_cache
-            .insert(user_id, app::avatar::State::Loading);
+            .insert(user_id, panes::avatar::State::Loading);
         Task::perform(
             avatar::load(self.client.clone(), url.into()),
             move |handle| Message::AvatarLoaded { user_id, handle },
@@ -1020,7 +1024,7 @@ impl Org {
         let wanted: Vec<i64> = self
             .avatar_cache
             .iter()
-            .filter(|(_, state)| matches!(state, app::avatar::State::Wanted))
+            .filter(|(_, state)| matches!(state, panes::avatar::State::Wanted))
             .map(|(user_id, _)| *user_id)
             .collect();
         let requests = wanted.into_iter().map(|id| self.handle_avatar_request(id));
@@ -1030,8 +1034,8 @@ impl Org {
     /// Record the result of an avatar fetch in the cache.
     pub fn record_avatar(&mut self, user_id: i64, handle: Option<image::Handle>) {
         let state = match handle {
-            Some(h) => app::avatar::State::Loaded(h),
-            None => app::avatar::State::Failed,
+            Some(h) => panes::avatar::State::Loaded(h),
+            None => panes::avatar::State::Failed,
         };
         self.avatar_cache.insert(user_id, state);
     }
@@ -1066,9 +1070,9 @@ pub fn tiles<'a, Message: Clone + 'static>(
 
 /// Restore drafts and unsent messages from before the restart, and delete their
 /// file. From then on, they are only kept in memory, like other drafts.
-fn restore_unsent(app: &mut app::App, account: &session::Account) {
+fn restore_unsent(panes: &mut Panes, account: &session::Account) {
     if let Some(unsent) = disk::load(disk::UNSENT, account) {
-        app.take_up(unsent);
+        panes.take_up(unsent);
         disk::remove(disk::UNSENT, account);
     }
 }
@@ -1100,8 +1104,12 @@ mod tests {
             avatar_url: Some("http://127.0.0.1:1/avatar.png".into()),
             ..ada.clone()
         };
-        let is_loading =
-            |org: &Org, id| matches!(org.avatar_cache.get(&id), Some(app::avatar::State::Loading));
+        let is_loading = |org: &Org, id| {
+            matches!(
+                org.avatar_cache.get(&id),
+                Some(panes::avatar::State::Loading)
+            )
+        };
         for id in [90, 91] {
             let _ = org.handle_avatar_request(id);
             assert!(!is_loading(&org, id));

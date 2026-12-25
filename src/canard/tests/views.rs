@@ -8,10 +8,10 @@ use canard_client::event_queue::{Event, Signal};
 
 use super::harness::{draw, finish, receive, session, signed_in, visit};
 use super::*;
-use crate::app::chat::{Pane, Place, composer};
-use crate::app::context::{self, Target};
-use crate::app::stream::layouts::{Fallback, Layout, View};
-use crate::app::{forum, menu, thread};
+use crate::panes::chat::{Pane, Place, composer};
+use crate::panes::context::{self, Target};
+use crate::panes::stream::layouts::{Fallback, Layout, View};
+use crate::panes::{forum, menu, thread};
 
 const GENERAL: i64 = 2;
 const ENGINEERING: i64 = 4;
@@ -22,20 +22,20 @@ const LIST: View = View::Posts(Layout::List);
 /// The name of a channel's own chat in the list of posts.
 const CHAT: &str = "general chat";
 
-pub fn state(canard: &Canard) -> &app::App {
-    canard.orgs[0].app.as_ref().unwrap()
+pub fn state(canard: &Canard) -> &Panes {
+    canard.orgs[0].panes.as_ref().unwrap()
 }
 
 /// Set the view of a channel.
 pub async fn choose(canard: &mut Canard, stream_id: i64, view: Option<View>) {
     let arrange = forum::Message::Arrange { stream_id, view };
-    finish(canard, app(app::Message::Forum(arrange))).await;
+    finish(canard, panes(panes::Message::Forum(arrange))).await;
 }
 
 /// Set the default view for all channels.
 async fn choose_all(canard: &mut Canard, common: Fallback) {
     let message = menu::Message::ShowAs(common);
-    finish(canard, app(app::Message::Menu(message))).await;
+    finish(canard, panes(panes::Message::Menu(message))).await;
 }
 
 /// Send a message to a channel as another user, and let the app handle the
@@ -78,7 +78,7 @@ pub async fn press_on(canard: &mut Canard, items: &[&'static str]) {
 
 pub async fn open_menu(canard: &mut Canard, stream_id: i64) {
     let open = context::Message::Open(Target::Channel(stream_id));
-    finish(canard, app(app::Message::Context(open))).await;
+    finish(canard, panes(panes::Message::Context(open))).await;
 }
 
 /// The items of the open menu, and of its submenu "View As".
@@ -105,7 +105,7 @@ fn paste(words: &str) -> text_editor::Action {
 
 pub async fn write(canard: &mut Canard, pane: Pane, words: &str) {
     let typed = chat::Message::Composer(composer::Message::Typed(paste(words)));
-    finish(canard, app(app::route(pane)(typed))).await;
+    finish(canard, panes(panes::route(pane)(typed))).await;
 }
 
 fn draft(canard: &Canard, topic: &str) -> String {
@@ -156,7 +156,7 @@ async fn a_menu_offers_only_what_a_channel_can_be() {
         assert_eq!(has("Chat"), has_chat, "{id}: {items:?}");
         finish(
             &mut canard,
-            app(app::Message::Context(context::Message::Close)),
+            panes(panes::Message::Context(context::Message::Close)),
         )
         .await;
     }
@@ -166,7 +166,7 @@ async fn a_menu_offers_only_what_a_channel_can_be() {
 async fn the_list_of_threads_and_the_posts_link_to_each_other() {
     let (_server, mut canard) = boats().await;
     let list = thread::Message::List(true);
-    finish(&mut canard, app(app::Message::Threads(list))).await;
+    finish(&mut canard, panes(panes::Message::Threads(list))).await;
     press_on(&mut canard, &[testing::symbol("layout_list")]).await;
     assert!(shows_posts(&canard));
     assert!(!state(&canard).threads.is_listed());
@@ -185,7 +185,7 @@ async fn the_choice_for_all_goes_for_channels_without_one_of_their_own() {
     let (_server, mut canard) = boats().await;
     choose(&mut canard, ENGINEERING, Some(View::Chat)).await;
     let open = context::Message::Open(Target::Organization);
-    finish(&mut canard, app(app::Message::Context(open))).await;
+    finish(&mut canard, panes(panes::Message::Context(open))).await;
     press_on(&mut canard, &["View Channels As", "Posts"]).await;
     assert!(shows_posts(&canard), "at once");
     for (id, has_posts) in [(ENGINEERING, false), (HELP, true), (COFFEE, false)] {
@@ -220,7 +220,7 @@ async fn the_person_stays_at_their_thread_and_every_draft_is_kept() {
                 topic: "boats".into(),
             }
         };
-        finish(&mut canard, app(app::Message::Stream(open))).await;
+        finish(&mut canard, panes(panes::Message::Stream(open))).await;
         write(&mut canard, pane, "oars").await;
         for view in [Some(LIST), Some(View::Chat), Some(LIST), None] {
             choose(&mut canard, GENERAL, view).await;
@@ -234,7 +234,7 @@ async fn the_person_stays_at_their_thread_and_every_draft_is_kept() {
     // it is shown as the chat again.
     choose(&mut canard, GENERAL, Some(LIST)).await;
     let open = forum::Message::Open(String::new());
-    finish(&mut canard, app(app::Message::Forum(open))).await;
+    finish(&mut canard, panes(panes::Message::Forum(open))).await;
     assert_eq!(state(&canard).chat.topic(Pane::Beside), Some(""));
     assert!(shows(&canard, "for all"));
     choose(&mut canard, GENERAL, None).await;
@@ -247,14 +247,14 @@ async fn a_new_thread_that_is_being_written_is_a_new_post_and_back() {
     let (_server, mut canard) = boats().await;
     finish(
         &mut canard,
-        app(app::Message::Threads(thread::Message::Compose)),
+        panes(panes::Message::Threads(thread::Message::Compose)),
     )
     .await;
     for message in [
         forum::Message::Title("Oars".into()),
         forum::Message::Write(paste("Anyone?")),
     ] {
-        finish(&mut canard, app(app::Message::Forum(message))).await;
+        finish(&mut canard, panes(panes::Message::Forum(message))).await;
     }
     for _ in 0..2 {
         assert!(state(&canard).threads.is_composing());
@@ -271,17 +271,17 @@ async fn a_new_thread_that_is_being_written_is_a_new_post_and_back() {
     // A search text doesn't become the name of a new thread.
     finish(
         &mut canard,
-        app(app::Message::Forum(forum::Message::Discard)),
+        panes(panes::Message::Forum(forum::Message::Discard)),
     )
     .await;
     finish(
         &mut canard,
-        app(app::Message::Threads(thread::Message::Leave)),
+        panes(panes::Message::Threads(thread::Message::Leave)),
     )
     .await;
     choose(&mut canard, GENERAL, Some(LIST)).await;
     let title = forum::Message::Title("boa".into());
-    finish(&mut canard, app(app::Message::Forum(title))).await;
+    finish(&mut canard, panes(panes::Message::Forum(title))).await;
     choose(&mut canard, GENERAL, None).await;
     assert!(!state(&canard).has_beside());
     assert!(state(&canard).forum.draft(GENERAL).is_none());
@@ -320,21 +320,21 @@ async fn a_message_opens_in_the_view_of_its_channel() {
     let client = canard.orgs[0].client.clone();
     let newest = message::newest_of_topic(&client, GENERAL, "").await;
     let id = newest.unwrap().unwrap().id;
-    let message = app::Message::GoTo {
+    let message = panes::Message::GoTo {
         place: chat.clone(),
         id,
     };
     for from in [GENERAL, ENGINEERING] {
         choose(&mut canard, GENERAL, Some(LIST)).await;
         visit(&mut canard, from).await;
-        finish(&mut canard, app(message.clone())).await;
+        finish(&mut canard, panes(message.clone())).await;
         let main = state(&canard).conversation_in(Pane::Main);
         assert_eq!(main, Some(chat.clone()));
         assert_eq!(state(&canard).chat.topic(Pane::Main), Some(""), "a post");
 
         choose(&mut canard, GENERAL, None).await;
         visit(&mut canard, from).await;
-        finish(&mut canard, app(message.clone())).await;
+        finish(&mut canard, panes(message.clone())).await;
         let main = state(&canard).conversation_in(Pane::Main);
         assert_eq!(main, Some(chat.clone()));
         assert!(state(&canard).chat.is_home(), "the chat");
@@ -357,10 +357,10 @@ async fn the_chosen_layout_is_there_after_a_restart() {
     // The chat was saved while it was shown as a post.
     choose_all(&mut canard, Fallback::Chats).await;
     let place = Place::topic(GENERAL, "");
-    let restored = canard.orgs[0].app.as_mut().unwrap();
+    let restored = canard.orgs[0].panes.as_mut().unwrap();
     let restored = restored.restore(place.into(), &client);
     for message in testing::finish(restored).await {
-        finish(&mut canard, app(message)).await;
+        finish(&mut canard, panes(message)).await;
     }
     assert!(state(&canard).chat.is_home());
 }
@@ -373,7 +373,7 @@ async fn the_switcher_opens_a_channel_in_its_current_layout() {
         stream_id: GENERAL,
         topic: String::new(),
     };
-    finish(&mut canard, app(app::Message::Stream(open))).await;
+    finish(&mut canard, panes(panes::Message::Stream(open))).await;
     visit(&mut canard, ENGINEERING).await;
     let found = |canard: &Canard, words: &str| {
         let open = canard.target();
@@ -417,7 +417,7 @@ async fn previews() {
     save("view-menu", picture);
     finish(
         &mut canard,
-        app(app::Message::Context(context::Message::Close)),
+        panes(panes::Message::Context(context::Message::Close)),
     )
     .await;
 
@@ -436,7 +436,7 @@ async fn previews() {
     save("view-organization", picture);
 
     let list = thread::Message::List(true);
-    finish(&mut canard, app(app::Message::Threads(list))).await;
+    finish(&mut canard, panes(panes::Message::Threads(list))).await;
     draw(&mut canard, WINDOW).await;
     let picture = testing::picture(canard.view(), WINDOW, None, &theme, 1.0);
     save("view-threads", picture);

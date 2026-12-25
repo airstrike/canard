@@ -65,9 +65,9 @@ async fn connect(canard: &mut Canard, position: usize) {
     finish(canard, connected.unwrap()).await;
     // `finish` waits for timers too, so those for typing notifications are made
     // short.
-    if let Some(app) = &mut canard.orgs[position].app {
-        app.typing.policy.pause = Duration::from_millis(1);
-        app.typing.policy.expiry = Duration::from_millis(1);
+    if let Some(panes) = &mut canard.orgs[position].panes {
+        panes.typing.policy.pause = Duration::from_millis(1);
+        panes.typing.policy.expiry = Duration::from_millis(1);
     }
 }
 
@@ -113,5 +113,5 @@ pub async fn draw(canard: &mut Canard, size: (f32, f32)) {
 /// Open a channel, and handle everything that follows.
 pub async fn visit(canard: &mut Canard, stream_id: i64) {
     let select = stream::Message::Select(stream_id);
-    finish(canard, app(app::Message::Stream(select))).await;
+    finish(canard, panes(panes::Message::Stream(select))).await;
 }

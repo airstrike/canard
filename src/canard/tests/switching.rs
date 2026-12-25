@@ -64,9 +64,9 @@ async fn go(canard: &mut Canard, words: &str) {
 }
 
 fn draft(canard: &Canard, org: usize) -> String {
-    let app = canard.orgs[org].app.as_ref().unwrap();
-    let place = app.conversation_in(app.chat.pane()).unwrap();
-    app.chat.composer.text(&place).text().trim().to_owned()
+    let panes = canard.orgs[org].panes.as_ref().unwrap();
+    let place = panes.conversation_in(panes.chat.pane()).unwrap();
+    panes.chat.composer.text(&place).text().trim().to_owned()
 }
 
 /// Handle all messages that the view publishes for these events.
@@ -187,8 +187,8 @@ async fn it_opens_above_the_settings_and_a_choice_closes_them() {
     let (_servers, mut canard) = pair().await;
     finish(&mut canard, Message::Menu(menubar::Message::Settings)).await;
     let is_open = |canard: &Canard| {
-        let app = canard.orgs[0].app.as_ref().unwrap();
-        app.settings.is_open()
+        let panes = canard.orgs[0].panes.as_ref().unwrap();
+        panes.settings.is_open()
     };
     assert!(is_open(&canard));
     finish(&mut canard, open()).await;

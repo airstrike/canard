@@ -9,11 +9,11 @@ use canard_model::topic::Visibility;
 
 use super::harness::{draw, finish, pair, receive, session, visit};
 use super::*;
-use crate::app::chat::time;
 use crate::notification::delivery::{self, Delivery, Error, Notice};
 use crate::notification::setting::{Change, Settings};
 use crate::notification::{self, News};
 use crate::org::alerts::{self, Level};
+use crate::panes::chat::time;
 
 const GENERAL: i64 = 2;
 const DESIGN: i64 = 3;
@@ -168,7 +168,7 @@ async fn an_open_conversation_is_notified_only_without_the_focus() {
     assert_eq!(shown(&canard).len(), 1, "another one is not in view");
 
     // The settings cover the conversation.
-    let settings = |message| app(app::Message::Settings(message));
+    let settings = |message| panes(panes::Message::Settings(message));
     finish(&mut canard, settings(settings::Message::Open)).await;
     arrive(&mut canard, mention(LATER + 2, GENERAL)).await;
     assert_eq!(shown(&canard).len(), 2);
@@ -261,10 +261,10 @@ async fn a_click_waits_for_an_organization_that_is_still_connecting() {
     arrive(&mut canard, message).await;
     let notice = shown(&canard)[0].clone();
 
-    let opened = canard.orgs[0].app.take();
+    let opened = canard.orgs[0].panes.take();
     finish(&mut canard, click(&notice)).await;
     assert!(canard.pending.is_some());
-    canard.orgs[0].app = opened;
+    canard.orgs[0].panes = opened;
     reconnect(&mut canard).await;
     assert!(canard.pending.is_none());
     let open = place(&canard);

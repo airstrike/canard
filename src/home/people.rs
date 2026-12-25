@@ -8,9 +8,9 @@ use ui::interaction::sensor;
 use ui::{Element, Widget};
 
 use super::Conversation;
-use crate::app::context::Target;
-use crate::app::direct::{avatar, presence};
 use crate::org::{self, Org};
+use crate::panes::context::Target;
+use crate::panes::direct::{avatar, presence};
 
 /// The id of the list.
 pub const LIST: &str = "people";

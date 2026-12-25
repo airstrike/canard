@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use ui::runtime::Task;
 
 use super::Org;
-use crate::app::chat::{Place, Spot};
+use crate::panes::chat::{Place, Spot};
 
 /// The times when messages were sent, as pairs of message id and time.
 pub type Times = Result<Vec<(i64, i64)>, Error>;
@@ -155,11 +155,11 @@ impl Org {
     /// it.
     pub fn open_direct(&mut self, people: &People) -> Task<super::Message> {
         let is_own = self.is_in(people);
-        match &mut self.app {
-            Some(app) if is_own && app.streams.people() != Some(people) => {
+        match &mut self.panes {
+            Some(panes) if is_own && panes.streams.people() != Some(people) => {
                 let place = Place::Direct(people.clone());
-                let opened = app.open(place.into(), Some(&self.client));
-                opened.map(super::Message::App)
+                let opened = panes.open(place.into(), Some(&self.client));
+                opened.map(super::Message::Panes)
             }
             _ => Task::none(),
         }
@@ -167,17 +167,23 @@ impl Org {
 
     /// Close the direct conversation, and return to the channel below it.
     pub fn leave_direct(&mut self) -> Task<super::Message> {
-        let Some(app) = self.app.as_mut().filter(|it| it.streams.people().is_some()) else {
+        let Some(panes) = self
+            .panes
+            .as_mut()
+            .filter(|it| it.streams.people().is_some())
+        else {
             return Task::none();
         };
-        let below = app.channel_spot();
-        app.close();
+        let below = panes.channel_spot();
+        panes.close();
         let is_there = |spot: &Spot| {
             let id = spot.place.stream_id();
             self.streams.iter().any(|stream| Some(stream.id) == id)
         };
         match below.filter(is_there) {
-            Some(spot) => app.open(spot, Some(&self.client)).map(super::Message::App),
+            Some(spot) => panes
+                .open(spot, Some(&self.client))
+                .map(super::Message::Panes),
             None => self.revisit(),
         }
     }
@@ -196,7 +202,7 @@ impl Org {
 
     /// Close the open conversation if the signed-in user is not part of it.
     pub(super) fn leave_foreign(&mut self) -> Task<super::Message> {
-        let open = self.app.as_ref().and_then(|app| app.streams.people());
+        let open = self.panes.as_ref().and_then(|panes| panes.streams.people());
         if open.is_some_and(|people| !self.is_in(people)) {
             self.leave_direct()
         } else {
@@ -295,8 +301,8 @@ mod tests {
     use ui::testing;
 
     use super::*;
-    use crate::app::{self, gallery};
     use crate::fixture;
+    use crate::panes::{self, gallery};
 
     fn with(ids: &[i64]) -> People {
         People::new(ids.iter().copied())
@@ -364,8 +370,10 @@ mod tests {
         let mut org = fixture::org();
         let path = upload::Path::parse(client.base_url(), "/user_uploads/1/lamp.png").unwrap();
         let shown = gallery::Message::Shown(gallery::Source::Upload(path));
-        let app = org.app.as_mut().unwrap();
-        let load = app.update(app::Message::Gallery(shown), Some(&client)).task;
+        let panes = org.panes.as_mut().unwrap();
+        let load = panes
+            .update(panes::Message::Gallery(shown), Some(&client))
+            .task;
         let _ = org.open_direct(&with(&[1, 2]));
         // A load that is not cancelled ends with a message, even if it fails.
         assert!(testing::finish(load).await.is_empty());

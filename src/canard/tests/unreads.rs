@@ -7,7 +7,7 @@ use canard_client::event_queue::{Event, Signal, unread};
 
 use super::harness::{draw, finish, receive, session, signed_in, visit};
 use super::*;
-use crate::app::context;
+use crate::panes::context;
 
 const GENERAL: i64 = 2;
 const DESIGN: i64 = 3;
@@ -64,13 +64,13 @@ async fn a_channel_is_read_once_someone_looks_at_its_end() {
     // is still shown.
     assert_eq!(channel(&canard, ENGINEERING), (true, 1));
     assert!(shows(&canard, "NEW"));
-    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, panes(panes::Message::Escape)).await;
     draw(&mut canard, WINDOW).await;
     assert!(!shows(&canard, "NEW"));
 
     // A new message stays unread while the settings cover the channel.
     let open = settings::Message::Open;
-    finish(&mut canard, app(app::Message::Settings(open))).await;
+    finish(&mut canard, panes(panes::Message::Settings(open))).await;
     arrive(&mut canard, LATER, GENERAL, "", "ahoy").await;
     draw(&mut canard, WINDOW).await;
     assert_eq!(channel(&canard, GENERAL), (true, 0));
@@ -109,11 +109,11 @@ async fn nothing_moves_when_a_divider_above_the_view_disappears() {
     let before = frames.show(canard.view(), 0.0, "wave 8").unwrap();
     assert_eq!(frames.show(canard.view(), 0.0, "NEW"), None);
     let line = |canard: &Canard| {
-        let app = canard.orgs[0].app.as_ref().unwrap();
-        app.chat.reading.line(chat::Pane::Main)
+        let panes = canard.orgs[0].panes.as_ref().unwrap();
+        panes.chat.reading.line(chat::Pane::Main)
     };
     assert!(line(&canard).is_some());
-    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, panes(panes::Message::Escape)).await;
     assert_eq!(line(&canard), None);
     let _ = frames.show(canard.view(), 0.0, "wave 8");
     let after = frames.show(canard.view(), 0.0, "wave 8").unwrap();
@@ -132,7 +132,7 @@ async fn the_posts_of_a_forum_are_read_one_by_one() {
     let post = chat::Place::topic(HELP, POST);
     assert!(tally(&canard, &post).0);
     let open = forum::Message::Open(POST.into());
-    finish(&mut canard, app(app::Message::Forum(open))).await;
+    finish(&mut canard, panes(panes::Message::Forum(open))).await;
     draw(&mut canard, WINDOW).await;
     assert!(!tally(&canard, &post).0);
     assert!(is_read(&canard, HELP, POST).await);
@@ -186,8 +186,8 @@ async fn new_messages_out_of_view_have_a_button_to_go_there() {
         arrive(&mut canard, LATER + number, GENERAL, "", "ahoy").await;
     }
     draw(&mut canard, WINDOW).await;
-    let app = canard.orgs[0].app.as_ref().unwrap();
-    let line = app.chat.reading.line(chat::Pane::Main).unwrap();
+    let panes = canard.orgs[0].panes.as_ref().unwrap();
+    let line = panes.chat.reading.line(chat::Pane::Main).unwrap();
     assert_eq!(Some(line.id), first);
     let words = testing::words(&mut testing::view(canard.view(), WINDOW));
     // The line above the new messages was visible before they arrived, so there
@@ -224,7 +224,7 @@ async fn new_messages_that_are_not_loaded_can_be_gone_to() {
         stream_id: GENERAL,
         topic: "waves".into(),
     };
-    finish(&mut canard, app(app::Message::Stream(open))).await;
+    finish(&mut canard, panes(panes::Message::Stream(open))).await;
     draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "70 new messages") && !shows(&canard, "NEW"));
     let jump = canard.update(chat(chat::Message::JumpToNew));
@@ -262,7 +262,7 @@ async fn everything_is_marked_as_read_after_a_question() {
     choose(&mut canard, "Mark All as Read");
     let confirm = context::dialog::Message::Confirm;
     let confirm = context::Message::Dialog(confirm);
-    finish(&mut canard, app(app::Message::Context(confirm))).await;
+    finish(&mut canard, panes(panes::Message::Context(confirm))).await;
     assert!(!shows(&canard, question));
     assert!(is_read(&canard, ENGINEERING, "Forecast API").await);
     // The response doesn't contain the messages that were marked as read. They
@@ -382,7 +382,7 @@ async fn the_line_above_new_messages_has_the_date_when_a_new_day_starts_there() 
     finish(&mut canard, Message::Focused(true)).await;
     visit(&mut canard, GENERAL).await;
     draw(&mut canard, WINDOW).await;
-    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, panes(panes::Message::Escape)).await;
     finish(&mut canard, Message::Focused(false)).await;
     canard.now += 24 * 60 * 60;
     arrive(&mut canard, LATER, GENERAL, "", "ahoy").await;
@@ -396,7 +396,7 @@ async fn the_line_above_new_messages_has_the_date_when_a_new_day_starts_there() 
     assert!((new - date).abs() < 2.0, "{new} and {date}");
 
     // Without the line, the date is still there.
-    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, panes(panes::Message::Escape)).await;
     assert_eq!(height(&canard, "NEW"), None);
     assert!(height(&canard, "Today").is_some());
 }

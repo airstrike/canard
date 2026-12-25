@@ -7,7 +7,7 @@ use canard_client::event_queue::{Event, Signal};
 use super::harness::{draw, finish, receive, session, visit};
 use super::views::{choose, state};
 use super::*;
-use crate::app::stream::layouts::{Layout, View};
+use crate::panes::stream::layouts::{Layout, View};
 
 /// The channel that the integration posts to, and its topics.
 const REPOSITORIES: i64 = 21;
@@ -23,7 +23,7 @@ async fn select(canard: &mut Canard, topic: &str) {
         stream_id: REPOSITORIES,
         topic: topic.into(),
     };
-    finish(canard, app(app::Message::Stream(thread))).await;
+    finish(canard, panes(panes::Message::Stream(thread))).await;
 }
 
 /// An app with the topic open that contains every type of event.
@@ -57,7 +57,7 @@ async fn an_event_is_a_card_whose_title_leads_to_github() {
     let is_link = |it: &Message| {
         matches!(
             it,
-            Message::Org { msg: org::Message::App(app::Message::Chat(chat::Message::LinkClicked(url))), .. }
+            Message::Org { msg: org::Message::Panes(panes::Message::Chat(chat::Message::LinkClicked(url))), .. }
                 if url == address
         )
     };
@@ -69,7 +69,7 @@ async fn a_card_does_not_depend_on_link_previews_and_has_none() {
     let (server, mut canard) = start().await;
     let previews = appearance::Message::Previews(false);
     let previews = settings::Message::Appearance(previews);
-    finish(&mut canard, app(app::Message::Settings(previews))).await;
+    finish(&mut canard, panes(panes::Message::Settings(previews))).await;
     assert!(shows(&canard, CLOSED));
 
     // The same text from a user is shown as a normal message, and its links

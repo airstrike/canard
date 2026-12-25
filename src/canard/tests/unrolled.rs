@@ -13,10 +13,10 @@ use ui::runtime::keyboard::key::Named;
 use super::harness::{draw, finish, receive, session, visit};
 use super::views::{choose, open_menu, press_on, say, state, write};
 use super::*;
-use crate::app::chat::{Base, Pane, Place, composer};
-use crate::app::context::{self, Target};
-use crate::app::menu;
-use crate::app::stream::layouts::{Fallback, View};
+use crate::panes::chat::{Base, Pane, Place, composer};
+use crate::panes::context::{self, Target};
+use crate::panes::menu;
+use crate::panes::stream::layouts::{Fallback, View};
 
 const GENERAL: i64 = 2;
 const ENGINEERING: i64 = 4;
@@ -49,7 +49,7 @@ fn draft(canard: &Canard, name: &str) -> String {
 }
 
 async fn chat(canard: &mut Canard, message: chat::Message) {
-    finish(canard, app(app::Message::Chat(message))).await;
+    finish(canard, panes(panes::Message::Chat(message))).await;
 }
 
 async fn compose(canard: &mut Canard, message: composer::Message) {
@@ -113,9 +113,9 @@ async fn all_topics_of_a_channel_are_one_conversation_with_their_names() {
     // The topic opens next to the channel, which stays open.
     let open = chat::Message::SelectTopic("boats".into());
     chat(&mut canard, open).await;
-    let app = state(&canard);
-    assert_eq!(app.chat.topic(Pane::Beside), Some("boats"));
-    let main = app.conversation_in(Pane::Main);
+    let panes = state(&canard);
+    assert_eq!(panes.chat.topic(Pane::Beside), Some("boats"));
+    let main = panes.conversation_in(Pane::Main);
     assert_eq!(main, Some(Place::channel(GENERAL)));
 }
 
@@ -132,14 +132,14 @@ async fn the_menus_unroll_a_channel_and_open_the_thread_of_a_message() {
     let part = context::Part::Whole;
     let pane = Pane::Main;
     let open = context::Message::Open(Target::Post { id, pane, part });
-    finish(&mut canard, app(app::Message::Context(open))).await;
+    finish(&mut canard, panes(panes::Message::Context(open))).await;
     press_on(&mut canard, &["Open Thread"]).await;
     assert_eq!(state(&canard).chat.topic(Pane::Beside), Some("boats"));
 
     choose(&mut canard, GENERAL, None).await;
     assert!(!shows(&canard, "Posting in"));
     let common = menu::Message::ShowAs(Fallback::Unrolled);
-    finish(&mut canard, app(app::Message::Menu(common))).await;
+    finish(&mut canard, panes(panes::Message::Menu(common))).await;
     assert!(shows(&canard, "Posting in"), "at once");
     visit(&mut canard, HELP).await;
     assert!(shows(&canard, "Posting in"), "also where topics are needed");
@@ -222,7 +222,7 @@ async fn another_topic_is_found_by_its_name_or_made() {
     // Escape only closes the topic list.
     write(&mut canard, Pane::Main, "more").await;
     compose(&mut canard, composer::Message::ChooseTopic).await;
-    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, panes(panes::Message::Escape)).await;
     assert!(shows(&canard, "Posting in"));
     assert_eq!(target(&canard), topic("ferries"));
     assert_eq!(draft(&canard, "ferries"), "more");
@@ -303,7 +303,7 @@ async fn drafts_stay_with_their_topics_in_every_view() {
     write(&mut canard, Pane::Main, "I have oars").await;
     chat(&mut canard, chat::Message::SelectTopic("boats".into())).await;
     assert_eq!(draft(&canard, "boats"), "I have oars");
-    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, panes(panes::Message::Escape)).await;
     choose(&mut canard, GENERAL, None).await;
     assert_eq!(draft(&canard, "boats"), "I have oars");
     assert_eq!(target(&canard), topic(""));
@@ -333,7 +333,7 @@ async fn an_edit_uses_the_composer_until_it_is_done() {
         id,
         pane: Pane::Main,
     };
-    finish(&mut canard, app(app::Message::Context(edit))).await;
+    finish(&mut canard, panes(panes::Message::Context(edit))).await;
     write(&mut canard, Pane::Main, ", or black").await;
     assert_eq!(target(&canard), topic("tea"));
     // A reply to another message doesn't replace the edit.
@@ -421,13 +421,13 @@ async fn names_in_messages_open_a_thread_or_a_card() {
     assert_eq!(state(&canard).chat.topic(Pane::Beside), Some("boats"));
     let main = state(&canard).conversation_in(Pane::Main);
     assert_eq!(main, Some(Place::channel(GENERAL)));
-    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, panes(panes::Message::Escape)).await;
 
     let edges = component::anchor::Edges::WORD;
     let id = newest(&canard, "boats").await.unwrap().sender_id;
     chat(&mut canard, chat::Message::Profile { id, edges }).await;
     assert!(state(&canard).card.is_some());
-    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, panes(panes::Message::Escape)).await;
     assert_eq!(draft(&canard, "boats"), "Me");
 }
 

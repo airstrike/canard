@@ -91,11 +91,11 @@ async fn celebrated() -> (fake::Server, Canard, i64) {
 
 fn show(message_id: i64, emoji: Emoji) -> Message {
     let show = chat::reactions::Message::Show { message_id, emoji };
-    app(app::Message::Chat(chat::Message::Reactions(show)))
+    panes(panes::Message::Chat(chat::Message::Reactions(show)))
 }
 
 fn is_listed(canard: &Canard) -> bool {
-    canard.orgs[0].app.as_ref().unwrap().reacted().is_some()
+    canard.orgs[0].panes.as_ref().unwrap().reacted().is_some()
 }
 
 /// Which of these users are visible in the dialog. All names also appear in the
@@ -123,7 +123,11 @@ async fn the_dialog_lists_who_chose_each_emoji_and_follows_what_changes() {
     let unknown = (0, "Unknown User".to_owned());
     assert_eq!(listed(&canard, &[unknown]), [0]);
 
-    let select = |emoji| app(app::Message::Reacted(app::reacted::Message::Select(emoji)));
+    let select = |emoji| {
+        panes(panes::Message::Reacted(panes::reacted::Message::Select(
+            emoji,
+        )))
+    };
     finish(&mut canard, select(lantern())).await;
     assert_eq!(listed(&canard, &names[..7]), ids(5..7));
     react(&mut canard, id, &lantern(), names[2].0, Op::Add);
@@ -177,8 +181,8 @@ async fn someone_in_the_dialog_opens_their_card_and_escape_closes_one_at_a_time(
         let _ = canard.update(message);
     }
     let card = |canard: &Canard| {
-        let app = canard.orgs[0].app.as_ref().unwrap();
-        app.card.as_ref().map(app::profile::Card::id)
+        let panes = canard.orgs[0].panes.as_ref().unwrap();
+        panes.card.as_ref().map(panes::profile::Card::id)
     };
     assert_eq!(card(&canard), Some(user));
     let shown = frames.find(canard.view(), &name).unwrap();

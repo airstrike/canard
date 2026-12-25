@@ -17,10 +17,10 @@ use canard_model::topic::Topic;
 use canard_model::user::{Role, User};
 use ui::content::image::Handle;
 
-use crate::app::stream::joined::Author;
-use crate::app::{App, chat, forum, stream};
 use crate::org::emoji::catalog::Standard;
 use crate::org::unread::hidden;
+use crate::panes::stream::joined::Author;
+use crate::panes::{Panes, chat, forum, stream};
 use crate::{org, session};
 
 /// The emoji of a server, with two custom ones.
@@ -119,9 +119,9 @@ pub fn org() -> org::Org {
         channel(5, "a channel with a name that does not fit", ""),
     ];
 
-    let mut app = App::new(&org.account.server_url);
-    app.chat.me = Some(1);
-    let _ = app.streams.select(chat::Base::Channel(OPEN), None);
+    let mut panes = Panes::new(&org.account.server_url);
+    panes.chat.me = Some(1);
+    let _ = panes.streams.select(chat::Base::Channel(OPEN), None);
     let topics = [("night shift", 11), ("timetable", 9), ("", 8)]
         .map(|(name, max_id)| Topic {
             name: name.into(),
@@ -130,7 +130,7 @@ pub fn org() -> org::Org {
         .to_vec();
     // The channel has a chat without a topic, and two threads.
     org.streams[0].topics_policy = Some(topics::Policy::AllowEmptyTopic);
-    app.streams.update(stream::Message::TopicsLoaded {
+    panes.streams.update(stream::Message::TopicsLoaded {
         stream_id: OPEN,
         topics: Ok(topics),
     });
@@ -145,12 +145,14 @@ pub fn org() -> org::Org {
             }),
         };
         let open = chat::Base::Channel(OPEN);
-        let _ = app
+        let _ = panes
             .chat
             .update(history, None, Some(&open), chat::Pane::Main);
     }
     for message in messages().into_iter().chain(threads()) {
-        app.streams.record(&message, author(message.sender_id == 1));
+        panes
+            .streams
+            .record(&message, author(message.sender_id == 1));
     }
     for first in threads().into_iter().take(2) {
         let loaded = forum::Message::Loaded(forum::cards::Loaded {
@@ -162,11 +164,11 @@ pub fn org() -> org::Org {
                 answers: forum::cards::Answers::default(),
             }),
         });
-        let _ = app.forum.update(loaded, None, Some(OPEN));
+        let _ = panes.forum.update(loaded, None, Some(OPEN));
     }
-    app.forum.record(&threads());
+    panes.forum.record(&threads());
     let topics = posts().into_iter().map(|(topic, _)| topic).collect();
-    app.streams.update(stream::Message::TopicsLoaded {
+    panes.streams.update(stream::Message::TopicsLoaded {
         stream_id: FORUM,
         topics: Ok(topics),
     });
@@ -179,7 +181,7 @@ pub fn org() -> org::Org {
                 user_id: 1,
             });
         }
-        app.streams.record(&first, author(topic.max_id == 80));
+        panes.streams.record(&first, author(topic.max_id == 80));
         let loaded = forum::Message::Loaded(forum::cards::Loaded {
             stream_id: FORUM,
             topic: topic.name,
@@ -189,11 +191,12 @@ pub fn org() -> org::Org {
                 answers: forum::cards::Answers::default(),
             }),
         });
-        let _ = app.forum.update(loaded, None, Some(FORUM));
+        let _ = panes.forum.update(loaded, None, Some(FORUM));
     }
-    app.forum
+    panes
+        .forum
         .record(posts().iter().skip(3).map(|(_, first)| first));
-    org.app = Some(app);
+    org.panes = Some(panes);
     let _ = org.arrange_channel();
     org
 }

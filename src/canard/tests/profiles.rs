@@ -11,8 +11,8 @@ use ui::runtime::keyboard::key::Named;
 
 use super::harness::{draw, finish, receive, session, signed_in, visit};
 use super::*;
-use crate::app::chat::{Pane, Place};
-use crate::app::profile;
+use crate::panes::chat::{Pane, Place};
+use crate::panes::profile;
 
 const GENERAL: i64 = 2;
 /// A user with many profile fields.
@@ -20,25 +20,28 @@ const INES: i64 = 9;
 
 fn open(id: i64) -> Message {
     let edges = Edges::WORD;
-    app(app::Message::Profile(profile::Message::Open { id, edges }))
+    panes(panes::Message::Profile(profile::Message::Open {
+        id,
+        edges,
+    }))
 }
 
 fn card(message: profile::Message) -> Message {
-    app(app::Message::Profile(message))
+    panes(panes::Message::Profile(message))
 }
 
-fn app_of(canard: &Canard) -> &app::App {
-    canard.orgs[0].app.as_ref().unwrap()
+fn panes_of(canard: &Canard) -> &Panes {
+    canard.orgs[0].panes.as_ref().unwrap()
 }
 
 fn toggle_members() -> Message {
-    let toggle = app::header::Message::ToggleMembers(Room::Beside);
-    app(app::Message::Header(toggle))
+    let toggle = panes::header::Message::ToggleMembers(Room::Beside);
+    panes(panes::Message::Header(toggle))
 }
 
 /// The id of the user whose profile card is open.
 fn shown(canard: &Canard) -> Option<i64> {
-    app_of(canard).card.as_ref().map(profile::Card::id)
+    panes_of(canard).card.as_ref().map(profile::Card::id)
 }
 
 fn name_of(canard: &Canard, id: i64) -> String {
@@ -160,7 +163,7 @@ async fn words_on_the_card_are_sent_and_their_conversation_opens() {
     finish(&mut canard, card(profile::Message::Write(words.into()))).await;
     finish(&mut canard, card(profile::Message::Send)).await;
     assert_eq!(shown(&canard), None);
-    let place = app_of(&canard).conversation_in(Pane::Main);
+    let place = panes_of(&canard).conversation_in(Pane::Main);
     let me = canard.orgs[0].me();
     assert_eq!(place, Some(Place::Direct(People::new([me, INES]))));
     assert!(has(&canard, words));

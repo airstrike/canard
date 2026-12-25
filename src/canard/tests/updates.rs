@@ -4,7 +4,7 @@
 use super::harness::{finish, session, visit};
 use super::views::write;
 use super::*;
-use crate::app::chat::{Pane, Place, composer};
+use crate::panes::chat::{Pane, Place, composer};
 use crate::update::installation::{Obstacle, Release};
 use crate::update::tests::{Fake, abroad, arrive, installed, offer, prepare};
 use crate::update::{Asker, Refusal};
@@ -40,7 +40,7 @@ fn pressed(canard: &Canard) -> Option<update::Message> {
     ui.into_messages().find_map(|message| match message {
         Message::Update(message) => Some(message),
         Message::Org {
-            msg: org::Message::App(app::Message::Settings(app::settings::Message::Update(message))),
+            msg: org::Message::Panes(panes::Message::Settings(panes::settings::Message::Update(message))),
             ..
         } => Some(message),
         _ => None,
@@ -163,7 +163,7 @@ fn drafts_that_can_not_be_saved_keep_the_app_open() {
 }
 
 fn chat_of(canard: &Canard) -> &chat::State {
-    &canard.orgs[0].app.as_ref().unwrap().chat
+    &canard.orgs[0].panes.as_ref().unwrap().chat
 }
 
 fn composed(message: composer::Message) -> Message {
@@ -183,7 +183,7 @@ async fn what_is_written_during_a_download_is_there_after_the_restart() {
     saved(&mut canard.orgs[0]);
     visit(&mut canard, GENERAL).await;
     let place = Place::topic(GENERAL, "");
-    finish(&mut canard, app(app::Message::Visit(place.clone()))).await;
+    finish(&mut canard, panes(panes::Message::Visit(place.clone()))).await;
 
     // A draft with an image, as a reply to a message.
     write(&mut canard, Pane::Main, "Ferries\n\nare late").await;
@@ -192,7 +192,7 @@ async fn what_is_written_during_a_download_is_there_after_the_restart() {
         image: testing::bitmap(),
     };
     finish(&mut canard, composed(pasted)).await;
-    let main = canard.orgs[0].app.as_mut().unwrap();
+    let main = canard.orgs[0].panes.as_mut().unwrap();
     let reply = composer::Reply {
         message_id: 1,
         sender: "Ada".into(),
@@ -209,7 +209,7 @@ async fn what_is_written_during_a_download_is_there_after_the_restart() {
         let _ = main.chat.composer.edit(place.clone(), 7, old, Pane::Main);
     }
     visit(&mut canard, 4).await;
-    finish(&mut canard, app(app::Message::Visit(elsewhere.clone()))).await;
+    finish(&mut canard, panes(panes::Message::Visit(elsewhere.clone()))).await;
     let pane = chat_of(&canard).pane();
     write(&mut canard, pane, " and new ones").await;
 
@@ -247,18 +247,18 @@ async fn a_new_post_and_a_message_that_failed_are_there_after_the_restart() {
     prepare(&mut canard.update);
     saved(&mut canard.orgs[0]);
 
-    let main = canard.orgs[0].app.as_mut().unwrap();
+    let main = canard.orgs[0].panes.as_mut().unwrap();
     let post = serde_json::json!([{
         "stream_id": fixture::FORUM, "title": "Paint", "content": "Which blue?",
         "is_open": true, "is_thread": false, "uncertain": null,
     }]);
     main.forum.restore(serde_json::from_value(post).unwrap());
     let place = Place::topic(fixture::OPEN, "Ferries");
-    let _ = canard.update(app(app::Message::Visit(place.clone())));
+    let _ = canard.update(panes(panes::Message::Visit(place.clone())));
     let pane = chat_of(&canard).pane();
     write(&mut canard, pane, "First").await;
     let submit = chat::Message::Composer(composer::Message::Submit(place.clone()));
-    let sent = canard.update(app(app::route(pane)(submit)));
+    let sent = canard.update(panes(panes::route(pane)(submit)));
     write(&mut canard, pane, "Second").await;
 
     // The restart waits until the message is sent or has failed.
@@ -271,7 +271,7 @@ async fn a_new_post_and_a_message_that_failed_are_there_after_the_restart() {
 
     let next = restart();
     assert_eq!(text_in(&next, &place), "First\n\nSecond");
-    let forum = &next.orgs[0].app.as_ref().unwrap().forum;
+    let forum = &next.orgs[0].panes.as_ref().unwrap().forum;
     let post = forum.draft(fixture::FORUM).unwrap();
     assert_eq!(post.title(), "Paint");
     assert_eq!(post.content().text().trim_end(), "Which blue?");

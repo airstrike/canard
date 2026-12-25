@@ -8,7 +8,7 @@ use canard_client::event_queue::{Event, Signal, unread};
 
 use super::harness::{added, draw, finish, receive, visit};
 use super::*;
-use crate::app::context;
+use crate::panes::context;
 
 const GENERAL: i64 = 2;
 const DESIGN: i64 = 3;
@@ -173,10 +173,14 @@ async fn mentions_of_everyone_show_only_while_the_server_does_not_tell_them_apar
         stream_id: DESIGN,
         topic: "boats".into(),
     };
-    finish(&mut canard, app(app::Message::Stream(boats))).await;
+    finish(&mut canard, panes(panes::Message::Stream(boats))).await;
     let line = |canard: &Canard| {
-        let app = canard.orgs[0].app.as_ref().unwrap();
-        app.chat.reading.line(chat::Pane::Main).map(|line| line.id)
+        let panes = canard.orgs[0].panes.as_ref().unwrap();
+        panes
+            .chat
+            .reading
+            .line(chat::Pane::Main)
+            .map(|line| line.id)
     };
     assert_eq!(line(&canard), Some(wild));
     reconnect(&mut canard).await;
@@ -323,7 +327,7 @@ async fn marking_as_read_covers_what_is_hidden() {
         let client = newcomer.client.clone();
         let mark = |place| {
             let read = context::Request::Read(place);
-            app(app::Message::Context(context::Message::Send(read)))
+            panes(panes::Message::Context(context::Message::Send(read)))
         };
         let thread = newcomer.early.iter().map(topic_of);
         let thread = thread.filter(|(_, it)| !it.is_empty()).min().unwrap();

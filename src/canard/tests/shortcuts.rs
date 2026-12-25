@@ -19,7 +19,7 @@ fn channels(canard: &Canard) -> Vec<String> {
     let mut names = Vec::new();
     let mut ids = Vec::new();
     let mut state = stream::State::new();
-    state.collapsed = org.app.as_ref().unwrap().streams.collapsed.clone();
+    state.collapsed = org.panes.as_ref().unwrap().streams.collapsed.clone();
     let next = |state: &stream::State| stream::next(state, org, None, Step::Down, false);
     while let Some(id) = next(&state).and_then(|place| place.stream_id()) {
         if ids.contains(&id) {
@@ -34,8 +34,8 @@ fn channels(canard: &Canard) -> Vec<String> {
 }
 
 fn open_channel(canard: &Canard) -> i64 {
-    let app = canard.orgs[0].app.as_ref().unwrap();
-    app.streams.channel().unwrap()
+    let panes = canard.orgs[0].panes.as_ref().unwrap();
+    panes.streams.channel().unwrap()
 }
 
 fn named(canard: &Canard, name: &str) -> i64 {
@@ -151,7 +151,7 @@ async fn the_field_to_search_in_is_there_in_any_window() {
 }
 
 fn settings_of(canard: &Canard) -> &settings::State {
-    &canard.orgs[0].app.as_ref().unwrap().settings
+    &canard.orgs[0].panes.as_ref().unwrap().settings
 }
 
 #[test]
@@ -222,7 +222,12 @@ fn the_section_stays_while_the_settings_are_closed_or_covered() {
     let _ = canard.update(next());
     let appearance = Some(settings::Section::Appearance);
     assert_eq!(settings_of(&canard).section, appearance);
-    canard.orgs[0].app.as_mut().unwrap().settings.ask_sign_out();
+    canard.orgs[0]
+        .panes
+        .as_mut()
+        .unwrap()
+        .settings
+        .ask_sign_out();
     let _ = canard.update(next());
     assert_eq!(settings_of(&canard).section, appearance);
 }
@@ -247,7 +252,7 @@ async fn typing_goes_on_at_the_cursor_after_a_picture_is_pasted() {
     let channel = named(&canard, "design");
     visit(&mut canard, channel).await;
     let place = chat::Place::topic(channel, "");
-    finish(&mut canard, app(app::Message::Visit(place.clone()))).await;
+    finish(&mut canard, panes(panes::Message::Visit(place.clone()))).await;
     draw(&mut canard, WINDOW).await;
     let mut frames = testing::Frames::new(WINDOW);
     let name = chat::Pane::Main.text();
@@ -268,8 +273,8 @@ async fn typing_goes_on_at_the_cursor_after_a_picture_is_pasted() {
         image: testing::bitmap(),
     };
     finish(&mut canard, chat(chat::Message::Composer(pasted))).await;
-    let app = canard.orgs[0].app.as_ref().unwrap();
-    assert_eq!(app.chat.composer.draft(&place).attachments.len(), 1);
+    let panes = canard.orgs[0].panes.as_ref().unwrap();
+    assert_eq!(panes.chat.composer.draft(&place).attachments.len(), 1);
     for message in frames.send(canard.view(), [letter('x')]) {
         finish(&mut canard, message).await;
     }
@@ -277,15 +282,15 @@ async fn typing_goes_on_at_the_cursor_after_a_picture_is_pasted() {
 }
 
 fn written(canard: &Canard) -> String {
-    let app = canard.orgs[0].app.as_ref().unwrap();
-    let place = app.conversation_in(app.chat.pane()).unwrap();
-    app.chat.composer.text(&place).text().trim().to_owned()
+    let panes = canard.orgs[0].panes.as_ref().unwrap();
+    let place = panes.conversation_in(panes.chat.pane()).unwrap();
+    panes.chat.composer.text(&place).text().trim().to_owned()
 }
 
 fn is_editing(canard: &Canard) -> bool {
-    let app = canard.orgs[0].app.as_ref().unwrap();
-    let place = app.conversation_in(app.chat.pane()).unwrap();
-    app.chat.composer.is_editing(&place)
+    let panes = canard.orgs[0].panes.as_ref().unwrap();
+    let place = panes.conversation_in(panes.chat.pane()).unwrap();
+    panes.chat.composer.is_editing(&place)
 }
 
 #[tokio::test]
@@ -355,11 +360,11 @@ async fn escape_marks_the_open_place_as_read_once_nothing_is_left_to_close() {
 
 /// Whether the draft in a pane is a reply.
 fn is_answering(canard: &Canard, pane: chat::Pane) -> bool {
-    let app = canard.orgs[0].app.as_ref().unwrap();
-    let place = app
+    let panes = canard.orgs[0].panes.as_ref().unwrap();
+    let place = panes
         .chat
-        .place_in(pane, app.streams.selected.as_ref().unwrap());
-    app.chat.composer.draft(&place).reply.is_some()
+        .place_in(pane, panes.streams.selected.as_ref().unwrap());
+    panes.chat.composer.draft(&place).reply.is_some()
 }
 
 fn answer() -> chat::Message {
@@ -411,14 +416,14 @@ async fn escape_beside_the_channel_cancels_the_answer_and_then_leaves_the_topic(
     visit(&mut canard, channel).await;
     let select = chat::Message::SelectTopic("lunch".into());
     finish(&mut canard, chat(select)).await;
-    let pane = |canard: &Canard| canard.orgs[0].app.as_ref().unwrap().chat.pane();
+    let pane = |canard: &Canard| canard.orgs[0].panes.as_ref().unwrap().chat.pane();
     assert_eq!(pane(&canard), chat::Pane::Beside);
-    finish(&mut canard, app(app::Message::Beside(answer()))).await;
+    finish(&mut canard, panes(panes::Message::Beside(answer()))).await;
     assert!(is_answering(&canard, chat::Pane::Beside));
-    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, panes(panes::Message::Escape)).await;
     assert!(!is_answering(&canard, chat::Pane::Beside));
     assert_eq!(pane(&canard), chat::Pane::Beside);
-    finish(&mut canard, app(app::Message::Escape)).await;
+    finish(&mut canard, panes(panes::Message::Escape)).await;
     assert_eq!(pane(&canard), chat::Pane::Main);
 }
 

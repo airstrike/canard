@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use canard_model::people::People;
 use serde::{Deserialize, Serialize};
 
-use crate::app::chat::{Base, Pane, Place, Spot};
-use crate::app::settings::Section;
+use crate::panes::chat::{Base, Pane, Place, Spot};
+use crate::panes::settings::Section;
 use crate::session::Account;
 use crate::storage;
 

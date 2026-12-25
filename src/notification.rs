@@ -16,9 +16,9 @@ use canard_model::message;
 use canard_model::place::Place;
 use ui::runtime::Task;
 
-use crate::app::chat::content;
-use crate::app::stream;
 use crate::org::{self, Org};
+use crate::panes::chat::content;
+use crate::panes::stream;
 use decision::{Arrival, Outcome, Post};
 use delivery::{Delivery, Notice};
 use setting::Settings;

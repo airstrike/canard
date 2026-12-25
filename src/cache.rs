@@ -18,8 +18,8 @@ use canard_model::profile;
 use canard_model::{emoji, folder, stream, user};
 use serde::{Deserialize, Serialize};
 
-use crate::app;
 use crate::org::direct::Newest;
+use crate::panes;
 use crate::session::{self, Account};
 use crate::storage;
 
@@ -60,7 +60,7 @@ pub struct Org {
     /// The state that the user changed in the app, such as collapsed groups.
     /// Its fields are at the top level of the JSON.
     #[serde(flatten)]
-    pub app: app::Saved,
+    pub app: panes::Saved,
 }
 
 /// Sanitize a server URL into a filename-safe string.
@@ -163,8 +163,8 @@ fn read(path: &Path) -> Option<Org> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::stream::{group, joined};
     use crate::fixture;
+    use crate::panes::stream::{group, joined};
 
     #[test]
     fn filename_is_filesystem_safe() {
@@ -203,9 +203,9 @@ mod tests {
             realm_topics_policy: None,
             folders: Vec::new(),
             custom_emoji: Vec::new(),
-            app: app::Saved {
+            app: panes::Saved {
                 hides_muted,
-                ..app::Saved::default()
+                ..panes::Saved::default()
             },
         }
     }
@@ -256,8 +256,8 @@ mod tests {
 
     #[test]
     fn the_layouts_move_from_the_cache_to_their_own_file() {
-        use crate::app::stream::layouts::Layout;
         use crate::org;
+        use crate::panes::stream::layouts::Layout;
 
         let ada = account("ada@harbor.example");
         let mut old = serde_json::to_value(kept(&ada.email, true)).unwrap();
@@ -269,7 +269,7 @@ mod tests {
             std::fs::write(path_for(&ada), value.to_string()).unwrap();
         };
         write(&old);
-        let layout = |org: &org::Org| org.app.as_ref().unwrap().streams.layouts.of(2);
+        let layout = |org: &org::Org| org.panes.as_ref().unwrap().streams.layouts.of(2);
         let mut org = org::Org::new(org::Id(0), ada.clone());
         assert_eq!(layout(&org), Layout::Gallery);
         org.persist();
@@ -281,7 +281,7 @@ mod tests {
 
         std::fs::remove_file(path_for(&ada)).unwrap();
         let mut org = org::Org::new(org::Id(0), ada.clone());
-        assert!(org.app.is_none());
+        assert!(org.panes.is_none());
         let _ = org.connect(canard_client::event_queue::Initial::default());
         assert_eq!(layout(&org), Layout::Gallery);
     }
@@ -342,11 +342,11 @@ mod tests {
             realm_topics_policy: Some(stream::topics::Policy::DisableEmptyTopic),
             folders: Vec::new(),
             custom_emoji: Vec::new(),
-            app: app::Saved {
+            app: panes::Saved {
                 collapsed: collapsed.clone(),
                 hides_muted: true,
                 joined: joined.clone(),
-                ..app::Saved::default()
+                ..panes::Saved::default()
             },
         };
         let json = serde_json::to_string(&cache).unwrap();

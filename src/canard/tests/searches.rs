@@ -8,7 +8,7 @@ use canard_client::event_queue::{Event, Signal};
 
 use super::harness::{draw, finish, receive, session, visit};
 use super::*;
-use crate::app::search;
+use crate::panes::search;
 
 const DRAFTING: i64 = 2;
 const BUOY_LOG: i64 = 11;
@@ -19,7 +19,7 @@ const IN_PANEL: (f32, f32) = (750.0, testing::TITLE_BAR + 73.0);
 const OLDER: &str = "You're Viewing Older Messages";
 
 fn say(message: search::Message) -> Message {
-    app(app::Message::Search(message))
+    panes(panes::Message::Search(message))
 }
 
 /// Type this text into the search field and press Enter.
@@ -28,8 +28,8 @@ async fn find(canard: &mut Canard, words: &str) {
     finish(canard, say(search::Message::Submit)).await;
 }
 
-fn state(canard: &Canard) -> &app::App {
-    canard.orgs[0].app.as_ref().unwrap()
+fn state(canard: &Canard) -> &Panes {
+    canard.orgs[0].panes.as_ref().unwrap()
 }
 
 /// Click what `target` finds in a window of this size, and handle everything
@@ -77,11 +77,11 @@ fn has_field(canard: &Canard, size: (f32, f32), (x, y): (f32, f32)) -> bool {
     let mut messages = ui.into_messages();
     messages.any(|message| match message {
         Message::Org {
-            msg: org::Message::App(app::Message::Header(app::header::Message::Search(typed))),
+            msg: org::Message::Panes(panes::Message::Header(panes::header::Message::Search(typed))),
             ..
         }
         | Message::Org {
-            msg: org::Message::App(app::Message::Search(typed)),
+            msg: org::Message::Panes(panes::Message::Search(typed)),
             ..
         } => matches!(typed, search::Message::Type(words) if words == "s"),
         _ => false,
@@ -260,8 +260,8 @@ async fn the_message_of_a_result_is_highlighted_for_a_moment() {
     visit(&mut canard, BUOY_LOG).await;
     let client = canard.orgs[0].client.clone();
     let place = chat::Place::topic(BUOY_LOG, "");
-    let app = canard.orgs[0].app.as_mut().unwrap();
-    let task = app.chat.go_to(spot(&place), old, Some(&client));
+    let panes = canard.orgs[0].panes.as_mut().unwrap();
+    let task = panes.chat.go_to(spot(&place), old, Some(&client));
     let answer = testing::finish(task).await.remove(0);
     let marking = canard.update(chat(answer));
     assert_eq!(state(&canard).chat.marked(), Some(old));
@@ -278,10 +278,10 @@ async fn a_late_response_does_not_reopen_a_passage() {
     visit(&mut canard, BUOY_LOG).await;
     let client = canard.orgs[0].client.clone();
     let place = chat::Place::topic(BUOY_LOG, "");
-    let app = canard.orgs[0].app.as_mut().unwrap();
+    let panes = canard.orgs[0].panes.as_mut().unwrap();
     let last = *found.last().unwrap();
-    let first = app.chat.go_to(spot(&place), found[0], Some(&client));
-    let second = app.chat.go_to(spot(&place), last, Some(&client));
+    let first = panes.chat.go_to(spot(&place), found[0], Some(&client));
+    let second = panes.chat.go_to(spot(&place), last, Some(&client));
     for task in [second, first] {
         for answer in testing::finish(task).await {
             let _ = canard.update(chat(answer));
@@ -429,8 +429,8 @@ async fn a_message_that_was_edited_since_it_was_read_shows_its_new_text() {
     receive(&mut canard, updated(old, &[], Some(TEXT), None)).await;
     finish(&mut canard, go_to(old)).await;
     let content = |canard: &Canard| {
-        let app = state(canard);
-        app.chat.message(old).unwrap().content.clone()
+        let panes = state(canard);
+        panes.chat.message(old).unwrap().content.clone()
     };
     assert_eq!(content(&canard), TEXT);
     assert!(has(&canard, WINDOW, TEXT));

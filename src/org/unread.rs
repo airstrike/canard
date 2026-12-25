@@ -13,8 +13,8 @@ use canard_model::people::People;
 use ui::runtime::Task;
 
 use super::{Org, disk};
-use crate::app::chat::Place;
-use crate::app::relocation::Relocation;
+use crate::panes::chat::Place;
+use crate::panes::relocation::Relocation;
 
 /// A message about the unread state.
 #[derive(Debug, Clone)]
@@ -497,8 +497,8 @@ impl Org {
             Message::Mentions(Ok(mentions)) => {
                 self.unread.hide(&mentions);
                 self.keep_unread();
-                if let Some(app) = &mut self.app {
-                    app.chat.reading.revise(&self.unread);
+                if let Some(panes) = &mut self.panes {
+                    panes.chat.reading.revise(&self.unread);
                 }
                 return Task::none();
             }
@@ -530,8 +530,8 @@ mod tests {
     use canard_model::topic::Visibility;
 
     use super::*;
-    use crate::app::relocation::Topic;
     use crate::fixture::{self, FORUM, OPEN};
+    use crate::panes::relocation::Topic;
 
     fn unread(id: i64, stream_id: i64, topic: &str) -> unread::Message {
         unread::Message {

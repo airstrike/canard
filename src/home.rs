@@ -13,9 +13,9 @@ use ui::interaction::sensor;
 use ui::runtime::Task;
 use ui::{Action, Element, Widget, icon};
 
-use crate::app::context::Target;
-use crate::app::direct::avatar;
 use crate::org::{self, Org};
+use crate::panes::context::Target;
+use crate::panes::direct::avatar;
 use crate::shortcut;
 
 /// The name of the page.
@@ -240,7 +240,7 @@ fn conversations<'a>(state: &State, orgs: &'a [Org]) -> Vec<Listed<'a>> {
         let dated = org.direct.dated();
         let known: HashSet<&People> = dated.iter().map(|(people, _)| people).collect();
         let open = state.open.iter().filter(|open| open.org == org.id);
-        let written = org.app.iter().flat_map(|app| app.chat.people());
+        let written = org.panes.iter().flat_map(|panes| panes.chat.people());
         let mut new: Vec<&People> = Vec::new();
         let begun = open.map(|open| &open.people).chain(written);
         for people in begun.filter(|people| org.is_in(people)) {

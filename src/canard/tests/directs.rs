@@ -13,8 +13,8 @@ use ui::runtime::keyboard::key::Named;
 
 use super::harness::{draw, finish, pair, receive, session, visit};
 use super::*;
-use crate::app::search;
 use crate::home::{Conversation, people, picker};
+use crate::panes::search;
 
 const GENERAL: i64 = 2;
 /// The ids of the signed-in user and of others in the same organization.
@@ -39,8 +39,8 @@ fn with(others: &[i64]) -> People {
     People::new(others.iter().copied().chain([WREN]))
 }
 
-fn state(canard: &Canard) -> &app::App {
-    canard.orgs[0].app.as_ref().unwrap()
+fn state(canard: &Canard) -> &Panes {
+    canard.orgs[0].panes.as_ref().unwrap()
 }
 
 /// Open the conversation with these users, and handle everything that follows.
@@ -62,10 +62,10 @@ fn conversation(org: u64, others: &[i64]) -> Conversation {
 }
 
 /// A message for the app of an organization.
-fn within(org: u64, message: app::Message) -> Message {
+fn within(org: u64, message: panes::Message) -> Message {
     Message::Org {
         id: org::Id(org),
-        msg: org::Message::App(message),
+        msg: org::Message::Panes(message),
     }
 }
 
@@ -470,7 +470,7 @@ async fn typing_is_sent_unless_the_user_turned_it_off() {
     assert!(tomasz.received().await.is_empty());
 
     canard.orgs[0]
-        .app
+        .panes
         .as_mut()
         .unwrap()
         .typing
@@ -534,8 +534,8 @@ async fn everything_goes_through_the_account_of_the_conversation() {
     talk_in(&mut canard, 1, &[]).await;
     let draft = |canard: &Canard, org: usize| {
         let place = chat::Place::Direct(with(&[]));
-        let app = canard.orgs[org].app.as_ref().unwrap();
-        app.chat.composer.text(&place).text().trim().to_owned()
+        let panes = canard.orgs[org].panes.as_ref().unwrap();
+        panes.chat.composer.text(&place).text().trim().to_owned()
     };
     assert_eq!(draft(&canard, 0), "a draft for the workshop");
     assert_eq!(draft(&canard, 1), "");
@@ -546,7 +546,7 @@ async fn everything_goes_through_the_account_of_the_conversation() {
     let _ = ui.click("Message @Wren Halloway");
     drop(ui);
     let typed = chat::composer::Message::Typed(text_editor::Action::Edit(typed));
-    let typed = app::Message::Chat(chat::Message::Composer(typed));
+    let typed = panes::Message::Chat(chat::Message::Composer(typed));
     finish(&mut canard, within(1, typed)).await;
     let mut ui = testing::view(canard.view(), WINDOW);
     testing::wait(&mut ui);
@@ -572,11 +572,11 @@ async fn pictures_and_reactions_go_through_the_account_of_the_conversation() {
         place: chat::Place::Direct(with(&[MAUD])),
         image: testing::bitmap(),
     };
-    let pasted = app::Message::Chat(chat::Message::Composer(pasted));
+    let pasted = panes::Message::Chat(chat::Message::Composer(pasted));
     finish(&mut canard, within(1, pasted)).await;
     let people = with(&[MAUD]);
     let submit = chat::composer::Message::Submit(chat::Place::Direct(people));
-    let submit = app::Message::Chat(chat::Message::Composer(submit));
+    let submit = panes::Message::Chat(chat::Message::Composer(submit));
     finish(&mut canard, within(1, submit)).await;
     let sent = on_server(&canard.orgs[1].client, &[MAUD]).await;
     let sent = sent.iter().find_map(|it| it.split_once("(/user_uploads/"));
@@ -602,7 +602,7 @@ async fn pictures_and_reactions_go_through_the_account_of_the_conversation() {
             kind: emoji::Kind::default(),
         },
     };
-    let react = app::Message::Chat(chat::Message::Reactions(react));
+    let react = panes::Message::Chat(chat::Message::Reactions(react));
     finish(&mut canard, within(1, react)).await;
     let reacted = newest().await.unwrap().messages.remove(0).reactions;
     assert_eq!(reacted.len(), message.reactions.len() + 1);
@@ -701,9 +701,9 @@ async fn the_tile_goes_back_to_the_conversation_and_an_organization_to_its_chann
 async fn message_in_a_menu_goes_to_the_conversation_and_a_channel_leaves_it() {
     let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
-    let person = app::context::Target::Person(TOMASZ);
-    let menu = app::context::Message::Open(person);
-    finish(&mut canard, app(app::Message::Context(menu))).await;
+    let person = panes::context::Target::Person(TOMASZ);
+    let menu = panes::context::Message::Open(person);
+    finish(&mut canard, panes(panes::Message::Context(menu))).await;
     let messages: Vec<_> = {
         let mut ui = testing::view(canard.view(), WINDOW);
         testing::wait(&mut ui);
@@ -825,10 +825,10 @@ async fn the_profile_beside_a_conversation_is_hidden_in_all_organizations() {
     // In a group, the button shows the members instead. The setting doesn't
     // affect channels.
     talk_in(&mut canard, 0, &[ODALYS, BRAM]).await;
-    let toggle = app::header::Message::ToggleMembers(window::Room::Beside);
-    let _ = canard.update(app(app::Message::Header(toggle)));
+    let toggle = panes::header::Message::ToggleMembers(window::Room::Beside);
+    let _ = canard.update(panes(panes::Message::Header(toggle)));
     assert!(shows(&canard, "Members \u{2014} 3"));
-    assert!(!canard.orgs[1].app.as_ref().unwrap().profile.is_hidden);
+    assert!(!canard.orgs[1].panes.as_ref().unwrap().profile.is_hidden);
     visit(&mut canard, GENERAL).await;
     assert!(state(&canard).shows_members(window::Room::Beside));
 }
@@ -837,14 +837,14 @@ async fn the_profile_beside_a_conversation_is_hidden_in_all_organizations() {
 async fn find(canard: &mut Canard, org: u64, words: &str) {
     let typed = search::Message::Type(words.into());
     for message in [typed, search::Message::Submit] {
-        finish(canard, within(org, app::Message::Search(message))).await;
+        finish(canard, within(org, panes::Message::Search(message))).await;
     }
 }
 
 /// The search results of an organization.
 fn found(canard: &Canard, org: usize) -> Vec<String> {
-    let app = canard.orgs[org].app.as_ref().unwrap();
-    let found = app.search.found();
+    let panes = canard.orgs[org].panes.as_ref().unwrap();
+    let found = panes.search.found();
     found.map(|message| message.content.clone()).collect()
 }
 
@@ -878,7 +878,7 @@ async fn a_search_stays_in_its_direct_conversation() {
         place: place.clone(),
         id,
     };
-    let opened = canard.update(within(0, app::Message::Search(choose)));
+    let opened = canard.update(within(0, panes::Message::Search(choose)));
     for message in testing::finish(opened).await {
         // `finish` also waits for the end of the highlight. The message that
         // removes it is skipped here.
@@ -905,7 +905,7 @@ async fn a_search_goes_through_the_account_of_the_conversation() {
     let (_servers, mut canard) = pair().await;
     talk_in(&mut canard, 1, &[MAUD]).await;
     let client = canard.orgs[1].client.clone();
-    let people = canard.orgs[1].app.as_ref().unwrap();
+    let people = canard.orgs[1].panes.as_ref().unwrap();
     let people = people.streams.people().unwrap().clone();
     let sent = api::message::send_direct(&client, &people, "The heron is back.").await;
     assert!(sent.is_ok());
@@ -998,15 +998,15 @@ async fn previews() {
     let menu = people::Message::Menu(org::Id(0), TOMASZ);
     finish(&mut canard, Message::Home(home::Message::Page(menu))).await;
     save("people-menu", &canard, size);
-    let close = app::context::Message::Close;
-    finish(&mut canard, app(app::Message::Context(close))).await;
+    let close = panes::context::Message::Close;
+    finish(&mut canard, panes(panes::Message::Context(close))).await;
     talk(&mut canard, &[INES]).await;
     draw(&mut canard, size).await;
     receive_typing(&mut canard, typing(INES, &[INES], Op::Start));
     save("one", &canard, size);
     save("one-narrow", &canard, (1000.0, 700.0));
-    let profile = app::header::Message::ToggleMembers(window::Room::Over);
-    let _ = canard.update(app(app::Message::Header(profile)));
+    let profile = panes::header::Message::ToggleMembers(window::Room::Over);
+    let _ = canard.update(panes(panes::Message::Header(profile)));
     save("one-narrow-profile", &canard, (1000.0, 700.0));
     find(&mut canard, 0, "a").await;
     save("one-search", &canard, size);

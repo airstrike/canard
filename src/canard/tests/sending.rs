@@ -6,7 +6,7 @@ use canard_model::people::People;
 
 use super::harness::{draw, finish, receive, session, visit};
 use super::*;
-use crate::app::chat::{Pane, Place, composer};
+use crate::panes::chat::{Pane, Place, composer};
 
 const GENERAL: i64 = 2;
 const ME: i64 = 8;
@@ -14,17 +14,17 @@ const ME: i64 = 8;
 /// Type a text in the open conversation and press Enter. The test has to run
 /// the returned task, which sends the message.
 async fn send(canard: &mut Canard, words: &str) -> Task<Message> {
-    let pane = app_of(canard).chat.pane();
-    let say = |message| app(app::route(pane)(chat::Message::Composer(message)));
+    let pane = panes_of(canard).chat.pane();
+    let say = |message| panes(panes::route(pane)(chat::Message::Composer(message)));
     let paste = text_editor::Edit::Paste(words.to_owned().into());
     let typed = composer::Message::Typed(text_editor::Action::Edit(paste));
     finish(canard, say(typed)).await;
-    let place = app_of(canard).conversation_in(pane).unwrap();
+    let place = panes_of(canard).conversation_in(pane).unwrap();
     canard.update(say(composer::Message::Submit(place)))
 }
 
-fn app_of(canard: &Canard) -> &app::App {
-    canard.orgs[0].app.as_ref().unwrap()
+fn panes_of(canard: &Canard) -> &Panes {
+    canard.orgs[0].panes.as_ref().unwrap()
 }
 
 /// The event for the newest message of the signed-in user.
@@ -76,12 +76,12 @@ async fn nothing_moves_from_sending_a_message_to_its_arrival() {
             if let Some(id) = place.stream_id() {
                 visit(&mut canard, id).await;
             }
-            finish(&mut canard, app(app::Message::Visit(place.clone()))).await;
+            finish(&mut canard, panes(panes::Message::Visit(place.clone()))).await;
             draw(&mut canard, WINDOW).await;
             let mut frames = testing::Frames::new(WINDOW);
             // If a thread is open next to the chat, its card there shows the
             // newest message too.
-            let is_beside = app_of(&canard).chat.pane() == Pane::Beside;
+            let is_beside = panes_of(&canard).chat.pane() == Pane::Beside;
             let once = if is_beside { 2 } else { 1 };
             for words in [first.as_str(), NEXT] {
                 let sent = send(&mut canard, words).await;
@@ -104,7 +104,7 @@ async fn nothing_moves_from_sending_a_message_to_its_arrival() {
                 }
                 assert_eq!(find(&canard, &mut frames, shown), sending);
                 assert_eq!(times(&canard, shown), once);
-                assert!(!app_of(&canard).chat.is_sending());
+                assert!(!panes_of(&canard).chat.is_sending());
             }
         }
     }
@@ -134,10 +134,10 @@ async fn the_same_text_twice_is_two_messages_in_any_order_of_arrival() {
 async fn a_message_that_takes_long_says_so() {
     let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
-    canard.now = app::chat::time::now();
+    canard.now = panes::chat::time::now();
     let sent = send(&mut canard, "Slow today").await;
     assert_eq!(times(&canard, "Sending"), 0);
-    canard.now = app::chat::time::now() + 10;
+    canard.now = panes::chat::time::now() + 10;
     assert_eq!(times(&canard, "Sending"), 1);
     finish_all(&mut canard, testing::finish(sent).await).await;
     assert_eq!(times(&canard, "Sending"), 0);
@@ -154,7 +154,7 @@ async fn a_message_that_failed_says_why_and_arrives_when_sent_again() {
     for words in ["Retry", "Edit", "Discard", "Couldn't send."] {
         assert_eq!(times(&canard, words), 1, "{words}");
     }
-    let again = canard.update(app(app::route(Pane::Main)(chat::Message::Retry(0))));
+    let again = canard.update(panes(panes::route(Pane::Main)(chat::Message::Retry(0))));
     assert!(!shows(&canard, "Retry"));
     finish_all(&mut canard, testing::finish(again).await).await;
     let event = newest(&canard).await;
@@ -171,7 +171,7 @@ async fn previews() {
     let (server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
     draw(&mut canard, WINDOW).await;
-    canard.now = app::chat::time::now();
+    canard.now = panes::chat::time::now();
     let words = "The brackets are **booked** through Monday, and `#general` hears of it. \
         Ask @**Ines Corvalho** or [the harbor](https://harbor.example).\n\n\
         ```rust\nlet brackets = 12;\n```";

@@ -3,7 +3,7 @@
 use canard_model::people::People;
 
 use super::*;
-use crate::app::chat::Place;
+use crate::panes::chat::Place;
 
 const NAMES: &str = "@**Imke Brandt** the table moved to #**announcements>timetable**, so \
     `#**general**` is free again. @_**Teo Marchetti** has the key to #**boat repair**, \
@@ -13,15 +13,15 @@ const NAMES: &str = "@**Imke Brandt** the table moved to #**announcements>timeta
 fn saying(words: &str) -> Canard {
     let mut org = fixture::org();
     let message = fixture::message(20, 2, "", fixture::NOW - 60, words);
-    let app = org.app.as_mut().unwrap();
-    app.chat.insert_message(message);
+    let panes = org.panes.as_mut().unwrap();
+    panes.chat.insert_message(message);
     canard(vec![org])
 }
 
 fn visited(org: &org::Org, link: &str) -> Option<(Place, Option<i64>)> {
     match org.destination(link)? {
-        app::Message::Visit(place) => Some((place, None)),
-        app::Message::GoTo { place, id } => Some((place, Some(id))),
+        panes::Message::Visit(place) => Some((place, None)),
+        panes::Message::GoTo { place, id } => Some((place, Some(id))),
         _ => None,
     }
 }
@@ -104,7 +104,7 @@ async fn previews() {
     canard.appearance = appearance::State::load();
     harness::visit(&mut canard, DESIGN).await;
     let topic = Place::topic(DESIGN, "Chart colours");
-    harness::finish(&mut canard, app(app::Message::Visit(topic))).await;
+    harness::finish(&mut canard, panes(panes::Message::Visit(topic))).await;
     harness::draw(&mut canard, WINDOW).await;
     let picture = testing::picture(canard.view(), WINDOW, None, &canard.theme(), 2.0);
     let (width, height) = (picture.width, picture.height);

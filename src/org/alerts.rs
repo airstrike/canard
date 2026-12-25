@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use ui::runtime::Task;
 
 use super::{Org, disk};
-use crate::app::chat::Place;
 use crate::notification::decision::Rules;
+use crate::panes::chat::Place;
 use crate::session::Account;
 
 /// Which messages in channels cause notifications.

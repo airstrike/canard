@@ -4,7 +4,7 @@ use canard_client::api;
 
 use super::harness::{draw, finish, session, signed_in, visit};
 use super::*;
-use crate::app::chat::composer;
+use crate::panes::chat::composer;
 
 const GENERAL: i64 = 2;
 const DESIGN: i64 = 3;
@@ -18,7 +18,7 @@ async fn a_press_on_a_reply_goes_to_the_message_it_answers() {
     let id = sent.unwrap();
     visit(&mut canard, DESIGN).await;
     let org = &canard.orgs[0];
-    let answered = org.app.as_ref().unwrap().chat.message(id).unwrap();
+    let answered = org.panes.as_ref().unwrap().chat.message(id).unwrap();
     let draft = composer::Draft {
         reply: Some(composer::Reply::to(answered, org)),
         ..composer::Draft::default()
@@ -43,12 +43,12 @@ async fn a_press_on_a_reply_goes_to_the_message_it_answers() {
         let mut marked = None;
         for message in pressed {
             let task = canard.update(message);
-            let app = canard.orgs[0].app.as_ref().unwrap();
-            marked = marked.or(app.chat.marked());
+            let panes = canard.orgs[0].panes.as_ref().unwrap();
+            marked = marked.or(panes.chat.marked());
             for message in testing::finish(task).await {
                 let _ = canard.update(message);
-                let app = canard.orgs[0].app.as_ref().unwrap();
-                marked = marked.or(app.chat.marked());
+                let panes = canard.orgs[0].panes.as_ref().unwrap();
+                marked = marked.or(panes.chat.marked());
             }
         }
         assert_eq!(marked, Some(id), "{quote}");
@@ -59,7 +59,7 @@ async fn a_press_on_a_reply_goes_to_the_message_it_answers() {
 async fn answer(canard: &mut Canard, words: &str) -> i64 {
     let org = &canard.orgs[0];
     let messages = org
-        .app
+        .panes
         .as_ref()
         .unwrap()
         .chat
@@ -87,8 +87,8 @@ fn answers(canard: &Canard, words: &'static str) -> Vec<(bool, u32)> {
 }
 
 fn compose(canard: &Canard, message: composer::Message) -> Message {
-    let pane = canard.orgs[0].app.as_ref().unwrap().chat.pane();
-    app(app::route(pane)(chat::Message::Composer(message)))
+    let pane = canard.orgs[0].panes.as_ref().unwrap().chat.pane();
+    panes(panes::route(pane)(chat::Message::Composer(message)))
 }
 
 #[tokio::test]
@@ -153,11 +153,11 @@ async fn beside_its_channel_only_the_thread_with_the_reply_shows_what_it_answers
     draw(&mut canard, WINDOW).await;
     assert_eq!(answers(&canard, FIRST), []);
     let org = &canard.orgs[0];
-    let app = org.app.as_ref().unwrap();
-    assert_eq!(app.chat.pane(), chat::Pane::Beside);
-    let reply = composer::Reply::to(app.chat.message(id).unwrap(), org);
+    let panes = org.panes.as_ref().unwrap();
+    assert_eq!(panes.chat.pane(), chat::Pane::Beside);
+    let reply = composer::Reply::to(panes.chat.message(id).unwrap(), org);
     let start = chat::Message::StartReply(reply);
-    let message = crate::canard::tests::app(app::route(chat::Pane::Beside)(start));
+    let message = crate::canard::tests::panes(panes::route(chat::Pane::Beside)(start));
     finish(&mut canard, message).await;
     let bars = answers(&canard, FIRST);
     assert!(
@@ -179,7 +179,7 @@ fn press(canard: &mut Canard, words: &'static str) -> Vec<Task<Message>> {
 }
 
 fn marked(canard: &Canard) -> Option<i64> {
-    canard.orgs[0].app.as_ref().unwrap().chat.marked()
+    canard.orgs[0].panes.as_ref().unwrap().chat.marked()
 }
 
 fn reads(canard: &Canard, words: &str) -> bool {
@@ -231,8 +231,8 @@ async fn a_reply_to_a_message_that_is_here_leads_there_without_the_server() {
     let tasks = press(&mut canard, "Where is the ladder?");
     assert_eq!(marked(&canard), Some(id), "at once");
     assert!(reads(&canard, "Behind the van"));
-    let app = canard.orgs[0].app.as_ref().unwrap();
-    assert!(app.chat.passage_messages().is_empty());
+    let panes = canard.orgs[0].panes.as_ref().unwrap();
+    assert!(panes.chat.passage_messages().is_empty());
 
     // A second click restarts the time for which the message is highlighted.
     let again = press(&mut canard, "Where is the ladder?");
@@ -274,7 +274,7 @@ async fn the_conversation_stays_until_an_older_message_is_loaded() {
     finish(&mut canard, chat(chat::Message::ScrollToEnd)).await;
     assert_eq!(
         canard.orgs[0]
-            .app
+            .panes
             .as_ref()
             .unwrap()
             .conversation_in(chat::Pane::Main),
@@ -303,15 +303,15 @@ async fn a_late_response_does_not_reopen_a_conversation_that_was_left() {
         pane: chat::Pane::Main,
     };
     let near = {
-        let app = canard.orgs[0].app.as_ref().unwrap();
-        app.chat.messages(&place.base()).last().unwrap().id
+        let panes = canard.orgs[0].panes.as_ref().unwrap();
+        panes.chat.messages(&place.base()).last().unwrap().id
     };
     // Then the user goes to a message that is loaded, or to the end.
     for goes_on in [true, false] {
-        let app = canard.orgs[0].app.as_mut().unwrap();
-        let first = app.chat.go_to(spot.clone(), id, Some(&client));
+        let panes = canard.orgs[0].panes.as_mut().unwrap();
+        let first = panes.chat.go_to(spot.clone(), id, Some(&client));
         if goes_on {
-            let _ = app.chat.go_to(spot.clone(), near, Some(&client));
+            let _ = panes.chat.go_to(spot.clone(), near, Some(&client));
         } else {
             let _ = canard.update(chat(chat::Message::ScrollToEnd));
         }
@@ -383,10 +383,12 @@ async fn previews() {
     }
     drop(server);
     let client = canard.orgs[0].client.clone();
-    let app = canard.orgs[0].app.as_mut().unwrap();
+    let panes = canard.orgs[0].panes.as_mut().unwrap();
     let place = chat::Place::topic(GENERAL, "");
     let pane = chat::Pane::Main;
-    let went = app.chat.go_to(chat::Spot { place, pane }, 1, Some(&client));
+    let went = panes
+        .chat
+        .go_to(chat::Spot { place, pane }, 1, Some(&client));
     for message in testing::finish(went).await {
         let _ = canard.update(chat(message));
     }

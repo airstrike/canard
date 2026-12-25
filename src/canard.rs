@@ -14,10 +14,6 @@ use ui::runtime::{self, Subscription, Task, device, event, menu, time};
 use ui::theme::scheme::Mode;
 use ui::{Element, Theme, Widget};
 
-use crate::app;
-use crate::app::chat::{self, Base};
-use crate::app::context::dialog;
-use crate::app::settings;
 use crate::appearance;
 use crate::auth;
 use crate::cache;
@@ -28,6 +24,10 @@ use crate::logo;
 use crate::menubar;
 use crate::notification;
 use crate::org;
+use crate::panes::chat::{self, Base};
+use crate::panes::context::dialog;
+use crate::panes::settings;
+use crate::panes::{self, Panes};
 use crate::placement;
 use crate::session;
 use crate::shortcut;
@@ -161,7 +161,7 @@ impl Canard {
                     switcher: None,
                     is_listing: false,
                     next_id: 0,
-                    now: app::chat::time::now(),
+                    now: panes::chat::time::now(),
                     is_focused: false,
                     appearance: appearance::State::load(),
                     visits: visit::Visits::load(),
@@ -185,7 +185,7 @@ impl Canard {
             switcher: None,
             is_listing: false,
             next_id: 0,
-            now: app::chat::time::now(),
+            now: panes::chat::time::now(),
             is_focused: false,
             appearance: appearance::State::load(),
             visits: visit::Visits::load(),
@@ -342,7 +342,7 @@ impl Canard {
             let position = self.orgs.iter().position(|org| org.id == open.org);
             return position.unwrap_or(self.active_org);
         }
-        let is_known = |org: &org::Org| org.self_user.is_some() && org.app.is_some();
+        let is_known = |org: &org::Org| org.self_user.is_some() && org.panes.is_some();
         if !self.home.is_shown() || self.orgs.get(self.active_org).is_some_and(is_known) {
             return self.active_org;
         }
@@ -356,7 +356,7 @@ impl Canard {
             return None;
         }
         let org = self.orgs.get(self.active())?;
-        let place = org.app.as_ref()?.place()?;
+        let place = org.panes.as_ref()?.place()?;
         Some((org, place))
     }
 
@@ -373,16 +373,17 @@ impl Canard {
     /// if that isn't possible: on the login screen, or while a dialog waits for
     /// an answer.
     fn make_room(&mut self) -> bool {
-        let is_asking = |app: &app::App| app.context.dialog().is_some() || app.settings.is_asking();
-        let mut apps = self.orgs.iter().filter_map(|org| org.app.as_ref());
-        if !matches!(self.screen, Screen::Main) || apps.any(is_asking) {
+        let is_asking =
+            |panes: &Panes| panes.context.dialog().is_some() || panes.settings.is_asking();
+        let mut all_panes = self.orgs.iter().filter_map(|org| org.panes.as_ref());
+        if !matches!(self.screen, Screen::Main) || all_panes.any(is_asking) {
             return false;
         }
         self.switcher = None;
         self.is_listing = false;
         self.home.close_picker();
-        for app in self.orgs.iter_mut().filter_map(|org| org.app.as_mut()) {
-            app.context.close();
+        for panes in self.orgs.iter_mut().filter_map(|org| org.panes.as_mut()) {
+            panes.context.close();
         }
         true
     }
@@ -408,7 +409,7 @@ impl Canard {
         let topics = switcher::load(&mut self.orgs);
         topics.map(|(id, message)| Message::Org {
             id,
-            msg: org::Message::App(app::Message::Stream(message)),
+            msg: org::Message::Panes(panes::Message::Stream(message)),
         })
     }
 
@@ -419,8 +420,8 @@ impl Canard {
         let Some(position) = self.orgs.iter().position(|org| org.id == id) else {
             return Task::none();
         };
-        for app in self.orgs.iter_mut().filter_map(|org| org.app.as_mut()) {
-            app.uncover();
+        for panes in self.orgs.iter_mut().filter_map(|org| org.panes.as_mut()) {
+            panes.uncover();
         }
         let visit = match place {
             None => return self.handle(Message::SelectOrg(position)),
@@ -430,44 +431,44 @@ impl Canard {
                 let shown = home::reveal(&self.home, &self.orgs).map(Message::Home);
                 return Task::batch([opened, shown]);
             }
-            Some(place) => app::Message::Visit(place),
+            Some(place) => panes::Message::Visit(place),
         };
         self.active_org = position;
         self.home.leave();
         let opened = self.handle(Message::Org {
             id,
-            msg: org::Message::App(visit),
+            msg: org::Message::Panes(visit),
         });
-        let app = self.orgs[position].app.as_ref();
-        let pane = app.map_or(chat::Pane::Main, |app| app.chat.pane());
+        let panes = self.orgs[position].panes.as_ref();
+        let pane = panes.map_or(chat::Pane::Main, |panes| panes.chat.pane());
         Task::batch([opened, window::reveal_open(), write(pane)])
     }
 
     /// Whether a dialog or another overlay covers the conversation, or the
     /// login screen is shown.
     fn is_covered(&self) -> bool {
-        let mut apps = self.orgs.iter().filter_map(|org| org.app.as_ref());
+        let mut all_panes = self.orgs.iter().filter_map(|org| org.panes.as_ref());
         !matches!(self.screen, Screen::Main)
             || self.switcher.is_some()
             || self.is_listing
             || self.home.picker().is_some()
-            || apps.any(app::App::is_covered)
+            || all_panes.any(Panes::is_covered)
     }
 
     /// Go to the previous or next section of the settings, if they are open and
     /// nothing else is on top of them.
     fn section(&mut self, step: Step) -> Task<Message> {
-        let mut apps = self.orgs.iter().filter_map(|org| org.app.as_ref());
+        let mut all_panes = self.orgs.iter().filter_map(|org| org.panes.as_ref());
         if !matches!(self.screen, Screen::Main)
             || self.switcher.is_some()
             || self.is_listing
             || self.home.picker().is_some()
-            || apps.any(app::App::has_overlay)
+            || all_panes.any(Panes::has_overlay)
         {
             return Task::none();
         }
         let next = self.orgs.get(self.active()).and_then(|org| {
-            let state = &org.app.as_ref()?.settings;
+            let state = &org.panes.as_ref()?.settings;
             let (theme, notification) = (&self.appearance, &self.notification);
             let next = settings::next(state, org, theme, notification, &self.update, step)?;
             Some((org.id, next))
@@ -475,7 +476,7 @@ impl Canard {
         next.map_or_else(Task::none, |(id, next)| {
             self.handle(Message::Org {
                 id,
-                msg: org::Message::App(app::Message::Settings(next)),
+                msg: org::Message::Panes(panes::Message::Settings(next)),
             })
         })
     }
@@ -489,9 +490,9 @@ impl Canard {
         } else {
             let org = self.orgs.get(self.active_org);
             org.and_then(|org| {
-                let app = org.app.as_ref()?;
-                let (streams, open) = (&app.streams, app.place());
-                let next = app::stream::next(streams, org, open.as_ref(), step, only_unread)?;
+                let panes = org.panes.as_ref()?;
+                let (streams, open) = (&panes.streams, panes.place());
+                let next = panes::stream::next(streams, org, open.as_ref(), step, only_unread)?;
                 Some((org.id, next))
             })
         };
@@ -507,9 +508,13 @@ impl Canard {
         if let Some(org) = self.orgs.get(self.active_org) {
             visits.enter(&org.account);
         }
-        if let Some(app) = self.orgs.get(self.active()).and_then(|it| it.app.as_ref()) {
-            visits.section = app.settings.section.or(visits.section);
-            visits.hides_profile = app.profile.is_hidden;
+        if let Some(panes) = self
+            .orgs
+            .get(self.active())
+            .and_then(|it| it.panes.as_ref())
+        {
+            visits.section = panes.settings.section.or(visits.section);
+            visits.hides_profile = panes.profile.is_hidden;
         }
         visits.is_home = self.home.is_shown();
         if let Some((org, place)) = self.place() {
@@ -524,9 +529,9 @@ impl Canard {
                 visits.open(&org.account, spot);
             }
             // These settings are shared by all organizations.
-            if let Some(app) = &mut org.app {
-                app.settings.section = visits.section;
-                app.profile.is_hidden = visits.hides_profile;
+            if let Some(panes) = &mut org.panes {
+                panes.settings.section = visits.section;
+                panes.profile.is_hidden = visits.hides_profile;
             }
         }
         if visits != self.visits {
@@ -684,7 +689,7 @@ impl Canard {
         let Some(org) = position.and_then(|position| self.orgs.get(position)) else {
             return Task::none();
         };
-        if org.app.is_none() {
+        if org.panes.is_none() {
             self.pending = Some(target);
             return Task::none();
         }
@@ -700,20 +705,20 @@ impl Canard {
         let Some((place, message)) = place.zip(target.message) else {
             return went;
         };
-        let msg = org::Message::App(app::Message::GoTo { place, id: message });
+        let msg = org::Message::Panes(panes::Message::GoTo { place, id: message });
         Task::batch([went, self.handle(Message::Org { id, msg })])
     }
 
     /// Open a menu in an organization, and close the menus of all others.
-    fn open_menu(&mut self, id: org::Id, target: app::context::Target) {
+    fn open_menu(&mut self, id: org::Id, target: panes::context::Target) {
         for org in &mut self.orgs {
-            if let Some(app) = &mut org.app {
-                app.context.close();
+            if let Some(panes) = &mut org.panes {
+                panes.context.close();
             }
         }
         let org = self.orgs.iter_mut().find(|org| org.id == id);
-        if let Some(app) = org.and_then(|org| org.app.as_mut()) {
-            app.context.open(target);
+        if let Some(panes) = org.and_then(|org| org.panes.as_mut()) {
+            panes.context.open(target);
         }
     }
 
@@ -768,7 +773,7 @@ impl Canard {
                 }
                 let news = match &signal {
                     event_queue::Signal::Dispatch(event_queue::Event::Message(message)) => {
-                        let now = app::chat::time::now();
+                        let now = panes::chat::time::now();
                         let news = notification::News::arrived(message, org.me(), now);
                         news.into_iter().collect()
                     }
@@ -839,76 +844,78 @@ impl Canard {
                     }
                     org::Message::Muted(answer) => org.finish_mute(answer).map(muted),
                     org::Message::Chosen(answer) => org.finish_choice(answer).map(chosen),
-                    org::Message::App(inner) => {
-                        let Some(app) = org.app.as_mut() else {
+                    org::Message::Panes(inner) => {
+                        let Some(panes) = org.panes.as_mut() else {
                             return Task::none();
                         };
-                        let action = app.update(inner, Some(&org.client));
+                        let action = panes.update(inner, Some(&org.client));
                         let task = action.task.map(move |m| Message::Org {
                             id,
-                            msg: org::Message::App(m),
+                            msg: org::Message::Panes(m),
                         });
                         let instruction_task = match action.instruction {
-                            Some(app::Instruction::AvatarRequest(user_id)) => org
+                            Some(panes::Instruction::AvatarRequest(user_id)) => org
                                 .handle_avatar_request(user_id)
                                 .map(move |m| Message::Org { id, msg: m }),
-                            Some(app::Instruction::Mute(place, value)) => {
+                            Some(panes::Instruction::Mute(place, value)) => {
                                 org.choose(place, value).map(muted)
                             }
-                            Some(app::Instruction::Notify(change)) => org.apply(change).map(chosen),
-                            Some(app::Instruction::Read(place)) => {
+                            Some(panes::Instruction::Notify(change)) => {
+                                org.apply(change).map(chosen)
+                            }
+                            Some(panes::Instruction::Read(place)) => {
                                 org.read(&place, i64::MAX).map(unread)
                             }
-                            Some(app::Instruction::Follow(link)) => {
+                            Some(panes::Instruction::Follow(link)) => {
                                 let Some(message) = org.destination(&link) else {
-                                    app::gallery::browse(&org.client, &link);
+                                    panes::gallery::browse(&org.client, &link);
                                     return task;
                                 };
-                                let msg = org::Message::App(message);
+                                let msg = org::Message::Panes(message);
                                 let went = self.handle(Message::Org { id, msg });
                                 return Task::batch([task, went]);
                             }
-                            Some(app::Instruction::EditLast(pane)) => org
+                            Some(panes::Instruction::EditLast(pane)) => org
                                 .edit_last(pane, self.now)
                                 .map(move |msg| Message::Org { id, msg }),
-                            Some(app::Instruction::Switch) => {
+                            Some(panes::Instruction::Switch) => {
                                 let position = self.orgs.iter().position(|org| org.id == id);
                                 self.active_org = position.unwrap_or(self.active_org);
                                 self.home.leave();
                                 Task::none()
                             }
-                            Some(app::Instruction::Update(msg)) => {
+                            Some(panes::Instruction::Update(msg)) => {
                                 self.update.update(msg).map(Message::Update)
                             }
-                            Some(app::Instruction::Appearance(change)) => {
+                            Some(panes::Instruction::Appearance(change)) => {
                                 self.appearance.update(change);
                                 if self.appearance.hides_previews {
-                                    let apps = self.orgs.iter_mut();
-                                    let apps = apps.filter_map(|org| org.app.as_mut());
-                                    apps.for_each(|app| app.gallery.cancel());
+                                    let all_panes = self.orgs.iter_mut();
+                                    let all_panes = all_panes.filter_map(|org| org.panes.as_mut());
+                                    all_panes.for_each(|panes| panes.gallery.cancel());
                                     embeds::Cache::shared().stop();
                                 }
                                 Task::none()
                             }
-                            Some(app::Instruction::ForgetSites) => {
-                                let apps = self.orgs.iter_mut();
-                                let apps = apps.filter_map(|org| org.app.as_mut());
-                                apps.for_each(|app| app.gallery.forget_sites());
+                            Some(panes::Instruction::ForgetSites) => {
+                                let all_panes = self.orgs.iter_mut();
+                                let all_panes = all_panes.filter_map(|org| org.panes.as_mut());
+                                all_panes.for_each(|panes| panes.gallery.forget_sites());
                                 Task::none()
                             }
-                            Some(app::Instruction::Notification(change)) => {
+                            Some(panes::Instruction::Notification(change)) => {
                                 let change = notification::Message::Change(change);
                                 self.notification.update(change, &self.orgs);
                                 Task::none()
                             }
-                            Some(app::Instruction::CollapseGroups) => {
+                            Some(panes::Instruction::CollapseGroups) => {
                                 org.collapse_groups();
                                 Task::none()
                             }
-                            Some(app::Instruction::CopyAddress) => {
+                            Some(panes::Instruction::CopyAddress) => {
                                 runtime::clipboard::write(org.account.server_url.clone()).discard()
                             }
-                            Some(app::Instruction::OpenInBrowser) => {
+                            Some(panes::Instruction::OpenInBrowser) => {
                                 if let Err(err) = open::that(&org.account.server_url) {
                                     tracing::warn!(
                                         "Failed to open the server in the browser: {err}"
@@ -916,7 +923,7 @@ impl Canard {
                                 }
                                 Task::none()
                             }
-                            Some(app::Instruction::SignOut) => {
+                            Some(panes::Instruction::SignOut) => {
                                 self.sign_out(id);
                                 if let Screen::Auth(auth) = &self.screen {
                                     // No account is left, so delete the cached
@@ -926,7 +933,7 @@ impl Canard {
                                 }
                                 Task::none()
                             }
-                            Some(app::Instruction::TopicsUpdated { stream_id, count }) => {
+                            Some(panes::Instruction::TopicsUpdated { stream_id, count }) => {
                                 tracing::debug!(
                                     "Topics updated for stream {stream_id}: {count} topics; persisting cache"
                                 );
@@ -934,7 +941,7 @@ impl Canard {
                                 org.persist();
                                 Task::none()
                             }
-                            Some(app::Instruction::Persist) => {
+                            Some(panes::Instruction::Persist) => {
                                 org.persist();
                                 Task::none()
                             }
@@ -945,8 +952,8 @@ impl Canard {
                 }
             }
             Message::SelectOrg(index) => {
-                for app in self.orgs.iter_mut().filter_map(|org| org.app.as_mut()) {
-                    app.card = None;
+                for panes in self.orgs.iter_mut().filter_map(|org| org.panes.as_mut()) {
+                    panes.card = None;
                 }
                 if index < self.orgs.len() {
                     self.active_org = index;
@@ -973,7 +980,7 @@ impl Canard {
                 shortcut::Action::Read => match self.place().map(|(org, _)| org.id) {
                     Some(id) => self.handle(Message::Org {
                         id,
-                        msg: org::Message::App(app::Message::Escape),
+                        msg: org::Message::Panes(panes::Message::Escape),
                     }),
                     None => Task::none(),
                 },
@@ -984,10 +991,10 @@ impl Canard {
                     let Some(id) = self.orgs.get(self.active()).map(|org| org.id) else {
                         return Task::none();
                     };
-                    let open = app::search::Message::Open(window::Room::Over);
+                    let open = panes::search::Message::Open(window::Room::Over);
                     self.handle(Message::Org {
                         id,
-                        msg: org::Message::App(app::Message::Search(open)),
+                        msg: org::Message::Panes(panes::Message::Search(open)),
                     })
                 }
             },
@@ -1035,7 +1042,7 @@ impl Canard {
             }
             Message::OpenMenu(index) => {
                 if let Some(id) = self.orgs.get(index).map(|org| org.id) {
-                    self.open_menu(id, app::context::Target::Organization);
+                    self.open_menu(id, panes::context::Target::Organization);
                 }
                 Task::none()
             }
@@ -1095,7 +1102,7 @@ impl Canard {
                 Task::none()
             }
             Message::Tick => {
-                self.now = app::chat::time::now();
+                self.now = panes::chat::time::now();
                 Task::none()
             }
         }
@@ -1136,26 +1143,31 @@ impl Canard {
                 self.with_dialogs(self.with_update(self.with_error(window::plain(rail(), empty)))),
             );
         };
-        let content = org.app.as_ref().and_then(|app| {
+        let content = org.panes.as_ref().and_then(|panes| {
             let route = move |message| Message::Org {
                 id: org.id,
-                msg: org::Message::App(message),
+                msg: org::Message::Panes(message),
             };
             let settings = self.settings();
             let sidebar = if is_home {
                 let sidebar = home::sidebar(&self.home, &self.orgs);
                 sidebar.map(Message::Home).boxed()
             } else {
-                app::sidebar(app, org, self.now).map(route).boxed()
+                panes::sidebar(panes, org, self.now).map(route).boxed()
             };
             let page = if is_home && self.home.shown().is_none() {
                 let page = home::page(&self.home, &self.orgs);
                 page.map(Message::Home).boxed()
             } else {
-                app::conversation(app, org, settings).map(route).boxed()
+                panes::conversation(panes, org, settings).map(route).boxed()
             };
-            let user_bar =
-                app::user_bar(app, org, &self.appearance, &self.notification, &self.update)?;
+            let user_bar = panes::user_bar(
+                panes,
+                org,
+                &self.appearance,
+                &self.notification,
+                &self.update,
+            )?;
             let user_bar = self.with_question(user_bar.map(route).boxed(), org);
             Some(window::panes(rail(), sidebar, user_bar, page))
         });
@@ -1179,14 +1191,14 @@ impl Canard {
         let frame = window::frame(title, icon, content);
         // The dialog with the reactions shows the profile card itself, on top
         // of the dialog.
-        let has_reactions = org.app.as_ref().is_some_and(|it| it.reacted().is_some());
+        let has_reactions = org.panes.as_ref().is_some_and(|it| it.reacted().is_some());
         let frame = self.with_card(frame, org, !has_reactions);
         self.with_menu(frame, org)
     }
 
     /// The settings that decide how messages are drawn.
-    fn settings(&self) -> app::chat::Settings<'_> {
-        app::chat::Settings {
+    fn settings(&self) -> panes::chat::Settings<'_> {
+        panes::chat::Settings {
             theme: self.appearance.theme(),
             palette: self.appearance.palette(),
             names: self.appearance.names,
@@ -1210,7 +1222,7 @@ impl Canard {
         }
         let others = self.orgs.iter().filter(|_| self.home.is_shown());
         let dialog = [open].into_iter().chain(others).find_map(|org| {
-            let dialog = org.app.as_ref()?.context.dialog()?;
+            let dialog = org.panes.as_ref()?.context.dialog()?;
             Some((org.id, dialog))
         });
         let Some((id, dialog)) = dialog else {
@@ -1218,7 +1230,7 @@ impl Canard {
         };
         let route = move |message| Message::Org {
             id,
-            msg: org::Message::App(app::Message::Context(app::context::Message::Dialog(
+            msg: org::Message::Panes(panes::Message::Context(panes::context::Message::Dialog(
                 message,
             ))),
         };
@@ -1235,16 +1247,16 @@ impl Canard {
     ) -> Element<'a, Message> {
         let route = move |message| Message::Org {
             id: org.id,
-            msg: org::Message::App(app::Message::Reacted(message)),
+            msg: org::Message::Panes(panes::Message::Reacted(message)),
         };
-        let reacted = org.app.as_ref().and_then(app::App::reacted);
+        let reacted = org.panes.as_ref().and_then(Panes::reacted);
         let view = reacted.map(|(reacted, message)| {
             move || {
-                let view = app::reacted::view(reacted, message, org);
+                let view = panes::reacted::view(reacted, message, org);
                 self.with_card(view.map(route).boxed(), org, true)
             }
         });
-        let on_close = route(app::reacted::Message::Close);
+        let on_close = route(panes::reacted::Message::Close);
         modal::over(modal::Size::Medium, base, view, on_close)
     }
 
@@ -1278,14 +1290,17 @@ impl Canard {
     ) -> Element<'a, Message> {
         let route = move |message| Message::Org {
             id: org.id,
-            msg: org::Message::App(app::Message::Profile(message)),
+            msg: org::Message::Panes(panes::Message::Profile(message)),
         };
-        let card = org.app.as_ref().filter(|_| is_here).and_then(|app| {
-            let id = app.card.as_ref()?.id();
-            let (edges, card) = app::profile::card(app, org, &self.mutual(org, id), self.now)?;
+        let card = org.panes.as_ref().filter(|_| is_here).and_then(|panes| {
+            let id = panes.card.as_ref()?.id();
+            let (edges, card) = panes::profile::card(panes, org, &self.mutual(org, id), self.now)?;
             Some((edges, card.map(route).boxed()))
         });
-        let (close, escape) = (app::profile::Message::Close, app::profile::Message::Escape);
+        let (close, escape) = (
+            panes::profile::Message::Close,
+            panes::profile::Message::Escape,
+        );
         anchor::beside(frame, card, route(close), route(escape))
     }
 
@@ -1313,21 +1328,21 @@ impl Canard {
         frame: Element<'a, Message>,
         open: &'a org::Org,
     ) -> Element<'a, Message> {
-        let has_menu = |org: &&org::Org| org.app.as_ref().is_some_and(|it| it.context.is_open());
+        let has_menu = |org: &&org::Org| org.panes.as_ref().is_some_and(|it| it.context.is_open());
         let org = self.orgs.iter().find(has_menu).unwrap_or(open);
         let route = move |message| Message::Org {
             id: org.id,
-            msg: org::Message::App(app::Message::Context(message)),
+            msg: org::Message::Panes(panes::Message::Context(message)),
         };
-        let groups = org.app.as_ref().and_then(|app| {
-            let groups = app::context::groups(app, org, self.now)?.into_iter();
+        let groups = org.panes.as_ref().and_then(|panes| {
+            let groups = panes::context::groups(panes, org, self.now)?.into_iter();
             let groups = groups.map(|group| {
                 let items = group.into_iter();
                 items.map(|item| item.map(route)).collect()
             });
             Some(groups.collect())
         });
-        context::area(frame, groups, route(app::context::Message::Close))
+        context::area(frame, groups, route(panes::context::Message::Close))
     }
 
     /// The menu bar, on systems that have one.
@@ -1346,16 +1361,16 @@ impl Canard {
         let is_signed_in = matches!(self.screen, Screen::Main);
         let org = self.orgs.get(self.active());
         let org = org.filter(|org| is_signed_in && org.self_user.is_some())?;
-        let app = org.app.as_ref()?;
+        let panes = org.panes.as_ref()?;
         Some(menubar::Organization {
-            hides_muted: app.streams.hides_muted,
+            hides_muted: panes.streams.hides_muted,
         })
     }
 
     /// Show the update button in the corner of a page without the user bar,
     /// which normally contains it.
     fn with_update<'a>(&'a self, content: Element<'a, Message>) -> Element<'a, Message> {
-        let mark = app::settings::updates::mark(&self.update);
+        let mark = panes::settings::updates::mark(&self.update);
         component::update::corner(mark.map(|it| it.map(Message::Update).boxed()), content)
     }
 
@@ -1384,8 +1399,8 @@ impl Canard {
             Screen::Main => {
                 // Tick faster while a message is being sent, to show when it
                 // takes long.
-                let apps = self.orgs.iter().filter_map(|org| org.app.as_ref());
-                let is_sending = apps.into_iter().any(|app| app.chat.is_sending());
+                let all_panes = self.orgs.iter().filter_map(|org| org.panes.as_ref());
+                let is_sending = all_panes.into_iter().any(|panes| panes.chat.is_sending());
                 let seconds = if is_sending { 2 } else { 60 };
                 let ticks = time::every(Duration::from_secs(seconds)).map(|_| Message::Tick);
                 Subscription::batch([ticks, url_sub])
@@ -1456,8 +1471,8 @@ mod tests {
     mod views;
 
     use super::*;
-    use crate::app::{forum, gallery, stream};
     use crate::fixture;
+    use crate::panes::{forum, gallery, stream};
     use canard_model::emoji;
     use canard_model::folder::Folder;
     use canard_model::reaction::Reaction;
@@ -1493,15 +1508,15 @@ mod tests {
         }
     }
 
-    fn app(message: app::Message) -> Message {
+    fn panes(message: panes::Message) -> Message {
         Message::Org {
             id: org::Id(0),
-            msg: org::Message::App(message),
+            msg: org::Message::Panes(message),
         }
     }
 
     fn chat(message: chat::Message) -> Message {
-        app(app::Message::Chat(message))
+        panes(panes::Message::Chat(message))
     }
 
     /// Click what `target` finds, and handle the messages that follow.
@@ -1527,7 +1542,7 @@ mod tests {
     }
 
     fn settings(message: settings::Message) -> Message {
-        app(app::Message::Settings(message))
+        panes(panes::Message::Settings(message))
     }
 
     fn shows(canard: &Canard, text: &'static str) -> bool {
@@ -1546,7 +1561,7 @@ mod tests {
     }
 
     fn place(canard: &Canard) -> Option<(i64, Option<String>)> {
-        let place = canard.orgs[canard.active_org].app.as_ref()?.place()?;
+        let place = canard.orgs[canard.active_org].panes.as_ref()?.place()?;
         Some((place.stream_id()?, place.name().map(str::to_owned)))
     }
 
@@ -1708,7 +1723,7 @@ mod tests {
         let first = fixture::org();
         second.self_user = first.self_user;
         second.streams = first.streams;
-        second.app = first.app;
+        second.panes = first.panes;
         saved(&mut second);
 
         let mut canard = restart();
@@ -1717,7 +1732,7 @@ mod tests {
             stream_id: fixture::FORUM,
             topic: "boats".into(),
         };
-        let _ = canard.update(app(app::Message::Stream(post)));
+        let _ = canard.update(panes(panes::Message::Stream(post)));
         let _ = canard.update(Message::SelectOrg(1));
         let mut canard = restart();
         assert_eq!(canard.active_org, 1);
@@ -1735,7 +1750,7 @@ mod tests {
             stream_id: fixture::FORUM,
             topics: Ok(Vec::new()),
         };
-        let _ = canard.update(app(app::Message::Stream(topics)));
+        let _ = canard.update(panes(panes::Message::Stream(topics)));
         assert_eq!(place(&canard), Some((fixture::FORUM, None)));
     }
 
@@ -1743,7 +1758,7 @@ mod tests {
     fn the_first_channel_opens_if_the_last_one_is_gone() {
         let mut org = fixture::org();
         saved(&mut org);
-        let select = |id| app(app::Message::Stream(stream::Message::Select(id)));
+        let select = |id| panes(panes::Message::Stream(stream::Message::Select(id)));
         let _ = restart().update(select(3));
         // The channel was archived, and the cache already knows that.
         org.streams[2].is_archived = true;
@@ -1776,7 +1791,7 @@ mod tests {
         let mut org = fixture::org();
         saved(&mut org);
         let mut canard = restart();
-        let select = |id| app(app::Message::Stream(stream::Message::Select(id)));
+        let select = |id| panes(panes::Message::Stream(stream::Message::Select(id)));
         let _ = canard.update(select(4));
         let words = text_editor::Edit::Paste(std::sync::Arc::new("half a word".to_owned()));
         let typed = chat::composer::Message::Typed(text_editor::Action::Edit(words));
@@ -1787,7 +1802,7 @@ mod tests {
         assert_eq!(place(&canard), Some((4, None)));
         assert!(
             canard.orgs[0]
-                .app
+                .panes
                 .as_ref()
                 .unwrap()
                 .chat
@@ -1847,10 +1862,10 @@ mod tests {
         assert!(shows(&canard, "Noor Haddad"));
         press(&mut canard, testing::symbol("users"));
         assert!(!shows(&canard, "Noor Haddad"));
-        let _ = canard.update(app(app::Message::Stream(stream::Message::Select(3))));
+        let _ = canard.update(panes(panes::Message::Stream(stream::Message::Select(3))));
         assert!(!shows(&canard, "Noor Haddad"), "it is so in every channel");
         let restarted = org::Org::new(org::Id(0), account);
-        assert!(restarted.app.unwrap().members.is_hidden);
+        assert!(restarted.panes.unwrap().members.is_hidden);
         press(&mut canard, testing::symbol("users"));
         assert!(shows(&canard, "Noor Haddad"));
     }
@@ -1873,7 +1888,7 @@ mod tests {
         }
         assert!(lists(&canard));
         // In a narrow window, opening another channel hides the members list.
-        let _ = canard.update(app(app::Message::Stream(stream::Message::Select(3))));
+        let _ = canard.update(panes(panes::Message::Stream(stream::Message::Select(3))));
         assert!(!lists(&canard));
         assert!(shows(&canard, "Noor Haddad"));
     }
@@ -1885,12 +1900,12 @@ mod tests {
         let mut org = fixture::org();
         saved(&mut org);
         let mut canard = canard(vec![org]);
-        let _ = canard.update(app(app::Message::Stream(stream::Message::Select(2))));
+        let _ = canard.update(panes(panes::Message::Stream(stream::Message::Select(2))));
         assert!(shows(&canard, "Noor Haddad"));
         press(&mut canard, TITLE);
         assert!(shows(&canard, "Search or create a post..."));
         assert!(!shows(&canard, "Noor Haddad"));
-        let spot = |canard: &Canard| canard.orgs[0].app.as_ref().unwrap().spot().unwrap();
+        let spot = |canard: &Canard| canard.orgs[0].panes.as_ref().unwrap().spot().unwrap();
         let there = chat::Spot {
             place: chat::Place::topic(2, TITLE),
             pane: chat::Pane::Beside,
@@ -1924,7 +1939,7 @@ mod tests {
         let mut org = fixture::org();
         // Collapsed groups still show the open channel with its topic.
         org.streams[1].is_pinned = true;
-        org.app
+        org.panes
             .as_mut()
             .unwrap()
             .streams
@@ -1936,19 +1951,19 @@ mod tests {
         // don't count.
         let listed = |canard: &Canard| {
             let org = &canard.orgs[0];
-            let rows = app::sidebar(org.app.as_ref().unwrap(), org, fixture::NOW);
+            let rows = panes::sidebar(org.panes.as_ref().unwrap(), org, fixture::NOW);
             testing::words(&mut testing::view(rows, (264.0, 1000.0)))
         };
         let count =
             |canard: &Canard, name: &str| listed(canard).iter().filter(|row| *row == name).count();
-        let _ = canard.update(app(app::Message::Stream(stream::Message::Select(2))));
+        let _ = canard.update(panes(panes::Message::Stream(stream::Message::Select(2))));
         let before = listed(&canard);
         let (joined, other, third) = (
             fixture::posts()[1].0.name.clone(),
             "Spare propeller",
             "Oars",
         );
-        let open = |topic: &str| app(app::Message::Forum(forum::Message::Open(topic.into())));
+        let open = |topic: &str| panes(panes::Message::Forum(forum::Message::Open(topic.into())));
 
         // A topic that is already in the sidebar isn't listed twice.
         let _ = canard.update(open(&joined));
@@ -1984,10 +1999,10 @@ mod tests {
             stream_id: fixture::FORUM,
             topic: "Two propellers".into(),
         };
-        let _ = canard.update(app(app::Message::Stream(select)));
-        let spot = canard.orgs[0].app.as_ref().unwrap().spot().unwrap();
+        let _ = canard.update(panes(panes::Message::Stream(select)));
+        let spot = canard.orgs[0].panes.as_ref().unwrap().spot().unwrap();
         assert_eq!(spot.pane, chat::Pane::Main);
-        let _ = canard.update(app(app::Message::Header(app::header::Message::Leave)));
+        let _ = canard.update(panes(panes::Message::Header(panes::header::Message::Leave)));
         assert_eq!(listed(&canard), before);
     }
 
@@ -2013,7 +2028,7 @@ mod tests {
         const WORDS: &str = "line 20";
 
         let mut org = fixture::org();
-        let known = &mut org.app.as_mut().unwrap().chat;
+        let known = &mut org.panes.as_mut().unwrap().chat;
         for id in 0..60 {
             known.insert_message(canard_model::message::Message {
                 stream_id: Some(fixture::OPEN),
@@ -2021,8 +2036,8 @@ mod tests {
             });
         }
         let mut canard = canard(vec![org]);
-        let _ = canard.update(app(app::Message::Header(
-            app::header::Message::ToggleMembers(window::Room::Beside),
+        let _ = canard.update(panes(panes::Message::Header(
+            panes::header::Message::ToggleMembers(window::Room::Beside),
         )));
         let mut frames = testing::Frames::new((1300.0, 700.0));
         assert_eq!(frames.show(canard.view(), 28.0, WORDS), None);
@@ -2034,7 +2049,9 @@ mod tests {
         let open = chat::Message::SelectTopic("timetable".into());
         let _ = canard.update(chat(open));
         assert_eq!(place(&canard), before);
-        let _ = canard.update(app(app::Message::Header(app::header::Message::LeaveBeside)));
+        let _ = canard.update(panes(panes::Message::Header(
+            panes::header::Message::LeaveBeside,
+        )));
         assert_eq!(place(&canard), before);
     }
 
@@ -2048,7 +2065,7 @@ mod tests {
         choose(&mut canard, "Hide Muted Channels");
         assert!(!shows(&canard, "general"));
         let restarted = org::Org::new(org::Id(0), account);
-        assert!(restarted.app.unwrap().streams.hides_muted);
+        assert!(restarted.panes.unwrap().streams.hides_muted);
         choose(&mut canard, "Hide Muted Channels");
         assert!(shows(&canard, "general"));
     }
@@ -2106,7 +2123,7 @@ mod tests {
         assert_eq!(left[0].email, "imke@harbor.example");
 
         // A message for the removed organization has no effect.
-        let _ = canard.update(app(app::Message::Settings(settings::Message::Open)));
+        let _ = canard.update(panes(panes::Message::Settings(settings::Message::Open)));
         assert!(!shows(&canard, "Search settings"));
     }
 
@@ -2126,7 +2143,7 @@ mod tests {
         );
         assert_eq!(canard.theme().design().name, "ash");
         menu(&mut canard, menubar::Message::HideMuted(true));
-        assert!(canard.orgs[0].app.as_ref().unwrap().streams.hides_muted);
+        assert!(canard.orgs[0].panes.as_ref().unwrap().streams.hides_muted);
         menu(&mut canard, menubar::Message::AddOrganization);
         assert!(matches!(canard.screen, Screen::Auth(_)));
         // On the login screen, the settings can't be opened.
@@ -2213,13 +2230,13 @@ mod tests {
             ..fixture::account()
         });
         assert_eq!(canard.orgs[0].id, org::Id(0), "answers still find it");
-        let app = canard.orgs[0].app.as_ref().unwrap();
-        let draft = app.chat.composer.draft(&place());
+        let panes = canard.orgs[0].panes.as_ref().unwrap();
+        let draft = panes.chat.composer.draft(&place());
         assert_eq!(draft.text.text().trim(), "This one is not sent yet.");
         assert_eq!(draft.attachments.len(), 1);
-        let request = app.chat.outgoing(0).unwrap().request.clone();
+        let request = panes.chat.outgoing(0).unwrap().request.clone();
         assert_eq!(request.content, "This one fails.");
-        let failed = app::delivery::Failure {
+        let failed = panes::delivery::Failure {
             request,
             error: fixture::lost(),
         };
@@ -2350,7 +2367,7 @@ mod tests {
             stream_id: fixture::OPEN,
             topic: "timetable".into(),
         };
-        let _ = canard.update(app(app::Message::Stream(select)));
+        let _ = canard.update(panes(panes::Message::Stream(select)));
         assert!(shows(&canard, "Where does the winter table hang?"));
         assert!(!shows(&canard, "The north light is out again."));
         // The first match is in the sidebar, and the second one in the header.
@@ -2385,7 +2402,7 @@ mod tests {
         assert!(!ui.into_messages().any(|message| matches!(
             message,
             Message::Org {
-                msg: org::Message::App(app::Message::Chat(chat::Message::Composer(
+                msg: org::Message::Panes(panes::Message::Chat(chat::Message::Composer(
                     chat::composer::Message::Typed(_)
                 ))),
                 ..
@@ -2415,7 +2432,7 @@ mod tests {
         let mut canard = canard(vec![org]);
         press(&mut canard, "Pinned");
         let org = org::Org::new(org::Id(0), account);
-        let collapsed = &org.app.as_ref().unwrap().streams.collapsed;
+        let collapsed = &org.panes.as_ref().unwrap().streams.collapsed;
         assert!(collapsed.contains(stream::group::Key::Pinned));
     }
 
@@ -2439,10 +2456,12 @@ mod tests {
         const TITLE: &str = "The Heron takes on water";
 
         let mut canard = canard(vec![fixture::org()]);
-        let _ = canard.update(app(app::Message::Stream(stream::Message::SelectTopic {
-            stream_id: fixture::FORUM,
-            topic: TITLE.into(),
-        })));
+        let _ = canard.update(panes(panes::Message::Stream(
+            stream::Message::SelectTopic {
+                stream_id: fixture::FORUM,
+                topic: TITLE.into(),
+            },
+        )));
         assert_eq!(place(&canard), Some((fixture::FORUM, Some(TITLE.into()))));
         assert!(!shows(&canard, "New Post"));
         press(&mut canard, testing::symbol("arrow_left"));
@@ -2453,7 +2472,7 @@ mod tests {
     fn a_title_filters_the_posts_and_may_not_be_used_twice() {
         let mut canard = canard(vec![fixture::org()]);
         press(&mut canard, "boat repair");
-        let title = |title: &str| app(app::Message::Forum(forum::Message::Title(title.into())));
+        let title = |title: &str| panes(panes::Message::Forum(forum::Message::Title(title.into())));
         let _ = canard.update(title("heron"));
         assert!(shows(&canard, "The Heron takes on water"));
         assert!(!shows(&canard, "Spare propeller"));
@@ -2467,12 +2486,12 @@ mod tests {
         let mut canard = canard(vec![fixture::org()]);
         press(&mut canard, "general");
         let org = &mut canard.orgs[0];
-        let app = org.app.as_mut().unwrap();
+        let panes = org.panes.as_mut().unwrap();
         let loaded = stream::Message::TopicsLoaded {
             stream_id: 3,
             topics: Ok(Vec::new()),
         };
-        app.streams.update(loaded);
+        panes.streams.update(loaded);
         let own = canard_model::message::Message {
             stream_id: Some(3),
             ..fixture::message(70, 1, "", fixture::NOW, "Good morning")
@@ -2496,9 +2515,9 @@ mod tests {
         for message in messages {
             let _ = canard.update(message);
         }
-        let app = canard.orgs[0].app.as_ref().unwrap();
-        assert_eq!(app.streams.channel(), Some(fixture::FORUM));
-        assert_eq!(app.chat.selected_topic, Some(topic));
+        let panes = canard.orgs[0].panes.as_ref().unwrap();
+        assert_eq!(panes.streams.channel(), Some(fixture::FORUM));
+        assert_eq!(panes.chat.selected_topic, Some(topic));
     }
 
     #[test]
@@ -2529,7 +2548,7 @@ mod tests {
             let link = format!("/user_uploads/2/{name}");
             canard_client::upload::Path::parse(&server, &link).unwrap()
         };
-        let opened = canard.orgs[0].app.as_mut().unwrap();
+        let opened = canard.orgs[0].panes.as_mut().unwrap();
         for (name, width, height) in [
             ("pier.png", 1200, 800),
             ("wide.png", 1600, 260),
@@ -2550,7 +2569,7 @@ mod tests {
         };
         let shown = gallery::Message::Shown(gallery::Source::Upload(path("gone.png")));
         for message in [shown, failed] {
-            let _ = canard.update(app(app::Message::Gallery(message)));
+            let _ = canard.update(panes(panes::Message::Gallery(message)));
         }
         let link = |name: &str| format!("[{name}](/user_uploads/2/{name})");
         let texts = [
@@ -2586,7 +2605,7 @@ mod tests {
                 answers: forum::cards::Answers::default(),
             }),
         });
-        let _ = canard.update(app(app::Message::Forum(loaded)));
+        let _ = canard.update(panes(panes::Message::Forum(loaded)));
         gallery::Message::Open(path("pier.png"))
     }
 
@@ -2770,7 +2789,7 @@ mod tests {
         )));
         save("sign-out", &main, WINDOW, None);
         let _ = main.update(settings(settings::Message::Cancel));
-        let _ = main.update(app(app::Message::Stream(stream::Message::Select(2))));
+        let _ = main.update(panes(panes::Message::Stream(stream::Message::Select(2))));
         for (topic, mut first) in fixture::posts().into_iter().skip(2) {
             first.content = "\u{1F980} Support copying the words and the plain text \u{1F389} \
                              together, as every other program that we have here already does"
@@ -2784,7 +2803,7 @@ mod tests {
                     answers: forum::cards::Answers::default(),
                 }),
             });
-            let _ = main.update(app(app::Message::Forum(loaded)));
+            let _ = main.update(panes(panes::Message::Forum(loaded)));
         }
         save("forum", &main, WINDOW, Some((700.0, 220.0)));
         save("forum-narrow", &main, narrow, None);
@@ -2792,12 +2811,12 @@ mod tests {
             forum::Message::Title("Oars".into()),
             forum::Message::Compose,
         ] {
-            let _ = main.update(app(app::Message::Forum(message)));
+            let _ = main.update(panes(panes::Message::Forum(message)));
         }
         save("forum-new", &main, WINDOW, None);
-        let _ = main.update(app(app::Message::Stream(stream::Message::Select(3))));
+        let _ = main.update(panes(panes::Message::Stream(stream::Message::Select(3))));
         save("loading", &main, WINDOW, None);
-        main.orgs[0].app = Some(app::App::new("https://harbor.example"));
+        main.orgs[0].panes = Some(Panes::new("https://harbor.example"));
         save("closed", &main, WINDOW, None);
 
         let connecting = canard(vec![org::Org::new(org::Id(0), fixture::account())]);
@@ -2816,14 +2835,16 @@ mod tests {
         press(&mut headed, testing::symbol("users"));
         headed.orgs[0].streams[0].is_muted = true;
         save("header-hidden", &headed, WINDOW, None);
-        let _ = headed.update(app(app::Message::Stream(stream::Message::SelectTopic {
-            stream_id: fixture::OPEN,
-            topic: "night shift".into(),
-        })));
+        let _ = headed.update(panes(panes::Message::Stream(
+            stream::Message::SelectTopic {
+                stream_id: fixture::OPEN,
+                topic: "night shift".into(),
+            },
+        )));
         press(&mut headed, testing::symbol("users"));
         save("header-topic", &headed, WINDOW, None);
-        let over = app::header::Message::ToggleMembers(window::Room::Over);
-        let _ = headed.update(app(app::Message::Header(over)));
+        let over = panes::header::Message::ToggleMembers(window::Room::Over);
+        let _ = headed.update(panes(panes::Message::Header(over)));
         save("header-members-over", &headed, (720.0, 700.0), None);
 
         menus::previews(&folder, only.as_deref(), canard(vec![fixture::org()]));
@@ -2833,28 +2854,30 @@ mod tests {
         let _ = beside.update(chat(open()));
         save("beside-chat", &beside, WINDOW, None);
         save("beside-narrow", &beside, (900.0, 700.0), None);
-        let _ = beside.update(app(app::Message::Stream(stream::Message::Select(2))));
+        let _ = beside.update(panes(panes::Message::Stream(stream::Message::Select(2))));
         for (topic, first) in fixture::posts() {
             let first = canard_model::message::Message {
                 stream_id: Some(2),
                 topic: topic.name,
                 ..first
             };
-            let app = beside.orgs[0].app.as_mut().unwrap();
-            app.chat.insert_message(first);
+            let panes = beside.orgs[0].panes.as_mut().unwrap();
+            panes.chat.insert_message(first);
         }
         let post = fixture::posts()[1].0.name.clone();
-        let _ = beside.update(app(app::Message::Forum(app::forum::Message::Open(post))));
+        let _ = beside.update(panes(panes::Message::Forum(panes::forum::Message::Open(
+            post,
+        ))));
         save("beside", &beside, (1440.0, 900.0), None);
 
         let mut shared = canard(vec![fixture::org()]);
         let open = share_pictures(&mut shared);
         save("pictures", &shared, WINDOW, None);
         save("pictures-narrow", &shared, narrow, None);
-        let _ = shared.update(app(app::Message::Gallery(open)));
+        let _ = shared.update(panes(panes::Message::Gallery(open)));
         save("picture-open", &shared, WINDOW, None);
-        let _ = shared.update(app(app::Message::Gallery(gallery::Message::Close)));
-        let _ = shared.update(app(app::Message::Stream(stream::Message::Select(2))));
+        let _ = shared.update(panes(panes::Message::Gallery(gallery::Message::Close)));
+        let _ = shared.update(panes(panes::Message::Stream(stream::Message::Select(2))));
         save("pictures-forum", &shared, WINDOW, None);
     }
 }

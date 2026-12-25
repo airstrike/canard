@@ -7,7 +7,7 @@ use canard_client::site::{Answer, Failure, Page, Validator, caching};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::app::gallery::bitmap::Packed;
+use crate::panes::gallery::bitmap::Packed;
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 60 * MINUTE;

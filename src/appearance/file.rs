@@ -7,7 +7,7 @@ use ui::theme;
 use ui::theme::scheme::{self, Mode, Part, Tint};
 
 use super::{Choice, Pair, Pick, code, custom};
-use crate::app::name;
+use crate::panes::name;
 use crate::storage;
 
 /// The version of the format. In version 1, colors had no lightness, and their

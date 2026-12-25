@@ -26,7 +26,7 @@ async fn start() -> (fake::Server, Canard) {
         stream_id: READING,
         topic: TOPIC.into(),
     };
-    finish(&mut canard, app(app::Message::Stream(thread))).await;
+    finish(&mut canard, panes(panes::Message::Stream(thread))).await;
     (server, canard)
 }
 
@@ -120,9 +120,9 @@ async fn escape(canard: &mut Canard) {
 
 /// Whether the draft in the open topic is a reply.
 fn is_answering(canard: &Canard) -> bool {
-    let app = canard.orgs[0].app.as_ref().unwrap();
-    let place = app.conversation_in(app.chat.pane()).unwrap();
-    app.chat.composer.draft(&place).reply.is_some()
+    let panes = canard.orgs[0].panes.as_ref().unwrap();
+    let place = panes.conversation_in(panes.chat.pane()).unwrap();
+    panes.chat.composer.draft(&place).reply.is_some()
 }
 
 /// The number of requests to the website since the last call.
@@ -159,7 +159,7 @@ async fn nobody_visits_a_site_once_previews_are_off() {
     let (server, mut canard) = start().await;
     let page = fixture::external(&server).join("almanac").unwrap();
     let previews = |are_shown| {
-        app(app::Message::Settings(settings::Message::Appearance(
+        panes(panes::Message::Settings(settings::Message::Appearance(
             appearance::Message::Previews(are_shown),
         )))
     };
@@ -180,7 +180,7 @@ async fn open_settings(canard: &mut Canard) {
         settings::Message::Open,
         settings::Message::Select(settings::Section::Previews),
     ] {
-        finish(canard, app(app::Message::Settings(message))).await;
+        finish(canard, panes(panes::Message::Settings(message))).await;
     }
     draw(canard, WINDOW).await;
 }
@@ -202,7 +202,7 @@ async fn clearing_the_cache_keeps_the_visible_previews() {
     press(&mut canard, "Clear Cache").await;
     assert!(says(&canard, "Cleared") && says(&canard, "no space"));
     assert_eq!(crate::embeds::Cache::restarted().size(canard.now).await, 0);
-    let close = app(app::Message::Settings(settings::Message::Close));
+    let close = panes(panes::Message::Settings(settings::Message::Close));
     finish(&mut canard, close).await;
     assert!(shows(&canard, TITLE));
     assert_eq!(visits(&server), 0);
@@ -213,7 +213,7 @@ async fn clearing_the_cache_keeps_the_visible_previews() {
             stream_id: READING,
             topic: topic.into(),
         };
-        finish(&mut canard, app(app::Message::Stream(thread))).await;
+        finish(&mut canard, panes(panes::Message::Stream(thread))).await;
         draw(&mut canard, WINDOW).await;
     }
     assert!(shows(&canard, TITLE));
@@ -230,10 +230,10 @@ async fn previews_go_with_the_last_account() {
     let cache = crate::embeds::Cache::shared();
     cache.page(&page, canard.now).await;
     for (id, is_kept) in [(0, true), (1, false)] {
-        let leave = app::Message::Settings(settings::Message::SignOut);
+        let leave = panes::Message::Settings(settings::Message::SignOut);
         let leave = Message::Org {
             id: org::Id(id),
-            msg: org::Message::App(leave),
+            msg: org::Message::Panes(leave),
         };
         finish(&mut canard, leave).await;
         assert_eq!(cache.size(canard.now).await > 0, is_kept);
@@ -338,7 +338,7 @@ async fn what_is_read_stays_in_place_while_a_preview_above_it_grows() {
     let (server, mut canard) = start().await;
     let page = fixture::external(&server).join("almanac").unwrap();
     let own = canard.orgs[0].self_user.as_ref().unwrap().id;
-    let chat = &mut canard.orgs[0].app.as_mut().unwrap().chat;
+    let chat = &mut canard.orgs[0].panes.as_mut().unwrap().chat;
     for id in 0..40 {
         let words = match id {
             2 => page.to_string(),
@@ -355,7 +355,7 @@ async fn what_is_read_stays_in_place_while_a_preview_above_it_grows() {
     let mut place = |canard: &Canard| frames.show(canard.view(), 0.0, WORDS);
     let before = place(&canard).unwrap().round();
     let near = gallery::Message::Near(vec![page]);
-    finish(&mut canard, app(app::Message::Gallery(near))).await;
+    finish(&mut canard, panes(panes::Message::Gallery(near))).await;
     assert_eq!(place(&canard).unwrap().round(), before);
     let mut tall = testing::Frames::new((1300.0, 3000.0));
     assert!(tall.find(canard.view(), TITLE).is_some());
@@ -388,7 +388,7 @@ async fn settings_pictures() {
     say(&mut canard, page.as_str()).await;
     open_settings(&mut canard).await;
     let search = settings::Message::Search("preview".into());
-    finish(&mut canard, app(app::Message::Settings(search))).await;
+    finish(&mut canard, panes(panes::Message::Settings(search))).await;
     for name in ["settings.png", "settings-cleared.png"] {
         if name == "settings-cleared.png" {
             press(&mut canard, "Clear Cache").await;
@@ -417,8 +417,8 @@ async fn dialog_pictures() {
     remove(&mut canard, keyboard::Modifiers::empty()).await;
     let mut pictures = vec![draw(&canard)];
     press(&mut canard, "Cancel").await;
-    let app = canard.orgs[0].app.as_mut().unwrap();
-    app.settings.ask_sign_out();
+    let panes = canard.orgs[0].panes.as_mut().unwrap();
+    panes.settings.ask_sign_out();
     for name in [
         "Linebender",
         "The Harbour and Tidepool Workshop for All of Us",

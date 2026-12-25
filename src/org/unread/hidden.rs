@@ -12,8 +12,8 @@ use canard_client::event_queue::unread;
 use canard_model::message;
 use serde::{Deserialize, Serialize};
 
-use crate::app::chat::Place;
-use crate::app::relocation::Relocation;
+use crate::panes::chat::Place;
+use crate::panes::relocation::Relocation;
 
 /// The state that is saved for an account. It is a list of messages, not a
 /// point in time. So a message shows as unread if it is read and then marked as

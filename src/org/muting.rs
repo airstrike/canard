@@ -9,8 +9,8 @@ use canard_model::topic::Visibility;
 use ui::runtime::Task;
 
 use super::Org;
-use crate::app::chat::Place;
-use crate::app::relocation::Topic;
+use crate::panes::chat::Place;
+use crate::panes::relocation::Topic;
 
 /// The response of the server to a change.
 #[derive(Debug, Clone)]

@@ -3,8 +3,8 @@
 use canard_client::event_queue::setting::Name;
 
 use super::*;
-use crate::app::context::{self, Target};
 use crate::org::alerts::Level;
+use crate::panes::context::{self, Target};
 
 /// The default settings on a current server.
 fn settings() -> [(Name, bool); 5] {
@@ -109,7 +109,7 @@ fn the_bell_offers_what_can_be_chosen_for_the_open_channel_or_topic() {
         org.alerts.level_of(stream.unwrap())
     };
     let select = stream::Message::Select(fixture::OPEN);
-    let _ = canard.update(app(app::Message::Stream(select)));
+    let _ = canard.update(panes(panes::Message::Stream(select)));
     for (item, expected) in [
         ("All Messages", Some(Level::All)),
         ("Nothing", Some(Level::Nothing)),
@@ -119,7 +119,7 @@ fn the_bell_offers_what_can_be_chosen_for_the_open_channel_or_topic() {
         assert_eq!(level(&canard), expected, "{item}");
     }
     let is_muted = |canard: &Canard| {
-        let place = canard.orgs[0].app.as_ref().unwrap().place().unwrap();
+        let place = canard.orgs[0].panes.as_ref().unwrap().place().unwrap();
         canard.orgs[0].is_muted(&place)
     };
     pick(&mut canard, "bell", &["Mute Channel"]);
@@ -131,7 +131,7 @@ fn the_bell_offers_what_can_be_chosen_for_the_open_channel_or_topic() {
         stream_id: fixture::OPEN,
         topic: "night shift".into(),
     };
-    let _ = canard.update(app(app::Message::Stream(select)));
+    let _ = canard.update(panes(panes::Message::Stream(select)));
     pick(&mut canard, "bell", &["Mute Thread"]);
     assert!(is_muted(&canard));
     pick(&mut canard, "bell_off", &["Unmute Thread"]);
@@ -144,9 +144,9 @@ fn a_channel_shows_its_current_notification_level() {
     let org = &canard.orgs[0];
     let open = context::Message::Open(Target::Channel(fixture::OPEN));
     let of_menu = |org: &org::Org| {
-        let mut app = app::App::new("https://harbor.example");
-        app.context.open(Target::Channel(fixture::OPEN));
-        let groups = context::groups(&app, org, 0).unwrap();
+        let mut panes = Panes::new("https://harbor.example");
+        panes.context.open(Target::Channel(fixture::OPEN));
+        let groups = context::groups(&panes, org, 0).unwrap();
         let body = ui::component::text::body("").into();
         let close = context::Message::Close;
         let menu = ui::component::context::area(body, Some(groups), close);
@@ -155,7 +155,7 @@ fn a_channel_shows_its_current_notification_level() {
     };
     let has = |words: &[String], item: &str| words.iter().any(|it| it == item);
     assert!(has(&of_menu(org), "Only @mentions"));
-    let _ = canard.update(app(app::Message::Context(open)));
+    let _ = canard.update(panes(panes::Message::Context(open)));
     let mut ui = testing::view(canard.view(), WINDOW);
     for item in [SETTINGS, "All Messages"] {
         testing::click_last(&mut ui, item);
@@ -188,11 +188,11 @@ fn previews() {
     let bell = testing::view(canard.view(), WINDOW).find(testing::symbol("bell"));
     let bell = bell.unwrap().visible_bounds().unwrap().center();
     save("bell", &canard, &[(bell.x, bell.y)]);
-    let _ = canard.update(app(app::Message::Context(context::Message::Open(
+    let _ = canard.update(panes(panes::Message::Context(context::Message::Open(
         Target::Channel(fixture::OPEN),
     ))));
     save("channel", &canard, &[]);
     canard.orgs[0].alerts.local.is_muted = true;
-    let _ = canard.update(app(app::Message::Context(context::Message::Close)));
+    let _ = canard.update(panes(panes::Message::Context(context::Message::Close)));
     save("muted", &canard, &[]);
 }

@@ -4,13 +4,13 @@ use canard_client::event_queue::{Event, Signal, channel};
 
 use super::harness::{finish, patch, receive, session, visit};
 use super::*;
-use crate::app::context::{self, Target};
+use crate::panes::context::{self, Target};
 
 const GENERAL: i64 = 2;
 const HELP: i64 = 6;
 
 fn context(message: context::Message) -> Message {
-    app(app::Message::Context(message))
+    panes(panes::Message::Context(message))
 }
 
 /// Click the last text with these words, and handle everything that follows.

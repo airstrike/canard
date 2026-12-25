@@ -17,8 +17,8 @@ use tokio::task::{JoinSet, spawn_blocking};
 
 use self::entry::{Age, Content, Entry};
 use self::store::{Limit, Store};
-use crate::app::gallery::Bitmap;
-use crate::app::gallery::bitmap::{self, SMALL};
+use crate::panes::gallery::Bitmap;
+use crate::panes::gallery::bitmap::{self, SMALL};
 
 /// How many old entries are refreshed at the same time.
 const MAX_REFRESHES: usize = 3;
