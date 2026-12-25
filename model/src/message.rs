@@ -22,9 +22,8 @@ pub struct Message {
     pub people: Vec<i64>,
     /// Topic name (every stream message has one).
     ///
-    /// Zulip's REST API uses the legacy JSON key `"subject"`; feature level
-    /// 276+ also sends `"topic"`. Deserialized via a custom `Deserialize`
-    /// impl that accepts either or both keys — see [`Message::deserialize`].
+    /// Zulip sends it as `subject`. It is read from `topic` or `subject`, see
+    /// [`topic::Name::from_value`].
     pub topic: topic::Name,
     /// Raw markdown content.
     pub content: String,
@@ -54,8 +53,7 @@ impl<'de> Deserialize<'de> for Message {
     {
         // Intermediate struct with `subject` and `topic` as distinct
         // optional fields so serde doesn't treat them as duplicate
-        // assignments when both are present. Zulip feature level 276+
-        // sends both; older versions send only `subject`.
+        // assignments when both are present.
         #[derive(Deserialize)]
         struct Raw {
             id: i64,
@@ -93,7 +91,7 @@ impl<'de> Deserialize<'de> for Message {
             sender_id: raw.sender_id,
             stream_id: raw.stream_id,
             people: people(&raw.display_recipient),
-            // Prefer the canonical `topic` field; fall back to `subject`.
+            // The same order as in `topic::Name::from_value`.
             topic: raw.topic.or(raw.subject).unwrap_or_default(),
             content: raw.content,
             rendered_content: raw.rendered_content,
@@ -131,7 +129,7 @@ impl Message {
     /// Parse a `Message` from a raw Zulip JSON message object.
     ///
     /// Required fields: `id`, `sender_id`. Missing optional fields fall
-    /// back to their documented defaults (`topic` from `subject`, empty
+    /// back to their documented defaults (empty topic, empty
     /// strings, zero timestamp, `None` avatar). Returns `None` if a
     /// required field is missing or malformed.
     ///
@@ -146,11 +144,7 @@ impl Message {
             sender_id: v.get("sender_id").and_then(|v| v.as_i64())?,
             stream_id: v.get("stream_id").and_then(|v| v.as_i64()),
             people: v.get("display_recipient").map(people).unwrap_or_default(),
-            topic: v
-                .get("subject")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .into(),
+            topic: topic::Name::from_value(v).unwrap_or_default(),
             content: v
                 .get("content")
                 .and_then(|v| v.as_str())
@@ -282,7 +276,6 @@ mod tests {
 
     #[test]
     fn deserialize_prefers_topic_when_both_present() {
-        // Feature level 276+ sends both. The canonical field wins.
         let json =
             r#"{"id": 1, "sender_id": 2, "timestamp": 0, "subject": "legacy", "topic": "modern"}"#;
         let msg: Message = serde_json::from_str(json).unwrap();

@@ -17,6 +17,14 @@ impl Name {
     /// The empty name, which is that of a channel's own chat.
     pub const UNNAMED: &'static Self = &Self(String::new());
 
+    /// Read the topic of a message, or of a change to one, from Zulip's JSON.
+    /// The key is `subject`, and Zulip's documentation says that this will
+    /// change, so `topic` counts first.
+    pub fn from_value(value: &serde_json::Value) -> Option<Self> {
+        let text = |key| value.get(key)?.as_str();
+        text("topic").or_else(|| text("subject")).map(Self::from)
+    }
+
     /// The name as it is spelled.
     pub fn as_str(&self) -> &str {
         &self.0
