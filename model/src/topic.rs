@@ -1,6 +1,10 @@
 //! Topics, and whether a user muted or follows them.
 
+mod name;
+
 use serde::{Deserialize, Serialize};
+
+pub use name::Name;
 
 /// A topic within a Zulip stream.
 #[derive(Debug, Clone, Serialize, Deserialize)]
