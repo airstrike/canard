@@ -551,13 +551,13 @@ impl App {
         }
         let action = self.search.update(message, client);
         let task = action.task.map(Message::Search);
-        match action.instruction {
+        let followed = match action.instruction {
             Some(search::Instruction::GoTo { place, id }) => {
-                let went = self.go_to(place, id, client);
-                Action::task(Task::batch([task, went]))
+                Action::task(self.go_to(place, id, client))
             }
-            None => Action::task(task),
-        }
+            None => Action::none(),
+        };
+        followed.batch(task)
     }
 
     /// Handle a message of the menu of the organization.
@@ -619,43 +619,36 @@ impl App {
         }
         let action = self.chat.update(message, client, open, pane);
         let task = action.task.map(route(pane));
-        let mut out: Action<Instruction, Message> = Action::task(task);
-        match action.instruction {
+        let followed = match action.instruction {
             Some(chat::Instruction::RequestAvatar(id)) => {
-                out = out.with_instruction(Instruction::AvatarRequest(id));
+                Action::instruction(Instruction::AvatarRequest(id))
             }
             Some(chat::Instruction::Loaded(base)) => {
                 let messages = self.chat.messages(&base);
                 self.forum.record(messages);
-                if let Some(client) = client {
+                client.map_or_else(Action::none, |client| {
                     let messages = messages.iter().chain(self.chat.passage_messages());
                     let linked = messages.filter(|it| content::has_previews(it));
                     let links = self.gallery.read_links(linked.map(|it| it.id), client);
-                    out = Action::task(Task::batch([out.task, links.map(Message::Gallery)]));
-                }
+                    Action::task(links.map(Message::Gallery))
+                })
             }
             Some(chat::Instruction::Located {
                 relocations,
                 channels,
-            }) => {
-                if let Some(client) = client {
-                    let followed = self.follow(relocations, &channels, client);
-                    out = Action::task(Task::batch([out.task, followed]));
-                }
-            }
-            Some(chat::Instruction::Persist) => {
-                out = out.with_instruction(Instruction::Persist);
-            }
-            Some(chat::Instruction::Pictures(msg)) => {
-                out = Action::task(self.gallery(msg, client));
-            }
+            }) => client.map_or_else(Action::none, |client| {
+                Action::task(self.follow(relocations, &channels, client))
+            }),
+            Some(chat::Instruction::Persist) => Action::instruction(Instruction::Persist),
+            Some(chat::Instruction::Pictures(msg)) => Action::task(self.gallery(msg, client)),
             Some(chat::Instruction::Uploaded(chat::composer::Uploaded { url, thumbnail })) => {
                 let path = client.and_then(|it| upload::Path::parse(it.base_url(), &url));
                 if let Some(path) = path {
                     self.gallery.keep(&path, thumbnail);
                 }
+                Action::none()
             }
-            Some(chat::Instruction::Context(target)) => self.context.open(target),
+            Some(chat::Instruction::Context(target)) => self.open_menu(target),
             Some(chat::Instruction::Strip { id, is_sure }) => {
                 let request = context::Request::Strip(id);
                 let message = if is_sure {
@@ -663,31 +656,26 @@ impl App {
                 } else {
                     context::Message::Ask(request)
                 };
-                return self.context(message, client);
+                self.context(message, client)
             }
             Some(chat::Instruction::ShowThreads) => {
-                let shown = thread::Message::List(true);
-                return self.threads(shown, client);
+                self.threads(thread::Message::List(true), client)
             }
             Some(chat::Instruction::Profile { id, edges }) => {
-                let opened = self.profile(profile::Message::Open { id, edges }, client);
-                out = Action::task(Task::batch([out.task, opened.task]));
+                self.profile(profile::Message::Open { id, edges }, client)
             }
             Some(chat::Instruction::Reactions { message_id, emoji }) => {
                 self.reacted = Some(Reacted { message_id, emoji });
+                Action::none()
             }
-            Some(chat::Instruction::Follow(link)) => {
-                out = out.with_instruction(Instruction::Follow(link));
-            }
-            Some(chat::Instruction::Read(place)) => {
-                out = out.with_instruction(Instruction::Read(place));
-            }
+            Some(chat::Instruction::Follow(link)) => Action::instruction(Instruction::Follow(link)),
+            Some(chat::Instruction::Read(place)) => Action::instruction(Instruction::Read(place)),
             Some(chat::Instruction::EditLast(pane)) => {
-                out = out.with_instruction(Instruction::EditLast(pane));
+                Action::instruction(Instruction::EditLast(pane))
             }
-            None => {}
-        }
-        out
+            None => Action::none(),
+        };
+        followed.batch(task)
     }
 
     /// Handle a message of the profile card.
@@ -761,33 +749,33 @@ impl App {
         client: Option<&Client>,
     ) -> Action<Instruction, Message> {
         let action = self.context.update(message, client);
-        let Some(instruction) = action.instruction else {
-            return Action::task(action.task.map(Message::Context));
-        };
-        match instruction {
-            context::Instruction::Chat(pane, msg) => self.chat(msg, pane, client),
-            context::Instruction::Stream(msg) => self.stream(msg, client),
-            context::Instruction::Gallery(msg) => Action::task(self.gallery(msg, client)),
-            context::Instruction::Forum(msg) => self.forum(msg, client),
-            context::Instruction::Organization(msg) => self.menu(msg, client),
-            context::Instruction::Mute(place, value) => {
+        let task = action.task.map(Message::Context);
+        let followed = match action.instruction {
+            Some(context::Instruction::Chat(pane, msg)) => self.chat(msg, pane, client),
+            Some(context::Instruction::Stream(msg)) => self.stream(msg, client),
+            Some(context::Instruction::Gallery(msg)) => Action::task(self.gallery(msg, client)),
+            Some(context::Instruction::Forum(msg)) => self.forum(msg, client),
+            Some(context::Instruction::Organization(msg)) => self.menu(msg, client),
+            Some(context::Instruction::Mute(place, value)) => {
                 Action::instruction(Instruction::Mute(place, value))
             }
-            context::Instruction::Notify(change) => {
+            Some(context::Instruction::Notify(change)) => {
                 Action::instruction(Instruction::Notify(change))
             }
-            context::Instruction::Edit { id, pane } => match &self.streams.selected {
+            Some(context::Instruction::Edit { id, pane }) => match &self.streams.selected {
                 Some(open) => Action::task(self.chat.edit(id, pane, open).map(route(pane))),
                 None => Action::none(),
             },
-            context::Instruction::Write(words) => match &self.streams.selected {
+            Some(context::Instruction::Write(words)) => match &self.streams.selected {
                 Some(open) => {
                     let pane = self.chat.pane();
                     Action::task(self.chat.insert(&words, open).map(route(pane)))
                 }
                 None => Action::none(),
             },
-        }
+            None => Action::none(),
+        };
+        followed.batch(task)
     }
 
     /// Whether the main pane shows the list of posts of the channel and not a

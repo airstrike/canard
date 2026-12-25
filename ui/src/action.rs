@@ -62,6 +62,17 @@ impl<I, Message> Action<I, Message> {
         }
     }
 
+    /// Also run another task. The task that is already here is kept.
+    pub fn batch(self, task: Task<Message>) -> Self
+    where
+        Message: 'static,
+    {
+        Self {
+            instruction: self.instruction,
+            task: Task::batch([task, self.task]),
+        }
+    }
+
     /// Set the instruction for the parent.
     pub fn with_instruction(mut self, instruction: I) -> Self {
         self.instruction = Some(instruction);
