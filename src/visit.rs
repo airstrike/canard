@@ -147,21 +147,17 @@ impl Visits {
             is_home: file.direct.in_view,
             conversation: file.direct.account.zip(file.direct.people),
             hides_profile: file.direct.hides_profile,
-            recent: file
-                .recent
-                .into_iter()
-                .filter_map(|seen| {
-                    let base = match (seen.channel, seen.people) {
-                        (Some(id), _) => Base::Channel(id),
-                        (None, people) => Base::Direct(people?),
-                    };
-                    Some(Recent {
-                        account: seen.account,
-                        place: base.narrowed(seen.topic.as_ref()),
-                        time: seen.time,
-                    })
+            recent: merged(file.recent.into_iter().filter_map(|seen| {
+                let base = match (seen.channel, seen.people) {
+                    (Some(id), _) => Base::Channel(id),
+                    (None, people) => Base::Direct(people?),
+                };
+                Some(Recent {
+                    account: seen.account,
+                    place: base.narrowed(seen.topic.as_ref()),
+                    time: seen.time,
                 })
-                .collect(),
+            })),
         }
     }
 
@@ -279,6 +275,19 @@ impl Visits {
         self.conversation.take_if(|(key, _)| key.is(account));
         self.recent.retain(|it| !it.account.is(account));
     }
+}
+
+/// The recent places without duplicates. Files from earlier versions can have a
+/// topic twice, in different upper and lower case. The first one is the newest.
+fn merged(saved: impl Iterator<Item = Recent>) -> Vec<Recent> {
+    let mut recent: Vec<Recent> = Vec::new();
+    for seen in saved {
+        let is_same = |it: &Recent| it.account == seen.account && it.place == seen.place;
+        if !recent.iter().any(is_same) {
+            recent.push(seen);
+        }
+    }
+    recent
 }
 
 /// Tests run in parallel, so each thread uses its own file.
@@ -414,5 +423,22 @@ mod tests {
             r#"{{"places": [{{"server": "{server}", "email": "{email}", "channel": 2, "topic": "a"}}]}}"#
         ));
         assert_eq!(visits.place(&account), Some(&Place::topic(2, "a").into()));
+    }
+    #[test]
+    fn a_topic_that_was_saved_in_two_spellings_is_one_recent_place() {
+        let account = fixture::account();
+        let (server, email) = (&account.server_url, &account.email);
+        let seen = |topic: &str, time: i64| {
+            format!(
+                r#"{{"server": "{server}", "email": "{email}", "channel": 2, "topic": "{topic}", "time": {time}}}"#
+            )
+        };
+        let saved = [seen("Boats", 30), seen("lunch", 20), seen("boats", 10)];
+        let visits = read(&format!(r#"{{"recent": [{}]}}"#, saved.join(",")));
+        let recent: Vec<_> = visits
+            .recent(&account)
+            .map(|(_, place, time)| (place.name().unwrap().as_str(), time))
+            .collect();
+        assert_eq!(recent, [("Boats", 30), ("lunch", 20)]);
     }
 }

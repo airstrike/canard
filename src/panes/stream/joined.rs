@@ -30,8 +30,20 @@ pub enum Author {
 
 /// Every topic the signed-in user is known to have written in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(from = "Vec<Topic>")]
 pub struct Topics(Vec<Topic>);
+
+impl From<Vec<Topic>> for Topics {
+    /// Merges topics that differ only in upper and lower case, which files from
+    /// earlier versions can have.
+    fn from(saved: Vec<Topic>) -> Self {
+        let mut topics = Self::default();
+        for topic in saved {
+            topics.add(topic);
+        }
+        topics
+    }
+}
 
 impl Topics {
     /// Add a topic. If it is known already, the one with the newer activity
@@ -197,5 +209,16 @@ mod tests {
         ];
         topics.refresh(&renamed[..1], &renamed);
         assert_eq!(recent(&topics), ["new name"]);
+    }
+    #[test]
+    fn a_file_with_a_topic_in_two_spellings_loads_as_one_topic() {
+        let topic = |name: &str, activity: i64| serde_json::json!({"stream_id": OPEN, "name": name, "activity": activity});
+        let saved = [
+            topic("boats", NOW - 2),
+            topic("Boats", NOW),
+            topic("lunch", NOW - 1),
+        ];
+        let topics: Topics = serde_json::from_value(saved.into()).unwrap();
+        assert_eq!(recent(&topics), ["Boats", "lunch"]);
     }
 }
