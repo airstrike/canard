@@ -127,7 +127,7 @@ impl Draft {
     /// The text stays.
     pub fn relocate(&mut self, moves: &[Relocation]) {
         let is_gone = |reply: &mut Reply| {
-            let mut moves = moves.iter().filter(|it| !it.is_whole);
+            let mut moves = moves.iter().filter(|it| !it.is_whole && !it.is_respelled());
             moves.any(|it| it.ids.contains(&reply.message_id))
         };
         self.reply.take_if(is_gone);

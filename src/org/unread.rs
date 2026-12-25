@@ -144,18 +144,24 @@ impl State {
     /// Handle messages that were moved to another topic.
     pub fn relocate(&mut self, relocation: &Relocation) {
         self.hidden.relocate(relocation);
-        for &id in &relocation.ids {
-            let is_mention = self.mentions.contains(&id);
-            if self.remove(id) {
-                self.insert(unread::Message {
-                    id,
-                    place: unread::Place::Topic {
-                        stream_id: relocation.to.stream_id,
-                        topic: relocation.to.name.clone(),
-                    },
-                    is_mention,
-                });
+        // Remove all of them first, so that the old name is gone even if only
+        // its upper and lower case changed.
+        let mut moved = Vec::new();
+        for id in &relocation.ids {
+            let is_mention = self.mentions.contains(id);
+            if self.remove(*id) {
+                moved.push((*id, is_mention));
             }
+        }
+        for (id, is_mention) in moved {
+            self.insert(unread::Message {
+                id,
+                place: unread::Place::Topic {
+                    stream_id: relocation.to.stream_id,
+                    topic: relocation.to.name.clone(),
+                },
+                is_mention,
+            });
         }
     }
 

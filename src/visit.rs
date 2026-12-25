@@ -205,6 +205,19 @@ impl Visits {
         }
     }
 
+    /// Whether the saved file would be the same. Unlike `==`, this also compares
+    /// the upper and lower case of topics.
+    pub fn is_saved_like(&self, other: &Self) -> bool {
+        self == other && self.topics().eq(other.topics())
+    }
+
+    /// The topics of all places, as they are spelled.
+    fn topics(&self) -> impl Iterator<Item = Option<&str>> {
+        let places = self.places.iter().map(|(_, spot)| &spot.place);
+        let places = places.chain(self.recent.iter().map(|it| &it.place));
+        places.map(|place| place.name().map(Name::as_str))
+    }
+
     /// Whether the organization of this account was the last one that was
     /// shown.
     pub fn is_last(&self, account: &Account) -> bool {
@@ -234,7 +247,9 @@ impl Visits {
     /// A conversation is shown since `time`.
     pub fn record(&mut self, account: &Account, place: &Place, time: i64) {
         let is_same = |it: &Recent| it.account.is(account) && it.place == *place;
-        if self.recent.first().is_some_and(is_same) {
+        if let Some(first) = self.recent.first_mut().filter(|it| is_same(it)) {
+            // The topic can have new upper and lower case.
+            first.place.clone_from(place);
             return;
         }
         self.recent.retain(|it| !is_same(it));

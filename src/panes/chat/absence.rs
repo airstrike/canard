@@ -113,7 +113,9 @@ impl Search {
     /// messages belong to the topic with this name in the app. Another topic
     /// can have that name on the server.
     pub fn relocate(&mut self, relocation: &Relocation) -> bool {
-        self.moves.push(relocation.clone());
+        if !relocation.is_respelled() {
+            self.moves.push(relocation.clone());
+        }
         let same = self.known.iter_mut();
         let (moved, others): (Vec<_>, Vec<_>) = same
             .filter(|it| it.topic == relocation.from)

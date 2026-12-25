@@ -560,6 +560,9 @@ impl History {
             from, to, is_whole, ..
         } = relocation;
         self.outdate();
+        if relocation.is_respelled() {
+            return;
+        }
         let topic = |topic: &Topic| Place::Topic(topic.clone());
         self.reaches.remove(&topic(from));
         self.reaches.remove(&topic(to));

@@ -41,3 +41,39 @@ fn a_message_with_other_capitals_adds_no_row_to_the_sidebar() {
     assert!(shows(&canard, "night shift"));
     assert!(!shows(&canard, "Night Shift"));
 }
+
+/// Another client changes "night shift" to "Night Shift" for these messages.
+fn respell(canard: &mut Canard, message_ids: Vec<i64>, is_whole_topic: bool) {
+    let event = Event::UpdateMessage {
+        message_id: message_ids[0],
+        content: None,
+        rendered_content: None,
+        topic: Some("Night Shift".into()),
+        message_ids,
+        new_stream_id: None,
+        stream_id: Some(OPEN),
+        old_topic: Some("night shift".into()),
+        is_whole_topic,
+    };
+    receive(canard, event);
+}
+
+#[test]
+fn a_topic_whose_capitals_change_stays_open_under_its_new_name() {
+    let mut canard = at_the_night_shift();
+    respell(&mut canard, vec![10, 11], true);
+    assert!(shows(&canard, "Night Shift"));
+    assert!(!shows(&canard, "night shift"));
+    assert!(shows(&canard, "Who can take the night shift on Friday?"));
+    assert!(shows(&canard, "I can, if someone else takes Sunday."));
+}
+
+#[test]
+fn a_topic_keeps_its_name_and_messages_when_the_capitals_of_one_message_change() {
+    let mut canard = at_the_night_shift();
+    respell(&mut canard, vec![11], false);
+    assert!(shows(&canard, "night shift"));
+    assert!(!shows(&canard, "Night Shift"));
+    assert!(shows(&canard, "Who can take the night shift on Friday?"));
+    assert!(shows(&canard, "I can, if someone else takes Sunday."));
+}

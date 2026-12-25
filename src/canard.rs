@@ -534,7 +534,7 @@ impl Canard {
                 panes.profile.is_hidden = visits.hides_profile;
             }
         }
-        if visits != self.visits {
+        if !visits.is_saved_like(&self.visits) {
             visits.save();
             self.visits = visits;
         }

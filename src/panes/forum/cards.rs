@@ -343,6 +343,9 @@ impl Cards {
         joins: bool,
         client: &Client,
     ) -> Task<Loaded> {
+        if relocation.is_respelled() {
+            return Task::none();
+        }
         let Relocation { from, to, .. } = relocation;
         let old = (from.stream_id, from.name.clone());
         let new = (to.stream_id, to.name.clone());

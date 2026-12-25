@@ -194,7 +194,7 @@ impl Passage {
         if self.place.as_topic() != Some(from) {
             return;
         }
-        if relocation.is_whole && relocation.stays() {
+        if relocation.is_respelled() || (relocation.is_whole && relocation.stays()) {
             self.place = Place::Topic(to.clone());
             for message in &mut self.messages {
                 relocation.apply(message);

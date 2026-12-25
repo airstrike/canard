@@ -42,7 +42,8 @@ pub struct Relocation {
 }
 
 impl Relocation {
-    /// The move that an event describes. `None` if no messages moved.
+    /// The move that an event describes. `None` if no messages moved. A change of
+    /// only upper and lower case counts, see [`Self::is_respelled`].
     pub fn from_event(event: &Event) -> Option<Self> {
         let Event::UpdateMessage {
             message_ids,
@@ -61,7 +62,8 @@ impl Relocation {
             new_stream_id.unwrap_or(*stream_id),
             topic.as_ref().unwrap_or(old_topic),
         );
-        (from != to).then(|| Self {
+        let is_moved = from != to || !from.name.is_spelled_like(&to.name);
+        is_moved.then(|| Self {
             ids: message_ids.clone(),
             from,
             to,
@@ -93,6 +95,12 @@ impl Relocation {
     /// does not move along.
     pub fn follows(&self) -> bool {
         self.is_whole && !self.is_unsubscribed && !self.from.name.is_empty()
+    }
+
+    /// Whether only upper and lower case of the name changed. The messages are
+    /// still in the same topic then, which has a new spelling.
+    pub fn is_respelled(&self) -> bool {
+        self.from == self.to
     }
 
     /// Whether the messages stay in the same channel.

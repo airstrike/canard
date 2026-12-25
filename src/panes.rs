@@ -1317,9 +1317,9 @@ impl Panes {
             // it there below, with its draft.
             self.leave();
         }
-        let (from, to) = (&relocation.from, &relocation.to);
+        let to = &relocation.to;
         let mut there = self.streams.listing(to.stream_id).topics().iter();
-        let joins = from != to && there.any(|topic| topic.name == to.name);
+        let joins = !relocation.is_respelled() && there.any(|topic| topic.name == to.name);
         self.streams.relocate(relocation);
         if let Some(previous) = &mut self.previous {
             previous.place.relocate(slice::from_ref(relocation));
