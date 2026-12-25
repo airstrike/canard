@@ -93,7 +93,7 @@ impl Org {
 
     /// Change whether a channel or topic is muted or followed. It is shown at
     /// once, before the server responds.
-    pub fn choose(&mut self, place: Place, wanted: Visibility) -> Task<Answer> {
+    pub(super) fn choose(&mut self, place: Place, wanted: Visibility) -> Task<Answer> {
         let known = self.chosen(&place);
         self.show(&place, wanted);
         if let Some(pending) = self.muting.pending.get_mut(&place) {
@@ -105,7 +105,7 @@ impl Org {
 
     /// Handle the response of the server to a change. Sends the next change if
     /// there is one.
-    pub fn finish_mute(&mut self, Answer { place, result }: Answer) -> Task<Answer> {
+    pub(super) fn finish_mute(&mut self, Answer { place, result }: Answer) -> Task<Answer> {
         let Some(pending) = self.muting.pending.remove(&place) else {
             return Task::none();
         };

@@ -294,7 +294,7 @@ async fn what_is_hidden_is_read_only_as_far_as_the_person_came() {
     let place = chat::Place::topic(id, topic.as_str());
     let read = canard.orgs[0].read(&place, last);
     for message in testing::finish(read).await {
-        let _ = canard.orgs[0].update_unread(message);
+        let _ = canard.orgs[0].update(org::Message::Unread(message), fixture::NOW);
     }
     let left = unread_there(&newcomer.client, id, Some(&topic)).await;
     assert_eq!(left, hidden.into_iter().filter(|it| *it > last).collect());
@@ -308,7 +308,7 @@ async fn hidden_messages_stay_hidden_if_the_server_was_not_told_that_they_were_r
     let read = canard.orgs[0].read(&place, i64::MAX);
     for message in testing::finish(read).await {
         // The app tries again after a pause. The test doesn't wait for that.
-        let _ = canard.orgs[0].update_unread(message);
+        let _ = canard.orgs[0].update(org::Message::Unread(message), fixture::NOW);
     }
     assert_eq!(
         unread_there(&newcomer.client, id, Some(&topic)).await,

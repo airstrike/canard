@@ -141,7 +141,7 @@ impl Org {
     }
 
     /// Store the times of the newest messages.
-    pub fn take_times(&mut self, times: Times) {
+    pub(super) fn take_times(&mut self, times: Times) {
         match times {
             Ok(times) => {
                 self.direct.date(&times);

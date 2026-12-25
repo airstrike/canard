@@ -481,7 +481,7 @@ impl Org {
     }
 
     /// Handle the response of the server, or repeat the request after a pause.
-    pub fn update_unread(&mut self, message: Message) -> Task<Message> {
+    pub(super) fn update_unread(&mut self, message: Message) -> Task<Message> {
         let result = match message {
             Message::Sent(result) => result,
             Message::Retry => return self.send_read_now(),

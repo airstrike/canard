@@ -417,7 +417,7 @@ impl Org {
     }
 
     /// Store names or images of emoji that were loaded.
-    pub fn update_emoji(&mut self, message: emoji::Message) {
+    fn update_emoji(&mut self, message: emoji::Message) {
         self.emoji.update(message);
         self.emojify();
     }
@@ -1081,7 +1081,7 @@ impl Org {
     /// Edit the last message that the signed-in user sent in the open
     /// conversation. Does nothing if there is none, or if it is too old to be
     /// edited at the time `now`.
-    pub fn edit_last(&mut self, pane: panes::chat::Pane, now: i64) -> Task<Message> {
+    fn edit_last(&mut self, pane: panes::chat::Pane, now: i64) -> Task<Message> {
         let me = self.me();
         let Some(panes) = &mut self.panes else {
             return Task::none();
@@ -1163,7 +1163,7 @@ impl Org {
     }
 
     /// Record the result of an avatar fetch in the cache.
-    pub fn record_avatar(&mut self, user_id: i64, handle: Option<image::Handle>) {
+    fn record_avatar(&mut self, user_id: i64, handle: Option<image::Handle>) {
         let state = match handle {
             Some(h) => panes::avatar::State::Loaded(h),
             None => panes::avatar::State::Failed,
@@ -1172,7 +1172,7 @@ impl Org {
     }
 
     /// Replace the icon, if there is a new one.
-    pub fn set_icon(&mut self, handle: Option<image::Handle>) {
+    fn set_icon(&mut self, handle: Option<image::Handle>) {
         if handle.is_some() {
             self.icon = handle;
         }

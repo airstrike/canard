@@ -73,7 +73,7 @@ impl Org {
     }
 
     /// Handle the response of the server, or repeat the request after a pause.
-    pub fn update_seen(&mut self, message: Message) -> Task<Message> {
+    pub(super) fn update_seen(&mut self, message: Message) -> Task<Message> {
         const PAUSE: Duration = Duration::from_secs(5);
 
         match message {

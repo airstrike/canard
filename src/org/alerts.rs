@@ -324,7 +324,7 @@ impl Org {
 
     /// Handle the response of the server to a change. Sends the next change if
     /// there is one.
-    pub fn finish_choice(&mut self, Answer { subject, result }: Answer) -> Task<Answer> {
+    pub(super) fn finish_choice(&mut self, Answer { subject, result }: Answer) -> Task<Answer> {
         let Some(pending) = self.alerts.pending.remove(&subject) else {
             return Task::none();
         };

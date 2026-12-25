@@ -3176,7 +3176,8 @@ mod tests {
         assert!(shown(&org).find("By the :ocean:").is_ok());
         let standard = fixture::emoji().catalog.standard;
         let named = Some(("/names".to_owned(), standard.as_ref().clone()));
-        org.update_emoji(org::emoji::Message::Named(named));
+        let named = org::emoji::Message::Named(named);
+        let _ = org.update(org::Message::Emoji(named), fixture::NOW);
         assert!(shown(&org).find("By the :ocean:").is_err());
     }
 
