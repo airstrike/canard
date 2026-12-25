@@ -291,7 +291,11 @@ impl Org {
 mod tests {
     use std::sync::Arc;
 
+    use canard_client::{Client, upload};
+    use ui::testing;
+
     use super::*;
+    use crate::app::{self, gallery};
     use crate::fixture;
 
     fn with(ids: &[i64]) -> People {
@@ -352,6 +356,19 @@ mod tests {
         assert_eq!(org.refusal(&with(&[1, 3])), None, "it is there already");
         org.users[2].is_active = false;
         assert!(org.refusal(&with(&[1, 3])).is_some());
+    }
+
+    #[tokio::test]
+    async fn opening_a_conversation_cancels_the_pictures_of_the_channel() {
+        let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
+        let mut org = fixture::org();
+        let path = upload::Path::parse(client.base_url(), "/user_uploads/1/lamp.png").unwrap();
+        let shown = gallery::Message::Shown(gallery::Source::Upload(path));
+        let app = org.app.as_mut().unwrap();
+        let load = app.update(app::Message::Gallery(shown), Some(&client)).task;
+        let _ = org.open_direct(&with(&[1, 2]));
+        // A load that is not cancelled ends with a message, even if it fails.
+        assert!(testing::finish(load).await.is_empty());
     }
 
     #[test]

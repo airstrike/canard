@@ -248,19 +248,7 @@ impl App {
         message: Message,
         client: Option<&Client>,
     ) -> Action<Instruction, Message> {
-        let (place, main) = (self.place(), self.main_place());
-        let action = self.handle(message, client);
-        // Pictures that load for one place are not needed at another. Opening a
-        // topic beside the channel does not change the main place, so its
-        // pictures keep loading.
-        if self.main_place() != main {
-            self.gallery.leave();
-        }
-        if self.place() != place {
-            self.close_panels();
-            self.card = None;
-            self.reacted = None;
-        }
+        let action = self.navigate(|app| app.handle(message, client));
         if self.chat.pane() == chat::Pane::Beside {
             // The topic opens where the search results are.
             self.search.close();
@@ -272,6 +260,26 @@ impl App {
         }
         self.keep_reacted();
         action
+    }
+
+    /// Run a change that can open another place. If it did, cancel what loads
+    /// for the old place and close what was open on top of it. Every public
+    /// method that can open or close a place goes through this.
+    fn navigate<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
+        let (place, main) = (self.place(), self.main_place());
+        let result = change(self);
+        // Pictures that load for one place are not needed at another. Opening a
+        // topic beside the channel does not change the main place, so its
+        // pictures keep loading.
+        if self.main_place() != main {
+            self.gallery.leave();
+        }
+        if self.place() != place {
+            self.close_panels();
+            self.card = None;
+            self.reacted = None;
+        }
+        result
     }
 
     fn handle(
@@ -378,7 +386,7 @@ impl App {
             Message::Drag(window::Drag::Done) => Action::instruction(Instruction::Persist),
             Message::Visit(place) => {
                 let pane = self.pane_for(&place);
-                Action::task(self.open(chat::Spot { place, pane }, client))
+                Action::task(self.enter(chat::Spot { place, pane }, client))
             }
             Message::GoTo { place, id } => Action::task(self.go_to(place, id, client)),
             Message::Search(msg) => self.search(msg, client),
@@ -419,7 +427,7 @@ impl App {
             }
         }
         match self.streams.update(message) {
-            Some(stream::Instruction::Open(place)) => Action::task(self.open(place, client)),
+            Some(stream::Instruction::Open(place)) => Action::task(self.enter(place, client)),
             Some(stream::Instruction::Learn(messages)) => {
                 self.forum.record(&messages);
                 Action::instruction(Instruction::Persist)
@@ -449,7 +457,7 @@ impl App {
         };
         let followed = match action.instruction {
             Some(forum::Instruction::Open(topic)) => match open {
-                Some(stream_id) => Action::task(self.open(beside(stream_id, topic), client)),
+                Some(stream_id) => Action::task(self.enter(beside(stream_id, topic), client)),
                 None => Action::none(),
             },
             Some(forum::Instruction::Published { stream_id, title }) => {
@@ -459,7 +467,7 @@ impl App {
                     && self.chat.selected_topic.is_none()
                     && (self.threads.is_composing() || !self.chat.is_home());
                 if is_awaited {
-                    Action::task(self.open(beside(stream_id, title), client))
+                    Action::task(self.enter(beside(stream_id, title), client))
                 } else {
                     Action::none()
                 }
@@ -514,7 +522,7 @@ impl App {
                     return Action::none();
                 };
                 let place = chat::Place::topic(stream_id, &topic);
-                Action::task(self.open(place.into(), client))
+                Action::task(self.enter(place.into(), client))
             }
             Some(thread::Instruction::Compose) => {
                 let Some(stream_id) = self.streams.channel() else {
@@ -722,7 +730,7 @@ impl App {
                 self.reacted = None;
                 let people = People::new(self.chat.me.into_iter().chain([id]));
                 let place = chat::Place::Direct(people.clone());
-                let opened = self.open(place.into(), Some(client));
+                let opened = self.enter(place.into(), Some(client));
                 let sent = self.chat.say(delivery::To::Direct(people), &words, client);
                 Action::task(Task::batch([opened, sent.map(Message::Chat)]))
             }
@@ -796,6 +804,10 @@ impl App {
     /// first messages of the threads that may have started near the visible
     /// messages.
     pub fn set_front(&mut self, front: &Front, client: &Client) -> Task<Message> {
+        self.navigate(|app| app.show(front, client))
+    }
+
+    fn show(&mut self, front: &Front, client: &Client) -> Task<Message> {
         // A new thread or post that is being written stays open if the channel
         // changes between a chat and posts.
         if let Some(stream_id) = self.streams.channel() {
@@ -976,6 +988,10 @@ impl App {
 
     /// Close the open channel or direct conversation.
     pub fn close(&mut self) {
+        self.navigate(Self::leave);
+    }
+
+    fn leave(&mut self) {
         self.streams.selected = None;
         self.search.enter(Scope::Channels);
         self.threads.close();
@@ -1015,6 +1031,10 @@ impl App {
 
     /// Open a place in a pane.
     pub fn open(&mut self, spot: chat::Spot, client: Option<&Client>) -> Task<Message> {
+        self.navigate(|app| app.enter(spot, client))
+    }
+
+    fn enter(&mut self, spot: chat::Spot, client: Option<&Client>) -> Task<Message> {
         let chat::Spot { place, pane } = spot;
         self.threads.close();
         let base = place.base();
@@ -1111,7 +1131,7 @@ impl App {
             Task::none()
         } else {
             let place = place.clone();
-            self.open(chat::Spot { place, pane }, client)
+            self.enter(chat::Spot { place, pane }, client)
         };
         let spot = chat::Spot { place, pane };
         let found = self.chat.go_to(spot, id, client).map(route(pane));
@@ -1130,7 +1150,14 @@ impl App {
         client: &Client,
         channels: &[i64],
     ) -> Task<Message> {
-        let task = self.receive(event, client, channels);
+        // A new name for the open topic doesn't open another place, so what is
+        // on top of it stays.
+        let is_renamed = Relocation::from_event(&event).is_some_and(|it| it.stays());
+        let task = if is_renamed {
+            self.receive(event, client, channels)
+        } else {
+            self.navigate(|app| app.receive(event, client, channels))
+        };
         self.keep_reacted();
         task
     }
@@ -1236,7 +1263,7 @@ impl App {
         if destination.is_some() {
             // The open topic moved to another channel. Close it here and open
             // it there below, with its draft.
-            self.close();
+            self.leave();
         }
         self.context.relocate(&moves);
         self.chat.find(&moves, self.streams.selected.as_ref());
@@ -1252,7 +1279,7 @@ impl App {
         let changed = changed.flat_map(|it| [it.from.stream_id, it.to.stream_id]);
         tasks.push(self.reload_topics(changed.collect::<HashSet<i64>>(), client));
         if let Some(spot) = destination {
-            tasks.push(self.open(spot, Some(client)));
+            tasks.push(self.enter(spot, Some(client)));
         }
         let messages = self.chat.catch_up(client, self.streams.selected.as_ref());
         tasks.push(messages.map(Message::Chat));
@@ -1279,7 +1306,7 @@ impl App {
         if destination.is_some() {
             // The open topic moved to another channel. Close it here and open
             // it there below, with its draft.
-            self.close();
+            self.leave();
         }
         let (from, to) = (&relocation.from, &relocation.to);
         let mut there = self.streams.listing(to.stream_id).topics().iter();
@@ -1296,7 +1323,7 @@ impl App {
         let cards = self.forum.relocate(relocation, joins, client);
         let cards = cards.map(Message::Forum);
         let opened = match destination {
-            Some(spot) => self.open(spot, Some(client)),
+            Some(spot) => self.enter(spot, Some(client)),
             None => Task::none(),
         };
         // The new topic can have more messages than the ones that moved.
@@ -1647,6 +1674,36 @@ mod tests {
         let topics = app.streams.listing(OPEN).topics();
         let names: Vec<&str> = topics.iter().map(|topic| topic.name.as_str()).collect();
         assert!(names.contains(&resolved) && !names.contains(&"night shift"));
+    }
+
+    #[test]
+    fn a_profile_card_stays_when_the_open_topic_gets_a_new_name() {
+        const GENERAL: i64 = 3;
+        for (stream_id, stays) in [(OPEN, true), (GENERAL, false)] {
+            let mut app = fixture::org().app.unwrap();
+            let open = chat::Message::SelectTopic("night shift".into());
+            update(&mut app, Message::Chat(open));
+            let edges = Default::default();
+            let card = profile::Message::Open { id: 2, edges };
+            update(&mut app, Message::Profile(card));
+            let moved = event_queue::Event::UpdateMessage {
+                message_id: 10,
+                content: None,
+                rendered_content: None,
+                topic: Some("late shift".into()),
+                message_ids: vec![10, 11],
+                new_stream_id: Some(stream_id),
+                stream_id: Some(OPEN),
+                old_topic: Some("night shift".into()),
+                is_whole_topic: true,
+            };
+            let _ = app.handle_event(moved, &nowhere(), &[OPEN, GENERAL]);
+            assert_eq!(
+                app.place(),
+                Some(chat::Place::topic(stream_id, "late shift"))
+            );
+            assert_eq!(app.card.is_some(), stays);
+        }
     }
 
     #[test]
