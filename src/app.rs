@@ -249,7 +249,7 @@ impl App {
         client: Option<&Client>,
     ) -> Action<Instruction, Message> {
         let (place, main) = (self.place(), self.main_place());
-        let action = self.apply(message, client);
+        let action = self.handle(message, client);
         // Pictures that load for one place are not needed at another. Opening a
         // topic beside the channel does not change the main place, so its
         // pictures keep loading.
@@ -276,7 +276,7 @@ impl App {
         action
     }
 
-    fn apply(&mut self, message: Message, client: Option<&Client>) -> Action<Instruction, Message> {
+    fn handle(&mut self, message: Message, client: Option<&Client>) -> Action<Instruction, Message> {
         match message {
             Message::Gallery(msg) => Action::task(self.gallery(msg, client)),
             Message::Typing(msg) => {
@@ -315,9 +315,9 @@ impl App {
                     self.close_beside();
                     Action::none()
                 }
-                header::Message::Threads(msg) => self.apply(Message::Threads(msg), client),
+                header::Message::Threads(msg) => self.handle(Message::Threads(msg), client),
                 header::Message::Context(target) => self.open_menu(target),
-                header::Message::Search(msg) => self.apply(Message::Search(msg), client),
+                header::Message::Search(msg) => self.handle(Message::Search(msg), client),
                 header::Message::Menu(msg) => self.context(msg, client),
                 header::Message::ToggleMembers(room) => {
                     let is_taken = self.has_beside() || self.search.is_shown(room);
@@ -364,7 +364,7 @@ impl App {
                     || self.members.is_shown(over)
                     || self.profile.is_shown(over)
                 {
-                    return self.apply(Message::LeaveMembers, client);
+                    return self.handle(Message::LeaveMembers, client);
                 }
                 if self.is_covered() {
                     return Action::none();
@@ -535,7 +535,7 @@ impl App {
                         Action::instruction(Instruction::AvatarRequest(id))
                     }
                     Some(thread::Instruction::Forum(msg)) => {
-                        self.apply(Message::Forum(msg), client)
+                        self.handle(Message::Forum(msg), client)
                     }
                     None if is_opened => Action::task(component::thread::list::focus()),
                     None => Action::none(),
@@ -640,7 +640,7 @@ impl App {
             }
             Some(chat::Instruction::ShowThreads) => {
                 let shown = thread::Message::List(true);
-                return self.apply(Message::Threads(shown), client);
+                return self.handle(Message::Threads(shown), client);
             }
             Some(chat::Instruction::Profile { id, edges }) => {
                 let opened = self.profile(profile::Message::Open { id, edges }, client);
@@ -739,10 +739,10 @@ impl App {
         };
         match instruction {
             context::Instruction::Chat(pane, msg) => self.chat(msg, pane, client),
-            context::Instruction::Stream(msg) => self.apply(Message::Stream(msg), client),
+            context::Instruction::Stream(msg) => self.handle(Message::Stream(msg), client),
             context::Instruction::Gallery(msg) => Action::task(self.gallery(msg, client)),
-            context::Instruction::Forum(msg) => self.apply(Message::Forum(msg), client),
-            context::Instruction::Organization(msg) => self.apply(Message::Menu(msg), client),
+            context::Instruction::Forum(msg) => self.handle(Message::Forum(msg), client),
+            context::Instruction::Organization(msg) => self.handle(Message::Menu(msg), client),
             context::Instruction::Mute(place, value) => {
                 Action::instruction(Instruction::Mute(place, value))
             }
