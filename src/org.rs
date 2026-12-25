@@ -28,21 +28,24 @@ use canard_model::status;
 use canard_model::stream;
 use canard_model::topic::{Name, Visibility};
 use canard_model::user;
-use ui::Element;
 use ui::component::anchor::Edges;
 use ui::component::{context, organization};
 use ui::content::image;
-use ui::runtime::{Task, task};
+use ui::runtime::{self, Task, task};
+use ui::{Action, Element};
 
+use crate::appearance;
 use crate::avatar;
 use crate::cache;
 use crate::logo;
+use crate::notification;
 use crate::panes::chat::{Base, Place};
 use crate::panes::relocation::{Relocation, Topic};
 use crate::panes::stream::joined::Author;
 use crate::panes::stream::layouts::Layouts;
 use crate::panes::{self, Panes};
 use crate::session;
+use crate::update;
 
 /// Messages emitted by an [`Org`]'s own async work.
 ///
@@ -73,6 +76,23 @@ pub enum Message {
     Dated(direct::Times),
     /// A message from the running `Panes`.
     Panes(panes::Message),
+}
+
+/// What an [`Org`] can't do alone, because it concerns the whole app or the
+/// other organizations.
+pub enum Instruction {
+    /// Show this organization.
+    Switch,
+    /// A message about updates of the app.
+    Update(update::Message),
+    /// Change how the whole app looks.
+    Appearance(appearance::Message),
+    /// Drop the website previews that are in memory, in every organization.
+    ForgetSites,
+    /// Change a notification setting of this computer.
+    Notification(notification::setting::Change),
+    /// Remove this organization and its account.
+    SignOut,
 }
 
 /// The id of an organization in the app. It stays the same when others are
@@ -221,6 +241,109 @@ impl Org {
         // Earlier versions saved the layouts in the cache.
         org.keep_layouts();
         org
+    }
+
+    /// Handle a message. `now` is the current Unix time.
+    pub fn update(&mut self, message: Message, now: i64) -> Action<Instruction, Message> {
+        match message {
+            Message::IconLoaded(handle) => {
+                self.set_icon(handle);
+                Action::none()
+            }
+            Message::AvatarLoaded { user_id, handle } => {
+                self.record_avatar(user_id, handle);
+                Action::none()
+            }
+            Message::Emoji(message) => {
+                self.update_emoji(message);
+                Action::none()
+            }
+            Message::Unread(message) => {
+                Action::task(self.update_unread(message).map(Message::Unread))
+            }
+            Message::Seen(message) => Action::task(self.update_seen(message).map(Message::Seen)),
+            Message::Dated(times) => {
+                self.take_times(times);
+                Action::none()
+            }
+            Message::Muted(answer) => Action::task(self.finish_mute(answer).map(Message::Muted)),
+            Message::Chosen(answer) => {
+                Action::task(self.finish_choice(answer).map(Message::Chosen))
+            }
+            Message::Panes(message) => {
+                let Some(panes) = &mut self.panes else {
+                    return Action::none();
+                };
+                let action = panes.update(message, &self.client);
+                let task = action.task.map(Message::Panes);
+                let Some(instruction) = action.instruction else {
+                    return Action::task(task);
+                };
+                let followed = match instruction {
+                    panes::Instruction::AvatarRequest(user_id) => {
+                        Action::task(self.handle_avatar_request(user_id))
+                    }
+                    panes::Instruction::Mute(place, value) => {
+                        Action::task(self.choose(place, value).map(Message::Muted))
+                    }
+                    panes::Instruction::Notify(change) => {
+                        Action::task(self.apply(change).map(Message::Chosen))
+                    }
+                    panes::Instruction::Read(place) => {
+                        Action::task(self.read(&place, i64::MAX).map(Message::Unread))
+                    }
+                    panes::Instruction::EditLast(pane) => Action::task(self.edit_last(pane, now)),
+                    panes::Instruction::Follow(link) => match self.destination(&link) {
+                        Some(message) => self.update(Message::Panes(message), now),
+                        None => {
+                            panes::gallery::browse(&self.client, &link);
+                            Action::none()
+                        }
+                    },
+                    panes::Instruction::CollapseGroups => {
+                        self.collapse_groups();
+                        Action::none()
+                    }
+                    panes::Instruction::CopyAddress => {
+                        let address = self.account.server_url.clone();
+                        Action::task(runtime::clipboard::write(address).discard())
+                    }
+                    panes::Instruction::OpenInBrowser => {
+                        if let Err(err) = open::that(&self.account.server_url) {
+                            tracing::warn!("Failed to open the server in the browser: {err}");
+                        }
+                        Action::none()
+                    }
+                    panes::Instruction::TopicsUpdated { stream_id, count } => {
+                        tracing::debug!(
+                            "Topics updated for stream {stream_id}: {count} topics; persisting cache"
+                        );
+                        self.topic_counts.insert(stream_id, count);
+                        self.persist();
+                        Action::none()
+                    }
+                    panes::Instruction::Persist => {
+                        self.persist();
+                        Action::none()
+                    }
+                    panes::Instruction::Switch => Action::instruction(Instruction::Switch),
+                    panes::Instruction::Update(message) => {
+                        Action::instruction(Instruction::Update(message))
+                    }
+                    panes::Instruction::Appearance(message) => {
+                        Action::instruction(Instruction::Appearance(message))
+                    }
+                    panes::Instruction::ForgetSites => {
+                        Action::instruction(Instruction::ForgetSites)
+                    }
+                    panes::Instruction::Notification(change) => {
+                        Action::instruction(Instruction::Notification(change))
+                    }
+                    panes::Instruction::SignOut => Action::instruction(Instruction::SignOut),
+                };
+                followed.batch(task)
+            }
+        }
     }
 
     /// Use a new API key, after the user signed in again.
@@ -504,8 +627,8 @@ impl Org {
 
         // Persist the refreshed realm snapshot so the next launch can
         // paint the sidebar instantly. Topic counts aren't known yet; the
-        // cache will be re-saved as each prefetch task lands (see the
-        // `TopicsUpdated` instruction handler in `canard.rs`).
+        // cache will be re-saved as each prefetch task lands (see
+        // `TopicsUpdated` in `update`).
         self.persist();
 
         Task::batch(

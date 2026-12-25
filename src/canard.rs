@@ -791,151 +791,53 @@ impl Canard {
                 let Some(org) = self.orgs.iter_mut().find(|org| org.id == id) else {
                     return Task::none();
                 };
-                let muted = move |answer| Message::Org {
-                    id,
-                    msg: org::Message::Muted(answer),
+                let action = org.update(msg, self.now);
+                let task = action.task.map(move |msg| Message::Org { id, msg });
+                let Some(instruction) = action.instruction else {
+                    return task;
                 };
-                let chosen = move |answer| Message::Org {
-                    id,
-                    msg: org::Message::Chosen(answer),
+                let followed = match instruction {
+                    org::Instruction::Switch => {
+                        let position = self.orgs.iter().position(|org| org.id == id);
+                        self.active_org = position.unwrap_or(self.active_org);
+                        self.home.leave();
+                        Task::none()
+                    }
+                    org::Instruction::Update(msg) => self.update.update(msg).map(Message::Update),
+                    org::Instruction::Appearance(change) => {
+                        self.appearance.update(change);
+                        if self.appearance.hides_previews {
+                            let all_panes = self.orgs.iter_mut();
+                            let all_panes = all_panes.filter_map(|org| org.panes.as_mut());
+                            all_panes.for_each(|panes| panes.gallery.cancel());
+                            embeds::Cache::shared().stop();
+                        }
+                        Task::none()
+                    }
+                    org::Instruction::ForgetSites => {
+                        let all_panes = self.orgs.iter_mut();
+                        let all_panes = all_panes.filter_map(|org| org.panes.as_mut());
+                        all_panes.for_each(|panes| panes.gallery.forget_sites());
+                        Task::none()
+                    }
+                    org::Instruction::Notification(change) => {
+                        let change = notification::Message::Change(change);
+                        self.notification.update(change, &self.orgs);
+                        Task::none()
+                    }
+                    org::Instruction::SignOut => {
+                        self.sign_out(id);
+                        if let Screen::Auth(auth) = &self.screen {
+                            // No account is left, so delete the cached previews
+                            // of links in its messages.
+                            let cleared = Task::future(forget_previews()).discard();
+                            Task::batch([auth.focus().map(Message::Auth), cleared])
+                        } else {
+                            Task::none()
+                        }
+                    }
                 };
-                let unread = move |message| Message::Org {
-                    id,
-                    msg: org::Message::Unread(message),
-                };
-                match msg {
-                    org::Message::IconLoaded(handle) => {
-                        org.set_icon(handle);
-                        Task::none()
-                    }
-                    org::Message::AvatarLoaded { user_id, handle } => {
-                        org.record_avatar(user_id, handle);
-                        Task::none()
-                    }
-                    org::Message::Emoji(message) => {
-                        org.update_emoji(message);
-                        Task::none()
-                    }
-                    org::Message::Unread(message) => org.update_unread(message).map(unread),
-                    org::Message::Seen(message) => {
-                        let sent = org.update_seen(message);
-                        sent.map(move |it| Message::Org {
-                            id,
-                            msg: org::Message::Seen(it),
-                        })
-                    }
-                    org::Message::Dated(times) => {
-                        org.take_times(times);
-                        Task::none()
-                    }
-                    org::Message::Muted(answer) => org.finish_mute(answer).map(muted),
-                    org::Message::Chosen(answer) => org.finish_choice(answer).map(chosen),
-                    org::Message::Panes(inner) => {
-                        let Some(panes) = org.panes.as_mut() else {
-                            return Task::none();
-                        };
-                        let action = panes.update(inner, &org.client);
-                        let task = action.task.map(move |m| Message::Org {
-                            id,
-                            msg: org::Message::Panes(m),
-                        });
-                        let instruction_task = match action.instruction {
-                            Some(panes::Instruction::AvatarRequest(user_id)) => org
-                                .handle_avatar_request(user_id)
-                                .map(move |m| Message::Org { id, msg: m }),
-                            Some(panes::Instruction::Mute(place, value)) => {
-                                org.choose(place, value).map(muted)
-                            }
-                            Some(panes::Instruction::Notify(change)) => {
-                                org.apply(change).map(chosen)
-                            }
-                            Some(panes::Instruction::Read(place)) => {
-                                org.read(&place, i64::MAX).map(unread)
-                            }
-                            Some(panes::Instruction::Follow(link)) => {
-                                let Some(message) = org.destination(&link) else {
-                                    panes::gallery::browse(&org.client, &link);
-                                    return task;
-                                };
-                                let msg = org::Message::Panes(message);
-                                let went = self.handle(Message::Org { id, msg });
-                                return Task::batch([task, went]);
-                            }
-                            Some(panes::Instruction::EditLast(pane)) => org
-                                .edit_last(pane, self.now)
-                                .map(move |msg| Message::Org { id, msg }),
-                            Some(panes::Instruction::Switch) => {
-                                let position = self.orgs.iter().position(|org| org.id == id);
-                                self.active_org = position.unwrap_or(self.active_org);
-                                self.home.leave();
-                                Task::none()
-                            }
-                            Some(panes::Instruction::Update(msg)) => {
-                                self.update.update(msg).map(Message::Update)
-                            }
-                            Some(panes::Instruction::Appearance(change)) => {
-                                self.appearance.update(change);
-                                if self.appearance.hides_previews {
-                                    let all_panes = self.orgs.iter_mut();
-                                    let all_panes = all_panes.filter_map(|org| org.panes.as_mut());
-                                    all_panes.for_each(|panes| panes.gallery.cancel());
-                                    embeds::Cache::shared().stop();
-                                }
-                                Task::none()
-                            }
-                            Some(panes::Instruction::ForgetSites) => {
-                                let all_panes = self.orgs.iter_mut();
-                                let all_panes = all_panes.filter_map(|org| org.panes.as_mut());
-                                all_panes.for_each(|panes| panes.gallery.forget_sites());
-                                Task::none()
-                            }
-                            Some(panes::Instruction::Notification(change)) => {
-                                let change = notification::Message::Change(change);
-                                self.notification.update(change, &self.orgs);
-                                Task::none()
-                            }
-                            Some(panes::Instruction::CollapseGroups) => {
-                                org.collapse_groups();
-                                Task::none()
-                            }
-                            Some(panes::Instruction::CopyAddress) => {
-                                runtime::clipboard::write(org.account.server_url.clone()).discard()
-                            }
-                            Some(panes::Instruction::OpenInBrowser) => {
-                                if let Err(err) = open::that(&org.account.server_url) {
-                                    tracing::warn!(
-                                        "Failed to open the server in the browser: {err}"
-                                    );
-                                }
-                                Task::none()
-                            }
-                            Some(panes::Instruction::SignOut) => {
-                                self.sign_out(id);
-                                if let Screen::Auth(auth) = &self.screen {
-                                    // No account is left, so delete the cached
-                                    // previews of links in its messages.
-                                    let cleared = Task::future(forget_previews()).discard();
-                                    return Task::batch([auth.focus().map(Message::Auth), cleared]);
-                                }
-                                Task::none()
-                            }
-                            Some(panes::Instruction::TopicsUpdated { stream_id, count }) => {
-                                tracing::debug!(
-                                    "Topics updated for stream {stream_id}: {count} topics; persisting cache"
-                                );
-                                org.topic_counts.insert(stream_id, count);
-                                org.persist();
-                                Task::none()
-                            }
-                            Some(panes::Instruction::Persist) => {
-                                org.persist();
-                                Task::none()
-                            }
-                            None => Task::none(),
-                        };
-                        Task::batch([task, instruction_task])
-                    }
-                }
+                Task::batch([task, followed])
             }
             Message::SelectOrg(index) => {
                 for panes in self.orgs.iter_mut().filter_map(|org| org.panes.as_mut()) {
