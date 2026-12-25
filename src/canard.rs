@@ -1053,7 +1053,7 @@ impl Canard {
                 focus
             }
             // Only the login screen uses this address.
-            Message::UrlReceived(url) => self.update(Message::Auth(auth::Message::Returned(url))),
+            Message::UrlReceived(url) => self.handle(Message::Auth(auth::Message::Returned(url))),
             Message::Appearance(msg) => {
                 self.appearance.update(msg);
                 Task::none()
@@ -1079,7 +1079,7 @@ impl Canard {
                         return self.update.update(check).map(Message::Update);
                     }
                     (Some(menubar::Instruction::AddOrganization), _) => {
-                        return self.update(Message::AddAccount);
+                        return self.handle(Message::AddAccount);
                     }
                     (Some(menubar::Instruction::Settings), Some(org)) => org.open_settings(),
                     (Some(menubar::Instruction::HideMuted(hides)), Some(org)) => {
