@@ -4,12 +4,14 @@ mod grid;
 mod picker;
 
 use std::borrow::Cow;
+use std::sync::LazyLock;
 
-use iced::ContentFit;
 use iced::advanced::graphics::text::Paragraph;
 use iced::advanced::text::{Paragraph as _, Text};
 use iced::widget::image::{Handle, Image};
+use iced::{ContentFit, Font};
 use icedcn::Weight;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 pub(super) use picker::WIDTH;
 pub use picker::{Choice, Picker, Section, focus, picker, scroll_to_start};
@@ -69,26 +71,55 @@ fn drawing<'a, Message: 'a>(picture: Handle, width: f32, height: f32) -> View<'a
         .into()
 }
 
-/// Whether the system can draw this emoji. One that is too new for its font
-/// shows as several emoji, or as an empty box.
-pub fn can_draw(characters: &str) -> bool {
-    matches!(glyphs(characters)[..], [glyph] if glyph != 0)
+const COLOR: char = '\u{FE0F}';
+const TEXT: char = '\u{FE0E}';
+
+/// Complete sequences, sorted when the font is built.
+static COVERAGE: LazyLock<Vec<&str>> = LazyLock::new(|| {
+    include_str!("../../assets/fonts/canard-emoji/coverage.txt")
+        .lines()
+        .collect()
+});
+
+/// Pick one face for the entire emoji. Ignore presentation selectors only
+/// for lookup so that the original string reaches the shaper and clipboard.
+fn face(characters: &str) -> Font {
+    if characters.contains(TEXT) {
+        return font::UI;
+    }
+    let key = characters.chars().filter(|&c| c != COLOR);
+    if COVERAGE
+        .binary_search_by(|entry| entry.chars().cmp(key.clone()))
+        .is_ok()
+    {
+        font::EMOJI
+    } else {
+        font::SYSTEM_EMOJI
+    }
 }
 
-/// The glyph ids of an emoji in its fonts. An empty box is zero.
-fn glyphs(characters: &str) -> Vec<u16> {
-    let words = grid::words(characters, Size::Choice.pixels(), font::EMOJI);
-    let paragraph = Paragraph::with_text(Text {
+/// Whether Canard can draw this emoji. Probe the system font only for
+/// sequences that the bundled font doesn't cover.
+pub fn can_draw(characters: &str) -> bool {
+    let font = face(characters);
+    if font == font::EMOJI {
+        return true;
+    }
+    let paragraph = shape(characters, font);
+    let mut glyphs = paragraph.buffer().layout_runs().flat_map(|run| run.glyphs);
+    glyphs.next().is_some_and(|glyph| glyph.glyph_id != 0) && glyphs.next().is_none()
+}
+
+/// Shape the emoji as the picker would.
+fn shape(characters: &str, font: Font) -> Paragraph {
+    let words = grid::words(characters, Size::Choice.pixels(), font);
+    Paragraph::with_text(Text {
         content: characters,
         ..words.as_ref()
-    });
-    let runs = paragraph.buffer().layout_runs();
-    runs.flat_map(|run| run.glyphs.iter().map(|glyph| glyph.glyph_id))
-        .collect()
+    })
 }
 
-/// The sizes to draw emoji at. The font has pictures of only a few sizes. Any
-/// other size is scaled down from a larger picture, so it stays sharp.
+/// The sizes at which Canard draws emoji.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Size {
     /// In text, and on a reaction chip.
@@ -114,54 +145,52 @@ impl Size {
 /// the heart, as symbols in the color of the text.
 pub(super) fn glyph(emoji: &str, size: Size) -> text::Text<'static> {
     text::role(emoji.to_owned(), size.pixels(), Weight::Normal, Tone::Body)
-        .font(font::EMOJI)
+        .font(face(emoji))
         .letter_spacing(0)
 }
 
 /// A part of a text: either an emoji, or text without any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Run<'a> {
-    Emoji(&'a str),
+    Emoji(&'a str, Font),
     Words(&'a str),
 }
 
-/// Split a text into emoji and the text between them.
+/// Keep adjacent graphemes in one span while they share the same font.
 pub(crate) fn runs(text: &str) -> Vec<Run<'_>> {
-    const VARIATION: char = '\u{FE0F}';
-    const JOINER: char = '\u{200D}';
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let indicates_emoji = |c| matches!(c, COLOR | '\u{20E3}') || has_color(c);
+    if text.is_ascii() || !text.chars().any(indicates_emoji) {
+        return vec![Run::Words(text)];
+    }
 
     let mut runs = Vec::new();
     let mut start = 0;
-    let mut was_emoji = false;
-    let mut last = None;
-    let mut push = |range: std::ops::Range<usize>, is_emoji: bool| {
+    let mut previous = None;
+    let mut push = |range: std::ops::Range<usize>, font| {
         let part = &text[range];
         if !part.is_empty() {
-            runs.push(if is_emoji {
-                Run::Emoji(part)
-            } else {
-                Run::Words(part)
+            runs.push(match font {
+                Some(font) => Run::Emoji(part, font),
+                None => Run::Words(part),
             });
         }
     };
-    let mut chars = text.char_indices().peekable();
-    while let Some((index, c)) = chars.next() {
-        let is_asked_for = chars.peek().is_some_and(|(_, next)| *next == VARIATION);
-        let goes_on = was_emoji
-            && (last == Some(JOINER)
-                || matches!(
-                    c,
-                    VARIATION | JOINER | '\u{20E3}' | '\u{E0020}'..='\u{E007F}'
-                ));
-        let is_emoji = goes_on || is_asked_for || has_color(c);
-        if is_emoji != was_emoji {
-            push(start..index, was_emoji);
+    for (index, grapheme) in text.grapheme_indices(true) {
+        let font = grapheme
+            .chars()
+            .any(indicates_emoji)
+            .then(|| face(grapheme))
+            .filter(|&face| face != font::UI);
+        if font != previous {
+            push(start..index, previous);
             start = index;
-            was_emoji = is_emoji;
+            previous = font;
         }
-        last = Some(c);
     }
-    push(start..text.len(), was_emoji);
+    push(start..text.len(), previous);
     runs
 }
 
@@ -187,27 +216,104 @@ fn has_color(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use iced::advanced::graphics::text::font_system;
+
     use super::*;
+    use crate::{Widget, layout, testing};
+    use Run::{Emoji, Words};
 
     #[test]
     fn emoji_are_told_from_words() {
-        use Run::{Emoji, Words};
-        assert_eq!(runs("no 1 # at all"), [Words("no 1 # at all")]);
-        assert_eq!(
-            runs("so \u{1F602}, yes"),
-            [Words("so "), Emoji("\u{1F602}"), Words(", yes")]
-        );
-        // A joined sequence, a red heart, a keycap, a flag and a skin tone.
-        for one in [
-            "\u{1F469}\u{200D}\u{2695}\u{FE0F}",
-            "\u{2764}\u{FE0F}",
-            "1\u{FE0F}\u{20E3}",
-            "\u{1F1F5}\u{1F1F9}",
-            "\u{1F44D}\u{1F3FD}",
-        ] {
-            assert_eq!(runs(one), [Emoji(one)]);
-        }
         assert!(runs("").is_empty());
+        for plain in ["no 1 # at all", "a ↔ b ↕ c", "☀ ☝ ☺ ✌", "❤\u{FE0E}"] {
+            assert_eq!(runs(plain), [Words(plain)]);
+        }
+        assert_eq!(
+            runs("so 😂, yes"),
+            [Words("so "), Emoji("😂", font::EMOJI), Words(", yes")]
+        );
+    }
+
+    #[test]
+    fn adjacent_emoji_share_a_run_only_when_their_fonts_match() {
+        assert_eq!(
+            runs("a❤❤️❤️‍🔥👍🏽🇵🇹1️⃣🦆b"),
+            [
+                Words("a"),
+                Emoji("❤❤️❤️‍🔥👍🏽", font::EMOJI),
+                Emoji("🇵🇹1️⃣", font::SYSTEM_EMOJI),
+                Emoji("🦆", font::EMOJI),
+                Words("b")
+            ]
+        );
+        for one in ["☝🏻", "✌🏿", "↔️", "🙂‍↔️", "👁️‍🗨️"] {
+            assert_eq!(runs(one), [Emoji(one, font::EMOJI)]);
+        }
+        // These include characters Canard can draw, but the system must
+        // shape the whole sequence, even when it has no glyph for it.
+        for one in ["👩‍⚕️", "🦆‍🚀", "👍🏽‍🔥", "🫱🏽‍🫲🏿", "1\u{20E3}", "👩‍❤️‍👨"]
+        {
+            assert_eq!(runs(one), [Emoji(one, font::SYSTEM_EMOJI)]);
+        }
+    }
+
+    #[test]
+    fn every_bundled_sequence_shapes_to_one_canard_glyph() {
+        drop(testing::view::<()>(layout::space().boxed(), (1.0, 1.0)));
+        let id = {
+            let mut fonts = font_system().write().unwrap();
+            let db = fonts.raw().db();
+            let face = db
+                .faces()
+                .find(|face| face.families.iter().any(|(name, _)| name == "Canard Emoji"));
+            face.unwrap().id
+        };
+        assert_eq!(COVERAGE.len(), 326);
+        assert!(COVERAGE.is_sorted_by(|a, b| a < b));
+        let variants = ["❤️", "❤️‍🔥", "❤️‍🩹", "👁️‍🗨️", "🙂‍↔️", "🙂‍↕️", "😶‍🌫️"];
+        let sequences = COVERAGE.iter().copied().chain(variants);
+        for sequence in sequences {
+            assert_eq!(sequence.graphemes(true).count(), 1, "{sequence}");
+            assert_eq!(face(sequence), font::EMOJI, "{sequence}");
+            assert!(can_draw(sequence), "{sequence}");
+            let paragraph = shape(sequence, face(sequence));
+            let mut glyphs = paragraph.buffer().layout_runs().flat_map(|run| run.glyphs);
+            let glyph = glyphs.next().expect(sequence);
+            assert_eq!(glyph.font_id, id, "{sequence}");
+            assert_ne!(glyph.glyph_id, 0, "{sequence}");
+            assert_eq!(glyph.w, Size::Choice.pixels(), "{sequence}");
+            assert!(glyphs.next().is_none(), "{sequence}");
+        }
+    }
+
+    #[test]
+    fn the_face_and_tears_keep_their_colors_at_every_size() {
+        let theme = testing::theme();
+        for size in [
+            Size::Text,
+            Size::Quick,
+            Size::Choice,
+            Size::Large,
+            Size::Huge,
+        ] {
+            let face = glyph("😂", size);
+            let picture = testing::picture::<()>(face.into(), (64.0, 64.0), None, &theme, 1.0);
+            let pixels = picture.pixels.as_chunks::<4>().0;
+            let yellow = pixels
+                .iter()
+                .any(|&[r, g, b, _]| r > 240 && g > 180 && b < 100);
+            let blue = pixels
+                .iter()
+                .any(|&[r, g, b, _]| r < 100 && g > 155 && b > 220);
+            assert!(yellow && blue, "{size:?}");
+        }
+    }
+
+    fn glyphs(characters: &str) -> Vec<u16> {
+        let paragraph = shape(characters, face(characters));
+        let runs = paragraph.buffer().layout_runs();
+        runs.flat_map(|run| run.glyphs.iter().map(|glyph| glyph.glyph_id))
+            .collect()
     }
 
     #[test]

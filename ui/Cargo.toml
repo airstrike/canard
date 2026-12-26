@@ -24,6 +24,7 @@ icedcn = { git = "https://github.com/airstrike/icedcn", branch = "master", featu
 # The same as iced uses.
 pulldown-cmark = { version = "0.12", default-features = false }
 tokio = { workspace = true, features = ["time"] }
+unicode-segmentation = "1.12"
 
 # What tells where the screens are. All of these are in the tree of iced as well.
 [target.'cfg(target_os = "macos")'.dependencies]

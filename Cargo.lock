@@ -5350,6 +5350,7 @@ dependencies = [
  "icedcn",
  "pulldown-cmark",
  "tokio",
+ "unicode-segmentation",
  "windows",
  "x11rb",
 ]

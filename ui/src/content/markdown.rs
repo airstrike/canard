@@ -225,7 +225,7 @@ fn is_only_emoji(content: &markdown::Content) -> bool {
             match run {
                 Run::Words(words) if !words.trim().is_empty() => return false,
                 Run::Words(_) => {}
-                Run::Emoji(emoji) => found += emoji.chars().count(),
+                Run::Emoji(emoji, _) => found += emoji.chars().count(),
             }
         }
     }
@@ -358,9 +358,9 @@ impl Viewer<'_> {
                     text: words.to_owned().into(),
                     ..span.clone()
                 },
-                Run::Emoji(emoji) => Span {
+                Run::Emoji(emoji, face) => Span {
                     text: emoji.to_owned().into(),
-                    font: Some(font::EMOJI),
+                    font: Some(face),
                     size: Some(size.pixels().into()),
                     line_height: Some(line),
                     letter_spacing: Some(Em::ZERO),
@@ -588,6 +588,25 @@ mod tests {
             (600.0, 800.0),
         );
         testing::words(&mut ui)
+    }
+
+    #[test]
+    fn emoji_in_a_link_keep_their_text_link_and_line_height() {
+        let spans = parts("[❤️‍🔥🇵🇹🦆](https://a.example)", &testing::theme());
+        let expected = [
+            ("❤️‍🔥", font::EMOJI),
+            ("🇵🇹", font::SYSTEM_EMOJI),
+            ("🦆", font::EMOJI),
+        ];
+        let line = LineHeight::Absolute((theme::TEXT_BASE * theme::LEADING).into());
+        assert_eq!(spans.len(), expected.len());
+        for (span, (text, face)) in spans.iter().zip(expected) {
+            assert_eq!(span.text, text);
+            assert_eq!(span.font, Some(face));
+            assert_eq!(span.link.as_deref(), Some("https://a.example"));
+            assert_eq!(span.line_height, Some(line));
+            assert_eq!(span.letter_spacing, Some(Em::ZERO));
+        }
     }
 
     #[test]

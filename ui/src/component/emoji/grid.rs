@@ -274,7 +274,7 @@ fn draw(renderer: &mut Renderer, symbol: &Symbol<'_>, cell: Rectangle, viewport:
     let size = Size::Choice.pixels();
     match symbol {
         Symbol::Characters(characters) => {
-            let glyph = words(characters, size, crate::font::EMOJI);
+            let glyph = words(characters, size, super::face(characters));
             text::Renderer::fill_text(renderer, glyph, cell.center(), Color::WHITE, *viewport);
         }
         // An emoji without a picture has an empty cell. Its name shows at the

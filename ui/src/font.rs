@@ -21,8 +21,11 @@ pub const BODY: Font = UI.weight(Weight::Medium);
 /// The font of code.
 pub const MONO: Font = Font::new(MONO_FAMILY);
 
-/// The system's color emoji font.
-pub(crate) const EMOJI: Font = Font::new(if cfg!(target_os = "macos") {
+/// Canard's color emoji.
+pub(crate) const EMOJI: Font = Font::new("Canard Emoji");
+
+/// The system's color font for sequences outside Canard Emoji.
+pub(crate) const SYSTEM_EMOJI: Font = Font::new(if cfg!(target_os = "macos") {
     "Apple Color Emoji"
 } else if cfg!(target_os = "windows") {
     "Segoe UI Emoji"
@@ -34,8 +37,9 @@ pub(crate) const EMOJI: Font = Font::new(if cfg!(target_os = "macos") {
 ///
 /// The license of IBM Plex Mono only allows its name for unmodified files, so
 /// don't change or subset them.
-pub const FILES: [&[u8]; 15] = [
+pub const FILES: [&[u8]; 16] = [
     icon::FONT,
+    include_bytes!("../assets/fonts/canard-emoji/CanardEmoji.ttf"),
     include_bytes!("../assets/fonts/hanken-grotesk/HankenGrotesk-Regular.ttf"),
     include_bytes!("../assets/fonts/hanken-grotesk/HankenGrotesk-Italic.ttf"),
     include_bytes!("../assets/fonts/hanken-grotesk/HankenGrotesk-Medium.ttf"),

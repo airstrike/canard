@@ -68,8 +68,8 @@ pub(super) fn spans(content: &str, size: f32) -> Vec<Span<'static, Uri>> {
         .into_iter()
         .map(|run| match run {
             Run::Words(words) => Span::new(words.to_owned()),
-            Run::Emoji(emoji) => Span::new(emoji.to_owned())
-                .font(font::EMOJI)
+            Run::Emoji(emoji, face) => Span::new(emoji.to_owned())
+                .font(face)
                 .letter_spacing(0)
                 .size(emoji::Size::Text.pixels())
                 .line_height(line),
@@ -480,6 +480,22 @@ mod tests {
         let lines: Vec<&str> = runs.map(|run| run.text).collect();
         assert_eq!(lines.len(), 1, "a line does not wrap");
         lines[0].to_owned()
+    }
+
+    #[test]
+    fn an_adjacent_keycap_uses_its_own_font_between_canard_emoji() {
+        let content = "❤❤️1️⃣👍🏽";
+        let line = title(content).line(200.0, None);
+        assert_eq!(shown(&line), content);
+        let run = line.paragraph.buffer().layout_runs().next().unwrap();
+        let [heart, colored, keycap, hand] = run.glyphs else {
+            panic!("one glyph for each of the four emoji: {:?}", run.glyphs);
+        };
+        assert_eq!(heart.font_id, colored.font_id);
+        assert_eq!(heart.glyph_id, colored.glyph_id);
+        assert_eq!(heart.font_id, hand.font_id);
+        assert_ne!(heart.font_id, keycap.font_id);
+        assert_ne!(keycap.glyph_id, 0);
     }
 
     #[test]
