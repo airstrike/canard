@@ -179,33 +179,6 @@ pub struct Panes {
     is_unsure: bool,
 }
 
-/// What the main pane shows when a channel opens.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Front {
-    /// The topic that is the channel's own chat.
-    Chat(Name),
-    /// The messages of all its topics in one list. `unnamed` is the topic for
-    /// messages without a topic, if the channel allows them.
-    Unrolled { unnamed: Option<Name> },
-    /// The list of posts, with a card for each topic.
-    Posts,
-    /// Not known, because the topics are still loading.
-    Unknown,
-}
-
-impl From<sidebar::Shape<'_>> for Front {
-    fn from(shape: sidebar::Shape<'_>) -> Self {
-        match shape {
-            sidebar::Shape::Chat { home, .. } => Self::Chat(home.clone()),
-            sidebar::Shape::Unrolled { unnamed } => Self::Unrolled {
-                unnamed: unnamed.cloned(),
-            },
-            sidebar::Shape::Posts => Self::Posts,
-            sidebar::Shape::Unknown => Self::Unknown,
-        }
-    }
-}
-
 impl Panes {
     /// Build fresh `Panes` holding only UI state. Realm-scoped data
     /// (users, streams, presence, avatars) lives on the parent `Org`.
@@ -1528,6 +1501,33 @@ pub fn conversation<'a>(
     let on_close = is_searching.then_some(Message::Search(search::Message::Close));
     let conversation = component::search::closing(conversation, on_close);
     panes.gallery.over(conversation, Message::Gallery)
+}
+
+/// What the main pane shows when a channel opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Front {
+    /// The topic that is the channel's own chat.
+    Chat(Name),
+    /// The messages of all its topics in one list. `unnamed` is the topic for
+    /// messages without a topic, if the channel allows them.
+    Unrolled { unnamed: Option<Name> },
+    /// The list of posts, with a card for each topic.
+    Posts,
+    /// Not known, because the topics are still loading.
+    Unknown,
+}
+
+impl From<sidebar::Shape<'_>> for Front {
+    fn from(shape: sidebar::Shape<'_>) -> Self {
+        match shape {
+            sidebar::Shape::Chat { home, .. } => Self::Chat(home.clone()),
+            sidebar::Shape::Unrolled { unnamed } => Self::Unrolled {
+                unnamed: unnamed.cloned(),
+            },
+            sidebar::Shape::Posts => Self::Posts,
+            sidebar::Shape::Unknown => Self::Unknown,
+        }
+    }
 }
 
 #[cfg(test)]

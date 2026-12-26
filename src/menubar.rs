@@ -51,6 +51,116 @@ pub enum Instruction {
     Shortcuts,
 }
 
+/// The menus next to the app menu, which macOS creates itself.
+pub fn view(situation: Situation<'_>) -> Bar<Message> {
+    let organization = situation.organization;
+    let command = keyboard::Modifiers::COMMAND;
+    let file = Menu::new("File")
+        .push(
+            menu::item("Add Organization\u{2026}")
+                .on_press(Message::AddOrganization)
+                .enabled(situation.is_signed_in),
+        )
+        .push(menu::separator())
+        .push(
+            menu::settings("Settings\u{2026}")
+                .on_press(Message::Settings)
+                .enabled(organization.is_some()),
+        );
+    let hides_muted = organization.is_some_and(|it| it.hides_muted);
+    let view = Menu::new("View")
+        .push(themes(situation.theme))
+        .push(menu::separator())
+        .push(
+            menu::item("Hide Muted Channels")
+                .checked(hides_muted)
+                .on_press(Message::HideMuted(!hides_muted))
+                .enabled(organization.is_some()),
+        )
+        .push(
+            menu::item("Collapse All Groups")
+                .on_press(Message::CollapseGroups)
+                .enabled(organization.is_some()),
+        );
+    let window = Menu::new("Window")
+        .role(Role::Window)
+        .push(
+            menu::item("Minimize")
+                .on_press(Message::Minimize)
+                .shortcut(command, 'm'),
+        )
+        .push(menu::item("Zoom").on_press(Message::Zoom));
+    let shortcuts = menu::item("Keyboard Shortcuts")
+        .on_press(Message::Shortcuts)
+        .enabled(situation.is_signed_in);
+    let shortcuts = match shortcut::of_list() {
+        Some((modifiers, key)) => shortcuts.shortcut(modifiers, key),
+        None => shortcuts,
+    };
+    let help = Menu::new("Help")
+        .role(Role::Help)
+        .push(shortcuts)
+        .push(menu::separator())
+        .push(menu::item("Canard on GitHub").on_press(Message::Project));
+    menu::bar([file, menu::edit(), view, window, help])
+}
+
+/// Handle a message.
+pub fn update(message: Message) -> ui::Action<Instruction, Message> {
+    use ui::Action;
+    match message {
+        Message::Settings => Action::instruction(Instruction::Settings),
+        Message::Started => Action::instruction(Instruction::Complete),
+        Message::CheckForUpdates => Action::instruction(Instruction::CheckForUpdates),
+        Message::AddOrganization => Action::instruction(Instruction::AddOrganization),
+        Message::Theme(choice) => Action::instruction(Instruction::Theme(choice)),
+        Message::HideMuted(hides) => Action::instruction(Instruction::HideMuted(hides)),
+        Message::CollapseGroups => Action::instruction(Instruction::CollapseGroups),
+        Message::Shortcuts => Action::instruction(Instruction::Shortcuts),
+        Message::Minimize => Action::task(window::minimize()),
+        Message::Zoom => Action::task(window::zoom()),
+        Message::Project => {
+            if let Err(err) = open::that(PROJECT) {
+                tracing::warn!("Failed to open the project page: {err}");
+            }
+            Action::task(Task::none())
+        }
+    }
+}
+
+fn themes(current: &Choice) -> Menu<Message> {
+    let theme = |title: &str, choice: Choice| -> Entry<Message> {
+        menu::item(title)
+            .checked(choice == *current)
+            .on_press(Message::Theme(choice))
+            .into()
+    };
+    let group = |entries: Vec<scheme::Entry>| {
+        let built_in =
+            |it: scheme::Entry| theme(it.name, Choice::Fixed(Pick::BuiltIn(it.id.into())));
+        entries.into_iter().map(built_in).collect::<Vec<_>>()
+    };
+    let groups = |family: Family| family.entries().map(|(_, entries)| group(entries));
+    let [dark, light] = groups(Family::Classic);
+    let classic = Menu::new(Family::Classic.name())
+        .extend(dark)
+        .push(menu::separator())
+        .extend(light);
+    let [dark, light] = groups(Family::Canard);
+    Menu::new("Theme")
+        .push(theme("Same as Device", Choice::Device))
+        .push(menu::separator())
+        .extend(dark)
+        .push(menu::separator())
+        .extend(light)
+        .push(menu::separator())
+        .push(classic)
+        .extend(Mode::ALL.map(|mode| {
+            let name = scheme::Custom::new(mode).name();
+            theme(name, Choice::Fixed(Pick::Custom(mode)))
+        }))
+}
+
 /// The state of the app that the menus depend on.
 #[derive(Debug, Clone, Copy)]
 pub struct Situation<'a> {
@@ -113,116 +223,6 @@ impl UpdateItem {
     pub fn enable(&self, is_enabled: bool) {
         self.is_enabled.store(is_enabled, Ordering::Relaxed);
     }
-}
-
-/// Handle a message.
-pub fn update(message: Message) -> ui::Action<Instruction, Message> {
-    use ui::Action;
-    match message {
-        Message::Settings => Action::instruction(Instruction::Settings),
-        Message::Started => Action::instruction(Instruction::Complete),
-        Message::CheckForUpdates => Action::instruction(Instruction::CheckForUpdates),
-        Message::AddOrganization => Action::instruction(Instruction::AddOrganization),
-        Message::Theme(choice) => Action::instruction(Instruction::Theme(choice)),
-        Message::HideMuted(hides) => Action::instruction(Instruction::HideMuted(hides)),
-        Message::CollapseGroups => Action::instruction(Instruction::CollapseGroups),
-        Message::Shortcuts => Action::instruction(Instruction::Shortcuts),
-        Message::Minimize => Action::task(window::minimize()),
-        Message::Zoom => Action::task(window::zoom()),
-        Message::Project => {
-            if let Err(err) = open::that(PROJECT) {
-                tracing::warn!("Failed to open the project page: {err}");
-            }
-            Action::task(Task::none())
-        }
-    }
-}
-
-/// The menus next to the app menu, which macOS creates itself.
-pub fn view(situation: Situation<'_>) -> Bar<Message> {
-    let organization = situation.organization;
-    let command = keyboard::Modifiers::COMMAND;
-    let file = Menu::new("File")
-        .push(
-            menu::item("Add Organization\u{2026}")
-                .on_press(Message::AddOrganization)
-                .enabled(situation.is_signed_in),
-        )
-        .push(menu::separator())
-        .push(
-            menu::settings("Settings\u{2026}")
-                .on_press(Message::Settings)
-                .enabled(organization.is_some()),
-        );
-    let hides_muted = organization.is_some_and(|it| it.hides_muted);
-    let view = Menu::new("View")
-        .push(themes(situation.theme))
-        .push(menu::separator())
-        .push(
-            menu::item("Hide Muted Channels")
-                .checked(hides_muted)
-                .on_press(Message::HideMuted(!hides_muted))
-                .enabled(organization.is_some()),
-        )
-        .push(
-            menu::item("Collapse All Groups")
-                .on_press(Message::CollapseGroups)
-                .enabled(organization.is_some()),
-        );
-    let window = Menu::new("Window")
-        .role(Role::Window)
-        .push(
-            menu::item("Minimize")
-                .on_press(Message::Minimize)
-                .shortcut(command, 'm'),
-        )
-        .push(menu::item("Zoom").on_press(Message::Zoom));
-    let shortcuts = menu::item("Keyboard Shortcuts")
-        .on_press(Message::Shortcuts)
-        .enabled(situation.is_signed_in);
-    let shortcuts = match shortcut::of_list() {
-        Some((modifiers, key)) => shortcuts.shortcut(modifiers, key),
-        None => shortcuts,
-    };
-    let help = Menu::new("Help")
-        .role(Role::Help)
-        .push(shortcuts)
-        .push(menu::separator())
-        .push(menu::item("Canard on GitHub").on_press(Message::Project));
-    menu::bar([file, menu::edit(), view, window, help])
-}
-
-fn themes(current: &Choice) -> Menu<Message> {
-    let theme = |title: &str, choice: Choice| -> Entry<Message> {
-        menu::item(title)
-            .checked(choice == *current)
-            .on_press(Message::Theme(choice))
-            .into()
-    };
-    let group = |entries: Vec<scheme::Entry>| {
-        let built_in =
-            |it: scheme::Entry| theme(it.name, Choice::Fixed(Pick::BuiltIn(it.id.into())));
-        entries.into_iter().map(built_in).collect::<Vec<_>>()
-    };
-    let groups = |family: Family| family.entries().map(|(_, entries)| group(entries));
-    let [dark, light] = groups(Family::Classic);
-    let classic = Menu::new(Family::Classic.name())
-        .extend(dark)
-        .push(menu::separator())
-        .extend(light);
-    let [dark, light] = groups(Family::Canard);
-    Menu::new("Theme")
-        .push(theme("Same as Device", Choice::Device))
-        .push(menu::separator())
-        .extend(dark)
-        .push(menu::separator())
-        .extend(light)
-        .push(menu::separator())
-        .push(classic)
-        .extend(Mode::ALL.map(|mode| {
-            let name = scheme::Custom::new(mode).name();
-            theme(name, Choice::Fixed(Pick::Custom(mode)))
-        }))
 }
 
 #[cfg(all(test, target_os = "macos"))]

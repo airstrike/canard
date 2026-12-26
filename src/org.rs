@@ -95,11 +95,6 @@ pub enum Instruction {
     SignOut,
 }
 
-/// The id of an organization in the app. It stays the same when others are
-/// added or removed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Id(pub u64);
-
 /// A connected Zulip organization (UI-side).
 pub struct Org {
     pub id: Id,
@@ -1214,6 +1209,11 @@ fn restore_unsent(panes: &mut Panes, account: &session::Account) {
         disk::remove(disk::Folder::Unsent, account);
     }
 }
+
+/// The id of an organization in the app. It stays the same when others are
+/// added or removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Id(pub u64);
 
 #[cfg(test)]
 mod tests {

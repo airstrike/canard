@@ -43,34 +43,6 @@ const AHEAD: f32 = 600.0;
 /// The most link previews to show for one message.
 const MAX: usize = 5;
 
-/// The source of a picture.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Source {
-    /// A file that was uploaded to the Zulip server.
-    Upload(upload::Path),
-    /// The picture of a link preview from the Zulip server.
-    Link(preview::Picture),
-    /// The picture of a link preview that the app made itself. It is loaded
-    /// from the site, because the Zulip server has no copy.
-    Site(site::Picture),
-}
-
-impl Source {
-    /// The kind of picture and its host, for the log. The rest of the address
-    /// is left out for privacy.
-    fn origin(&self, client: &Client) -> String {
-        match self {
-            Self::Upload(_) => {
-                let home = client.resolve("/");
-                let host = home.as_ref().and_then(|home| home.host_str());
-                format!("an upload on {}", host.unwrap_or_default())
-            }
-            Self::Link(picture) => format!("a preview on {}", picture.host()),
-            Self::Site(picture) => format!("the picture of a page on {}", picture.host()),
-        }
-    }
-}
-
 /// The messages about pictures and link previews.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -104,80 +76,32 @@ pub enum Message {
     Visited(pages::Visited),
 }
 
-/// Why a picture could not be loaded.
-#[derive(Debug, Clone, thiserror::Error)]
-pub enum Failure {
-    #[error("it could not be downloaded: {}", .0.reason())]
-    Download(#[from] Error),
-    #[error("it could not be read: {0}")]
-    Decode(#[from] bitmap::Error),
-    /// The site did not send the picture. It can be asked again at this time.
-    #[error("its site did not give it")]
-    Nothing { until: i64 },
+/// The source of a picture.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// A file that was uploaded to the Zulip server.
+    Upload(upload::Path),
+    /// The picture of a link preview from the Zulip server.
+    Link(preview::Picture),
+    /// The picture of a link preview that the app made itself. It is loaded
+    /// from the site, because the Zulip server has no copy.
+    Site(site::Picture),
 }
 
-/// Whether a picture has loaded.
-enum Status {
-    /// Not requested, or dropped to free memory.
-    Absent,
-    /// In the queue to load.
-    Waiting,
-    /// Being loaded. Dropping the handle cancels that.
-    Loading {
-        _load: task::Handle,
-    },
-    Ready(Bitmap),
-    Failed,
-}
-
-/// The state of a picture.
-struct Entry {
-    status: Status,
-    /// The size of the picture. It is kept when the picture is dropped, so that
-    /// the placeholder has the same size.
-    pixels: Option<Pixels>,
-    /// When a failed picture may be requested again while the same place stays
-    /// open, in seconds since 1970.
-    until: Option<i64>,
-    /// Whether to remove the picture once it is out of view, because the
-    /// website previews were cleared.
-    is_stale: bool,
-    /// In how many places the picture is visible.
-    shown: usize,
-    /// When it was last visible, as a value of the gallery's `clock`.
-    seen: u64,
-}
-
-impl Entry {
-    fn new() -> Self {
-        Self {
-            status: Status::Absent,
-            pixels: None,
-            until: None,
-            is_stale: false,
-            shown: 0,
-            seen: 0,
+impl Source {
+    /// The kind of picture and its host, for the log. The rest of the address
+    /// is left out for privacy.
+    fn origin(&self, client: &Client) -> String {
+        match self {
+            Self::Upload(_) => {
+                let home = client.resolve("/");
+                let host = home.as_ref().and_then(|home| home.host_str());
+                format!("an upload on {}", host.unwrap_or_default())
+            }
+            Self::Link(picture) => format!("a preview on {}", picture.host()),
+            Self::Site(picture) => format!("the picture of a page on {}", picture.host()),
         }
     }
-
-    fn is_pending(&self) -> bool {
-        matches!(self.status, Status::Waiting | Status::Loading { .. })
-    }
-
-    /// The memory it uses, in bytes.
-    fn weight(&self) -> usize {
-        match &self.status {
-            Status::Ready(bitmap) => bitmap.weight(),
-            _ => 0,
-        }
-    }
-}
-
-/// The enlarged picture.
-struct Open {
-    path: upload::Path,
-    original: Option<Bitmap>,
-    _load: task::Handle,
 }
 
 /// All pictures and link previews, and the enlarged picture.
@@ -196,27 +120,6 @@ pub struct State {
     pub links: Links,
     /// The link previews that the app makes from the pages themselves.
     pages: Pages,
-}
-
-/// The link previews to show below a message.
-#[derive(Default)]
-pub struct Previews<'a> {
-    pub embeds: Vec<Element<'a, Message>>,
-    /// An invisible element that loads the missing previews when the message is
-    /// close to the visible area. It takes up no space.
-    pub sensor: Option<Element<'a, Message>>,
-    /// Whether all previews can be removed by putting the links in angle
-    /// brackets.
-    pub is_removable: bool,
-}
-
-/// A link preview, by its source.
-#[derive(Clone, Copy)]
-enum Known<'a> {
-    /// From the server.
-    Server(&'a Preview),
-    /// From the page itself.
-    Page(&'a Url, &'a Page),
 }
 
 impl State {
@@ -699,6 +602,103 @@ async fn small(client: Client, cache: embeds::Cache, source: Source) -> Result<B
 async fn original(client: Client, path: upload::Path) -> Result<Bitmap, Failure> {
     let bytes = api::upload::original(&client, &path).await?;
     Ok(Bitmap::decode(bytes, LARGE).await?)
+}
+
+/// Why a picture could not be loaded.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum Failure {
+    #[error("it could not be downloaded: {}", .0.reason())]
+    Download(#[from] Error),
+    #[error("it could not be read: {0}")]
+    Decode(#[from] bitmap::Error),
+    /// The site did not send the picture. It can be asked again at this time.
+    #[error("its site did not give it")]
+    Nothing { until: i64 },
+}
+
+/// Whether a picture has loaded.
+enum Status {
+    /// Not requested, or dropped to free memory.
+    Absent,
+    /// In the queue to load.
+    Waiting,
+    /// Being loaded. Dropping the handle cancels that.
+    Loading {
+        _load: task::Handle,
+    },
+    Ready(Bitmap),
+    Failed,
+}
+
+/// The state of a picture.
+struct Entry {
+    status: Status,
+    /// The size of the picture. It is kept when the picture is dropped, so that
+    /// the placeholder has the same size.
+    pixels: Option<Pixels>,
+    /// When a failed picture may be requested again while the same place stays
+    /// open, in seconds since 1970.
+    until: Option<i64>,
+    /// Whether to remove the picture once it is out of view, because the
+    /// website previews were cleared.
+    is_stale: bool,
+    /// In how many places the picture is visible.
+    shown: usize,
+    /// When it was last visible, as a value of the gallery's `clock`.
+    seen: u64,
+}
+
+impl Entry {
+    fn new() -> Self {
+        Self {
+            status: Status::Absent,
+            pixels: None,
+            until: None,
+            is_stale: false,
+            shown: 0,
+            seen: 0,
+        }
+    }
+
+    fn is_pending(&self) -> bool {
+        matches!(self.status, Status::Waiting | Status::Loading { .. })
+    }
+
+    /// The memory it uses, in bytes.
+    fn weight(&self) -> usize {
+        match &self.status {
+            Status::Ready(bitmap) => bitmap.weight(),
+            _ => 0,
+        }
+    }
+}
+
+/// The enlarged picture.
+struct Open {
+    path: upload::Path,
+    original: Option<Bitmap>,
+    _load: task::Handle,
+}
+
+/// The link previews to show below a message.
+#[derive(Default)]
+pub struct Previews<'a> {
+    pub embeds: Vec<Element<'a, Message>>,
+    /// An invisible element that loads the missing previews when the message is
+    /// close to the visible area. It takes up no space.
+    pub sensor: Option<Element<'a, Message>>,
+    /// Whether all previews can be removed by putting the links in angle
+    /// brackets.
+    pub is_removable: bool,
+}
+
+/// A link preview, by its source.
+#[derive(Clone, Copy)]
+enum Known<'a> {
+    /// From the server.
+    Server(&'a Preview),
+    /// From the page itself.
+    Page(&'a Url, &'a Page),
 }
 
 #[cfg(test)]

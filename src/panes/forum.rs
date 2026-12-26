@@ -111,77 +111,6 @@ pub enum Instruction {
     Context(Target),
 }
 
-/// The data for the list of posts of a channel.
-#[derive(Clone, Copy)]
-pub struct List<'a> {
-    pub stream: &'a Stream,
-    pub topics: Listing<'a>,
-    pub layout: Layout,
-    /// Whether the channel can be shown as a chat.
-    pub allows_chat: bool,
-    /// The loaded pictures.
-    pub gallery: &'a gallery::State,
-    /// The topic that is open beside it.
-    pub open: Option<&'a Name>,
-}
-
-/// The draft of a new post or thread. Its title also filters the posts.
-#[derive(Default)]
-pub struct Draft {
-    title: String,
-    content: text_editor::Content,
-    is_open: bool,
-    /// Whether it is the draft of a thread, written beside a chat.
-    is_thread: bool,
-    /// The id of the attempt to send it that is running.
-    sending: Option<u64>,
-    /// The message of an earlier attempt that may have arrived.
-    uncertain: Option<delivery::Message>,
-    error: Option<String>,
-}
-
-impl Draft {
-    /// The title as it was typed.
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-
-    /// The text of the first message.
-    pub fn content(&self) -> &text_editor::Content {
-        &self.content
-    }
-
-    /// The error message of the last attempt to send it.
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    /// Whether it has any text below the title.
-    pub fn has_words(&self) -> bool {
-        !self.content.text().trim().is_empty()
-    }
-
-    /// Whether a topic with this title exists. Always `false` while the post is
-    /// being sent, because the matching topic can be the post itself.
-    pub fn is_taken(&self, topics: &[Topic]) -> bool {
-        let title = Name::from(self.title.trim());
-        self.sending.is_none()
-            && !title.is_empty()
-            && topics.iter().any(|topic| topic.name == title)
-    }
-}
-
-/// The draft of a new post, as it is saved on disk while the app restarts.
-#[derive(Serialize, Deserialize)]
-pub struct Unsent {
-    stream_id: i64,
-    title: String,
-    content: String,
-    is_open: bool,
-    is_thread: bool,
-    uncertain: Option<delivery::Message>,
-}
-
 /// The state of all forums: the drafts, the search text and the cards. The
 /// threads of channels with a chat use the same drafts and cards.
 pub struct State {
@@ -549,9 +478,6 @@ pub fn view<'a>(
     }
 }
 
-/// The cards of the posts, or a notice if there are none.
-type Posts<'a> = Result<Vec<Element<'a, Message>>, Element<'a, Message>>;
-
 fn cards<'a>(
     state: &'a State,
     list: List<'a>,
@@ -796,6 +722,80 @@ fn card<'a>(
     };
     card.into()
 }
+
+/// The data for the list of posts of a channel.
+#[derive(Clone, Copy)]
+pub struct List<'a> {
+    pub stream: &'a Stream,
+    pub topics: Listing<'a>,
+    pub layout: Layout,
+    /// Whether the channel can be shown as a chat.
+    pub allows_chat: bool,
+    /// The loaded pictures.
+    pub gallery: &'a gallery::State,
+    /// The topic that is open beside it.
+    pub open: Option<&'a Name>,
+}
+
+/// The draft of a new post or thread. Its title also filters the posts.
+#[derive(Default)]
+pub struct Draft {
+    title: String,
+    content: text_editor::Content,
+    is_open: bool,
+    /// Whether it is the draft of a thread, written beside a chat.
+    is_thread: bool,
+    /// The id of the attempt to send it that is running.
+    sending: Option<u64>,
+    /// The message of an earlier attempt that may have arrived.
+    uncertain: Option<delivery::Message>,
+    error: Option<String>,
+}
+
+impl Draft {
+    /// The title as it was typed.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The text of the first message.
+    pub fn content(&self) -> &text_editor::Content {
+        &self.content
+    }
+
+    /// The error message of the last attempt to send it.
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    /// Whether it has any text below the title.
+    pub fn has_words(&self) -> bool {
+        !self.content.text().trim().is_empty()
+    }
+
+    /// Whether a topic with this title exists. Always `false` while the post is
+    /// being sent, because the matching topic can be the post itself.
+    pub fn is_taken(&self, topics: &[Topic]) -> bool {
+        let title = Name::from(self.title.trim());
+        self.sending.is_none()
+            && !title.is_empty()
+            && topics.iter().any(|topic| topic.name == title)
+    }
+}
+
+/// The draft of a new post, as it is saved on disk while the app restarts.
+#[derive(Serialize, Deserialize)]
+pub struct Unsent {
+    stream_id: i64,
+    title: String,
+    content: String,
+    is_open: bool,
+    is_thread: bool,
+    uncertain: Option<delivery::Message>,
+}
+
+/// The cards of the posts, or a notice if there are none.
+type Posts<'a> = Result<Vec<Element<'a, Message>>, Element<'a, Message>>;
 
 #[cfg(test)]
 mod tests {

@@ -125,11 +125,6 @@ impl Dialog {
     }
 }
 
-/// Focus the name field, if the dialog has one.
-pub fn focus() -> Task<Message> {
-    form::focus(NAME)
-}
-
 /// The dialog with its text and buttons.
 pub fn view(dialog: &Dialog) -> Element<'_, Message> {
     let on_confirm = dialog.is_ready().then_some(Message::Confirm);
@@ -198,4 +193,9 @@ pub fn view(dialog: &Dialog) -> Element<'_, Message> {
             modal::question(request.failure(), words, None, vec![close.into()])
         }
     }
+}
+
+/// Focus the name field, if the dialog has one.
+pub fn focus() -> Task<Message> {
+    form::focus(NAME)
 }

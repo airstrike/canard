@@ -37,50 +37,6 @@ use crate::update;
 use crate::update::installation::Obstacle;
 use crate::visit;
 
-enum Screen {
-    Auth(auth::Auth),
-    /// One or more orgs are loading or loaded.
-    Main,
-}
-
-/// The state of the whole app.
-pub struct Canard {
-    screen: Screen,
-    orgs: Vec<org::Org>,
-    active_org: usize,
-    /// The Direct Messages page, with the conversations of all organizations.
-    home: home::State,
-    /// The quick switcher, while it is open.
-    switcher: Option<switcher::State>,
-    /// Whether the dialog with the keyboard shortcuts is open.
-    is_listing: bool,
-    /// The id that the next added organization gets.
-    next_id: u64,
-    /// The current Unix time, updated every minute. Views use it for relative
-    /// times.
-    now: i64,
-    /// Whether the window has the keyboard focus. New messages are only marked
-    /// as read then.
-    is_focused: bool,
-    appearance: appearance::State,
-    visits: visit::Visits,
-    /// The saved position and size of the window.
-    placement: placement::State,
-    notification: notification::State,
-    update: update::State,
-    /// The "Check for Updates" item in the macOS app menu.
-    update_item: menubar::UpdateItem,
-    /// The target of a clicked notification whose organization is still
-    /// connecting. It is opened after that.
-    pending: Option<notification::target::Target>,
-    /// The error about the saved accounts that is shown above the page, until
-    /// the user closes it.
-    error: Option<&'static str>,
-    /// Accounts that signed out but couldn't be removed from the accounts file
-    /// yet.
-    removed: Vec<session::Account>,
-}
-
 /// A message of the root app.
 #[derive(Debug, Clone)]
 #[expect(
@@ -126,6 +82,44 @@ pub enum Message {
     /// The highlighter for Rust has loaded, so the window is drawn again with
     /// the colors of code.
     HighlighterLoaded,
+}
+
+/// The state of the whole app.
+pub struct Canard {
+    screen: Screen,
+    orgs: Vec<org::Org>,
+    active_org: usize,
+    /// The Direct Messages page, with the conversations of all organizations.
+    home: home::State,
+    /// The quick switcher, while it is open.
+    switcher: Option<switcher::State>,
+    /// Whether the dialog with the keyboard shortcuts is open.
+    is_listing: bool,
+    /// The id that the next added organization gets.
+    next_id: u64,
+    /// The current Unix time, updated every minute. Views use it for relative
+    /// times.
+    now: i64,
+    /// Whether the window has the keyboard focus. New messages are only marked
+    /// as read then.
+    is_focused: bool,
+    appearance: appearance::State,
+    visits: visit::Visits,
+    /// The saved position and size of the window.
+    placement: placement::State,
+    notification: notification::State,
+    update: update::State,
+    /// The "Check for Updates" item in the macOS app menu.
+    update_item: menubar::UpdateItem,
+    /// The target of a clicked notification whose organization is still
+    /// connecting. It is opened after that.
+    pending: Option<notification::target::Target>,
+    /// The error about the saved accounts that is shown above the page, until
+    /// the user closes it.
+    error: Option<&'static str>,
+    /// Accounts that signed out but couldn't be removed from the accounts file
+    /// yet.
+    removed: Vec<session::Account>,
 }
 
 impl Canard {
@@ -1318,6 +1312,12 @@ fn start_event_queue(client: &Client, id: org::Id) -> Task<Message> {
         move |signal| Message::EventQueue { id, signal },
         |never| match never {},
     )
+}
+
+enum Screen {
+    Auth(auth::Auth),
+    /// One or more orgs are loading or loaded.
+    Main,
 }
 
 #[cfg(test)]

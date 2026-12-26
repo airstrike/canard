@@ -58,14 +58,6 @@ pub enum Instruction {
     Forum(forum::Message),
 }
 
-/// The open thread list.
-struct List {
-    /// The text that filters the names.
-    words: String,
-    /// How many cards are shown.
-    shown: usize,
-}
-
 /// Whether the thread list and the form for a new thread are open.
 #[derive(Default)]
 pub struct State {
@@ -146,23 +138,6 @@ impl State {
                 Some(Instruction::Forum(message))
             }
         }
-    }
-}
-
-/// A thread whose first message is loaded.
-#[derive(Clone, Copy)]
-pub struct Thread<'a> {
-    pub name: &'a Name,
-    pub first: &'a message::Message,
-    /// The newest message. The same as `first` if there are no answers.
-    pub latest: &'a message::Message,
-    answers: Option<&'a Answers>,
-}
-
-impl Thread<'_> {
-    /// How many messages it has, as text.
-    pub fn count(&self) -> String {
-        self.answers.map(Answers::messages).unwrap_or_default()
     }
 }
 
@@ -434,4 +409,29 @@ pub fn form<'a>(panes: &'a Panes, stream_id: i64) -> Option<Element<'a, Message>
     };
     let form = form.on_submit(on_submit.map(Message::Forum)).error(error);
     Some(form.into())
+}
+
+/// The open thread list.
+struct List {
+    /// The text that filters the names.
+    words: String,
+    /// How many cards are shown.
+    shown: usize,
+}
+
+/// A thread whose first message is loaded.
+#[derive(Clone, Copy)]
+pub struct Thread<'a> {
+    pub name: &'a Name,
+    pub first: &'a message::Message,
+    /// The newest message. The same as `first` if there are no answers.
+    pub latest: &'a message::Message,
+    answers: Option<&'a Answers>,
+}
+
+impl Thread<'_> {
+    /// How many messages it has, as text.
+    pub fn count(&self) -> String {
+        self.answers.map(Answers::messages).unwrap_or_default()
+    }
 }

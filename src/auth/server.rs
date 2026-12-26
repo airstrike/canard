@@ -22,64 +22,6 @@ const DOWNLOADS: usize = 6;
 /// The largest side of a logo in pixels, enough for the list on a 3x display.
 const LOGO: u32 = 108;
 
-/// The state of the page: the typed text and the search results.
-pub struct State {
-    typed: String,
-    /// The address of the page that lists the communities.
-    pub(super) page: String,
-    communities: Communities,
-    /// The logos by server, including those that are loading or missing.
-    logos: HashMap<address::Server, Logo>,
-    /// The HTTP client for logos. It is shared because most of them are on the
-    /// same host, so connections are reused.
-    client: reqwest::Client,
-    /// The position of the selected choice, which Enter opens.
-    chosen: usize,
-    /// The server whose login methods are being requested.
-    request: Option<Request>,
-    error: Option<String>,
-}
-
-/// The public communities. They are only loaded when the user starts typing.
-enum Communities {
-    Unknown,
-    Loading { _request: task::Handle },
-    Known(Vec<api::community::Community>),
-    Failed,
-}
-
-/// The logo of a community. It is requested only once, even if that fails.
-enum Logo {
-    /// The running download. Dropping the handle cancels it.
-    Loading {
-        _request: task::Handle,
-    },
-    Loaded(image::Handle),
-    Missing,
-}
-
-struct Request {
-    address: address::Server,
-    /// The running request. Dropping the handle cancels it.
-    _request: task::Handle,
-}
-
-/// A server in the list of choices.
-struct Choice<'a> {
-    address: address::Server,
-    /// The community with this address. `None` for a typed address that is not
-    /// in the list.
-    community: Option<&'a api::community::Community>,
-}
-
-/// An instruction for the login screen.
-pub enum Instruction {
-    /// Continue to the login page of this server.
-    Enter(api::server::Server),
-    /// Close the login screen.
-    Leave,
-}
-
 #[derive(Debug, Clone)]
 pub enum Message {
     Typed(String),
@@ -105,9 +47,30 @@ pub enum Message {
     Back,
 }
 
-/// Focus the search field.
-pub fn focus() -> Task<Message> {
-    form::focus(FIELD)
+/// An instruction for the login screen.
+pub enum Instruction {
+    /// Continue to the login page of this server.
+    Enter(api::server::Server),
+    /// Close the login screen.
+    Leave,
+}
+
+/// The state of the page: the typed text and the search results.
+pub struct State {
+    typed: String,
+    /// The address of the page that lists the communities.
+    pub(super) page: String,
+    communities: Communities,
+    /// The logos by server, including those that are loading or missing.
+    logos: HashMap<address::Server, Logo>,
+    /// The HTTP client for logos. It is shared because most of them are on the
+    /// same host, so connections are reused.
+    client: reqwest::Client,
+    /// The position of the selected choice, which Enter opens.
+    chosen: usize,
+    /// The server whose login methods are being requested.
+    request: Option<Request>,
+    error: Option<String>,
 }
 
 impl State {
@@ -374,4 +337,41 @@ impl State {
             })
         })
     }
+}
+
+/// Focus the search field.
+pub fn focus() -> Task<Message> {
+    form::focus(FIELD)
+}
+
+/// The public communities. They are only loaded when the user starts typing.
+enum Communities {
+    Unknown,
+    Loading { _request: task::Handle },
+    Known(Vec<api::community::Community>),
+    Failed,
+}
+
+/// The logo of a community. It is requested only once, even if that fails.
+enum Logo {
+    /// The running download. Dropping the handle cancels it.
+    Loading {
+        _request: task::Handle,
+    },
+    Loaded(image::Handle),
+    Missing,
+}
+
+struct Request {
+    address: address::Server,
+    /// The running request. Dropping the handle cancels it.
+    _request: task::Handle,
+}
+
+/// A server in the list of choices.
+struct Choice<'a> {
+    address: address::Server,
+    /// The community with this address. `None` for a typed address that is not
+    /// in the list.
+    community: Option<&'a api::community::Community>,
 }

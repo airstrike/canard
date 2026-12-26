@@ -15,41 +15,6 @@ use crate::{edition, logo, session};
 /// The id of the field for the email address or username.
 const LOGIN: &str = "login";
 
-/// The state of the page: what was typed, and which step is shown.
-pub struct State {
-    server: Server,
-    logo: Option<image::Handle>,
-    login: String,
-    password: Secret,
-    key: Secret,
-    error: Option<String>,
-    page: Page,
-    /// The running login request. Dropping the handle cancels it.
-    request: Option<task::Handle>,
-    /// Whether the system opens `zulip://` addresses with this app. A browser
-    /// login ends with such an address, so it only works then.
-    takes_links: bool,
-}
-
-/// The step that is shown.
-enum Page {
-    /// The login methods of the server.
-    Methods,
-    /// Waiting for the user to sign in with this method in the browser. The
-    /// server encrypts the API key with the pad.
-    Browser { method: String, pad: otp::Pad },
-    /// The user copies an API key from the browser and pastes it here. `method`
-    /// is the login method they chose, if any.
-    Key { method: Option<String> },
-}
-
-/// An instruction for the login screen.
-pub enum Instruction {
-    Authenticated(session::Account),
-    /// Go back to the choice of a server.
-    Leave,
-}
-
 #[derive(Debug, Clone)]
 pub enum Message {
     Logo(Option<image::Handle>),
@@ -70,17 +35,27 @@ pub enum Message {
     Back,
 }
 
-/// Whether macOS opens `zulip://` addresses with this app. It does for the
-/// packaged Canard, but not for "Canard Dev", so that they open in the released
-/// app. On Linux and Windows no app is registered for them.
-fn takes_links() -> bool {
-    let program = std::env::current_exe();
-    cfg!(target_os = "macos")
-        && !edition::IS_DEV
-        && program.is_ok_and(|it| {
-            it.parent()
-                .is_some_and(|folder| folder.ends_with("Contents/MacOS"))
-        })
+/// An instruction for the login screen.
+pub enum Instruction {
+    Authenticated(session::Account),
+    /// Go back to the choice of a server.
+    Leave,
+}
+
+/// The state of the page: what was typed, and which step is shown.
+pub struct State {
+    server: Server,
+    logo: Option<image::Handle>,
+    login: String,
+    password: Secret,
+    key: Secret,
+    error: Option<String>,
+    page: Page,
+    /// The running login request. Dropping the handle cancels it.
+    request: Option<task::Handle>,
+    /// Whether the system opens `zulip://` addresses with this app. A browser
+    /// login ends with such an address, so it only works then.
+    takes_links: bool,
 }
 
 impl State {
@@ -392,6 +367,19 @@ impl State {
     }
 }
 
+/// Whether macOS opens `zulip://` addresses with this app. It does for the
+/// packaged Canard, but not for "Canard Dev", so that they open in the released
+/// app. On Linux and Windows no app is registered for them.
+fn takes_links() -> bool {
+    let program = std::env::current_exe();
+    cfg!(target_os = "macos")
+        && !edition::IS_DEV
+        && program.is_ok_and(|it| {
+            it.parent()
+                .is_some_and(|folder| folder.ends_with("Contents/MacOS"))
+        })
+}
+
 async fn with_password(
     server_url: String,
     login: String,
@@ -419,4 +407,16 @@ async fn with_key(
         email: me.delivery_email.unwrap_or(email),
         api_key,
     })
+}
+
+/// The step that is shown.
+enum Page {
+    /// The login methods of the server.
+    Methods,
+    /// Waiting for the user to sign in with this method in the browser. The
+    /// server encrypts the API key with the pad.
+    Browser { method: String, pad: otp::Pad },
+    /// The user copies an API key from the browser and pastes it here. `method`
+    /// is the login method they chose, if any.
+    Key { method: Option<String> },
 }

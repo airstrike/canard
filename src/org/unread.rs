@@ -29,16 +29,6 @@ pub enum Message {
     Mentions(Result<Vec<message::Message>, Error>),
 }
 
-/// The unread state of a conversation, a channel or an organization.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Tally {
-    /// Whether there are unread messages that are not muted.
-    pub is_unread: bool,
-    /// The number of unread messages that mention the user, including muted
-    /// ones.
-    pub mentions: usize,
-}
-
 /// The unread messages of an organization.
 #[derive(Default)]
 pub struct State {
@@ -513,6 +503,16 @@ impl Org {
 
 async fn request(client: Client, ids: Vec<i64>) -> Result<(), Error> {
     api::flag::read_messages(&client, &ids).await
+}
+
+/// The unread state of a conversation, a channel or an organization.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// Whether there are unread messages that are not muted.
+    pub is_unread: bool,
+    /// The number of unread messages that mention the user, including muted
+    /// ones.
+    pub mentions: usize,
 }
 
 #[cfg(test)]

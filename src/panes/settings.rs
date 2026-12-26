@@ -278,29 +278,6 @@ impl State {
     }
 }
 
-/// A row of a section, with the text that a search matches.
-struct Row<'a, M> {
-    words: String,
-    content: Element<'a, M>,
-}
-
-impl<'a, M: 'a> Row<'a, M> {
-    /// Map the messages of the row to those of the settings.
-    fn map<N: 'static>(self, f: impl Fn(M) -> N + 'a) -> Row<'a, N> {
-        Row {
-            words: self.words,
-            content: self.content.map(f).boxed(),
-        }
-    }
-}
-
-fn row<'a, M>(words: impl Into<String>, content: impl Into<Element<'a, M>>) -> Row<'a, M> {
-    Row {
-        words: words.into().to_lowercase(),
-        content: content.into(),
-    }
-}
-
 /// The bar with the signed-in user. Its button opens the settings.
 pub fn view<'a>(
     state: &'a State,
@@ -337,6 +314,13 @@ pub fn view<'a>(
         members::presence(org, user.id),
         mark.into_iter().chain([gear, question]).collect(),
     )
+}
+
+fn row<'a, M>(words: impl Into<String>, content: impl Into<Element<'a, M>>) -> Row<'a, M> {
+    Row {
+        words: words.into().to_lowercase(),
+        content: content.into(),
+    }
 }
 
 /// The rows of a section that match the search.
@@ -455,6 +439,22 @@ fn window<'a>(
             None => vec![settings::nothing()],
         },
     )
+}
+
+/// A row of a section, with the text that a search matches.
+struct Row<'a, M> {
+    words: String,
+    content: Element<'a, M>,
+}
+
+impl<'a, M: 'a> Row<'a, M> {
+    /// Map the messages of the row to those of the settings.
+    fn map<N: 'static>(self, f: impl Fn(M) -> N + 'a) -> Row<'a, N> {
+        Row {
+            words: self.words,
+            content: self.content.map(f).boxed(),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -34,19 +34,6 @@ pub struct State {
     last: Option<Placement>,
 }
 
-/// The JSON format. Every field can be missing, so that older and newer
-/// versions can read each other's files.
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-struct File {
-    version: u32,
-    position: Option<(f32, f32)>,
-    size: (f32, f32),
-    scale: f32,
-    is_maximized: bool,
-    is_full_screen: bool,
-}
-
 impl State {
     /// Load the saved state. It is empty if the file is missing or damaged.
     pub fn load() -> Self {
@@ -146,6 +133,19 @@ fn path() -> PathBuf {
     #[cfg(test)]
     let folder = folder.join(format!("{:?}", std::thread::current().id()));
     folder.join("window.json")
+}
+
+/// The JSON format. Every field can be missing, so that older and newer
+/// versions can read each other's files.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct File {
+    version: u32,
+    position: Option<(f32, f32)>,
+    size: (f32, f32),
+    scale: f32,
+    is_maximized: bool,
+    is_full_screen: bool,
 }
 
 #[cfg(test)]

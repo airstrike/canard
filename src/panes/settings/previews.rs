@@ -25,16 +25,6 @@ pub enum Message {
     Cleared { is_done: bool, size: u64 },
 }
 
-/// The progress of clearing the cache.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Stage {
-    #[default]
-    Idle,
-    Clearing,
-    Cleared,
-    Failed,
-}
-
 /// The state of the row about the cache.
 #[derive(Debug, Default)]
 pub struct State {
@@ -147,6 +137,16 @@ fn bytes(size: u64) -> String {
         1..MEGABYTE => format!("{} KB", size.div_ceil(KILOBYTE)),
         _ => format!("{}.{} MB", size / MEGABYTE, size % MEGABYTE / 100_000),
     }
+}
+
+/// The progress of clearing the cache.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Stage {
+    #[default]
+    Idle,
+    Clearing,
+    Cleared,
+    Failed,
 }
 
 #[cfg(test)]

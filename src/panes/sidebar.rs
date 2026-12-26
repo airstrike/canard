@@ -73,43 +73,6 @@ pub enum Instruction {
     Context(Target),
 }
 
-/// The messages that tell which topics the signed-in user takes part in.
-#[derive(Debug, Clone)]
-pub struct Joined {
-    /// The messages that the user sent.
-    pub own: Vec<message::Message>,
-    /// The recent messages by everyone.
-    pub recent: Vec<message::Message>,
-}
-
-/// The loading state of the topics of a channel.
-#[derive(Debug, Clone, Copy)]
-pub enum Listing<'a> {
-    Loading,
-    Known(&'a [topic::Topic]),
-    Failed,
-}
-
-impl<'a> Listing<'a> {
-    /// The loaded topics, or an empty slice.
-    pub fn topics(self) -> &'a [topic::Topic] {
-        match self {
-            Self::Known(topics) => topics,
-            Self::Loading | Self::Failed => &[],
-        }
-    }
-
-    /// The name of a topic with the upper and lower case of this list. The
-    /// messages in the topic can have others.
-    pub fn spelled<'b>(self, name: &'b topic::Name) -> &'b topic::Name
-    where
-        'a: 'b,
-    {
-        let mut names = self.topics().iter().map(|topic| &topic.name);
-        names.find(|it| *it == name).unwrap_or(name)
-    }
-}
-
 /// The state of the sidebar.
 pub struct State {
     /// The channel or the direct conversation that is open.
@@ -648,6 +611,43 @@ pub async fn load_joined(client: Client, user_id: i64, now: i64) -> Option<Joine
 /// Load the topics of a channel.
 pub async fn load_topics(client: Client, stream_id: i64) -> Result<Vec<topic::Topic>, Error> {
     api::stream::get_topics(&client, stream_id).await
+}
+
+/// The messages that tell which topics the signed-in user takes part in.
+#[derive(Debug, Clone)]
+pub struct Joined {
+    /// The messages that the user sent.
+    pub own: Vec<message::Message>,
+    /// The recent messages by everyone.
+    pub recent: Vec<message::Message>,
+}
+
+/// The loading state of the topics of a channel.
+#[derive(Debug, Clone, Copy)]
+pub enum Listing<'a> {
+    Loading,
+    Known(&'a [topic::Topic]),
+    Failed,
+}
+
+impl<'a> Listing<'a> {
+    /// The loaded topics, or an empty slice.
+    pub fn topics(self) -> &'a [topic::Topic] {
+        match self {
+            Self::Known(topics) => topics,
+            Self::Loading | Self::Failed => &[],
+        }
+    }
+
+    /// The name of a topic with the upper and lower case of this list. The
+    /// messages in the topic can have others.
+    pub fn spelled<'b>(self, name: &'b topic::Name) -> &'b topic::Name
+    where
+        'a: 'b,
+    {
+        let mut names = self.topics().iter().map(|topic| &topic.name);
+        names.find(|it| *it == name).unwrap_or(name)
+    }
 }
 
 #[cfg(test)]

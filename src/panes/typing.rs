@@ -22,21 +22,6 @@ pub enum Message {
     Paused(u64),
 }
 
-/// Someone who is typing.
-#[derive(Debug)]
-struct Typist {
-    number: u64,
-    user_id: i64,
-    place: place::Place,
-}
-
-/// The last typing notice that was sent, until typing stops.
-#[derive(Debug)]
-struct Sent {
-    to: To,
-    at: Instant,
-}
-
 /// Who is typing where, and what the signed-in user sent about their own
 /// typing.
 #[derive(Debug, Default)]
@@ -220,4 +205,19 @@ pub fn words(state: &State, place: &Place, org: &Org) -> Option<(String, &'stati
         [one, other, last] => Some((format!("{one}, {other}, and {last}"), "are typing\u{2026}")),
         _ => Some(("Several people".to_owned(), "are typing\u{2026}")),
     }
+}
+
+/// Someone who is typing.
+#[derive(Debug)]
+struct Typist {
+    number: u64,
+    user_id: i64,
+    place: place::Place,
+}
+
+/// The last typing notice that was sent, until typing stops.
+#[derive(Debug)]
+struct Sent {
+    to: To,
+    at: Instant,
 }

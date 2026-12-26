@@ -54,22 +54,6 @@ pub enum Message {
     Discard(u64),
 }
 
-/// The settings and the time that all messages are drawn with.
-#[derive(Clone, Copy)]
-pub struct Settings<'a> {
-    pub theme: &'a Theme,
-    /// The syntax colors of code.
-    pub palette: &'a Palette,
-    pub names: name::Style,
-    /// The current time, in Unix seconds.
-    pub now: i64,
-    /// Whether there are several organizations, so that a direct conversation
-    /// names the one it is in.
-    pub several: bool,
-    /// Whether to load linked sites for a preview.
-    pub previews: bool,
-}
-
 /// A message and what is needed to draw it.
 pub struct Post<'a> {
     pub message: &'a message::Message,
@@ -323,6 +307,22 @@ fn quote<'a>(
         }
         None => quote,
     }
+}
+
+/// The settings and the time that all messages are drawn with.
+#[derive(Clone, Copy)]
+pub struct Settings<'a> {
+    pub theme: &'a Theme,
+    /// The syntax colors of code.
+    pub palette: &'a Palette,
+    pub names: name::Style,
+    /// The current time, in Unix seconds.
+    pub now: i64,
+    /// Whether there are several organizations, so that a direct conversation
+    /// names the one it is in.
+    pub several: bool,
+    /// Whether to load linked sites for a preview.
+    pub previews: bool,
 }
 
 #[cfg(test)]

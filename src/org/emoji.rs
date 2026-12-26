@@ -40,14 +40,6 @@ pub enum Message {
     },
 }
 
-/// The state of the image of an emoji.
-#[derive(Debug, Clone)]
-enum Drawing {
-    Wanted,
-    Loading,
-    Loaded(image::Handle),
-}
-
 /// The emoji of an organization, and their images.
 #[derive(Default)]
 pub struct State {
@@ -202,6 +194,14 @@ impl State {
             picture: Some(picture),
         });
     }
+}
+
+/// The state of the image of an emoji.
+#[derive(Debug, Clone)]
+enum Drawing {
+    Wanted,
+    Loading,
+    Loaded(image::Handle),
 }
 
 #[cfg(test)]

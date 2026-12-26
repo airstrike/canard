@@ -13,21 +13,6 @@ use crate::panes::name;
 
 pub use pair::{Pair, Pick};
 
-/// How the theme is chosen.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Choice {
-    /// Follow the device: one theme in light mode and another in dark mode.
-    Device,
-    /// Always use this theme.
-    Fixed(Pick),
-}
-
-impl Default for Choice {
-    fn default() -> Self {
-        Self::Fixed(Pick::from(&scheme::DARK))
-    }
-}
-
 /// A change to the appearance settings.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -270,6 +255,21 @@ impl State {
         });
         let scheme = scheme.with_code(self.code.colors());
         (self.theme, self.palette) = scheme.build();
+    }
+}
+
+/// How the theme is chosen.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Choice {
+    /// Follow the device: one theme in light mode and another in dark mode.
+    Device,
+    /// Always use this theme.
+    Fixed(Pick),
+}
+
+impl Default for Choice {
+    fn default() -> Self {
+        Self::Fixed(Pick::from(&scheme::DARK))
     }
 }
 

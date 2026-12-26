@@ -104,15 +104,6 @@ impl Message {
     }
 }
 
-/// The commands in the context menu of the text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Command {
-    Cut,
-    Copy,
-    Paste,
-    SelectAll,
-}
-
 /// What the parent has to do.
 pub enum Instruction {
     /// Send this draft. It is no longer in the composer.
@@ -793,4 +784,13 @@ fn preview(attachment: &Attachment, pane: Pane) -> Element<'_, Message> {
         pane,
     };
     context::target(preview, Message::Context(target)).into()
+}
+
+/// The commands in the context menu of the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
 }

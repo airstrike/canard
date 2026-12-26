@@ -15,15 +15,6 @@ use crate::panes::direct::{avatar, presence};
 /// The id of the list.
 pub const LIST: &str = "people";
 
-/// Which of the users with direct messages are listed. A search always covers
-/// all users.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Tab {
-    #[default]
-    Online,
-    All,
-}
-
 /// A message of the page.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -175,4 +166,13 @@ fn row<'a>(org: &'a Org, user: &'a User, several: bool) -> Element<'a, Message> 
         .key((id, user_id))
         .on_show(move |_| Message::Seen(id, user_id))
         .boxed()
+}
+
+/// Which of the users with direct messages are listed. A search always covers
+/// all users.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Online,
+    All,
 }

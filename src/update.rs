@@ -23,43 +23,6 @@ use crate::edition;
 /// The time between two checks for a new version.
 const PAUSE: Duration = Duration::from_secs(4 * 60 * 60);
 
-/// Let Velopack do its work at the start of the app. This must be the first
-/// call in `main`. It does nothing if the app wasn't installed by Velopack.
-pub fn start() {
-    velopack::VelopackApp::build()
-        // Don't install a downloaded update automatically. It is checked again
-        // first, and the user decides when to install it.
-        .set_auto_apply_on_startup(false)
-        .run();
-}
-
-/// Who started a check for a new version.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Asker {
-    /// The app itself. Failures of these checks are not shown.
-    App,
-    Person,
-}
-
-/// A version that is newer than the running one.
-#[derive(Debug, Clone)]
-pub enum Offer {
-    /// The app can download it and replace itself.
-    Package(Package),
-    /// The user has to download it from the website.
-    Page(Version),
-}
-
-impl Offer {
-    /// The version number, such as "1.2.0".
-    pub fn version(&self) -> String {
-        match self {
-            Self::Package(package) => package.version().to_owned(),
-            Self::Page(version) => version.to_string(),
-        }
-    }
-}
-
 /// A message about updates.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -80,15 +43,6 @@ pub enum Message {
     Notify(bool),
     /// Restart with the new version.
     Restart,
-}
-
-/// Why the app didn't restart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refusal {
-    /// The drafts couldn't be saved, and would have been lost.
-    Drafts,
-    /// The program that replaces the app couldn't be started.
-    Launch,
 }
 
 /// The state of an update.
@@ -121,14 +75,6 @@ pub enum Progress {
     Leaving(Release),
     /// The app is quitting.
     Left,
-}
-
-/// Where new versions come from.
-#[derive(Clone)]
-enum Source {
-    /// The app can replace itself.
-    Installation(Installation),
-    Website(Website),
 }
 
 /// The state of updates.
@@ -437,12 +383,66 @@ impl State {
     }
 }
 
+/// Let Velopack do its work at the start of the app. This must be the first
+/// call in `main`. It does nothing if the app wasn't installed by Velopack.
+pub fn start() {
+    velopack::VelopackApp::build()
+        // Don't install a downloaded update automatically. It is checked again
+        // first, and the user decides when to install it.
+        .set_auto_apply_on_startup(false)
+        .run();
+}
+
 /// Whether one version is newer than another.
 fn is_newer(version: &str, than: &str) -> bool {
     match (Version::parse(version), Version::parse(than)) {
         (Ok(version), Ok(than)) => version > than,
         _ => false,
     }
+}
+
+/// Who started a check for a new version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asker {
+    /// The app itself. Failures of these checks are not shown.
+    App,
+    Person,
+}
+
+/// A version that is newer than the running one.
+#[derive(Debug, Clone)]
+pub enum Offer {
+    /// The app can download it and replace itself.
+    Package(Package),
+    /// The user has to download it from the website.
+    Page(Version),
+}
+
+impl Offer {
+    /// The version number, such as "1.2.0".
+    pub fn version(&self) -> String {
+        match self {
+            Self::Package(package) => package.version().to_owned(),
+            Self::Page(version) => version.to_string(),
+        }
+    }
+}
+
+/// Why the app didn't restart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The drafts couldn't be saved, and would have been lost.
+    Drafts,
+    /// The program that replaces the app couldn't be started.
+    Launch,
+}
+
+/// Where new versions come from.
+#[derive(Clone)]
+enum Source {
+    /// The app can replace itself.
+    Installation(Installation),
+    Website(Website),
 }
 
 #[cfg(test)]

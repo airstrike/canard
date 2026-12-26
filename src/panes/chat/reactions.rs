@@ -54,16 +54,6 @@ pub struct State {
     picker: Option<Picker>,
 }
 
-/// The open picker.
-struct Picker {
-    /// The message that the picker is open for, and the pane it was opened in.
-    /// Both panes can show the same message.
-    message_id: i64,
-    pane: Pane,
-    query: String,
-    hovered: Option<usize>,
-}
-
 impl State {
     /// Handle a message about reactions.
     pub fn update(
@@ -364,6 +354,16 @@ pub fn apply(msg: &mut message::Message, reaction: Reaction, op: event_queue::re
             msg.reactions.retain(|known| !is_same(known));
         }
     }
+}
+
+/// The open picker.
+struct Picker {
+    /// The message that the picker is open for, and the pane it was opened in.
+    /// Both panes can show the same message.
+    message_id: i64,
+    pane: Pane,
+    query: String,
+    hovered: Option<usize>,
 }
 
 #[cfg(test)]

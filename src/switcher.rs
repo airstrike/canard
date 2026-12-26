@@ -24,14 +24,6 @@ use finder::{Entry, Kind, Query};
 /// The most results in the list. The user finds the others by typing more.
 const MAX: usize = 50;
 
-/// Where to go: a conversation in an organization. If `place` is `None`, it is
-/// what was last open there.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Target {
-    pub org: org::Id,
-    pub place: Option<Place>,
-}
-
 /// A message of the dialog.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -53,26 +45,6 @@ pub enum Instruction {
     Close,
     /// Load the avatar of a user.
     RequestAvatar(org::Id, i64),
-}
-
-/// A result in the list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Found {
-    target: Target,
-    title: String,
-    /// The channel of a topic, or what distinguishes a person from others with
-    /// the same name.
-    detail: Option<String>,
-}
-
-/// What the entries of an organization were created from. When it changes, they
-/// are created again.
-#[derive(Debug, PartialEq, Eq)]
-struct Source {
-    org: org::Id,
-    is_known: bool,
-    people: usize,
-    channels: usize,
 }
 
 /// The state of the dialog. The entries are only created once, because there
@@ -222,6 +194,33 @@ impl State {
         });
         self.found = found.collect();
     }
+}
+
+/// Draw the dialog.
+pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
+    let hint = |kind: Kind, words| (kind.prefix(), words);
+    Switcher {
+        query: &state.query,
+        on_query: Message::Find,
+        on_enter: Message::Enter,
+        on_step: Message::Step,
+        count: state.found.len(),
+        row: Box::new(move |index| row(state, orgs, index)),
+        scrolled: state.scrolled,
+        on_scroll: Message::Scrolled,
+        nothing: if state.query.trim().is_empty() {
+            "Type a name to go there."
+        } else {
+            "Nothing found"
+        },
+        hints: vec![
+            hint(Kind::Channel, "Channels"),
+            hint(Kind::Topic, "Threads and Posts"),
+            hint(Kind::Person, "People"),
+            hint(Kind::Organization, "Organizations"),
+        ],
+    }
+    .into()
 }
 
 /// When the user was last in each conversation of an organization.
@@ -418,33 +417,6 @@ fn describe(org: &Org, target: Target) -> Option<Found> {
     })
 }
 
-/// Draw the dialog.
-pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
-    let hint = |kind: Kind, words| (kind.prefix(), words);
-    Switcher {
-        query: &state.query,
-        on_query: Message::Find,
-        on_enter: Message::Enter,
-        on_step: Message::Step,
-        count: state.found.len(),
-        row: Box::new(move |index| row(state, orgs, index)),
-        scrolled: state.scrolled,
-        on_scroll: Message::Scrolled,
-        nothing: if state.query.trim().is_empty() {
-            "Type a name to go there."
-        } else {
-            "Nothing found"
-        },
-        hints: vec![
-            hint(Kind::Channel, "Channels"),
-            hint(Kind::Topic, "Threads and Posts"),
-            hint(Kind::Person, "People"),
-            hint(Kind::Organization, "Organizations"),
-        ],
-    }
-    .into()
-}
-
 fn row<'a>(state: &'a State, orgs: &'a [Org], index: usize) -> Element<'a, Message> {
     let found = &state.found[index];
     let Some(org) = orgs.iter().find(|org| org.id == found.target.org) else {
@@ -516,4 +488,32 @@ pub fn load(orgs: &mut [Org]) -> Task<(org::Id, sidebar::Message)> {
         tasks.push(loaded.map(move |message| (id, message)));
     }
     Task::batch(tasks)
+}
+
+/// Where to go: a conversation in an organization. If `place` is `None`, it is
+/// what was last open there.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Target {
+    pub org: org::Id,
+    pub place: Option<Place>,
+}
+
+/// A result in the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Found {
+    target: Target,
+    title: String,
+    /// The channel of a topic, or what distinguishes a person from others with
+    /// the same name.
+    detail: Option<String>,
+}
+
+/// What the entries of an organization were created from. When it changes, they
+/// are created again.
+#[derive(Debug, PartialEq, Eq)]
+struct Source {
+    org: org::Id,
+    is_known: bool,
+    people: usize,
+    channels: usize,
 }

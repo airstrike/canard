@@ -26,55 +26,6 @@ use self::dialog::Dialog;
 
 pub use request::Request;
 
-type Item<'a> = menu::Item<'a, Message>;
-type Groups<'a> = Vec<Vec<Item<'a>>>;
-
-/// The element that a context menu is for.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Target {
-    Organization,
-    /// A group of channels.
-    Group(group::Key),
-    Channel(i64),
-    Topic(Place),
-    /// A direct conversation.
-    Direct(People),
-    /// A message, with the part of it that was clicked.
-    Post {
-        id: i64,
-        pane: Pane,
-        part: Part,
-    },
-    Person(i64),
-    /// A user in the list of all people, where there is no text field to
-    /// mention them in.
-    Listed(i64),
-    /// A picture that is attached to a draft.
-    Attachment {
-        id: u64,
-        pane: Pane,
-    },
-    /// A message that is being sent, or that failed to send.
-    Outgoing {
-        id: u64,
-        pane: Pane,
-    },
-    /// The text field of a conversation.
-    Text(Pane),
-}
-
-/// The part of a message that was clicked.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Part {
-    /// No particular part.
-    Whole,
-    /// The selected text.
-    Selection(String),
-    Link(String),
-    Picture(upload::Path),
-    Reaction(Emoji),
-}
-
 /// The messages of the context menus.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -124,6 +75,40 @@ pub enum Instruction {
         pane: Pane,
     },
     Write(String),
+}
+
+/// The element that a context menu is for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    Organization,
+    /// A group of channels.
+    Group(group::Key),
+    Channel(i64),
+    Topic(Place),
+    /// A direct conversation.
+    Direct(People),
+    /// A message, with the part of it that was clicked.
+    Post {
+        id: i64,
+        pane: Pane,
+        part: Part,
+    },
+    Person(i64),
+    /// A user in the list of all people, where there is no text field to
+    /// mention them in.
+    Listed(i64),
+    /// A picture that is attached to a draft.
+    Attachment {
+        id: u64,
+        pane: Pane,
+    },
+    /// A message that is being sent, or that failed to send.
+    Outgoing {
+        id: u64,
+        pane: Pane,
+    },
+    /// The text field of a conversation.
+    Text(Pane),
 }
 
 /// The open menu and the open dialog.
@@ -751,3 +736,18 @@ fn text<'a>(panes: &Panes, pane: Pane) -> Option<Groups<'a>> {
     }
     Some(groups)
 }
+
+/// The part of a message that was clicked.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+    /// No particular part.
+    Whole,
+    /// The selected text.
+    Selection(String),
+    Link(String),
+    Picture(upload::Path),
+    Reaction(Emoji),
+}
+
+type Item<'a> = menu::Item<'a, Message>;
+type Groups<'a> = Vec<Vec<Item<'a>>>;

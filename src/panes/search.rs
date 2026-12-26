@@ -61,66 +61,6 @@ pub struct State {
     asked: u64,
 }
 
-/// The results of a search.
-#[derive(Debug)]
-struct Search {
-    words: String,
-    found: Vec<Found>,
-    /// The id of the oldest result, to load more from there. The message may be
-    /// deleted by now.
-    oldest: Option<i64>,
-    load: Load,
-    /// Whether events were missed while the connection was lost, so that the
-    /// next answer replaces the results.
-    is_stale: bool,
-    /// Events since the last request, to apply to its answer, which can be
-    /// older.
-    changes: Vec<Change>,
-}
-
-/// An event that changes messages in the results.
-#[derive(Debug, Clone)]
-pub enum Change {
-    /// Messages were moved to another topic.
-    Moved(Relocation),
-    /// A message was edited. The server also sends its text as HTML.
-    Edited {
-        id: i64,
-        content: String,
-        html: Option<String>,
-    },
-    Deleted(Vec<i64>),
-}
-
-impl Change {
-    fn apply(&self, found: &mut Vec<Found>, words: &str) {
-        match self {
-            Self::Moved(relocation) => {
-                for found in found {
-                    relocation.apply(&mut found.message);
-                }
-            }
-            Self::Edited { id, content, html } => {
-                for found in found.iter_mut().filter(|it| it.message.id == *id) {
-                    found.edit(content, html.as_deref(), words);
-                }
-            }
-            Self::Deleted(ids) => found.retain(|it| !ids.contains(&it.message.id)),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Load {
-    /// The request with this number is waiting for its answer.
-    Loading(u64),
-    /// The server has more results.
-    More,
-    /// All results are loaded.
-    Done,
-    Failed,
-}
-
 impl State {
     /// The messages in the results.
     #[cfg(test)]
@@ -269,19 +209,6 @@ impl State {
     }
 }
 
-/// The search field.
-pub fn field<'a>(state: &'a State, org: &Org) -> Element<'a, Message> {
-    let hint = match (&state.scope, &*org.info.name) {
-        (Scope::Direct(people), _) => format!("Search {}", org.title(people)),
-        (Scope::Channels, "") => "Search".to_owned(),
-        (Scope::Channels, name) => format!("Search {name}"),
-    };
-    let is_open = state.search.is_some() || state.is_over || !state.words.is_empty();
-    search::field(hint, &state.words, Message::Type, Message::Submit)
-        .on_close(is_open.then_some(Message::Close))
-        .into()
-}
-
 /// The panel with the search results, which is shown instead of the member
 /// list.
 pub fn view<'a>(
@@ -297,6 +224,19 @@ pub fn view<'a>(
         |it| results_of(&state.scope, it, org, settings),
     );
     search::panel(field, results)
+}
+
+/// The search field.
+pub fn field<'a>(state: &'a State, org: &Org) -> Element<'a, Message> {
+    let hint = match (&state.scope, &*org.info.name) {
+        (Scope::Direct(people), _) => format!("Search {}", org.title(people)),
+        (Scope::Channels, "") => "Search".to_owned(),
+        (Scope::Channels, name) => format!("Search {name}"),
+    };
+    let is_open = state.search.is_some() || state.is_over || !state.words.is_empty();
+    search::field(hint, &state.words, Message::Type, Message::Submit)
+        .on_close(is_open.then_some(Message::Close))
+        .into()
 }
 
 fn results_of<'a>(
@@ -396,6 +336,66 @@ fn excerpt(text: &[Part], emoji: &Standard) -> Vec<(String, bool)> {
         shown.push((words, is_match));
     }
     shown
+}
+
+/// The results of a search.
+#[derive(Debug)]
+struct Search {
+    words: String,
+    found: Vec<Found>,
+    /// The id of the oldest result, to load more from there. The message may be
+    /// deleted by now.
+    oldest: Option<i64>,
+    load: Load,
+    /// Whether events were missed while the connection was lost, so that the
+    /// next answer replaces the results.
+    is_stale: bool,
+    /// Events since the last request, to apply to its answer, which can be
+    /// older.
+    changes: Vec<Change>,
+}
+
+/// An event that changes messages in the results.
+#[derive(Debug, Clone)]
+pub enum Change {
+    /// Messages were moved to another topic.
+    Moved(Relocation),
+    /// A message was edited. The server also sends its text as HTML.
+    Edited {
+        id: i64,
+        content: String,
+        html: Option<String>,
+    },
+    Deleted(Vec<i64>),
+}
+
+impl Change {
+    fn apply(&self, found: &mut Vec<Found>, words: &str) {
+        match self {
+            Self::Moved(relocation) => {
+                for found in found {
+                    relocation.apply(&mut found.message);
+                }
+            }
+            Self::Edited { id, content, html } => {
+                for found in found.iter_mut().filter(|it| it.message.id == *id) {
+                    found.edit(content, html.as_deref(), words);
+                }
+            }
+            Self::Deleted(ids) => found.retain(|it| !ids.contains(&it.message.id)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Load {
+    /// The request with this number is waiting for its answer.
+    Loading(u64),
+    /// The server has more results.
+    More,
+    /// All results are loaded.
+    Done,
+    Failed,
 }
 
 #[cfg(test)]

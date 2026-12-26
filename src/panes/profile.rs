@@ -20,6 +20,25 @@ use crate::org::Org;
 /// The name shown for a user that the server did not send.
 pub const UNKNOWN: &str = "Unknown User";
 
+/// The messages of the profile card.
+#[derive(Debug, Clone)]
+pub enum Message {
+    /// A user was pressed, so open their card.
+    Open {
+        id: i64,
+        edges: Edges,
+    },
+    Close,
+    /// Close the card and focus the text field of the conversation.
+    Escape,
+    /// The text of the message field changed.
+    Write(String),
+    /// Send the message in the field.
+    Send,
+    /// An item was chosen in the menu of the card.
+    Context(context::Message),
+}
+
 /// The open profile card, with the message that is typed on it.
 pub struct State {
     id: i64,
@@ -54,25 +73,6 @@ impl State {
         let words = self.words.trim();
         (!words.is_empty()).then_some((self.id, words))
     }
-}
-
-/// The messages of the profile card.
-#[derive(Debug, Clone)]
-pub enum Message {
-    /// A user was pressed, so open their card.
-    Open {
-        id: i64,
-        edges: Edges,
-    },
-    Close,
-    /// Close the card and focus the text field of the conversation.
-    Escape,
-    /// The text of the message field changed.
-    Write(String),
-    /// Send the message in the field.
-    Send,
-    /// An item was chosen in the menu of the card.
-    Context(context::Message),
 }
 
 /// The profile that fills the pane beside a direct conversation, at the time

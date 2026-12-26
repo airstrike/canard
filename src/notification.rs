@@ -43,30 +43,6 @@ pub enum Message {
     Summarize(org::Id),
 }
 
-/// A message that may get a notification.
-#[derive(Debug, Clone)]
-pub struct News {
-    pub id: i64,
-    pub place: Place,
-    pub post: Post,
-    /// The sender and content. `None` for messages that were missed.
-    pub text: Option<Text>,
-}
-
-/// The sender and content of a message, in Zulip's Markdown.
-#[derive(Clone)]
-pub struct Text {
-    author: String,
-    content: String,
-}
-
-/// The content of messages must not appear in logs.
-impl std::fmt::Debug for Text {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("Text")
-    }
-}
-
 /// The settings for notifications, and the notifications that are shown.
 pub struct State {
     pub settings: Settings,
@@ -74,81 +50,6 @@ pub struct State {
     shown: Vec<Shown>,
     missed: Vec<Missed>,
     count: usize,
-}
-
-/// A notification that the system shows.
-struct Shown {
-    key: String,
-    org: org::Id,
-    /// The messages it is for. It is withdrawn when all of them are read.
-    ids: Vec<i64>,
-}
-
-/// The missed messages of an organization that have no notification yet.
-struct Missed {
-    org: org::Id,
-    ids: Vec<i64>,
-}
-
-impl News {
-    /// For a message that arrived at the time `now`. `me` is the id of the
-    /// signed-in user.
-    pub fn arrived(message: &message::Message, me: i64, now: i64) -> Option<Self> {
-        let has = |name: &str| message.flags.iter().any(|flag| flag == name);
-        let is_everyone = |flag: &String| flag.ends_with("wildcard_mentioned");
-        let mention = if has("mentioned") {
-            decision::Mention::Person
-        } else if message.flags.iter().any(is_everyone) {
-            decision::Mention::Everyone
-        } else {
-            decision::Mention::Nobody
-        };
-        Some(Self {
-            id: message.id,
-            place: message.place()?,
-            post: Post {
-                is_own: message.sender_id == me,
-                is_read: has("read"),
-                is_in_view: false,
-                mention,
-                arrival: if now.saturating_sub(message.timestamp) > LATE {
-                    Arrival::Missed
-                } else {
-                    Arrival::New
-                },
-            },
-            text: Some(Text {
-                author: message.sender_full_name.clone(),
-                content: message.content.clone(),
-            }),
-        })
-    }
-
-    /// For a message that is in the server's list of unread messages after
-    /// connecting. `last` is the id of the newest message that the app received
-    /// before that.
-    pub fn listed(id: i64, place: Place, is_mention: bool, last: Option<i64>) -> Self {
-        Self {
-            id,
-            place,
-            post: Post {
-                is_own: false,
-                is_read: false,
-                is_in_view: false,
-                mention: if is_mention {
-                    decision::Mention::Person
-                } else {
-                    decision::Mention::Nobody
-                },
-                arrival: if last.is_some_and(|last| id > last) {
-                    Arrival::Missed
-                } else {
-                    Arrival::History
-                },
-            },
-            text: None,
-        }
-    }
 }
 
 impl State {
@@ -341,4 +242,103 @@ fn words(content: &str, org: &Org) -> Option<String> {
         words
     };
     (!words.is_empty()).then_some(words)
+}
+
+/// A message that may get a notification.
+#[derive(Debug, Clone)]
+pub struct News {
+    pub id: i64,
+    pub place: Place,
+    pub post: Post,
+    /// The sender and content. `None` for messages that were missed.
+    pub text: Option<Text>,
+}
+
+impl News {
+    /// For a message that arrived at the time `now`. `me` is the id of the
+    /// signed-in user.
+    pub fn arrived(message: &message::Message, me: i64, now: i64) -> Option<Self> {
+        let has = |name: &str| message.flags.iter().any(|flag| flag == name);
+        let is_everyone = |flag: &String| flag.ends_with("wildcard_mentioned");
+        let mention = if has("mentioned") {
+            decision::Mention::Person
+        } else if message.flags.iter().any(is_everyone) {
+            decision::Mention::Everyone
+        } else {
+            decision::Mention::Nobody
+        };
+        Some(Self {
+            id: message.id,
+            place: message.place()?,
+            post: Post {
+                is_own: message.sender_id == me,
+                is_read: has("read"),
+                is_in_view: false,
+                mention,
+                arrival: if now.saturating_sub(message.timestamp) > LATE {
+                    Arrival::Missed
+                } else {
+                    Arrival::New
+                },
+            },
+            text: Some(Text {
+                author: message.sender_full_name.clone(),
+                content: message.content.clone(),
+            }),
+        })
+    }
+
+    /// For a message that is in the server's list of unread messages after
+    /// connecting. `last` is the id of the newest message that the app received
+    /// before that.
+    pub fn listed(id: i64, place: Place, is_mention: bool, last: Option<i64>) -> Self {
+        Self {
+            id,
+            place,
+            post: Post {
+                is_own: false,
+                is_read: false,
+                is_in_view: false,
+                mention: if is_mention {
+                    decision::Mention::Person
+                } else {
+                    decision::Mention::Nobody
+                },
+                arrival: if last.is_some_and(|last| id > last) {
+                    Arrival::Missed
+                } else {
+                    Arrival::History
+                },
+            },
+            text: None,
+        }
+    }
+}
+
+/// The sender and content of a message, in Zulip's Markdown.
+#[derive(Clone)]
+pub struct Text {
+    author: String,
+    content: String,
+}
+
+/// The content of messages must not appear in logs.
+impl std::fmt::Debug for Text {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Text")
+    }
+}
+
+/// A notification that the system shows.
+struct Shown {
+    key: String,
+    org: org::Id,
+    /// The messages it is for. It is withdrawn when all of them are read.
+    ids: Vec<i64>,
+}
+
+/// The missed messages of an organization that have no notification yet.
+struct Missed {
+    org: org::Id,
+    ids: Vec<i64>,
 }

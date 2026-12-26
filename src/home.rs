@@ -21,14 +21,6 @@ use crate::shortcut;
 /// The name of the page.
 pub const NAME: &str = "Direct Messages";
 
-/// A direct conversation and its organization. The same person can be in two
-/// organizations, and has a conversation in each.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Conversation {
-    pub org: org::Id,
-    pub people: People,
-}
-
 /// A message of the page.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -216,25 +208,6 @@ impl State {
     }
 }
 
-/// A conversation in the list.
-struct Listed<'a> {
-    org: &'a Org,
-    people: People,
-}
-
-impl Listed<'_> {
-    fn conversation(&self) -> Conversation {
-        Conversation {
-            org: self.org.id,
-            people: self.people.clone(),
-        }
-    }
-
-    fn menu(&self) -> Message {
-        Message::Menu(self.org.id, Target::Direct(self.people.clone()))
-    }
-}
-
 /// The conversations of all organizations, sorted by newest message. Those
 /// without a message come first: they are open or have a draft. Conversations
 /// of a user id that the signed-in user no longer has are left out.
@@ -390,4 +363,31 @@ fn row<'a>(state: &State, listed: &Listed<'a>, several: bool) -> Element<'a, Mes
 /// The People page.
 pub fn page<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
     window::page(people::view(&state.page, orgs).map(Message::Page).boxed())
+}
+
+/// A direct conversation and its organization. The same person can be in two
+/// organizations, and has a conversation in each.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Conversation {
+    pub org: org::Id,
+    pub people: People,
+}
+
+/// A conversation in the list.
+struct Listed<'a> {
+    org: &'a Org,
+    people: People,
+}
+
+impl Listed<'_> {
+    fn conversation(&self) -> Conversation {
+        Conversation {
+            org: self.org.id,
+            people: self.people.clone(),
+        }
+    }
+
+    fn menu(&self) -> Message {
+        Message::Menu(self.org.id, Target::Direct(self.people.clone()))
+    }
 }

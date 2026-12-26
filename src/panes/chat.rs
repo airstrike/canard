@@ -1358,19 +1358,6 @@ impl State {
     }
 }
 
-/// Hide the notice about a passage that could not be loaded after some seconds.
-fn dismiss(id: u64) -> Task<Message> {
-    const WAIT: Duration = Duration::from_secs(8);
-
-    Task::future(async move {
-        tokio::time::sleep(WAIT).await;
-        Message::Dismiss(id)
-    })
-}
-
-/// Messages by the same sender within this many seconds share a heading.
-const GROUP_SECONDS: i64 = 300;
-
 /// The message list of a pane, with cards for the `threads` started from it,
 /// and the composer.
 #[expect(clippy::too_many_arguments, reason = "each is state of its own")]
@@ -1455,22 +1442,14 @@ pub fn view<'a>(
     }
 }
 
-/// The kinds of rows in the message list. Each is part of the row's key, since
-/// the ids of messages and channels can be equal.
-#[derive(Clone, Copy)]
-enum Row {
-    Message = 0,
-    Thread = 1,
-    Day = 2,
-    Welcome = 3,
-    Problem = 4,
-    Outgoing = 5,
-    Newer = 6,
-    New = 7,
-    /// The topic heading above messages of an unrolled channel.
-    Topic = 8,
-    /// The topic heading above messages that are being sent.
-    Heading = 9,
+/// Hide the notice about a passage that could not be loaded after some seconds.
+fn dismiss(id: u64) -> Task<Message> {
+    const WAIT: Duration = Duration::from_secs(8);
+
+    Task::future(async move {
+        tokio::time::sleep(WAIT).await;
+        Message::Dismiss(id)
+    })
 }
 
 /// How many bits of a key hold the kind of row.
@@ -1489,44 +1468,8 @@ fn row(key: u64) -> (Option<Row>, i64) {
     (row, i64::try_from(key >> BITS).unwrap_or_default())
 }
 
-/// The key of the welcome row at the start of a chat. Tests use it to report
-/// that row as visible.
-#[cfg(test)]
-pub const START: u64 = Row::Welcome as u64;
-
-/// An entry in the message list.
-#[derive(Clone, Copy)]
-enum Event<'a> {
-    Message(&'a message::Message),
-    Thread(Thread<'a>),
-    /// A message in the outbox. These come below all messages that arrived.
-    Outgoing(&'a Outgoing),
-}
-
-impl<'a> Event<'a> {
-    /// The message, or the first message of the thread. Their ids are ordered
-    /// by time.
-    fn message(self) -> &'a message::Message {
-        match self {
-            Self::Message(message) => message,
-            Self::Thread(thread) => thread.first,
-            Self::Outgoing(outgoing) => &outgoing.message,
-        }
-    }
-
-    /// The topic of the message, or the one it is being sent to. That topic can
-    /// have been renamed since the message was written.
-    fn topic(self) -> &'a Name {
-        match self {
-            Self::Outgoing(outgoing) => outgoing
-                .request
-                .to
-                .topic()
-                .map_or(Name::UNNAMED, |it| &it.name),
-            Self::Message(_) | Self::Thread(_) => &self.message().topic,
-        }
-    }
-}
+/// Messages by the same sender within this many seconds share a heading.
+const GROUP_SECONDS: i64 = 300;
 
 fn transcript<'a>(
     state: &'a State,
@@ -1808,6 +1751,63 @@ fn welcome<'a>(
         format!("Welcome to #{name}!"),
         format!("This is the start of the #{name} channel."),
     )
+}
+
+/// The kinds of rows in the message list. Each is part of the row's key, since
+/// the ids of messages and channels can be equal.
+#[derive(Clone, Copy)]
+enum Row {
+    Message = 0,
+    Thread = 1,
+    Day = 2,
+    Welcome = 3,
+    Problem = 4,
+    Outgoing = 5,
+    Newer = 6,
+    New = 7,
+    /// The topic heading above messages of an unrolled channel.
+    Topic = 8,
+    /// The topic heading above messages that are being sent.
+    Heading = 9,
+}
+
+/// The key of the welcome row at the start of a chat. Tests use it to report
+/// that row as visible.
+#[cfg(test)]
+pub const START: u64 = Row::Welcome as u64;
+
+/// An entry in the message list.
+#[derive(Clone, Copy)]
+enum Event<'a> {
+    Message(&'a message::Message),
+    Thread(Thread<'a>),
+    /// A message in the outbox. These come below all messages that arrived.
+    Outgoing(&'a Outgoing),
+}
+
+impl<'a> Event<'a> {
+    /// The message, or the first message of the thread. Their ids are ordered
+    /// by time.
+    fn message(self) -> &'a message::Message {
+        match self {
+            Self::Message(message) => message,
+            Self::Thread(thread) => thread.first,
+            Self::Outgoing(outgoing) => &outgoing.message,
+        }
+    }
+
+    /// The topic of the message, or the one it is being sent to. That topic can
+    /// have been renamed since the message was written.
+    fn topic(self) -> &'a Name {
+        match self {
+            Self::Outgoing(outgoing) => outgoing
+                .request
+                .to
+                .topic()
+                .map_or(Name::UNNAMED, |it| &it.name),
+            Self::Message(_) | Self::Thread(_) => &self.message().topic,
+        }
+    }
 }
 
 #[cfg(test)]

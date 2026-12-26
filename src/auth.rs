@@ -11,25 +11,6 @@ use canard_client::Secret;
 
 use crate::session;
 
-/// The state of the login screen.
-pub struct Auth {
-    server: Box<server::State>,
-    /// The page to sign in to the chosen server. `None` while the server is
-    /// being chosen.
-    login: Option<Box<login::State>>,
-    /// Whether the screen can be cancelled, because there is an organization to
-    /// return to.
-    can_leave: bool,
-}
-
-/// Signals emitted to the parent app.
-pub enum Instruction {
-    /// Authentication succeeded -- here are the credentials.
-    Authenticated(session::Account),
-    /// User cancelled adding a new account.
-    Cancelled,
-}
-
 /// A message of the login screen.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -40,6 +21,25 @@ pub enum Message {
     },
     /// The browser opened the app with this `zulip://` address after the login.
     Returned(Secret),
+}
+
+/// Signals emitted to the parent app.
+pub enum Instruction {
+    /// Authentication succeeded -- here are the credentials.
+    Authenticated(session::Account),
+    /// User cancelled adding a new account.
+    Cancelled,
+}
+
+/// The state of the login screen.
+pub struct Auth {
+    server: Box<server::State>,
+    /// The page to sign in to the chosen server. `None` while the server is
+    /// being chosen.
+    login: Option<Box<login::State>>,
+    /// Whether the screen can be cancelled, because there is an organization to
+    /// return to.
+    can_leave: bool,
 }
 
 impl Auth {

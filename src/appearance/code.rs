@@ -3,18 +3,6 @@
 use ui::theme::code::{self, Colors, Custom, Part};
 use ui::theme::scheme::Tint;
 
-/// Where the colors of code come from.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub enum Choice {
-    /// The current theme.
-    #[default]
-    Match,
-    /// The built-in code theme with this id.
-    Published(String),
-    /// The custom colors.
-    Custom,
-}
-
 /// A change to the colors of code.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -26,13 +14,6 @@ pub enum Message {
     Hex(Part, Tint, String),
     /// Reset a color to the one of the theme.
     Reset(Part),
-}
-
-/// The code colors that are saved.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Saved {
-    pub choice: Choice,
-    pub custom: Custom,
 }
 
 /// The code colors, and the change in progress.
@@ -118,6 +99,25 @@ impl State {
             Choice::Custom => self.saved.custom.into(),
         }
     }
+}
+
+/// Where the colors of code come from.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Choice {
+    /// The current theme.
+    #[default]
+    Match,
+    /// The built-in code theme with this id.
+    Published(String),
+    /// The custom colors.
+    Custom,
+}
+
+/// The code colors that are saved.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Saved {
+    pub choice: Choice,
+    pub custom: Custom,
 }
 
 #[cfg(test)]
