@@ -1,0 +1,449 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 656 400" width="984" height="600">
+<defs>
+  <g id="face"><path fill="#FFCF50" d="M24 2.6C37.4 2.6 46.1 12.4 46.1 24.7C46.1 37.1 36.5 45.4 24 45.4S1.9 37.1 1.9 24.7C1.9 12.4 10.6 2.6 24 2.6Z"/></g>
+  <g id="smile">
+    <use xlink:href="#face"/>
+    <path stroke="#10353E" stroke-width="4.9" stroke-linecap="round" d="M16 19v2.7M32 19v2.7"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.3" stroke-linecap="round" d="M15.9 29.2c3.7 6 12.5 6 16.2 0"/>
+  </g>
+  <g id="joy">
+    <use xlink:href="#face"/>
+    <path fill="#10353E" d="M10.5 24.9Q24 26.8 37.5 24.9Q40 24.4 39 27.7C34.5 44.1 13.5 44.1 9 27.7Q8 24.4 10.5 24.9Z"/>
+    <path fill="#FF7972" d="M15.8 36.5Q24 29.1 32.2 36.5C27.4 40 20.6 40 15.8 36.5Z"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.7" stroke-linecap="round" d="M9 20Q13.7 12.9 19 20M29 20Q34.3 12.9 39 20"/>
+    <path fill="#40B7F7" d="M9.9 22Q11.8 21.3 11.6 23.4C11.2 31.3 9.4 35.6 4.9 34.7C-.8 33.6-.2 26.8 9.9 22ZM38.1 22Q36.2 21.3 36.4 23.4C36.8 31.3 38.6 35.6 43.1 34.7C48.8 33.6 48.2 26.8 38.1 22Z"/>
+  </g>
+  <g id="heart">
+    <path fill="#FF5369" d="M24 11.3C33.6-1.4 49.3 7.3 45.5 21.2C43 30.3 33.7 37.3 26.2 42.1Q24 43.5 21.8 42.1C14.3 37.3 5 30.3 2.5 21.2C-1.3 7.3 14.4-1.4 24 11.3Z"/>
+  </g>
+  <g id="heart-eyes">
+    <use xlink:href="#face"/>
+    <use xlink:href="#heart" transform="translate(3.3 8.3) rotate(-13 10 10) scale(.43)"/>
+    <use xlink:href="#heart" transform="translate(24.1 8.3) rotate(13 10 10) scale(.43)"/>
+    <path fill="#10353E" d="M14.7 28.4Q24 30 33.3 28.4Q35.5 28 34.7 30.6C31.1 41.2 16.9 41.2 13.3 30.6Q12.5 28 14.7 28.4Z"/>
+  </g>
+  <g id="blush">
+    <use xlink:href="#face"/>
+    <path stroke="#FF9180" stroke-width="5" stroke-linecap="round" d="M8 26h4M36 26h4"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.3" stroke-linecap="round" d="M10.7 20.5Q14.7 13.5 19 20.5M29 20.5Q33.3 13.5 37.3 20.5M16 28.1C19.8 34.5 28.2 34.5 32 28.1"/>
+  </g>
+  <g id="dots">
+    <path fill="none" stroke="#10353E" stroke-width="4.9" stroke-linecap="round" d="M16 19v2.7M32 19v2.7"/>
+  </g>
+  <g id="happy-eyes">
+    <path fill="none" stroke="#10353E" stroke-width="3.3" stroke-linecap="round" d="M10.7 20.5Q14.7 13.5 19 20.5M29 20.5Q33.3 13.5 37.3 20.5"/>
+  </g>
+  <g id="rest-eyes">
+    <path fill="none" stroke="#10353E" stroke-width="3.3" stroke-linecap="round" d="M10.5 19Q14.6 24.5 19 19M29 19Q33.4 24.5 37.5 19"/>
+  </g>
+  <g id="squint">
+    <path fill="none" stroke="#10353E" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" d="M11.3 13.4L18.7 18.2L10.3 21M36.7 13.4L29.3 18.2L37.7 21"/>
+  </g>
+  <g id="cheeks">
+    <path fill="none" stroke="#FF9180" stroke-width="5" stroke-linecap="round" d="M8 26h4M36 26h4"/>
+  </g>
+  <g id="beam">
+    <path fill="none" stroke="#10353E" stroke-width="3.3" stroke-linecap="round" d="M15.9 29.2c3.7 6 12.5 6 16.2 0"/>
+  </g>
+  <g id="laugh">
+    <path fill="#10353E" d="M10.5 24.9Q24 26.8 37.5 24.9Q40 24.4 39 27.7C34.5 44.1 13.5 44.1 9 27.7Q8 24.4 10.5 24.9Z"/>
+    <path fill="#FF7972" d="M15.8 36.5Q24 29.1 32.2 36.5C27.4 40 20.6 40 15.8 36.5Z"/>
+  </g>
+  <g id="grin">
+    <use xlink:href="#laugh"/>
+    <path fill="#FFFEF7" d="M10 26Q24 27.9 38 26L36.5 30.4Q24 32 11.5 30.4Z"/>
+  </g>
+  <g id="tear">
+    <path fill="#40B7F7" d="M9.1 21.1Q10 19.3 10.9 21.1C13.2 25.5 15.6 27.9 15.6 31.3C15.6 38.5 4.4 38.5 4.4 31.3C4.4 27.9 6.8 25.5 9.1 21.1Z"/>
+  </g>
+  <g id="wink">
+    <path fill="none" stroke="#10353E" stroke-width="4.9" stroke-linecap="round" d="M16 18v2.7"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.3" stroke-linecap="round" d="M28 20Q32.5 14.5 37.5 20"/>
+  </g>
+  <g id="kiss">
+    <path fill="none" stroke="#10353E" stroke-linecap="round" stroke-width="3.3" d="M22 26C29 26 29 30.8 23 31.3C29 31.8 29 36.9 22 36.9"/>
+  </g>
+  <g id="twinkle">
+    <path fill="#FB625F" d="M23 3Q24 1 25 3L30.6 15.4L44 16.7Q47 17 44.8 19.3L34.6 28.6L37.6 42Q38 45 35.5 43.5L24 36.7L12.5 43.5Q10 45 10.4 42L13.4 28.6L3.2 19.3Q1 17 4 16.7L17.4 15.4Z"/>
+  </g>
+  <g id="u1f600">
+    <use xlink:href="#face"/><use xlink:href="#dots" y="-2"/><use xlink:href="#grin"/>
+  </g>
+  <g id="u1f603">
+    <use xlink:href="#face"/>
+    <path fill="none" stroke="#10353E" stroke-width="5.7" stroke-linecap="round" d="M15 14.8v5.1M33 14.8v5.1"/>
+    <use xlink:href="#laugh" y="1"/>
+  </g>
+  <g id="u1f604">
+    <use xlink:href="#face"/><use xlink:href="#happy-eyes" y="-1.5"/><use xlink:href="#grin"/>
+  </g>
+  <g id="u1f601">
+    <use xlink:href="#face"/><use xlink:href="#happy-eyes" y="-1"/>
+    <path fill="#FFFEF7" d="M9.2 23.8Q24 26.9 38.8 23.8Q41 23.3 40.3 26.5C37.4 43.1 10.6 43.1 7.7 26.5Q7 23.3 9.2 23.8Z"/>
+    <path fill="none" stroke="#10353E" stroke-width="2.2" stroke-linecap="round" d="M10.5 29.3Q24 33 37.5 29.3"/>
+  </g>
+  <g id="u1f606">
+    <use xlink:href="#face"/><use xlink:href="#squint"/><use xlink:href="#laugh"/>
+  </g>
+  <g id="u1f605">
+    <use xlink:href="#u1f604"/>
+    <use xlink:href="#tear" transform="translate(32.4 -16.2) scale(.91)"/>
+  </g>
+  <g id="u1f923">
+    <g transform="rotate(-23 24 24)">
+      <use xlink:href="#u1f606"/>
+      <path fill="#40B7F7" d="M9.9 22Q11.8 21.3 11.6 23.4C11.2 31.3 9.4 35.6 4.9 34.7C-.8 33.6-.2 26.8 9.9 22ZM38.1 22Q36.2 21.3 36.4 23.4C36.8 31.3 38.6 35.6 43.1 34.7C48.8 33.6 48.2 26.8 38.1 22Z"/>
+    </g>
+  </g>
+  <g id="u1f602"><use xlink:href="#joy"/></g>
+  <g id="u1f642"><use xlink:href="#smile"/></g>
+  <g id="u1f643"><use xlink:href="#smile" transform="rotate(180 24 24)"/></g>
+  <g id="u1fae0">
+    <path fill="#FFCF50" d="M3 24C3 11 12 2.6 24 2.6C36.2 2.6 45 12 45 24C45 32.5 39 32.1 41 34.5C43.5 37.5 48 36 46.6 39.9C45.2 43.8 31.6 41.1 30 43.7C27.1 48.3 12.4 45.6 14.3 43C17 39.4 2.4 44.8 1.8 39.5C1.5 36.9 7.4 37.4 7.3 34.6C7.2 32.5 3 30.7 3 24Z"/>
+    <g transform="rotate(19 24 24)"><use xlink:href="#dots"/><use xlink:href="#beam"/></g>
+  </g>
+  <g id="u1f609">
+    <use xlink:href="#face"/><use xlink:href="#wink"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.3" stroke-linecap="round" d="M16.3 30C22 35.7 30.6 32.4 33.5 26.6"/>
+  </g>
+  <g id="u1f60a"><use xlink:href="#blush"/></g>
+  <g id="u1f607">
+    <use xlink:href="#face" transform="translate(1.4 2.9) scale(.94)"/>
+    <ellipse fill="none" stroke="#40B7F7" stroke-width="4.5" cx="24" cy="7.5" rx="19.9" ry="4.4"/>
+    <use xlink:href="#happy-eyes" y="2"/><use xlink:href="#beam" y="2"/>
+  </g>
+  <g id="u1f970">
+    <use xlink:href="#face"/><use xlink:href="#rest-eyes" y="-1"/><use xlink:href="#beam" y="-1"/>
+    <use xlink:href="#heart" transform="translate(31.4 .6) rotate(17 7 7) scale(.325)"/>
+    <use xlink:href="#heart" transform="translate(30 29.1) rotate(14 8 8) scale(.36)"/>
+    <use xlink:href="#heart" transform="translate(-.6 24) rotate(-17 8 8) scale(.34)"/>
+  </g>
+  <g id="u1f60d"><use xlink:href="#heart-eyes"/></g>
+  <g id="u1f929">
+    <use xlink:href="#face"/>
+    <use xlink:href="#twinkle" transform="translate(2 6.6) rotate(-12 11 11) scale(.46)"/>
+    <use xlink:href="#twinkle" transform="translate(24 6.6) rotate(12 11 11) scale(.46)"/>
+    <use xlink:href="#grin" transform="translate(4 6.1) scale(.835)"/>
+  </g>
+  <g id="u1f618">
+    <use xlink:href="#face"/><use xlink:href="#wink" x="-2"/>
+    <use xlink:href="#kiss" x="-2"/>
+    <use xlink:href="#heart" transform="translate(25 24) rotate(-14 11 11) scale(.47)"/>
+  </g>
+  <g id="u1f617">
+    <use xlink:href="#face"/><use xlink:href="#dots" y="-2"/><use xlink:href="#kiss"/>
+  </g>
+  <g id="u263a">
+    <use xlink:href="#face"/><use xlink:href="#rest-eyes" y="-2"/><use xlink:href="#cheeks"/>
+    <use xlink:href="#beam" transform="translate(4 4.6) scale(.833)"/>
+  </g>
+  <g id="u1f61a">
+    <use xlink:href="#face"/><use xlink:href="#rest-eyes" y="-1"/><use xlink:href="#cheeks"/>
+    <use xlink:href="#kiss"/>
+  </g>
+  <g id="u1f619"><use xlink:href="#face"/><use xlink:href="#happy-eyes" y="-1"/><use xlink:href="#kiss"/></g>
+  <g id="u1f972"><use xlink:href="#smile"/><use xlink:href="#tear" transform="translate(1 5.2) scale(.88)"/></g>
+  <g id="tongue">
+    <path fill="#10353E" d="M12.8 24.6Q24 26.6 35.2 24.6Q37.5 24.2 36.6 27.1C33.7 39 14.3 39 11.4 27.1Q10.5 24.2 12.8 24.6Z"/>
+    <path fill="#FF6476" d="M16.4 34Q16.4 29.3 21 29.3H27Q31.6 29.3 31.6 34C31.6 44.6 16.4 44.6 16.4 34Z"/>
+    <path stroke="#D73C58" stroke-width="2" stroke-linecap="round" d="M24 29.7V33.2"/>
+  </g>
+  <g id="u1f60b">
+    <use xlink:href="#face"/><use xlink:href="#happy-eyes"/>
+    <path fill="#FF6476" d="M26 33L34.5 26.8C42.7 32.4 35 41.8 26 33Z"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.3" stroke-linecap="round" d="M13 27.7C17.3 34.5 30.2 35.1 35.4 26.4"/>
+  </g>
+  <g id="u1f61b"><use xlink:href="#face"/><use xlink:href="#dots" y="-2.4"/><use xlink:href="#tongue"/></g>
+  <g id="wide">
+    <circle fill="#FFFEF7" cx="33" cy="17" r="8"/>
+    <circle fill="#10353E" cx="32" cy="17" r="3.8"/>
+  </g>
+  <g id="u1f61c">
+    <use xlink:href="#face"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.4" stroke-linecap="round" d="M9.8 19.3Q14.5 12.6 19.2 19.3"/>
+    <use xlink:href="#wide" y="-1"/><use xlink:href="#tongue" y="1"/>
+  </g>
+  <g id="u1f92a">
+    <use xlink:href="#face"/>
+    <g transform="rotate(15 24 24)">
+      <use xlink:href="#wide" x="-17.2"/>
+      <circle fill="#FFFEF7" cx="33" cy="14.7" r="5.6"/>
+      <circle fill="#10353E" cx="34" cy="13.7" r="2.7"/>
+      <use xlink:href="#tongue" transform="rotate(-22 24 29)"/>
+    </g>
+  </g>
+  <g id="u1f61d"><use xlink:href="#face"/><use xlink:href="#squint" y="-1"/><use xlink:href="#tongue"/></g>
+  <g id="cash">
+    <path fill="none" stroke="#147754" stroke-width="2.9" stroke-linecap="round" d="M18 13.8C14.4 10.4 7.5 15.1 15 17C22.5 18.9 15.6 23.6 12 20.2M15 11V23"/>
+  </g>
+  <g id="u1f911">
+    <use xlink:href="#face"/><use xlink:href="#cash"/><use xlink:href="#cash" x="18"/>
+    <path fill="#10353E" d="M10.6 26.2Q24 29.6 37.4 26.2Q39.8 25.6 38.4 28.8C33.6 40.6 14.4 40.6 9.6 28.8Q8.2 25.6 10.6 26.2Z"/>
+    <path fill="#25BE80" d="M15.7 31.6H32.3V37.6C32.3 48.8 15.7 48.8 15.7 37.6Z"/>
+    <circle cx="24" cy="37.4" r="3.6" fill="#BEFAAD"/>
+  </g>
+  <g id="hug-hand">
+    <path fill="#F49A35" d="M8 42C3.8 40.1.3 33.3 2.6 31C3.7 29.9 5 30.3 6.1 31.5L3 26.5C1.1 23.2 4.7 21.3 6.9 24.2L10.2 28.4L8.3 23.8C7 20.6 10.7 19.5 12.2 22.3L16.1 30.1L16.7 27.7C17.6 24.4 21.4 25.5 21.3 29.1L21.2 36C20.9 44 14.2 45 8 42Z"/>
+    <path fill="#FFE494" d="M7.7 43.3C3.7 41.2.3 34.7 2.6 32.4C3.7 31.3 5 31.7 6.1 32.9L3 27.9C1.1 24.6 4.7 22.7 6.9 25.6L10.2 29.8L8.3 25.2C7 22 10.7 20.9 12.2 23.7L16.1 31.5L16.7 29.1C17.6 25.8 21.4 26.9 21.3 30.5L21.2 37.4C20.9 45.4 14.2 46.4 7.7 43.3Z"/>
+  </g>
+  <g id="u1f917">
+    <use xlink:href="#face"/><use xlink:href="#happy-eyes" y="-3.3"/>
+    <use xlink:href="#beam" transform="translate(5 -1.1) scale(.79)"/>
+    <use xlink:href="#hug-hand"/><use xlink:href="#hug-hand" transform="translate(48 0) scale(-1 1)"/>
+  </g>
+  <g id="hand-over">
+    <path fill="#F39A34" d="M9.4 38C6.2 34.4 9 28.6 13 29.6L15.2 30.1L26 23.1C29 21.3 31 24 29 26.2L32 24.5C35.3 22.8 37 26.1 34.4 28.6C37.3 27.4 39.7 31 36.3 33.2C39.7 32.8 40 36 37.3 37.7L29.5 42.5C24.1 46.2 16 45.2 9.4 38Z"/>
+    <path fill="#FFE494" d="M9 39.5C5.8 35.9 8.6 30.1 12.6 31.1L14.8 31.6L25.6 24.6C28.6 22.8 30.6 25.5 28.6 27.7L31.6 26C34.9 24.3 36.6 27.6 34 30.1C36.9 28.9 39.3 32.5 35.9 34.7C39.3 34.3 39.6 37.5 36.9 39.2L29.1 44C23.7 47.7 15.6 46.7 9 39.5Z"/>
+    <path fill="none" stroke="#F39A34" stroke-linecap="round" stroke-width="1.7" d="M28.6 27.7L22.2 31.6M34 30L25 35.5M35.7 34.8L28.1 39.2"/>
+  </g>
+  <g id="u1f92d">
+    <use xlink:href="#face"/><use xlink:href="#happy-eyes" y="-1.6"/>
+    <use xlink:href="#cheeks" y="-1"/><use xlink:href="#hand-over"/>
+  </g>
+  <g id="u1fae2">
+    <use xlink:href="#face"/><use xlink:href="#wide" x="-17" y="-1"/><use xlink:href="#wide" x="-.5" y="-1"/>
+    <use xlink:href="#hand-over"/>
+  </g>
+  <g id="peek-hand">
+    <path fill="#F39A34" d="M5.4 38.2C2.8 35.5 1 30 1.3 24.9L2 16.1C2.3 13.4 5 12.8 6.3 14.8L7.6 10C8.5 6.5 12.4 6.9 13 9.7C15.5 6.8 18.5 8.6 18.1 12.3L16.6 23.1L19.4 19.8C22.4 16.5 25.6 19.6 23.6 23L20 31.7C17.2 38.2 10 42.2 5.4 38.2Z"/>
+    <path fill="#FFE494" d="M5.4 39.9C2.8 37.2 1 31.7 1.3 26.6L2 17.8C2.3 15.1 5 14.5 6.3 16.5L7.6 11.7C8.5 8.2 12.4 8.6 13 11.4C15.5 8.5 18.5 10.3 18.1 14L16.6 24.8L19.4 21.5C22.4 18.2 25.6 21.3 23.6 24.7L20 33.4C17.2 39.9 10 43.9 5.4 39.9Z"/>
+    <path fill="none" stroke="#F39A34" stroke-linecap="round" stroke-width="1.8" d="M6.3 16.5L5.5 24M13 11.4L10.7 23.7"/>
+  </g>
+  <g id="u1fae3">
+    <use xlink:href="#face"/><use xlink:href="#wide" x="1" y="1"/>
+    <path fill="#FFE494" stroke="#F39A34" stroke-width="1.5" d="M28 36Q25.4 31 25.5 26L24.2 12C23.8 8.4 29 7 29.4 11L32.2 27L37.2 12C38.2 8.8 42.6 9.4 42.1 13L41.8 16.4C43 14.4 46 15.7 46 19L46 27Q46 39 40 40Q31 42 28 36Z"/>
+    <path fill="none" stroke="#F39A34" stroke-width="1.8" stroke-linecap="round" d="M41.8 16.4L40 24"/>
+    <use xlink:href="#peek-hand"/>
+    <circle cx="24.1" cy="34" r="3.1" fill="#10353E"/>
+  </g>
+  <g id="u1f92b">
+    <use xlink:href="#face"/><use xlink:href="#dots" y="-2.4"/>
+    <ellipse fill="#10353E" cx="24" cy="30" rx="5.4" ry="5.9"/>
+    <path fill="#FFE494" stroke="#F39A34" stroke-width="1.7" d="M20.3 32V20.9C20.3 16.3 26.9 16.3 26.9 20.9V32C30.1 30 35 32.9 35 37Q35 45.6 25.7 45.6Q16.7 45.6 15.9 38.1Q15.3 33.2 20.3 32Z"/>
+  </g>
+  <g id="u1f914">
+    <use xlink:href="#face"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.1" stroke-linecap="round" d="M10 13.3Q14.4 9.1 19.4 11.9M28 14.4L37 16.8M19.5 28.5Q24.4 27.3 28.1 30.7"/>
+    <path stroke="#10353E" stroke-width="4.4" stroke-linecap="round" d="M15.6 18.9V21M31 21.3V23"/>
+    <path fill="#FFE494" stroke="#F39A34" stroke-width="1.8" stroke-linejoin="round" d="M11.2 35.9L9 29.8C8.1 26.1 11.4 24.2 13.4 27.3L18 34L30.6 32.7C35.5 32.2 35 37.3 31.4 38L24.3 39.8Q24.4 44.5 21.1 45.3C14 46.8 6.3 43 11.2 35.9Z"/>
+  </g>
+  <g id="u1fae1">
+    <use xlink:href="#face" transform="translate(6 1) scale(.9 .96)"/>
+    <use xlink:href="#dots" x="4"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.5" stroke-linecap="round" d="M22.1 31H34M30 14H38"/>
+    <path fill="#FFE494" stroke="#F39A34" stroke-linejoin="round" stroke-width="2" d="M2.4 18.1L10.2 10.6Q12 9 15.6 9L24.3 9.9C28.2 10.4 27.6 15 24.4 15.3L13 16C16.1 17.1 14.9 20.1 12.1 20.6L11 21.3L6 26Z"/>
+  </g>
+  <g id="u1f910">
+    <use xlink:href="#face"/><use xlink:href="#dots" y="-1"/>
+    <path stroke="#10353E" stroke-width="3.1" stroke-linecap="round" d="M11 30.3h26M15.4 27.6V33M21 27.6V33M26.6 27.6V33M32.2 27.6V33"/>
+    <path fill="none" stroke="#147584" stroke-width="3.4" stroke-linejoin="round" d="M37 29.2L44.8 35.6L40 39.7L35.6 30.9Z"/>
+  </g>
+  <g id="flat-mouth"><path stroke="#10353E" stroke-width="3.4" stroke-linecap="round" d="M17.9 31h12.2"/></g>
+  <g id="u1f928">
+    <use xlink:href="#face"/><use xlink:href="#dots" y="1.8"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.2" stroke-linecap="round" d="M9.8 13L20 15M26.4 13.5Q31.9 8 38 12"/>
+    <use xlink:href="#flat-mouth"/>
+  </g>
+  <g id="u1f610"><use xlink:href="#face"/><use xlink:href="#dots"/><use xlink:href="#flat-mouth"/></g>
+  <g id="u1f611">
+    <use xlink:href="#face"/>
+    <path stroke="#10353E" stroke-width="3.5" stroke-linecap="round" d="M10.6 20h8.7M28.7 20h8.7"/>
+    <use xlink:href="#flat-mouth"/>
+  </g>
+  <g id="u1f636"><use xlink:href="#face"/><use xlink:href="#dots" y="2"/></g>
+  <g id="side-eyes">
+    <path stroke="#10353E" stroke-width="3" stroke-linecap="round" d="M9.8 17.7h10M28 17.7h10"/>
+    <path stroke="#10353E" stroke-width="4.9" stroke-linecap="round" d="M13 19v2.1M31 19v2.1"/>
+  </g>
+  <g id="u1f60f">
+    <use xlink:href="#face"/><use xlink:href="#side-eyes"/>
+    <path stroke="#10353E" stroke-width="3.5" stroke-linecap="round" fill="none" d="M16 32Q28 34.9 32 27.4"/>
+  </g>
+  <g id="u1f612">
+    <use xlink:href="#face"/><use xlink:href="#side-eyes"/>
+    <path stroke="#10353E" stroke-width="3.4" stroke-linecap="round" fill="none" d="M16 34.4Q20 28 31.3 31.3"/>
+  </g>
+  <g id="u1f644">
+    <use xlink:href="#face"/>
+    <circle cx="15" cy="19" r="7.8" fill="#FFFEF7"/><circle cx="33" cy="19" r="7.8" fill="#FFFEF7"/>
+    <circle cx="15" cy="15.2" r="3.7" fill="#10353E"/><circle cx="33" cy="15.2" r="3.7" fill="#10353E"/>
+    <use xlink:href="#flat-mouth" y="2"/>
+  </g>
+  <g id="u1f62c">
+    <use xlink:href="#face"/><use xlink:href="#dots" y="-2"/>
+    <rect x="9.2" y="24.6" width="29.6" height="12.4" rx="6.2" fill="#FFFEF7"/>
+    <path stroke="#59767A" stroke-width="1.8" stroke-linecap="round" d="M11 30.8h26M17 25.8v10M24 25.8v10M31 25.8v10"/>
+  </g>
+  <g id="u1f925">
+    <use xlink:href="#face" transform="translate(1 3) scale(.86 .9)"/>
+    <use xlink:href="#dots" x="-.3" y="-2"/>
+    <path stroke="#10353E" stroke-width="3.3" stroke-linecap="round" fill="none" d="M16 34Q21 30 27 33"/>
+    <path fill="#F39A34" d="M22 22.2Q22 20.5 24 20.7L43.3 22.7C47.9 23.1 47.4 29.3 43.3 29L22 27.6Z"/>
+  </g>
+  <g id="u1f60c">
+    <use xlink:href="#face"/><use xlink:href="#rest-eyes"/>
+    <path stroke="#10353E" stroke-width="2.7" stroke-linecap="round" fill="none" d="M11 13Q15.5 10.9 18.8 13M29.2 13Q32.5 10.9 37 13"/>
+    <use xlink:href="#beam" transform="translate(4.8 6.4) scale(.8)"/>
+  </g>
+  <g id="sorrow">
+    <path stroke="#10353E" stroke-width="2.8" stroke-linecap="round" fill="none" d="M10.5 15Q16.9 15.1 18.2 11.7M29.8 11.7Q31.1 15.1 37.5 15"/>
+  </g>
+  <g id="u1f614">
+    <use xlink:href="#face"/><use xlink:href="#rest-eyes" y="3"/><use xlink:href="#sorrow" y="2"/>
+    <path stroke="#10353E" stroke-width="3.1" stroke-linecap="round" fill="none" d="M20 34Q24 32 28 34"/>
+  </g>
+  <g id="u1f634">
+    <use xlink:href="#face"/><use xlink:href="#rest-eyes" y="2.5"/>
+    <circle cx="24" cy="32.3" r="4.5" fill="#10353E"/>
+    <path fill="none" stroke="#147584" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round" d="M23.5 10H30L23.5 16.5H30M34.5 3.5H44L34.5 13H44"/>
+  </g>
+  <g id="u1f60e">
+    <use xlink:href="#face"/><use xlink:href="#beam" y="1"/>
+    <path fill="#10353E" d="M4 15.9Q4 14 5.9 14H42.1Q44 14 44 15.9V17.5L41.5 18.8C41 30.4 26.2 29.6 25.6 18.7H22.4C21.8 29.6 7 30.4 6.5 18.8L4 17.5Z"/>
+    <path fill="#3A6871" d="M15.6 15.5H20L13.3 25.6Q11 25.2 9.9 23.8ZM34.5 15.5H39L32.3 25.6Q30.3 25 29 23.8Z"/>
+  </g>
+  <g id="glisten">
+    <circle cx="14.7" cy="22.4" r="7.2" fill="#10353E"/>
+    <circle cx="12.6" cy="20" r="2.6" fill="#FFFEF7"/>
+    <circle cx="17.5" cy="24.6" r="1.5" fill="#FFFEF7"/>
+  </g>
+  <g id="pleading">
+    <use xlink:href="#face"/><use xlink:href="#sorrow" y="-2.6"/>
+    <use xlink:href="#glisten"/><use xlink:href="#glisten" x="18.6"/>
+  </g>
+  <g id="u1f97a">
+    <use xlink:href="#pleading"/>
+    <path fill="none" stroke="#10353E" stroke-linecap="round" stroke-width="3" d="M19.6 35.4Q24 30.5 28.4 35.4"/>
+  </g>
+  <g id="u1f979">
+    <use xlink:href="#pleading"/>
+    <path fill="none" stroke="#10353E" stroke-linecap="round" stroke-width="3" d="M19.6 33Q24 37.9 28.4 33"/>
+    <path fill="#40B7F7" d="M7.5 24.8Q14.7 27.7 21.9 24.8C20.4 32.2 9 32.2 7.5 24.8ZM26.1 24.8Q33.3 27.7 40.5 24.8C39 32.2 27.6 32.2 26.1 24.8Z"/>
+  </g>
+  <g id="u1f615">
+    <use xlink:href="#face"/><use xlink:href="#dots"/>
+    <path stroke="#10353E" stroke-width="3.3" stroke-linecap="round" fill="none" d="M16.6 34C19.9 29.2 25.2 29.1 31.4 29.1"/>
+  </g>
+  <g id="frown">
+    <path stroke="#10353E" stroke-width="3.3" stroke-linecap="round" fill="none" d="M16.6 33.5C20 28.5 28 28.5 31.4 33.5"/>
+  </g>
+  <g id="u1f641"><use xlink:href="#face"/><use xlink:href="#dots"/><use xlink:href="#frown"/></g>
+  <g id="u2639">
+    <use xlink:href="#face"/><use xlink:href="#dots" y="-1"/>
+    <path stroke="#10353E" stroke-width="3.3" stroke-linecap="round" fill="none" d="M13.7 36C16.8 25.3 31.2 25.3 34.3 36"/>
+  </g>
+  <g id="u1f62e">
+    <use xlink:href="#face"/><use xlink:href="#dots" y="-3"/>
+    <ellipse cx="24" cy="30.4" rx="6.6" ry="7.7" fill="#10353E"/>
+  </g>
+  <g id="u1f622">
+    <use xlink:href="#face"/><use xlink:href="#dots" y="1"/><use xlink:href="#sorrow" y="-1"/>
+    <use xlink:href="#frown" y=".5"/><use xlink:href="#tear" transform="translate(30 6) scale(.86)"/>
+  </g>
+  <g id="u1f62d">
+    <use xlink:href="#face"/>
+    <path fill="#40B7F7" d="M9 21H17V43.5Q13 47.5 9 43.5ZM31 21H39V43.5Q35 47.5 31 43.5Z"/>
+    <use xlink:href="#sorrow" y="-2"/>
+    <path fill="none" stroke="#10353E" stroke-width="3.6" stroke-linecap="round" d="M7 22Q13 15 19 22M29 22Q35 15 41 22"/>
+    <ellipse cx="24" cy="33.1" rx="5.7" ry="7.7" fill="#10353E"/>
+    <path fill="#FF7972" d="M19.9 38Q24 33.5 28.1 38C26.1 41.7 21.9 41.7 19.9 38Z"/>
+  </g>
+  <g id="scream-palm">
+    <path fill="#FFE494" d="M13.1 45.8L5.3 34.5C-.5 24.8 5.1 20.7 10.2 25.8Q15 30.6 16.6 38L17.8 45.8Z"/>
+  </g>
+  <g id="u1f631">
+    <use xlink:href="#face"/>
+    <path fill="#40B7F7" d="M2.3 20C4.2 10.7 12.2 2.6 24 2.6S43.8 10.7 45.7 20Q24 12.4 2.3 20Z"/>
+    <ellipse cx="14.4" cy="18.6" rx="6.4" ry="8.1" fill="#FFFEF7"/><ellipse cx="33.6" cy="18.6" rx="6.4" ry="8.1" fill="#FFFEF7"/>
+    <ellipse cx="24" cy="33.4" rx="5.4" ry="9.5" fill="#10353E"/>
+    <use xlink:href="#scream-palm"/><use xlink:href="#scream-palm" transform="translate(48 0) scale(-1 1)"/>
+  </g>
+  <g id="furious">
+    <path fill="none" stroke="#10353E" stroke-width="3.5" stroke-linecap="round" d="M9.2 15.7L20.3 20.4M38.8 15.7L27.7 20.4"/>
+    <path fill="none" stroke="#10353E" stroke-width="4.9" stroke-linecap="round" d="M15.6 19.2V22M32.4 19.2V22"/>
+    <use xlink:href="#frown" y="1"/>
+  </g>
+  <g id="u1f621">
+    <path fill="#FF7153" d="M24 2.6C37.4 2.6 46.1 12.4 46.1 24.7C46.1 37.1 36.5 45.4 24 45.4S1.9 37.1 1.9 24.7C1.9 12.4 10.6 2.6 24 2.6Z"/>
+    <use xlink:href="#furious"/>
+  </g>
+  <g id="u1f620"><use xlink:href="#face"/><use xlink:href="#furious"/></g>
+<g id="expressions-grid">
+  <g transform="translate(16 16)">
+    <use xlink:href="#u1f600"/>
+    <use xlink:href="#u1f603" x="64"/>
+    <use xlink:href="#u1f604" x="128"/>
+    <use xlink:href="#u1f601" x="192"/>
+    <use xlink:href="#u1f606" x="256"/>
+    <use xlink:href="#u1f605" x="320"/>
+    <use xlink:href="#u1f923" x="384"/>
+    <use xlink:href="#u1f602" x="448"/>
+    <use xlink:href="#u1f642" x="512"/>
+    <use xlink:href="#u1f643" x="576"/>
+  </g>
+  <g transform="translate(16 80)">
+    <use xlink:href="#u1fae0"/>
+    <use xlink:href="#u1f609" x="64"/>
+    <use xlink:href="#u1f60a" x="128"/>
+    <use xlink:href="#u1f607" x="192"/>
+    <use xlink:href="#u1f970" x="256"/>
+    <use xlink:href="#u1f60d" x="320"/>
+    <use xlink:href="#u1f929" x="384"/>
+    <use xlink:href="#u1f618" x="448"/>
+    <use xlink:href="#u1f617" x="512"/>
+    <use xlink:href="#u263a" x="576"/>
+  </g>
+  <g transform="translate(16 144)">
+    <use xlink:href="#u1f61a"/>
+    <use xlink:href="#u1f619" x="64"/>
+    <use xlink:href="#u1f972" x="128"/>
+    <use xlink:href="#u1f60b" x="192"/>
+    <use xlink:href="#u1f61b" x="256"/>
+    <use xlink:href="#u1f61c" x="320"/>
+    <use xlink:href="#u1f92a" x="384"/>
+    <use xlink:href="#u1f61d" x="448"/>
+    <use xlink:href="#u1f911" x="512"/>
+    <use xlink:href="#u1f917" x="576"/>
+  </g>
+  <g transform="translate(16 208)">
+    <use xlink:href="#u1f92d"/>
+    <use xlink:href="#u1fae2" x="64"/>
+    <use xlink:href="#u1fae3" x="128"/>
+    <use xlink:href="#u1f92b" x="192"/>
+    <use xlink:href="#u1f914" x="256"/>
+    <use xlink:href="#u1fae1" x="320"/>
+    <use xlink:href="#u1f910" x="384"/>
+    <use xlink:href="#u1f928" x="448"/>
+    <use xlink:href="#u1f610" x="512"/>
+    <use xlink:href="#u1f611" x="576"/>
+  </g>
+  <g transform="translate(16 272)">
+    <use xlink:href="#u1f636"/>
+    <use xlink:href="#u1f60f" x="64"/>
+    <use xlink:href="#u1f612" x="128"/>
+    <use xlink:href="#u1f644" x="192"/>
+    <use xlink:href="#u1f62c" x="256"/>
+    <use xlink:href="#u1f925" x="320"/>
+    <use xlink:href="#u1f60c" x="384"/>
+    <use xlink:href="#u1f614" x="448"/>
+    <use xlink:href="#u1f634" x="512"/>
+    <use xlink:href="#u1f60e" x="576"/>
+  </g>
+  <g transform="translate(14 336)">
+    <use xlink:href="#u1f97a" x="0"/>
+    <use xlink:href="#u1f979" x="58"/>
+    <use xlink:href="#u1f615" x="116"/>
+    <use xlink:href="#u1f641" x="174"/>
+    <use xlink:href="#u2639" x="232"/>
+    <use xlink:href="#u1f62e" x="290"/>
+    <use xlink:href="#u1f622" x="348"/>
+    <use xlink:href="#u1f62d" x="406"/>
+    <use xlink:href="#u1f631" x="464"/>
+    <use xlink:href="#u1f621" x="522"/>
+    <use xlink:href="#u1f620" x="580"/>
+  </g>
+</g>
+</defs>
+<rect width="656" height="400" fill="#FBFAF6"/>
+<use xlink:href="#expressions-grid"/>
+</svg>
