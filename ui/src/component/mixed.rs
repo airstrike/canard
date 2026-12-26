@@ -520,14 +520,16 @@ mod tests {
         }
     }
 
-    /// Most systems have no single glyph for these, and draw each as several
-    /// letters or emoji. Windows has none for flags of countries either.
+    /// A grapheme must stay together whether it shapes as one glyph or several.
     #[test]
     fn an_emoji_of_several_characters_is_cut_as_a_whole() {
         for emoji in [
             "\u{1F1FD}\u{1F1FD}",
             "\u{1F986}\u{200D}\u{1F680}",
             "\u{1F1F5}\u{1F1F9}",
+            "1️⃣",
+            "🫱🏽‍🫲🏿",
+            "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
         ] {
             let content = emoji.repeat(30);
             for text in lines(&content) {

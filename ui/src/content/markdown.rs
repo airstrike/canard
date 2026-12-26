@@ -592,10 +592,10 @@ mod tests {
 
     #[test]
     fn emoji_in_a_link_keep_their_text_link_and_line_height() {
-        let spans = parts("[❤️‍🔥🇵🇹🦆](https://a.example)", &testing::theme());
+        let spans = parts("[❤️‍🔥🦆‍🚀🦆](https://a.example)", &testing::theme());
         let expected = [
             ("❤️‍🔥", font::EMOJI),
-            ("🇵🇹", font::SYSTEM_EMOJI),
+            ("🦆‍🚀", font::SYSTEM_EMOJI),
             ("🦆", font::EMOJI),
         ];
         let line = LineHeight::Absolute((theme::TEXT_BASE * theme::LEADING).into());

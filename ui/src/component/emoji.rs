@@ -216,6 +216,8 @@ fn has_color(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{HashMap, HashSet};
+
     use iced::advanced::graphics::text::font_system;
 
     use super::*;
@@ -237,11 +239,11 @@ mod tests {
     #[test]
     fn adjacent_emoji_share_a_run_only_when_their_fonts_match() {
         assert_eq!(
-            runs("a❤❤️❤️‍🔥👍🏽🇵🇹1️⃣🦆b"),
+            runs("a❤❤️❤️‍🔥👍🏽🦆‍🚀🇽🇽🦆b"),
             [
                 Words("a"),
                 Emoji("❤❤️❤️‍🔥👍🏽", font::EMOJI),
-                Emoji("🇵🇹1️⃣", font::SYSTEM_EMOJI),
+                Emoji("🦆‍🚀🇽🇽", font::SYSTEM_EMOJI),
                 Emoji("🦆", font::EMOJI),
                 Words("b")
             ]
@@ -257,6 +259,35 @@ mod tests {
         }
     }
 
+    /// The official Emoji 18.0 keyboard test data groups the alternate
+    /// spellings of each sequence under its fully qualified form.
+    fn spellings() -> HashMap<String, Vec<&'static str>> {
+        let mut forms = HashMap::<String, Vec<_>>::new();
+        let mut complete = false;
+        for row in include_str!("../../tests/data/emoji-test.txt").lines() {
+            if let Some(group) = row.strip_prefix("# group: ") {
+                complete = group == "Smileys & Emotion";
+            }
+            if row.is_empty() || row.starts_with('#') {
+                continue;
+            }
+            let (_, description) = row.split_once(';').unwrap();
+            let (status, example) = description.split_once('#').unwrap();
+            let sequence = example.split_whitespace().next().unwrap();
+            let key = sequence.replace(COLOR, "");
+            if matches!(status.trim(), "fully-qualified" | "component") {
+                if complete {
+                    assert_eq!(face(sequence), font::EMOJI, "{sequence}");
+                }
+                assert!(forms.insert(key, vec![sequence]).is_none());
+            } else {
+                forms.get_mut(&key).unwrap().push(sequence);
+            }
+        }
+        assert_eq!(forms.len(), 3972);
+        forms
+    }
+
     #[test]
     fn every_bundled_sequence_shapes_to_one_canard_glyph() {
         drop(testing::view::<()>(layout::space().boxed(), (1.0, 1.0)));
@@ -270,19 +301,30 @@ mod tests {
         };
         assert_eq!(COVERAGE.len(), 329);
         assert!(COVERAGE.is_sorted_by(|a, b| a < b));
-        let variants = ["❤️", "❤️‍🔥", "❤️‍🩹", "👁️‍🗨️", "🙂‍↔️", "🙂‍↕️", "😶‍🌫️"];
-        let sequences = COVERAGE.iter().copied().chain(variants);
-        for sequence in sequences {
-            assert_eq!(sequence.graphemes(true).count(), 1, "{sequence}");
-            assert_eq!(face(sequence), font::EMOJI, "{sequence}");
-            assert!(can_draw(sequence), "{sequence}");
-            let paragraph = shape(sequence, face(sequence));
-            let mut glyphs = paragraph.buffer().layout_runs().flat_map(|run| run.glyphs);
-            let glyph = glyphs.next().expect(sequence);
-            assert_eq!(glyph.font_id, id, "{sequence}");
-            assert_ne!(glyph.glyph_id, 0, "{sequence}");
-            assert_eq!(glyph.w, Size::Choice.pixels(), "{sequence}");
-            assert!(glyphs.next().is_none(), "{sequence}");
+        let forms = spellings();
+        let mut seen = HashSet::new();
+        for &key in COVERAGE.iter() {
+            let variants = forms.get(key).expect(key);
+            assert_eq!(runs(variants[0]), [Emoji(variants[0], font::EMOJI)]);
+            let mut first = None;
+            for &sequence in variants {
+                assert_eq!(sequence.graphemes(true).count(), 1, "{sequence}");
+                assert_eq!(face(sequence), font::EMOJI, "{sequence}");
+                assert!(can_draw(sequence), "{sequence}");
+                let paragraph = shape(sequence, face(sequence));
+                let mut glyphs = paragraph.buffer().layout_runs().flat_map(|run| run.glyphs);
+                let glyph = glyphs.next().expect(sequence);
+                assert_eq!(glyph.font_id, id, "{sequence}");
+                assert_ne!(glyph.glyph_id, 0, "{sequence}");
+                assert_eq!(glyph.w, Size::Choice.pixels(), "{sequence}");
+                assert!(glyphs.next().is_none(), "{sequence}");
+                assert_eq!(
+                    *first.get_or_insert(glyph.glyph_id),
+                    glyph.glyph_id,
+                    "{sequence}"
+                );
+            }
+            assert!(seen.insert(first.unwrap()), "shared glyph for {key}");
         }
     }
 
