@@ -366,6 +366,38 @@ mod tests {
     }
 
     #[test]
+    fn the_sunlit_rim_of_the_moon_stays_bright() {
+        let theme = crate::Theme::from(&theme::scheme::LIGHT);
+        for scale in [1.0, 2.0] {
+            for phase in ["🌒", "🌓", "🌔", "🌖", "🌗", "🌘"] {
+                let moon = glyph(phase, Size::Large);
+                let picture =
+                    testing::picture::<()>(moon.into(), (48.0, 48.0), None, &theme, scale);
+                let pixels = picture.pixels.as_chunks::<4>().0;
+                // Both halves have less blue than the background. Sample the outer
+                // edge facing the sun, away from where the two halves meet.
+                let edges: Vec<_> = pixels
+                    .chunks_exact(picture.width as usize)
+                    .filter_map(|row| {
+                        let mut disk = row.iter().filter(|pixel| pixel[2] < 230);
+                        if matches!(phase, "🌒" | "🌓" | "🌔") {
+                            disk.next_back()
+                        } else {
+                            disk.next()
+                        }
+                    })
+                    .collect();
+                let end = edges.len() / 4;
+                let rim = &edges[end..edges.len() - end];
+                // If the night side extends under the gold rim, antialiasing
+                // mixes in blue and lowers the red channel.
+                let red = rim.iter().map(|pixel| pixel[0]).min().unwrap();
+                assert!(red > 240, "{phase} at {scale}× red {red}");
+            }
+        }
+    }
+
+    #[test]
     fn the_face_and_tears_keep_their_colors_at_every_size() {
         let theme = testing::theme();
         for size in [

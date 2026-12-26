@@ -19,17 +19,17 @@
     <circle fill="#173E54" cx="27" cy="37" r="3.2"/>
   </g>
   <g id="u1f312">
-    <use xlink:href="#dark"/>
+    <path fill="#315976" d="M24 2A22 22 0 1 0 24 46C46 44 46 4 24 2Z"/>
     <path fill="#FFCF50" d="M24 2A22 22 0 1 1 24 46C41 39 41 9 24 2Z"/>
     <circle fill="#173E54" cx="14" cy="19" r="4"/>
   </g>
   <g id="u1f313">
-    <use xlink:href="#dark"/>
+    <path fill="#315976" d="M24 2A22 22 0 1 0 24 46C31 45 31 3 24 2Z"/>
     <path fill="#FFCF50" d="M24 2A22 22 0 1 1 24 46Z"/>
     <circle fill="#F39A34" cx="34" cy="15" r="4"/>
   </g>
   <g id="u1f314">
-    <use xlink:href="#dark"/>
+    <path fill="#315976" d="M24 2A22 22 0 1 0 24 46L24 2Z"/>
     <path fill="#FFCF50" d="M24 2A22 22 0 1 1 24 46C9 39 9 9 24 2Z"/>
     <circle fill="#F39A34" cx="34" cy="15" r="4"/>
   </g>
@@ -41,21 +41,21 @@
   </g>
   <g id="u1f316">
     <g transform="translate(48 0) scale(-1 1)">
-    <use xlink:href="#dark"/>
+    <path fill="#315976" d="M24 2A22 22 0 1 0 24 46L24 2Z"/>
     <path fill="#FFCF50" d="M24 2A22 22 0 1 1 24 46C9 39 9 9 24 2Z"/>
     <circle fill="#F39A34" cx="34" cy="15" r="4"/>
     </g>
   </g>
   <g id="u1f317">
     <g transform="translate(48 0) scale(-1 1)">
-    <use xlink:href="#dark"/>
+    <path fill="#315976" d="M24 2A22 22 0 1 0 24 46C31 45 31 3 24 2Z"/>
     <path fill="#FFCF50" d="M24 2A22 22 0 1 1 24 46Z"/>
     <circle fill="#F39A34" cx="34" cy="15" r="4"/>
     </g>
   </g>
   <g id="u1f318">
     <g transform="translate(48 0) scale(-1 1)">
-    <use xlink:href="#dark"/>
+    <path fill="#315976" d="M24 2A22 22 0 1 0 24 46C46 44 46 4 24 2Z"/>
     <path fill="#FFCF50" d="M24 2A22 22 0 1 1 24 46C41 39 41 9 24 2Z"/>
     <circle fill="#173E54" cx="14" cy="19" r="4"/>
     </g>
