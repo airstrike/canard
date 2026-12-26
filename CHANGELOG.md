@@ -11,13 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - You now see a tooltip only after you point at something for half a second. In the Appearance settings, you still see the names of themes and colors right away. [`33b86f3`](https://github.com/airstrike/canard/commit/33b86f3209a64e6f0b4b3a769979b85fd6c91b35)
 - When you point at the gear, you now see a circle behind it instead of a square. [`3b8507e`](https://github.com/airstrike/canard/commit/3b8507efeb73a2da6ce139aad79f6ebe0816053d)
-- Messages, reactions, statuses and the emoji picker now use Canard’s own drawings for all Unicode 18.0 emoji. Country flags also work on Windows.
+- You can now read Rust code in messages right away. The colors appear as soon as the highlighter loads. [`96c8973`](https://github.com/airstrike/canard/commit/96c897373a1c2cb28aefa5983cd0176fefa3de4a)
+- Messages, reactions, statuses and the emoji picker now use Canard’s own drawings for all Unicode 18.0 emoji. Country flags also work on Windows. [`83ac303`](https://github.com/airstrike/canard/commit/83ac303999703d0fd41ca552b426c4a0ce09f877) [`dd339ec`](https://github.com/airstrike/canard/commit/dd339ec0b69bbb2ef29dc9f21b945343f5b0636d)
 
 ### Fixed
 
 - When you opened a picture, you could see the conversation through the “Open in Browser” button. [`e0d75c6`](https://github.com/airstrike/canard/commit/e0d75c6e983456d9245c377a2a39658e7b3c5c83)
 - When you opened a direct message, pictures from the channel you left kept loading, so pictures in the direct message could take longer to appear. [`908efa3`](https://github.com/airstrike/canard/commit/908efa3b0621611f8103493d1a74a6f3bfee9185)
 - When someone wrote to a topic with different capital letters, such as “Lunch” instead of “lunch”, you didn’t see the message in the open topic, and the sidebar could show the topic twice. [`70faa41`](https://github.com/airstrike/canard/commit/70faa41513291ac56ff95bf33dd9f7324bbad384)
+- New and moved messages now appear in the right topic whether your server sends the name as `topic` or `subject`. [`d02333c`](https://github.com/airstrike/canard/commit/d02333c49cd5bd8d380c9c5356cafa05f3529e78) [`4777db3`](https://github.com/airstrike/canard/commit/4777db3343a1271b25ca17779fe19a1f5c61ea60)
+- When you opened the emoji picker, the bottom row of emoji could be cut off. [`ac74e85`](https://github.com/airstrike/canard/commit/ac74e85b1c53a79a6bb44d0fab233f85540ebeb9)
 
 ## [0.1.2] - 2026-12-24
 
