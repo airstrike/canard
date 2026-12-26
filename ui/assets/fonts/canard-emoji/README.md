@@ -18,3 +18,8 @@ On sheets marked `data-tones="true"`, the builder replaces `#FFCF50` and
 After editing the sheets, run `uv run scripts/make-emoji.py` from the
 repository root and commit the artwork with both fonts and the coverage
 list. Only maintainers rebuilding the fonts need uv and the pinned tools.
+
+The builder uses picosvg 0.23.0 to expand each drawing and its referenced
+parts, then passes a glyph map and ligature rules to nanoemoji 0.16.0's
+`write_font` module. These APIs are version-specific. When updating the pins,
+rebuild twice and check the glyphs and coverage against the previous build.

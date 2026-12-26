@@ -12,8 +12,10 @@
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from concurrent.futures import ProcessPoolExecutor
 from io import BytesIO
 from pathlib import Path
 
@@ -22,7 +24,9 @@ from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from fontTools.ttLib.tables.sbixGlyph import Glyph
 from fontTools.ttLib.tables.sbixStrike import Strike
+from nanoemoji import features, glyph, glyphmap
 from PIL import Image
+from picosvg.svg import SVG as Drawing
 
 ASSETS = Path(__file__).resolve().parents[1] / "ui/assets/fonts/canard-emoji"
 FONT = "CanardEmoji.ttf"
@@ -47,13 +51,28 @@ def drawings():
         parts = sheet.find(f"{{{SVG}}}defs")
         if parts is None:
             raise ValueError(f"Missing <defs> in {path}")
-        definitions = ET.tostring(parts, encoding="unicode")
-        for part in parts:
-            name = part.get("id", "")
+        groups = {part.attrib["id"]: part for part in parts}
+        if len(groups) != len(parts):
+            raise ValueError(f"Duplicate ID in {path}")
+
+        # Include only the reusable parts that each drawing references.
+        def dependencies(name, selected):
+            if name in selected:
+                return
+            selected[name] = groups[name]
+            for use in groups[name].iter(f"{{{SVG}}}use"):
+                dependencies(use.attrib[f"{{{XLINK}}}href"].removeprefix("#"), selected)
+
+        for name in groups:
             if not re.fullmatch(r"u[0-9a-f]{4,6}(?:_[0-9a-f]{4,6})*", name):
                 continue
             points = tuple(int(s, 16) for s in name[1:].split("_"))
-            drawing = f'{definitions}<use xlink:href="#{name}"/>'
+            selected = {}
+            dependencies(name, selected)
+            definitions = ET.Element(f"{{{SVG}}}defs")
+            definitions.extend(selected.values())
+            drawing = ET.tostring(definitions, encoding="unicode")
+            drawing += f'<use xlink:href="#{name}"/>'
             yield points, drawing
             if sheet.get("data-tones") == "true":
                 for tone, (fill, shadow) in TONES.items():
@@ -65,25 +84,50 @@ def drawings():
         yield (tone,), swatch
 
 
-def compile_font(work):
-    sequences = set()
-    for points, drawing in drawings():
-        name = "_".join(f"{cp:04x}" for cp in points)
-        if points in sequences:
-            raise ValueError(f"Duplicate drawing for u{name}")
-        if 0xFE0F in points:
-            raise ValueError(f"Omit the variation selector in u{name}")
-        sequences.add(points)
-        (work / f"emoji_u{name}.svg").write_text(
-            f'<svg xmlns="{SVG}" xmlns:xlink="{XLINK}" viewBox="0 0 48 48">'
-            f"{drawing}</svg>",
-            encoding="utf-8",
-        )
+def filename(points):
+    return "emoji_u" + "_".join(f"{cp:04x}" for cp in points) + ".svg"
 
-    # Keep the original font's creation time and a stable glyph order.
+
+def render(path, drawing):
+    """Expand transforms and strokes once, then rasterize the same outlines."""
+    svg = Drawing.fromstring(
+        f'<svg xmlns="{SVG}" xmlns:xlink="{XLINK}" viewBox="0 0 48 48">'
+        f"{drawing}</svg>"
+    ).topicosvg()
+    svg.clip_to_viewbox(inplace=True)
+    path.write_text(svg.tostring(pretty_print=True), encoding="utf-8")
+    return png(path)
+
+
+def prepare(work):
+    jobs = {}
+    with ProcessPoolExecutor(max_workers=3) as workers:
+        for points, drawing in drawings():
+            name = filename(points)
+            if points in jobs:
+                raise ValueError(f"Duplicate drawing for {name}")
+            if 0xFE0F in points:
+                raise ValueError(f"Omit the variation selector in {name}")
+            jobs[points] = workers.submit(render, work / name, drawing)
+        return {points: job.result() for points, job in jobs.items()}
+
+
+def compile_font(work, sequences):
+    # Write a glyph map in filename order instead of passing thousands of paths
+    # on the command line. Only the SVG font formats need nanoemoji's parts pass.
+    with (work / "glyphmap.csv").open("w", encoding="utf-8") as mapping:
+        for points in sorted(sequences, key=filename):
+            row = glyphmap.GlyphMapping(
+                Path(filename(points)), None, points, glyph.glyph_name(points)
+            )
+            print(row.csv_line(), file=mapping)
+    (work / "features.fea").write_text(features.generate_fea(sequences), encoding="utf-8")
     subprocess.run(
         [
-            "nanoemoji",
+            sys.executable,
+            "-m",
+            "nanoemoji.write_font",
+            "--glyphmap_file=glyphmap.csv",
             "--family=Canard Emoji",
             f"--output_file={FONT}",
             "--color_format=glyf_colr_0",
@@ -91,13 +135,11 @@ def compile_font(work):
             "--width=1024",
             "--ascender=850",
             "--descender=-174",
-            *sorted(path.name for path in work.glob("*.svg")),
         ],
         cwd=work,
         env={**os.environ, "SOURCE_DATE_EPOCH": "1798305743", "PYTHONHASHSEED": "0"},
         check=True,
     )
-    return sorted(sequences)
 
 
 def png(path):
@@ -113,7 +155,7 @@ def png(path):
     return output.getvalue()
 
 
-def app_font(font, sources, sequences):
+def app_font(font, images):
     """Replace COLR layers with one full-em bitmap per glyph for Swash."""
     # Recover the source sequence from the cmap and nanoemoji's ligatures.
     cmap = font.getBestCmap()
@@ -126,17 +168,16 @@ def app_font(font, sources, sequences):
                     points[ligature.LigGlyph] = tuple(points[p][0] for p in parts)
 
     glyphs = font["COLR"].ColorLayers.keys()
-    if sorted(points[g] for g in glyphs) != sequences:
+    if {points[g] for g in glyphs} != images.keys():
         raise ValueError("Font mappings differ from the SVG sequences")
     baseline = round(font["hhea"].descent * PPEM / font["head"].unitsPerEm)
     strike = Strike(ppem=PPEM)
     for glyph in glyphs:
-        name = "_".join(f"{cp:04x}" for cp in points[glyph])
         strike.glyphs[glyph] = Glyph(
             glyphName=glyph,
             originOffsetY=baseline,
             graphicType="png ",
-            imageData=png(sources / f"emoji_u{name}.svg"),
+            imageData=images[points[glyph]],
         )
 
     # Drop outline glyphs used only by the color layers.
@@ -152,22 +193,26 @@ def app_font(font, sources, sequences):
 def main():
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
-        sequences = compile_font(work)
-        font = TTFont(work / "build" / FONT, recalcTimestamp=False)
+        images = prepare(work)
+        sequences = sorted(images)
+        compile_font(work, sequences)
+        font = TTFont(work / FONT, recalcTimestamp=False)
         layers = font["COLR"].ColorLayers
         if len(layers) != len(sequences) or not all(layers.values()):
             raise ValueError("Expected one layered color glyph per sequence")
 
         # Map the emoji presentation selector to the same glyph as the base.
         cmap = font.getBestCmap()
-        bases = [s[0] for s in sequences if len(s) == 1 and s[0] not in TONES]
+        # Keycaps need this too, even though their digits have no drawing.
+        bases = {s[0] for s in sequences if len(s) == 1 or s[-1] == 0x20E3}
+        bases.difference_update(TONES)
         variants = CmapSubtable.newSubtable(14)
         variants.platformID, variants.platEncID, variants.language = 0, 5, 255
         variants.cmap = {}
-        variants.uvsDict = {0xFE0F: [(cp, cmap[cp]) for cp in bases]}
+        variants.uvsDict = {0xFE0F: [(cp, cmap[cp]) for cp in sorted(bases)]}
         font["cmap"].tables.append(variants)
         font.save(ASSETS / FONT)
-        app_font(font, work / "build/picosvg/clipped", sequences)
+        app_font(font, images)
 
         coverage = "".join("".join(map(chr, s)) + "\n" for s in sequences)
         (ASSETS / "coverage.txt").write_text(coverage, encoding="utf-8", newline="\n")
