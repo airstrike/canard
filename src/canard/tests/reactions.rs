@@ -295,13 +295,13 @@ async fn preview_emoji_in_chat() {
         (90_001, 9, "The **Harbor Cup** has a mascot! :tada:"),
         (90_002, 13, "The 🦆 on the pier? He stole my ⚽ yesterday."),
         (90_003, 10, "That’s more saves than I made all season. 😅"),
-        (90_004, 18, "🦆😂👍🏽❤️‍🔥"),
+        (90_004, 18, "🦆😂🧑🏽‍🚀🫱🏽‍🫲🏿🇵🇹"),
         (
             90_005,
             8,
             "Kickoff at **noon tomorrow** by the ferry dock. ⚽✨",
         ),
-        (90_006, 9, "I’ll bring a spare ball. 😉"),
+        (90_006, 9, "I’ll bring 🍕 and a spare ball. 😉"),
     ] {
         let time = canard.now - (90_006 - id) * 60;
         let mut message = fixture::message(id, sender, "", time, words);
