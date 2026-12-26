@@ -1,9 +1,13 @@
 # Canard Emoji
 
-Canard ships its original artwork as a COLR v0/CPAL font. Cargo uses the
-checked-in `CanardEmoji.ttf` and `coverage.txt` directly. Coverage lists
-whole Unicode sequences in code point order, one per line, without U+FE0F.
-The font accepts the emoji selector on base characters.
+The same SVG drawings produce two fonts with identical Unicode mappings,
+ligatures and advances. `CanardEmoji.ttf` is the vector font (COLR v0/CPAL).
+The app embeds only `CanardEmoji-App.ttf`. It uses one 128 px sbix strike
+with straight-alpha PNGs so Swash preserves the full drawing and blends
+its edges correctly. Both fonts accept U+FE0F on base characters.
+
+Cargo uses the checked-in app font and `coverage.txt` directly. Coverage
+lists whole sequences in code point order, one per line, without U+FE0F.
 
 To change a drawing, edit the SVG sheets in `artwork/`. Each exported group
 in `<defs>` uses a 48 × 48 grid and a lowercase Unicode ID such as `u1f986`
@@ -12,5 +16,5 @@ On sheets marked `data-tones="true"`, the builder replaces `#FFCF50` and
 `#F39A34` with each skin tone's fill and shadow. It also draws the swatches.
 
 After editing the sheets, run `uv run scripts/make-emoji.py` from the
-repository root and commit the artwork with both generated files. Only
-maintainers rebuilding the font need uv and the script's pinned tools.
+repository root and commit the artwork with both fonts and the coverage
+list. Only maintainers rebuilding the fonts need uv and the pinned tools.

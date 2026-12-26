@@ -4,22 +4,29 @@
 # dependencies = [
 #     "nanoemoji==0.16.0", "fonttools==4.69.1", "ufo2ft==3.11.0",
 #     "picosvg==0.23.0", "skia-pathops==0.9.2",
+#     "resvg-cli==0.44.0", "pillow==13.0.0",
 # ]
 # ///
-"""Rebuild Canard Emoji and its sorted list of supported Unicode sequences."""
+"""Rebuild the Canard Emoji vector font, app font and coverage list."""
 
 import os
 import re
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from io import BytesIO
 from pathlib import Path
 
-from fontTools.ttLib import TTFont
+from fontTools.subset import Subsetter
+from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
+from fontTools.ttLib.tables.sbixGlyph import Glyph
+from fontTools.ttLib.tables.sbixStrike import Strike
+from PIL import Image
 
 ASSETS = Path(__file__).resolve().parents[1] / "ui/assets/fonts/canard-emoji"
 FONT = "CanardEmoji.ttf"
+PPEM = 128
 SVG = "http://www.w3.org/2000/svg"
 XLINK = "http://www.w3.org/1999/xlink"
 TONES = {
@@ -93,6 +100,55 @@ def compile_font(work):
     return sorted(sequences)
 
 
+def png(path):
+    """Keep resvg's straight RGBA pixels and recompress the PNG losslessly."""
+    data = subprocess.check_output(
+        ["resvg", "--skip-system-fonts", "-w", str(PPEM), path, "-c"]
+    )
+    output = BytesIO()
+    with Image.open(BytesIO(data)) as image:
+        if image.mode != "RGBA" or image.size != (PPEM, PPEM):
+            raise ValueError(f"Expected a square RGBA strike for {path}")
+        image.save(output, format="PNG", compress_level=9)
+    return output.getvalue()
+
+
+def app_font(font, sources, sequences):
+    """Replace COLR layers with one full-em bitmap per glyph for Swash."""
+    # Recover the source sequence from the cmap and nanoemoji's ligatures.
+    cmap = font.getBestCmap()
+    points = {glyph: (cp,) for cp, glyph in cmap.items()}
+    for lookup in font["GSUB"].table.LookupList.Lookup:
+        for table in lookup.SubTable:
+            for first, ligatures in table.ligatures.items():
+                for ligature in ligatures:
+                    parts = [first, *ligature.Component]
+                    points[ligature.LigGlyph] = tuple(points[p][0] for p in parts)
+
+    glyphs = font["COLR"].ColorLayers.keys()
+    if sorted(points[g] for g in glyphs) != sequences:
+        raise ValueError("Font mappings differ from the SVG sequences")
+    baseline = round(font["hhea"].descent * PPEM / font["head"].unitsPerEm)
+    strike = Strike(ppem=PPEM)
+    for glyph in glyphs:
+        name = "_".join(f"{cp:04x}" for cp in points[glyph])
+        strike.glyphs[glyph] = Glyph(
+            glyphName=glyph,
+            originOffsetY=baseline,
+            graphicType="png ",
+            imageData=png(sources / f"emoji_u{name}.svg"),
+        )
+
+    # Drop outline glyphs used only by the color layers.
+    del font["COLR"], font["CPAL"]
+    subset = Subsetter()
+    subset.populate(glyphs=glyphs, unicodes=[*cmap, 0xFE0F])
+    subset.subset(font)
+    font["sbix"] = newTable("sbix")
+    font["sbix"].strikes[PPEM] = strike
+    font.save(ASSETS / "CanardEmoji-App.ttf")
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
@@ -111,6 +167,7 @@ def main():
         variants.uvsDict = {0xFE0F: [(cp, cmap[cp]) for cp in bases]}
         font["cmap"].tables.append(variants)
         font.save(ASSETS / FONT)
+        app_font(font, work / "build/picosvg/clipped", sequences)
 
         coverage = "".join("".join(map(chr, s)) + "\n" for s in sequences)
         (ASSETS / "coverage.txt").write_text(coverage, encoding="utf-8", newline="\n")

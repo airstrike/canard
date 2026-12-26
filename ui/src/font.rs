@@ -39,7 +39,7 @@ pub(crate) const SYSTEM_EMOJI: Font = Font::new(if cfg!(target_os = "macos") {
 /// don't change or subset them.
 pub const FILES: [&[u8]; 16] = [
     icon::FONT,
-    include_bytes!("../assets/fonts/canard-emoji/CanardEmoji.ttf"),
+    include_bytes!("../assets/fonts/canard-emoji/CanardEmoji-App.ttf"),
     include_bytes!("../assets/fonts/hanken-grotesk/HankenGrotesk-Regular.ttf"),
     include_bytes!("../assets/fonts/hanken-grotesk/HankenGrotesk-Italic.ttf"),
     include_bytes!("../assets/fonts/hanken-grotesk/HankenGrotesk-Medium.ttf"),

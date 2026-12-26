@@ -287,6 +287,40 @@ mod tests {
     }
 
     #[test]
+    fn the_face_has_soft_edges_against_a_light_background() {
+        let theme = crate::Theme::from(&theme::scheme::LIGHT);
+        let face = glyph("🙂", Size::Large);
+        let picture = testing::picture::<()>(face.into(), (48.0, 48.0), None, &theme, 1.0);
+        let pixels = picture.pixels.as_chunks::<4>().0;
+        // Find the four edges through the center of the 32 px face.
+        // Yellow has less blue than the background, even at partial coverage.
+        let rows: Vec<_> = pixels
+            .as_chunks::<48>()
+            .0
+            .iter()
+            .filter(|row| row[16][2] < 230)
+            .collect();
+        let middle = rows[rows.len() / 2];
+        let mut across = middle.iter().filter(|pixel| pixel[2] < 230);
+        let edges = [
+            rows.first().unwrap()[16],
+            rows.last().unwrap()[16],
+            *across.next().unwrap(),
+            *across.next_back().unwrap(),
+        ];
+        // A clipped edge ends in solid yellow. Applying alpha twice makes
+        // the red channel darker than either yellow or the background.
+        assert!(
+            edges.iter().all(|pixel| pixel[2] > 100),
+            "clipped edge {edges:?}"
+        );
+        assert!(
+            edges.iter().all(|pixel| pixel[0] > 240),
+            "dark fringe {edges:?}"
+        );
+    }
+
+    #[test]
     fn the_face_and_tears_keep_their_colors_at_every_size() {
         let theme = testing::theme();
         for size in [
