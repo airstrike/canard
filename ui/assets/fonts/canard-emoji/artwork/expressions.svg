@@ -116,7 +116,7 @@
     <use xlink:href="#face"/><use xlink:href="#rest-eyes" y="-1"/><use xlink:href="#beam" y="-1"/>
     <use xlink:href="#heart" transform="translate(31.4 .6) rotate(17 7 7) scale(.325)"/>
     <use xlink:href="#heart" transform="translate(30 29.1) rotate(14 8 8) scale(.36)"/>
-    <use xlink:href="#heart" transform="translate(-.6 24) rotate(-17 8 8) scale(.34)"/>
+    <use xlink:href="#heart" transform="translate(.6 24) rotate(-17 8 8) scale(.34)"/>
   </g>
   <g id="u1f60d"><use xlink:href="#heart-eyes"/></g>
   <g id="u1f929">
