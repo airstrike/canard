@@ -25,7 +25,7 @@ use crate::panes::chat::content::links::{self, Link};
 use crate::panes::chat::{Place, Settings, content, reactions, time};
 use crate::panes::context::Target;
 use crate::panes::delivery::{self, Failure, To};
-use crate::panes::gallery::{self, Gallery, Source};
+use crate::panes::gallery::{self, Source};
 use crate::panes::relocation::{self, Relocation};
 use crate::panes::stream::layouts::{Layout, View};
 use crate::panes::stream::{self, Listing};
@@ -120,7 +120,7 @@ pub struct List<'a> {
     /// Whether the channel can be shown as a chat.
     pub allows_chat: bool,
     /// The loaded pictures.
-    pub gallery: &'a Gallery,
+    pub gallery: &'a gallery::State,
     /// The topic that is open beside it.
     pub open: Option<&'a Name>,
 }
@@ -646,7 +646,11 @@ fn attached<'a>(
 /// The pictures to show for a post: its uploaded ones, or else the picture from
 /// the preview of its first link that has one. Pictures that failed to load are
 /// left out.
-fn pictures(gallery: &Gallery, first: &message::Message, own: &[content::Picture]) -> Vec<Source> {
+fn pictures(
+    gallery: &gallery::State,
+    first: &message::Message,
+    own: &[content::Picture],
+) -> Vec<Source> {
     let own: Vec<Source> = own
         .iter()
         .map(|picture| Source::Upload(picture.path.clone()))
@@ -665,7 +669,7 @@ fn pictures(gallery: &Gallery, first: &message::Message, own: &[content::Picture
 
 /// The link previews from the server for a post, without the links whose
 /// previews the author removed.
-fn linked<'a>(gallery: &'a Gallery, first: &message::Message) -> Vec<&'a Preview> {
+fn linked<'a>(gallery: &'a gallery::State, first: &message::Message) -> Vec<&'a Preview> {
     let previews = gallery.links.of(first.id);
     if previews.is_empty() || !content::has_previews(first) {
         return Vec::new();
@@ -820,7 +824,7 @@ mod tests {
         let forum_channel = fixture::channel(FORUM, "help", "");
         let mut forum = State::new();
         write(&mut forum, "Rust", "It is back.");
-        let gallery = Gallery::default();
+        let gallery = gallery::State::default();
         let sent = |topics| {
             let list = List {
                 stream: &forum_channel,

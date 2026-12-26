@@ -21,7 +21,7 @@ use crate::org::Org;
 pub const UNKNOWN: &str = "Unknown User";
 
 /// The open profile card, with the message that is typed on it.
-pub struct Card {
+pub struct State {
     id: i64,
     /// How far the pressed element extends around the pointer. The card opens
     /// next to it.
@@ -29,7 +29,7 @@ pub struct Card {
     words: String,
 }
 
-impl Card {
+impl State {
     /// A card for the user with this id.
     pub fn new(id: i64, edges: Edges) -> Self {
         Self {

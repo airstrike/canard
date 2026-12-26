@@ -41,7 +41,7 @@ fn toggle_members() -> Message {
 
 /// The id of the user whose profile card is open.
 fn shown(canard: &Canard) -> Option<i64> {
-    panes_of(canard).card.as_ref().map(profile::Card::id)
+    panes_of(canard).card.as_ref().map(profile::State::id)
 }
 
 fn name_of(canard: &Canard, id: i64) -> String {

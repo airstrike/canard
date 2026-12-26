@@ -182,7 +182,7 @@ async fn someone_in_the_dialog_opens_their_card_and_escape_closes_one_at_a_time(
     }
     let card = |canard: &Canard| {
         let panes = canard.orgs[0].panes.as_ref().unwrap();
-        panes.card.as_ref().map(panes::profile::Card::id)
+        panes.card.as_ref().map(panes::profile::State::id)
     };
     assert_eq!(card(&canard), Some(user));
     let shown = frames.find(canard.view(), &name).unwrap();

@@ -1132,7 +1132,7 @@ impl Canard {
         let reacted = org.panes.as_ref().and_then(Panes::reacted);
         let view = reacted.map(|(reacted, message)| {
             move || {
-                let view = panes::reacted::view(reacted, message, org);
+                let view = reacted.view(message, org);
                 self.with_card(view.map(route).boxed(), org, true)
             }
         });

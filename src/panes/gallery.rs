@@ -116,8 +116,8 @@ pub enum Failure {
     Nothing { until: i64 },
 }
 
-/// The loading state of a picture.
-enum State {
+/// Whether a picture has loaded.
+enum Status {
     /// Not requested, or dropped to free memory.
     Absent,
     /// In the queue to load.
@@ -132,7 +132,7 @@ enum State {
 
 /// The state of a picture.
 struct Entry {
-    state: State,
+    status: Status,
     /// The size of the picture. It is kept when the picture is dropped, so that
     /// the placeholder has the same size.
     pixels: Option<Pixels>,
@@ -151,7 +151,7 @@ struct Entry {
 impl Entry {
     fn new() -> Self {
         Self {
-            state: State::Absent,
+            status: Status::Absent,
             pixels: None,
             until: None,
             is_stale: false,
@@ -161,13 +161,13 @@ impl Entry {
     }
 
     fn is_pending(&self) -> bool {
-        matches!(self.state, State::Waiting | State::Loading { .. })
+        matches!(self.status, Status::Waiting | Status::Loading { .. })
     }
 
     /// The memory it uses, in bytes.
     fn weight(&self) -> usize {
-        match &self.state {
-            State::Ready(bitmap) => bitmap.weight(),
+        match &self.status {
+            Status::Ready(bitmap) => bitmap.weight(),
             _ => 0,
         }
     }
@@ -182,7 +182,7 @@ struct Open {
 
 /// All pictures and link previews, and the enlarged picture.
 #[derive(Default)]
-pub struct Gallery {
+pub struct State {
     pictures: HashMap<Source, Entry>,
     /// The pictures that are waiting to load, in the order they scrolled into
     /// view.
@@ -219,15 +219,15 @@ enum Known<'a> {
     Page(&'a Url, &'a Page),
 }
 
-impl Gallery {
+impl State {
     /// React to a message.
     pub fn update(&mut self, message: Message, client: &Client) -> Task<Message> {
         match message {
             Message::Shown(source) => {
                 let entry = self.entry(&source);
                 entry.shown += 1;
-                if matches!(entry.state, State::Absent) {
-                    entry.state = State::Waiting;
+                if matches!(entry.status, Status::Absent) {
+                    entry.status = Status::Waiting;
                     self.queue.push_back(source);
                 }
                 self.load(client)
@@ -238,7 +238,7 @@ impl Gallery {
                 let is_hidden = entry.shown == 0;
                 let is_spent = is_hidden && entry.is_stale;
                 if is_hidden && entry.is_pending() {
-                    entry.state = State::Absent;
+                    entry.status = Status::Absent;
                     self.queue.retain(|waiting| *waiting != source);
                 }
                 if is_spent {
@@ -251,7 +251,7 @@ impl Gallery {
                 match result {
                     Ok(bitmap) => {
                         entry.pixels = Some(bitmap.pixels);
-                        entry.state = State::Ready(bitmap);
+                        entry.status = Status::Ready(bitmap);
                     }
                     // The result of a cancelled load can still arrive.
                     Err(failure) if entry.is_pending() => {
@@ -259,7 +259,7 @@ impl Gallery {
                             Failure::Nothing { until } => Some(until),
                             _ => None,
                         };
-                        entry.state = State::Failed;
+                        entry.status = Status::Failed;
                         let origin = source.origin(client);
                         tracing::warn!("A picture is shown as a link ({origin}): {failure}");
                     }
@@ -343,10 +343,10 @@ impl Gallery {
             let picture = self.pages.get(url).and_then(|page| page.picture.clone());
             let entry = picture.and_then(|it| self.pictures.get_mut(&Source::Site(it)));
             if let Some(entry) = entry
-                && matches!(entry.state, State::Failed)
+                && matches!(entry.status, Status::Failed)
                 && entry.until.is_some_and(|until| until <= now)
             {
-                entry.state = State::Absent;
+                entry.status = Status::Absent;
             }
         }
     }
@@ -358,7 +358,7 @@ impl Gallery {
         self.queue.retain(|source| !is_away(source));
         for (source, entry) in &mut self.pictures {
             if is_away(source) && entry.is_pending() {
-                entry.state = State::Absent;
+                entry.status = Status::Absent;
             }
         }
     }
@@ -379,7 +379,7 @@ impl Gallery {
     pub fn keep(&mut self, path: &upload::Path, bitmap: Bitmap) {
         let entry = self.entry(&Source::Upload(path.clone()));
         entry.pixels = Some(bitmap.pixels);
-        entry.state = State::Ready(bitmap);
+        entry.status = Status::Ready(bitmap);
         self.make_room();
     }
 
@@ -403,8 +403,8 @@ impl Gallery {
         self.pictures.retain(|_, entry| !entry.is_stale);
         for entry in self.pictures.values_mut() {
             entry.shown = 0;
-            if !matches!(entry.state, State::Ready(_)) {
-                entry.state = State::Absent;
+            if !matches!(entry.status, Status::Ready(_)) {
+                entry.status = Status::Absent;
             }
         }
     }
@@ -422,7 +422,7 @@ impl Gallery {
 
     /// Load the pictures that are waiting, up to [`MAX_LOADING`] at a time.
     fn load(&mut self, client: &Client) -> Task<Message> {
-        let is_loading = |entry: &&Entry| matches!(entry.state, State::Loading { .. });
+        let is_loading = |entry: &&Entry| matches!(entry.status, Status::Loading { .. });
         let mut loading = self.pictures.values().filter(is_loading).count();
         let mut tasks = Vec::new();
         while loading < MAX_LOADING
@@ -437,7 +437,7 @@ impl Gallery {
                 result,
             })
             .abortable();
-            entry.state = State::Loading {
+            entry.status = Status::Loading {
                 _load: load.abort_on_drop(),
             };
             loading += 1;
@@ -454,20 +454,20 @@ impl Gallery {
             let oldest = self
                 .pictures
                 .values_mut()
-                .filter(|entry| entry.shown == 0 && matches!(entry.state, State::Ready(_)))
+                .filter(|entry| entry.shown == 0 && matches!(entry.status, Status::Ready(_)))
                 .min_by_key(|entry| entry.seen);
             let Some(oldest) = oldest else {
                 return;
             };
             weight -= oldest.weight();
-            oldest.state = State::Absent;
+            oldest.status = Status::Absent;
         }
     }
 
     /// A picture, if it is loaded.
     fn bitmap(&self, source: &Source) -> Option<&Bitmap> {
-        match &self.pictures.get(source)?.state {
-            State::Ready(bitmap) => Some(bitmap),
+        match &self.pictures.get(source)?.status {
+            Status::Ready(bitmap) => Some(bitmap),
             _ => None,
         }
     }
@@ -480,7 +480,7 @@ impl Gallery {
     /// Whether a picture failed to load.
     pub fn is_missing(&self, source: &Source) -> bool {
         let entry = self.pictures.get(source);
-        entry.is_some_and(|entry| matches!(entry.state, State::Failed))
+        entry.is_some_and(|entry| matches!(entry.status, Status::Failed))
     }
 
     /// The uploaded pictures of a message, or `None` if it has none.
@@ -496,14 +496,14 @@ impl Gallery {
                 let path = &picture.path;
                 let source = Source::Upload(path.clone());
                 let entry = self.pictures.get(&source);
-                let picture = match entry.map(|entry| &entry.state) {
-                    Some(State::Ready(bitmap)) => thumbnail(
+                let picture = match entry.map(|entry| &entry.status) {
+                    Some(Status::Ready(bitmap)) => thumbnail(
                         &bitmap.handle,
                         bitmap.pixels,
                         room,
                         Message::Open(path.clone()),
                     ),
-                    Some(State::Failed) => {
+                    Some(Status::Failed) => {
                         thumbnail::missing(picture.name.clone(), Message::Browse(path.clone()))
                     }
                     _ => thumbnail::placeholder(entry.and_then(|entry| entry.pixels), room),
@@ -724,7 +724,7 @@ mod tests {
     }
 
     /// Apply a message, and then all messages that its tasks publish.
-    async fn finish(gallery: &mut Gallery, client: &Client, message: Message) {
+    async fn finish(gallery: &mut State, client: &Client, message: Message) {
         let mut messages = vec![message];
         while let Some(message) = messages.pop() {
             let task = gallery.update(message, client);
@@ -733,7 +733,7 @@ mod tests {
     }
 
     /// The messages that a view of these pictures publishes when it is drawn.
-    fn seen(gallery: &Gallery, pictures: &[content::Picture]) -> Vec<Message> {
+    fn seen(gallery: &State, pictures: &[content::Picture]) -> Vec<Message> {
         let mut ui = testing::view(gallery.view(pictures).unwrap(), (800.0, 600.0));
         testing::redraw(&mut ui);
         ui.into_messages().collect()
@@ -750,7 +750,7 @@ mod tests {
             "gone.png",
         ];
         let pictures = names.map(|name| picture(&client, name));
-        let mut gallery = Gallery::default();
+        let mut gallery = State::default();
         let shown = seen(&gallery, &pictures);
         assert_eq!(shown.len(), names.len());
         for message in shown {
@@ -775,7 +775,7 @@ mod tests {
         let harbour = path(&client, "harbour.png");
         let refused = api::upload::thumbnail(&client, &harbour).await;
         assert!(matches!(refused, Err(Error::Status(status)) if status == 400));
-        let mut gallery = Gallery::default();
+        let mut gallery = State::default();
         let shown = Message::Shown(Source::Upload(harbour.clone()));
         finish(&mut gallery, &client, shown).await;
         assert!(gallery.uploaded(&harbour).is_some());
@@ -800,7 +800,7 @@ mod tests {
         let upload = Source::Upload(path(&client, "harbour.png"));
         assert_eq!(upload.origin(&client), "an upload on 127.0.0.1");
 
-        let mut gallery = Gallery::default();
+        let mut gallery = State::default();
         finish(&mut gallery, &client, Message::Shown(source.clone())).await;
         assert!(gallery.is_missing(&source));
         let mut ui = testing::view(
@@ -814,7 +814,7 @@ mod tests {
     async fn a_picture_of_a_page_that_failed_gets_another_chance_in_time() {
         let (server, client) = fixture::server().await;
         let page = fixture::external(&server).join("almanac").unwrap();
-        let mut gallery = Gallery::default();
+        let mut gallery = State::default();
         finish(&mut gallery, &client, Message::Near(vec![page.clone()])).await;
         let picture = gallery.pages.get(&page).unwrap().picture.clone().unwrap();
         let source = Source::Site(picture);
@@ -836,7 +836,7 @@ mod tests {
     async fn what_loads_for_a_place_is_cancelled_with_it() {
         let (_server, client) = fixture::server().await;
         let harbour = path(&client, "harbour.png");
-        let mut gallery = Gallery::default();
+        let mut gallery = State::default();
         let task = gallery.update(Message::Shown(Source::Upload(harbour.clone())), &client);
         gallery.leave();
         assert!(testing::finish(task).await.is_empty());
@@ -859,14 +859,14 @@ mod tests {
     #[test]
     fn few_pictures_load_at_once_and_the_oldest_out_of_view_are_dropped() {
         let client = Client::new("http://127.0.0.1:1", "a@b.example", "none");
-        let mut gallery = Gallery::default();
+        let mut gallery = State::default();
         for number in 0..10 {
             let shown = Message::Shown(Source::Upload(path(&client, &format!("{number}.png"))));
             let _ = gallery.update(shown, &client);
         }
         assert_eq!(gallery.queue.len(), 10 - MAX_LOADING);
 
-        let mut gallery = Gallery::default();
+        let mut gallery = State::default();
         let count = LIMIT / bitmap(800, 600).weight() + 3;
         let first = path(&client, "0.png");
         let _ = gallery.update(Message::Shown(Source::Upload(first.clone())), &client);
@@ -892,7 +892,7 @@ mod tests {
 
         let (_server, client) = fixture::server().await;
         let harbour = path(&client, "harbour.png");
-        let mut gallery = Gallery::default();
+        let mut gallery = State::default();
         gallery.keep(&harbour, bitmap(800, 500));
         let pictures = [picture(&client, "harbour.png")];
         let mut ui = testing::view(gallery.view(&pictures).unwrap(), WINDOW);

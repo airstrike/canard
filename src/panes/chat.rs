@@ -50,7 +50,7 @@ use crate::org;
 use crate::org::emoji::catalog::Standard;
 use crate::panes::context::Target;
 use crate::panes::delivery::{self, Failure, To};
-use crate::panes::gallery::{self, Gallery};
+use crate::panes::gallery;
 use crate::panes::relocation::{self, Relocation, Topic};
 use crate::panes::stream;
 use crate::panes::thread::{self, Thread};
@@ -1380,7 +1380,7 @@ pub fn view<'a>(
     open: Option<Open<'a>>,
     org: &'a org::Org,
     settings: Settings<'_>,
-    gallery: &'a Gallery,
+    gallery: &'a gallery::State,
     typing: &typing::State,
     threads: &[Thread<'a>],
 ) -> Element<'a, Message> {
@@ -1535,7 +1535,7 @@ fn transcript<'a>(
     mut events: Vec<Event<'a>>,
     org: &'a org::Org,
     settings: Settings<'_>,
-    gallery: &'a Gallery,
+    gallery: &'a gallery::State,
 ) -> Element<'a, Message> {
     events.sort_by_key(|event| event.message().id);
     let sent = events.iter().filter_map(|event| match event {

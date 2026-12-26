@@ -30,12 +30,12 @@ pub enum Message {
 
 /// The state of the dialog: the message, and the selected emoji.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Reacted {
+pub struct State {
     pub message_id: i64,
     pub emoji: Emoji,
 }
 
-impl Reacted {
+impl State {
     /// The selected emoji. If it has no reactions left, the first of the
     /// others. `None` if the message has no reactions.
     pub fn open(&self, message: &message::Message) -> Option<Emoji> {
@@ -43,41 +43,37 @@ impl Reacted {
         let first = all.clone().next();
         all.find(|it| it.is_same(&self.emoji)).or(first)
     }
-}
 
-/// The dialog with everyone who reacted to `message`, with a tab for each
-/// emoji.
-pub fn view<'a>(
-    reacted: &Reacted,
-    message: &message::Message,
-    org: &'a Org,
-) -> Element<'a, Message> {
-    let open = reacted.open(message);
-    let is_open = |emoji: &Emoji| open.as_ref().is_some_and(|it| it.is_same(emoji));
-    let tabs = emoji::tally(&message.reactions, None).into_iter();
-    let tabs = tabs.map(|tally| reaction::Tab {
-        symbol: org.emoji.symbol(&tally.emoji),
-        count: tally.count,
-        is_open: is_open(&tally.emoji),
-        on_press: Message::Select(tally.emoji),
-    });
-    let people = open.iter().flat_map(|it| reactions::people(message, it));
-    let people = people.map(|id| {
-        let user = org.person(id);
-        let name = org.name_of(id).unwrap_or(profile::UNKNOWN);
-        let avatar = avatar(id, name)
-            .size(ui::theme::AVATAR_ROW)
-            .picture(picture(&org.avatar_cache, id));
-        let avatar = sensor(Element::from(avatar))
-            .key(id)
-            .on_show(move |_| Message::Seen(id))
-            .boxed();
-        let person = reaction::person(avatar, name);
-        if user.is_none() {
-            return person;
-        }
-        let person = anchor::pressable(person, move |edges| Message::Profile { id, edges });
-        person.row().into()
-    });
-    reaction::details(tabs.collect(), people.collect(), Message::Close)
+    /// The dialog with everyone who reacted to `message`, with a tab for each
+    /// emoji.
+    pub fn view<'a>(&self, message: &message::Message, org: &'a Org) -> Element<'a, Message> {
+        let open = self.open(message);
+        let is_open = |emoji: &Emoji| open.as_ref().is_some_and(|it| it.is_same(emoji));
+        let tabs = emoji::tally(&message.reactions, None).into_iter();
+        let tabs = tabs.map(|tally| reaction::Tab {
+            symbol: org.emoji.symbol(&tally.emoji),
+            count: tally.count,
+            is_open: is_open(&tally.emoji),
+            on_press: Message::Select(tally.emoji),
+        });
+        let people = open.iter().flat_map(|it| reactions::people(message, it));
+        let people = people.map(|id| {
+            let user = org.person(id);
+            let name = org.name_of(id).unwrap_or(profile::UNKNOWN);
+            let avatar = avatar(id, name)
+                .size(ui::theme::AVATAR_ROW)
+                .picture(picture(&org.avatar_cache, id));
+            let avatar = sensor(Element::from(avatar))
+                .key(id)
+                .on_show(move |_| Message::Seen(id))
+                .boxed();
+            let person = reaction::person(avatar, name);
+            if user.is_none() {
+                return person;
+            }
+            let person = anchor::pressable(person, move |edges| Message::Profile { id, edges });
+            person.row().into()
+        });
+        reaction::details(tabs.collect(), people.collect(), Message::Close)
+    }
 }

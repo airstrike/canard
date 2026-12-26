@@ -19,7 +19,7 @@ use super::{content, reactions, time};
 use crate::org;
 use crate::panes;
 use crate::panes::context::{Part, Target};
-use crate::panes::gallery::{self, Gallery};
+use crate::panes::gallery;
 use crate::panes::name;
 
 /// The messages of a message in the list.
@@ -82,7 +82,7 @@ pub struct Post<'a> {
     /// Whether the composer for this message has a draft or an edit, so a
     /// failed message can't be put back there.
     pub is_writing: bool,
-    pub gallery: &'a Gallery,
+    pub gallery: &'a gallery::State,
     /// The conversation that is open.
     pub open: Open<'a>,
     /// Whether it shows without a heading, below a message of the same sender.

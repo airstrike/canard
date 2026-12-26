@@ -39,8 +39,6 @@ use ui::runtime::Task;
 use ui::{Action, Element, Widget};
 
 use self::chat::content;
-use self::gallery::Gallery;
-use self::reacted::Reacted;
 use self::relocation::{Relocation, Topic};
 use crate::appearance;
 use crate::notification;
@@ -53,22 +51,33 @@ pub use saved::Saved;
 /// The messages of the main screen.
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// The sidebar with the channels and their topics.
     Stream(stream::Message),
+    /// The conversation in the main pane.
     Chat(chat::Message),
     /// A chat message from the pane beside the channel, where a topic is open.
     Beside(chat::Message),
+    /// The list of posts of a channel.
     Forum(forum::Message),
+    /// The thread list, and the form for a new thread.
     Threads(thread::Message),
+    /// The bar with the signed-in user, and the settings dialog.
     Settings(settings::Message),
+    /// The menu that opens from the name of the organization.
     Menu(menu::Message),
+    /// The pictures in messages, and the previews of links.
     Gallery(gallery::Message),
+    /// The header above the conversation.
     Header(header::Message),
+    /// The search field and the search results.
     Search(search::Message),
+    /// The context menus, and the dialogs that open from them.
     Context(context::Message),
     /// The profile card of a user.
     Profile(profile::Message),
     /// The dialog with everyone who reacted to a message.
     Reacted(reacted::Message),
+    /// A timer of the typing notices ran out.
     Typing(typing::Message),
     /// Close the member list, the user profile or the search that covers the
     /// conversation in a narrow window.
@@ -76,10 +85,7 @@ pub enum Message {
     /// Open a place from outside the sidebar. [`Panes::pane_for`] picks the pane.
     Visit(chat::Place),
     /// Open a place and scroll to one of its messages.
-    GoTo {
-        place: chat::Place,
-        id: i64,
-    },
+    GoTo { place: chat::Place, id: i64 },
     /// The divider between the channel and the topic beside it is dragged.
     Drag(window::Drag),
     /// The Escape key: close a panel or cancel a reply or an edit. If there is
@@ -135,23 +141,33 @@ pub enum Instruction {
 /// The state of the panes of one organization. Data about the organization
 /// itself, such as users and channels, is in [`crate::org::Org`].
 pub struct Panes {
+    /// The sidebar, and which place is open.
     pub streams: stream::State,
+    /// The conversations, in the main pane and in the pane beside it.
     pub chat: chat::State,
+    /// The cards, drafts and search text of the lists of posts.
     pub forum: forum::State,
+    /// Whether the thread list and the form for a new thread are open.
     pub threads: thread::State,
+    /// The settings dialog.
     pub settings: settings::State,
-    pub gallery: Gallery,
+    /// The pictures and link previews, and the enlarged picture.
+    pub gallery: gallery::State,
+    /// Whether the member list beside a channel is shown.
     pub members: members::State,
+    /// The text in the search field, and the open search.
     pub search: search::State,
+    /// The open context menu and the open dialog.
     pub context: context::State,
+    /// Who is typing where.
     pub typing: typing::State,
     /// Whether the user profile beside a direct conversation is shown. It is
     /// shown or hidden for all organizations at once.
     pub profile: members::State,
     /// The open profile card, if any.
-    pub card: Option<profile::Card>,
+    pub card: Option<profile::State>,
     /// The open dialog with the reactions to a message, if any.
-    reacted: Option<Reacted>,
+    reacted: Option<reacted::State>,
     /// The channel to return to when the open direct conversation is closed.
     previous: Option<chat::Spot>,
     /// The width of the pane beside a channel, if the user dragged its divider.
@@ -170,9 +186,8 @@ pub enum Front {
     Chat(Name),
     /// The messages of all its topics in one list. `unnamed` is the topic for
     /// messages without a topic, if the channel allows them.
-    Unrolled {
-        unnamed: Option<Name>,
-    },
+    Unrolled { unnamed: Option<Name> },
+    /// The list of posts, with a card for each topic.
     Posts,
     /// Not known, because the topics are still loading.
     Unknown,
@@ -201,7 +216,7 @@ impl Panes {
             forum: forum::State::new(),
             threads: thread::State::default(),
             settings: settings::State::default(),
-            gallery: Gallery::default(),
+            gallery: gallery::State::default(),
             members: members::State::default(),
             search: search::State::default(),
             context: context::State::default(),
@@ -490,7 +505,7 @@ impl Panes {
                 Action::instruction(Instruction::Persist)
             }
             forum::Instruction::Reactions { message_id, emoji } => {
-                self.reacted = Some(Reacted { message_id, emoji });
+                self.reacted = Some(reacted::State { message_id, emoji });
                 Action::none()
             }
             forum::Instruction::Context(target) => self.open_menu(target),
@@ -665,7 +680,7 @@ impl Panes {
                 self.profile(profile::Message::Open { id, edges }, client)
             }
             chat::Instruction::Reactions { message_id, emoji } => {
-                self.reacted = Some(Reacted { message_id, emoji });
+                self.reacted = Some(reacted::State { message_id, emoji });
                 Action::none()
             }
             chat::Instruction::Follow(link) => Action::instruction(Instruction::Follow(link)),
@@ -683,7 +698,7 @@ impl Panes {
     ) -> Action<Instruction, Message> {
         match message {
             profile::Message::Open { id, edges } => {
-                self.card = Some(profile::Card::new(id, edges));
+                self.card = Some(profile::State::new(id, edges));
                 Action::task(component::profile::focus())
             }
             profile::Message::Close => {
@@ -704,7 +719,7 @@ impl Panes {
                 Action::none()
             }
             profile::Message::Send => {
-                let message = self.card.as_ref().and_then(profile::Card::message);
+                let message = self.card.as_ref().and_then(profile::State::message);
                 let message = message.map(|(id, words)| (id, words.to_owned()));
                 let Some((id, words)) = message else {
                     return Action::none();
@@ -1071,7 +1086,7 @@ impl Panes {
     }
 
     /// The message in the reactions dialog, as long as it has reactions.
-    pub fn reacted(&self) -> Option<(&Reacted, &message::Message)> {
+    pub fn reacted(&self) -> Option<(&reacted::State, &message::Message)> {
         let reacted = self.reacted.as_ref()?;
         let id = reacted.message_id;
         let message = self.chat.message(id);
