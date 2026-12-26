@@ -266,7 +266,10 @@ mod tests {
         let mut complete = false;
         for row in include_str!("../../tests/data/emoji-test.txt").lines() {
             if let Some(group) = row.strip_prefix("# group: ") {
-                complete = group == "Smileys & Emotion";
+                complete = matches!(
+                    group,
+                    "Smileys & Emotion" | "Animals & Nature" | "Food & Drink" | "Activities"
+                );
             }
             if row.is_empty() || row.starts_with('#') {
                 continue;
@@ -299,7 +302,7 @@ mod tests {
                 .find(|face| face.families.iter().any(|(name, _)| name == "Canard Emoji"));
             face.unwrap().id
         };
-        assert_eq!(COVERAGE.len(), 329);
+        assert_eq!(COVERAGE.len(), 697);
         assert!(COVERAGE.is_sorted_by(|a, b| a < b));
         let forms = spellings();
         let mut seen = HashSet::new();
