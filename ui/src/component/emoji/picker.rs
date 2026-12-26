@@ -18,7 +18,7 @@ pub(in crate::component) const WIDTH: f32 = grid::WIDTH + 2.0 * PADDING + 2.0;
 /// The padding of that panel.
 const PADDING: f32 = 10.0;
 /// The height of the picker. It is lower in a window without room for it.
-const HEIGHT: f32 = 400.0;
+const HEIGHT: f32 = 408.0;
 
 /// The id of the search field.
 const FIELD: &str = "emoji";
