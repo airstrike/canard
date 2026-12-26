@@ -73,6 +73,7 @@ ui = { workspace = true, features = ["testing"] }
 [workspace]
 resolver = "3"
 members = ["client", "fake", "model", "ui"]
+exclude = ["vendor/unicode-linebreak"]
 
 [workspace.package]
 version = "0.1.2"
@@ -100,6 +101,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # icedcn and Canard share one iced and one cosmic-text, both from these forks.
 [patch.crates-io]
+# Keep the two Emoji 18 sideways thumbs and their skin tones together for shaping.
+unicode-linebreak = { path = "vendor/unicode-linebreak" }
 iced = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
 iced_core = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
 iced_debug = { git = "https://github.com/airstrike/iced.git", branch = "dev" }
