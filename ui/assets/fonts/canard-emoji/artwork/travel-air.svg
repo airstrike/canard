@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 480 312" width="480" height="312">
 <defs>
   <g id="airliner">
-    <path fill="#257FD3" d="M3 21L7 20L16 24L23 21L12 8L19 7L33 18L41 17C46 16 48 22 43 25L31 28L23 41L17 42L21 29L9 31Z"/>
+    <path fill="#257FD3" d="M3 21L7 20L16 24L23 21L12 8L19 7L33 18L41 17L39 21L43 25L31 28L23 41L17 42L21 29L9 31Z"/>
     <path fill="#D6EAF2" d="M7 20L15 24L41 17C46 16 48 22 43 25L9 31Z"/>
     <path fill="#257FD3" d="M37 19L41 18L43 22H38Z"/>
     <path fill="none" stroke="#315976" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M17 26L31 23"/>

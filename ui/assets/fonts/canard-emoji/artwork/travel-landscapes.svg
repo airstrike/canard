@@ -14,7 +14,8 @@
     <path fill="#D6EAF2" d="M19 18Q22 9 31 6Q31 13 31 22Z"/>
   </g>
   <g id="u1f3d4">
-    <use xlink:href="#ridge"/>
+    <path fill="#315976" d="M8 41L17 17H31L35.867 23.933L46 41Z"/>
+    <path fill="#80AAC2" d="M23 16L24 24L17 29L23 29L15 41H2L16.571 14.429L18 16Z"/>
     <path fill="#D6EAF2" d="M12 23L20 8Q23 2 27 8L36 24L28 20L24 26L20 19Z"/>
     <path fill="#13B4A1" d="M2 41Q16 32 27 39Q36 33 46 37V43H2Z"/>
   </g>

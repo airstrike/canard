@@ -42,7 +42,7 @@
   <g id="u26f1">
     <path fill="none" stroke="#A5593C" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="M18 43L29 6"/>
     <g transform="rotate(15 24 24)">
-    <path fill="#E83F53" d="M2 23C3 -1 45 -1 46 23Q38 17 32 24Q24 18 16 24Q8 17 2 23Z"/>
+    <path fill="#E83F53" d="M2 23C3 -1 45 -1 46 23Q38 17 32 24Q24 14 16 24Q8 17 2 23Z"/>
     <path fill="#D6EAF2" d="M16 24Q14 14 24 5Q35 15 32 24Q24 18 16 24Z"/>
     </g>
     <path fill="#F8DA99" d="M3 45Q20 35 45 45Z"/>

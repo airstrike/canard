@@ -80,7 +80,7 @@
     <path fill="none" stroke="#DDEDF4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M16 10H32"/>
   </g>
   <g id="u1f48e">
-    <path fill="#3D83E8" d="M1 17L11 5H37L47 17L24 44Z"/>
+    <path fill="#3D83E8" d="M1 17L5 15H43L47 17L24 44Z"/>
     <path fill="#94E4F9" d="M1 17L11 5H37L47 17Z"/>
     <path fill="#46B9F2" d="M12 17L24 5L36 17L24 44Z"/>
     <path fill="#DDEDF4" d="M12 17L24 5L36 17Z"/>

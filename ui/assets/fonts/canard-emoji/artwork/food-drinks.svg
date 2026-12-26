@@ -42,7 +42,7 @@
     <ellipse fill="#46B9F2" cx="36" cy="27" rx="6" ry="2"/>
   </g>
   <g id="u1f37e">
-    <g transform="rotate(35 24 24)"><rect fill="#148658" x="14" y="18" width="20" height="30" rx="5"/>
+    <g transform="rotate(35 24 24)"><path fill="#148658" d="M14 28V23A5 5 0 0 1 19 18H29A5 5 0 0 1 34 23V28L32 29H16Z M14 38L16 37H32L34 38V43A5 5 0 0 1 29 48H19A5 5 0 0 1 14 43Z"/>
     <rect fill="#148658" x="20" y="0" width="8" height="24" rx="3"/>
     <rect fill="#FFCF50" x="19" y="1" width="10" height="10" rx="2"/>
     <rect fill="#FFA332" x="19" y="13" width="10" height="4" rx="2"/>
@@ -167,8 +167,8 @@
     <path fill="none" stroke="#754335" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M9 32Q22 40 39 32"/>
   </g>
   <g id="u1f9ca">
-    <path fill="#46B9F2" d="M4 13L25 2L44 12V36L23 46L4 36Z"/>
-    <path fill="#94E4F9" d="M4 13L24 23V46L4 36Z"/>
+    <path fill="#46B9F2" d="M4 13L44 12V36L24 45.524L22 42V26Z"/>
+    <path fill="#94E4F9" d="M4 13L24 23V46L23.512 45.756L23 46L4 36Z"/>
     <path fill="#DDEDF4" d="M4 13L25 2L44 12L24 23Z"/>
     <path fill="none" stroke="#FFFCF3" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M11 24L19 20M10 32L20 26"/>
     <path fill="none" stroke="#94E4F9" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M30 24V32"/>

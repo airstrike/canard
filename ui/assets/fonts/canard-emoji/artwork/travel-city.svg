@@ -63,7 +63,7 @@
     <use xlink:href="#towers"/>
   </g>
   <g id="u1f309">
-    <rect fill="#173E54" x="2" y="2" width="44" height="44" rx="7"/>
+    <path fill="#173E54" d="M9 2H39A7 7 0 0 1 46 9V29L44 31H4L2 29V9A7 7 0 0 1 9 2Z"/>
     <circle fill="#FFCF50" cx="24" cy="10" r="5"/>
     <use xlink:href="#sea"/>
     <use xlink:href="#bridge"/>

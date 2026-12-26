@@ -89,7 +89,7 @@
     <g transform="translate(22 0) scale(1)"><path fill="none" stroke="#FF514F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M7 17H13L9 25"/></g>
   </g>
   <g id="u1f3b2">
-    <path fill="#AEC8D3" d="M3 10L22 2L45 10V36L23 46L3 35Z"/>
+    <path fill="#AEC8D3" d="M3 10H45V36L23 46L21 42V23Z"/>
     <path fill="#FFFCF3" d="M3 10L22 2L45 10L23 20Z"/>
     <path fill="#DDEDF4" d="M3 10L23 20V46L3 35Z"/>
     <ellipse fill="#FF514F" cx="23" cy="10" rx="4" ry="3"/>
