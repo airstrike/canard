@@ -10,6 +10,7 @@ use ui::component::switcher::Step;
 use ui::component::{
     self, anchor, composer, context, modal, notice, organization, people, shortcuts, window,
 };
+use ui::content::markdown;
 use ui::runtime::{self, Subscription, Task, device, event, menu, time};
 use ui::theme::scheme::Mode;
 use ui::{Element, Theme, Widget};
@@ -122,6 +123,9 @@ pub enum Message {
     Placement(placement::Message),
     /// Close the error about the saved accounts.
     CloseError,
+    /// The highlighter for Rust has loaded, so the window is drawn again with
+    /// the colors of code.
+    HighlighterLoaded,
 }
 
 impl Canard {
@@ -147,6 +151,7 @@ impl Canard {
             notices.map(Message::Notification),
             waited.map(Message::Update),
             listed.map(Message::Menu),
+            markdown::load().map(|()| Message::HighlighterLoaded),
         ]);
 
         let mut canard = Self {
@@ -969,6 +974,8 @@ impl Canard {
                 self.error = None;
                 Task::none()
             }
+            // Every message makes the window draw again.
+            Message::HighlighterLoaded => Task::none(),
             Message::Placement(message) => self.placement.update(message).map(Message::Placement),
             Message::Focused(is_focused) => {
                 self.is_focused = is_focused;
@@ -1360,6 +1367,7 @@ mod tests {
     const WINDOW: (f32, f32) = (1200.0, 1180.0);
 
     fn canard(orgs: Vec<org::Org>) -> Canard {
+        testing::load_highlighter();
         Canard {
             screen: Screen::Main,
             orgs,

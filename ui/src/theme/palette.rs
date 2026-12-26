@@ -73,6 +73,13 @@ pub(crate) fn code_link(theme: &Theme) -> Color {
     }
 }
 
+/// The color of the bars in a code block that stand for its words until they
+/// have their colors. It fits every code theme, also one with a background of
+/// its own.
+pub(crate) fn skeleton(theme: &Theme) -> Color {
+    theme.code.border
+}
+
 /// The color of a person, always the same for the same `id`. It is readable as
 /// text on the page, and as the background of white initials.
 pub(crate) fn peer(theme: &Theme, id: i64) -> Color {

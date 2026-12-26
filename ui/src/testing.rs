@@ -3,6 +3,7 @@
 mod shared;
 mod view;
 
+use std::sync::Once;
 use std::time::{Duration, Instant};
 
 use iced::advanced::graphics::text::font_system;
@@ -11,12 +12,13 @@ use iced::advanced::widget::Id;
 use iced::advanced::widget::operation::{self, Operation, Outcome};
 use iced::theme::Base as _;
 use iced::{Event, Font, Point, Rectangle, Size, Task, edit, keyboard, mouse, window};
-use iced_test::futures::futures::StreamExt;
+use iced_test::futures::futures::{StreamExt, executor};
 use iced_test::runtime::task;
 use iced_test::runtime::user_interface::{Cache, State, UserInterface};
 use iced_test::{Selector, core};
 
 use crate::component::window::HAS_TITLE_BAR;
+use crate::content::markdown;
 use crate::{Element, Renderer, Theme, font, icon, theme};
 
 use shared::Shared;
@@ -57,9 +59,20 @@ pub fn theme() -> Theme {
     Theme::from(&theme::scheme::DARK)
 }
 
-/// The colors of code that go with [`theme`].
+/// The colors of code that go with [`theme`]. Views with code need them, so this
+/// also loads the highlighter for Rust.
 pub fn palette() -> theme::code::Palette {
+    load_highlighter();
     (&theme::scheme::DARK).into()
+}
+
+/// Load the highlighter for Rust, and wait for it. Views that are created after
+/// that show code in its colors, as the app does most of the time.
+pub fn load_highlighter() {
+    static LOADED: Once = Once::new();
+    LOADED.call_once(|| {
+        executor::block_on(finish(markdown::load()));
+    });
 }
 
 /// The text of an icon, to find it in a view by its name.

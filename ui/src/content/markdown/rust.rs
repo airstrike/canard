@@ -3,9 +3,12 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::OnceLock;
+use std::thread;
 
 use iced::Font;
 use iced::advanced::text::Span;
+use iced::futures::channel::oneshot;
 use iced::widget::markdown::{Bullet, Item, Uri};
 use icedcn::widget::markdown::highlighter::{CAPTURE_NAMES, Highlighter};
 
@@ -25,6 +28,8 @@ pub(super) type Line = Vec<(Range<usize>, Kind)>;
 pub(super) struct Blocks(HashMap<String, Vec<Line>>);
 
 impl Blocks {
+    /// Highlight the blocks of Rust in a text. Blocks the app if the
+    /// highlighter hasn't loaded.
     pub(super) fn read(items: &[Item]) -> Self {
         let mut blocks = Self::default();
         blocks.gather(items, &mut Highlighter::new());
@@ -71,8 +76,26 @@ pub(super) fn is_named(language: &str) -> bool {
         .any(|it| name.eq_ignore_ascii_case(it))
 }
 
-pub(super) fn warm_up() {
-    Highlighter::new().highlight("", "rust");
+/// Whether the highlighter works. Empty until [`load`] has finished.
+static WORKS: OnceLock<bool> = OnceLock::new();
+
+/// Load the highlighter on a thread of its own, because the first use of it is
+/// slow.
+pub(super) async fn load() {
+    let (sender, receiver) = oneshot::channel();
+    // If the thread doesn't start or panics, the sender is dropped, and the
+    // receiver returns an error.
+    let _ = thread::Builder::new().spawn(move || {
+        Highlighter::new().highlight("", "rust");
+        let _ = sender.send(());
+    });
+    let works = receiver.await.is_ok();
+    let _ = WORKS.set(works);
+}
+
+/// Whether the highlighter works. `None` while it is still loading.
+pub(super) fn works() -> Option<bool> {
+    WORKS.get().copied()
 }
 
 /// Highlight the lines of `code`. `None` if the result doesn't match the code.
@@ -337,6 +360,7 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
 }"##;
 
     fn content(source: &str) -> super::super::Content {
+        crate::testing::load_highlighter();
         super::super::parse(source)
     }
 
@@ -488,7 +512,7 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
 
     #[test]
     fn only_blocks_of_rust_are_read_wherever_they_are() {
-        let found = |source: &str| content(source).rust.0.len();
+        let found = |source: &str| content(source).rust().unwrap().0.len();
         for source in [
             "```rust\na\n```",
             "```rs\na\n```",
@@ -512,9 +536,10 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
         let Item::CodeBlock { code, .. } = &both.parsed.items()[0] else {
             panic!("a block");
         };
-        assert!(both.rust.get(Some(NAME), code).is_some());
-        assert!(both.rust.get(Some("python"), code).is_none());
-        assert!(both.rust.get(None, code).is_none());
+        let blocks = both.rust().unwrap();
+        assert!(blocks.get(Some(NAME), code).is_some());
+        assert!(blocks.get(Some("python"), code).is_none());
+        assert!(blocks.get(None, code).is_none());
     }
 
     #[test]
@@ -523,7 +548,7 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
         let Item::CodeBlock { code, .. } = &content.parsed.items()[0] else {
             panic!("a block");
         };
-        let lines = content.rust.get(Some(NAME), code).unwrap();
+        let lines = content.rust().unwrap().get(Some(NAME), code).unwrap();
         let color = |id: &str, word: &str| {
             let palette = Palette::from(&crate::theme::scheme::find(id).unwrap());
             // Drawing gets the highlighted words, and no highlighter.

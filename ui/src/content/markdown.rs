@@ -6,12 +6,13 @@ mod rust;
 mod words;
 
 use std::ops::Range;
+use std::sync::OnceLock;
 
 use iced::advanced::text::{Highlight, Span};
 use iced::font::Weight;
 use iced::widget::text::{Highlighter, LineHeight, Wrapping, highlighter};
 use iced::widget::{column, container, markdown, rich_text, row, rule, span};
-use iced::{Code, Em};
+use iced::{Code, Em, Task};
 use icedcn::widget;
 
 use named::Named;
@@ -26,21 +27,40 @@ pub use markdown::Uri;
 #[derive(Debug)]
 pub struct Content {
     parsed: markdown::Content,
-    rust: rust::Blocks,
+    /// The highlighted blocks of Rust, once they were drawn with the
+    /// highlighter loaded.
+    rust: OnceLock<rust::Blocks>,
+}
+
+impl Content {
+    /// The highlighted blocks of Rust. `None` while the highlighter is loading.
+    /// If it couldn't load, there are none, and the code has no colors.
+    fn rust(&self) -> Option<&rust::Blocks> {
+        let works = rust::works()?;
+        Some(self.rust.get_or_init(|| {
+            if works {
+                rust::Blocks::read(self.parsed.items())
+            } else {
+                rust::Blocks::default()
+            }
+        }))
+    }
 }
 
 /// Parse the Markdown of a message. Every line break of the author is kept,
 /// while standard Markdown would join the lines of a paragraph.
 pub fn parse(source: &str) -> Content {
-    let parsed = markdown::Content::parse(&prepared(source));
-    let rust = rust::Blocks::read(parsed.items());
-    Content { parsed, rust }
+    Content {
+        parsed: markdown::Content::parse(&prepared(source)),
+        rust: OnceLock::new(),
+    }
 }
 
-/// Load the Rust highlighter on a background thread. Otherwise the first
-/// message with Rust code would block the app for that time.
-pub fn warm_up() {
-    std::thread::spawn(rust::warm_up);
+/// Load the highlighter for Rust on a background thread. Until the task is
+/// done, blocks of Rust show bars instead of words. The view has to be drawn
+/// again after that.
+pub fn load() -> Task<()> {
+    Task::future(rust::load())
 }
 
 /// Turn the line breaks within a paragraph into hard breaks. A parser finds
@@ -94,7 +114,7 @@ pub enum Mention {
     Unknown(String),
 }
 
-/// The corner radius of a mention's background.
+/// The corner radius of a mention's background, and of the bars in a code block.
 const ROUND: f32 = 4.0;
 
 /// The prefix of a mention's link address in the Markdown.
@@ -123,7 +143,8 @@ pub fn view<'a, Message: 'static>(
         theme: theme::markdown(theme),
         is_large: is_only_emoji(&content.parsed),
         mentions,
-        code: Some((&content.rust, palette.clone())),
+        palette: Some(palette.clone()),
+        rust: content.rust(),
         is_dim,
     };
     let items = content.parsed.items();
@@ -141,7 +162,8 @@ pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
         theme: theme::markdown(theme),
         is_large: false,
         mentions: Vec::new(),
-        code: None,
+        palette: None,
+        rust: None,
         is_dim: false,
     };
     let settings = markdown::Settings {
@@ -181,9 +203,10 @@ struct Viewer<'a> {
     /// Whether the message is only emoji, which are drawn large.
     is_large: bool,
     mentions: Vec<Mention>,
-    /// The highlighted blocks of Rust and the colors of code. `None` where the
-    /// text can't have code blocks.
-    code: Option<(&'a rust::Blocks, Palette)>,
+    /// The colors of code. `None` where the text can't have code blocks.
+    palette: Option<Palette>,
+    /// The highlighted blocks of Rust. `None` while the highlighter is loading.
+    rust: Option<&'a rust::Blocks>,
     is_dim: bool,
 }
 
@@ -221,6 +244,25 @@ impl Viewer<'_> {
             });
         }
         span
+    }
+
+    /// A line of Rust while the highlighter is loading: a bar instead of the
+    /// words, after the indentation. The words are there but can't be seen, so
+    /// that the line wraps as it does with its colors.
+    fn skeleton<'a>(&self, line: &'a str) -> Vec<Span<'a, Uri>> {
+        /// How much lower than the words the bar is at the top and the bottom,
+        /// so that the bars of two lines don't touch.
+        const INSET: f32 = 2.0;
+
+        let words = line.trim_start();
+        let indentation = &line[..line.len() - words.len()];
+        let bar = span(words)
+            .color(iced::Color::TRANSPARENT)
+            .background(iced::Color::from(theme::skeleton(&self.theme)))
+            .border(iced::border::rounded(ROUND))
+            .padding(padding::vertical(-INSET));
+        let parts = [span(indentation), bar].into_iter();
+        parts.filter(|part| !part.text.is_empty()).collect()
     }
 
     /// The mention that a span stands for, if it is one.
@@ -460,15 +502,18 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
         let marked = lines
             .iter()
             .map(|line| line.spans(settings, self.theme(), &common::mark));
-        let lines: Vec<Vec<Span<'a, Uri>>> = match &self.code {
-            Some((rust, palette)) => match rust.get(language, code) {
+        let lines: Vec<Vec<Span<'a, Uri>>> = match (&self.palette, self.rust) {
+            (Some(_), None) if language == Some(rust::NAME) => {
+                code.lines().map(|line| self.skeleton(line)).collect()
+            }
+            (Some(palette), rust) => match rust.and_then(|it| it.get(language, code)) {
                 Some(lines) => {
                     let draw = |line| rust::spans(code, line, palette, font);
                     lines.iter().map(draw).collect()
                 }
                 None => marked.map(|it| common::spans(&it, palette, font)).collect(),
             },
-            None => marked
+            (None, _) => marked
                 .map(|it| it.iter().map(|it| Span::new(it.text.clone())).collect())
                 .collect(),
         };
@@ -658,7 +703,8 @@ mod tests {
                     theme: theme::markdown(&theme),
                     is_large: false,
                     mentions: Vec::new(),
-                    code: None,
+                    palette: None,
+                    rust: None,
                     is_dim,
                 };
                 let [markdown::Item::Paragraph(text), _] = content.parsed.items() else {
@@ -687,6 +733,7 @@ mod tests {
 
     /// The words of the first block of a text, with their colors.
     fn colored(source: &str, palette: &Palette) -> Vec<(String, Option<iced::Color>)> {
+        testing::load_highlighter();
         let content = parse(source);
         let markdown::Item::CodeBlock {
             language,
@@ -696,7 +743,8 @@ mod tests {
         else {
             panic!("a block");
         };
-        let drawn: Vec<Vec<Span<'_, Uri>>> = match content.rust.get(language.as_deref(), code) {
+        let rust = content.rust().unwrap();
+        let drawn: Vec<Vec<Span<'_, Uri>>> = match rust.get(language.as_deref(), code) {
             Some(found) => found
                 .iter()
                 .map(|line| rust::spans(code, line, palette, font::MONO))
@@ -1066,6 +1114,7 @@ mod tests {
 
     #[test]
     fn code_in_other_languages_is_left_to_iced() {
+        testing::load_highlighter();
         for source in [
             "```python\n# a\ndef b(c):\n    print(len(c), 'd', 1)\n```",
             "```js\nconst a = `b`; console.log(a)\n```",
@@ -1077,8 +1126,52 @@ mod tests {
             else {
                 panic!("a block");
             };
-            assert!(content.rust.get(language.as_deref(), code).is_none());
+            let rust = content.rust().unwrap();
+            assert!(rust.get(language.as_deref(), code).is_none());
         }
+    }
+
+    #[test]
+    fn a_block_of_rust_keeps_its_height_when_the_highlighter_has_loaded() {
+        const SIZE: (f32, f32) = (300.0, 200.0);
+        const LONG: &str = "    let words = \"a line that is too long for the block and wraps\";";
+
+        fn block<'a>(
+            content: &'a Content,
+            rust: Option<&'a rust::Blocks>,
+            palette: &Palette,
+        ) -> Element<'a, Uri> {
+            let viewer = Viewer {
+                theme: theme::markdown(&testing::theme()),
+                is_large: false,
+                mentions: Vec::new(),
+                palette: Some(palette.clone()),
+                rust,
+                is_dim: false,
+            };
+            markdown::view_with(content.parsed.items(), settings(), &viewer).boxed()
+        }
+
+        let content = parse(&format!("```rust\nfn a() {{\n\n{LONG}\n}}\n```"));
+        let palette = testing::palette();
+        let highlighted = content.rust();
+        assert!(highlighted.is_some());
+        let [loading, loaded] = [None, highlighted].map(|rust| {
+            let mut ui = testing::view(block(&content, rust, &palette), SIZE);
+            ["fn a() {", LONG, "}"].map(|line| ui.find(line).unwrap().bounds())
+        });
+        assert_eq!(loading, loaded);
+        let [_, long, last] = loaded;
+        assert!(long.height > last.height, "the long line wraps");
+
+        // Only the highlighted words have the colors of the code theme.
+        let other = Palette::from(&theme::scheme::find("classic-dracula").unwrap());
+        let theme = testing::theme();
+        let draw = |rust, palette| {
+            testing::picture(block(&content, rust, palette), SIZE, None, &theme, 1.0).pixels
+        };
+        assert_eq!(draw(None, &palette), draw(None, &other));
+        assert_ne!(draw(highlighted, &palette), draw(highlighted, &other));
     }
 
     #[test]
