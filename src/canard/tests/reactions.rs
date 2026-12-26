@@ -277,3 +277,86 @@ async fn previews() {
     let format = image::ColorType::Rgba8;
     image::save_buffer(path, &picture.pixels, picture.width, picture.height, format).unwrap();
 }
+
+/// `PREVIEW=/some/folder cargo test reactions::preview_emoji_in_chat -- --ignored`
+#[tokio::test]
+#[ignore = "draws pictures"]
+async fn preview_emoji_in_chat() {
+    const GENERAL: i64 = 2;
+    const SIZE: (f32, f32) = (1152.0, 648.0);
+
+    let folder = PathBuf::from(std::env::var_os("PREVIEW").unwrap());
+    std::fs::create_dir_all(&folder).unwrap();
+    let (_server, mut canard) = session().await;
+    visit(&mut canard, GENERAL).await;
+    finish(&mut canard, chat(chat::Message::MarkAsRead)).await;
+    let conversation = &mut canard.orgs[0].panes.as_mut().unwrap().chat;
+    for (id, sender, words) in [
+        (90_001, 9, "The **Harbor Cup** has a mascot! :tada:"),
+        (90_002, 13, "The 🦆 on the pier? He stole my ⚽ yesterday."),
+        (90_003, 10, "That’s more saves than I made all season. 😅"),
+        (90_004, 18, "🦆😂👍🏽❤️‍🔥"),
+        (
+            90_005,
+            8,
+            "Kickoff at **noon tomorrow** by the ferry dock. ⚽✨",
+        ),
+        (90_006, 9, "I’ll bring a spare ball. 😉"),
+    ] {
+        let time = canard.now - (90_006 - id) * 60;
+        let mut message = fixture::message(id, sender, "", time, words);
+        message.stream_id = Some(GENERAL);
+        conversation.insert_message(message);
+    }
+    for (id, symbol, users) in [
+        (90_001, emoji("duck", "1f986", Kind::Unicode), 8..15),
+        (90_001, tada(), 10..14),
+        (90_001, emoji("heart", "2764", Kind::Unicode), 12..15),
+        (90_003, emoji("joy", "1f602", Kind::Unicode), 8..20),
+        (90_003, emoji("clap", "1f44f", Kind::Unicode), 9..14),
+        (90_005, emoji("+1", "1f44d", Kind::Unicode), 9..17),
+        (90_005, emoji("fire", "1f525", Kind::Unicode), 10..12),
+    ] {
+        for user in users {
+            react(&mut canard, id, &symbol, user, Op::Add);
+        }
+    }
+    draw(&mut canard, SIZE).await;
+    let chip = testing::Frames::new(SIZE)
+        .find(canard.view(), "12")
+        .unwrap();
+    let point = (chip.center_x(), chip.center_y());
+    let toggle = || {
+        let picker = chat::reactions::Message::TogglePicker(90_006);
+        chat(chat::Message::Reactions(picker))
+    };
+    for theme in ["dark", "light"] {
+        let choice = appearance::Choice::Fixed(appearance::Pick::BuiltIn(theme.into()));
+        canard
+            .appearance
+            .update(appearance::Message::Choose(choice));
+        let active = canard.theme();
+        for scale in [1.0, 2.0] {
+            let save = |name: &str, picture: testing::Picture| {
+                let path = folder.join(format!("{name}-{theme}@{scale}x.png"));
+                let (width, height) = (picture.width, picture.height);
+                let format = image::ColorType::Rgba8;
+                image::save_buffer(path, &picture.pixels, width, height, format).unwrap();
+            };
+            save(
+                "chat",
+                testing::picture(canard.view(), SIZE, Some(point), &active, scale),
+            );
+            save(
+                "reaction",
+                testing::picture_rested(canard.view(), SIZE, point, &active, scale),
+            );
+            finish(&mut canard, toggle()).await;
+            save(
+                "picker",
+                testing::picture(canard.view(), SIZE, None, &active, scale),
+            );
+            finish(&mut canard, toggle()).await;
+        }
+    }
+}
