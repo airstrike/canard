@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc;
 
 use canard_client::Client;
 use canard_client::address::Url;
@@ -444,12 +444,13 @@ pub fn external(server: &fake::Server) -> Url {
 
 /// Everything that is logged while `act` runs.
 pub fn logged(act: impl FnOnce()) -> String {
-    #[derive(Clone, Default)]
-    struct Log(Arc<Mutex<Vec<u8>>>);
+    struct Log(mpsc::Sender<Vec<u8>>);
 
     impl std::io::Write for Log {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().write(bytes)
+            // After `act`, nobody reads the log any more.
+            let _ = self.0.send(bytes.to_vec());
+            Ok(bytes.len())
         }
 
         fn flush(&mut self) -> std::io::Result<()> {
@@ -457,14 +458,13 @@ pub fn logged(act: impl FnOnce()) -> String {
         }
     }
 
-    let log = Log::default();
-    let writer = log.clone();
+    let (sender, pieces) = mpsc::channel();
     let subscriber = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::TRACE)
-        .with_writer(move || writer.clone())
+        .with_writer(move || Log(sender.clone()))
         .finish();
     tracing::subscriber::with_default(subscriber, act);
-    let bytes = log.0.lock().unwrap().clone();
+    let bytes = pieces.try_iter().flatten().collect();
     String::from_utf8(bytes).unwrap()
 }
 

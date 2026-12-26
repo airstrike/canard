@@ -3,20 +3,21 @@
 //! when its entry is old.
 
 mod entry;
+mod owner;
 mod store;
 
-use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
 use canard_client::address::Url;
 use canard_client::site::{Answer, Failure, Page, Picture, Visitor};
-use tokio::sync::Semaphore;
-use tokio::task::{JoinSet, spawn_blocking};
+use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::task::spawn_blocking;
 
 use self::entry::{Age, Content, Entry};
-use self::store::{Limit, Store};
+use self::owner::{Found, Request, Turn};
+use self::store::Limit;
 use crate::panes::gallery::Bitmap;
 use crate::panes::gallery::bitmap::{self, SMALL};
 
@@ -67,18 +68,12 @@ impl Address {
 /// Looks up previews on disk, and visits the site if there is none or it is too
 /// old. Clones are cheap and share the same cache.
 #[derive(Debug, Clone)]
-pub struct Cache(Arc<Inner>);
-
-#[derive(Debug)]
-struct Inner {
+pub struct Cache {
     visitor: Visitor,
-    store: Mutex<Store>,
-    /// A lock per address, by its text. It is held during a visit, so that the
-    /// same address isn't visited twice at the same time.
-    turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// The visits that refresh old entries in the background.
-    refreshes: Mutex<JoinSet<()>>,
-    refreshing: Semaphore,
+    /// To the owner of the files. Sending fails if its thread could not start.
+    requests: mpsc::UnboundedSender<Request>,
+    /// Limits how many old entries are refreshed at the same time.
+    refreshing: Arc<Semaphore>,
 }
 
 impl Cache {
@@ -111,13 +106,11 @@ impl Cache {
     }
 
     fn new(folder: PathBuf, limit: Limit, visitor: Visitor) -> Self {
-        Self(Arc::new(Inner {
+        Self {
             visitor,
-            store: Mutex::new(Store::new(folder, limit)),
-            turns: Mutex::default(),
-            refreshes: Mutex::default(),
-            refreshing: Semaphore::new(MAX_REFRESHES),
-        }))
+            requests: owner::start(folder, limit),
+            refreshing: Arc::new(Semaphore::new(MAX_REFRESHES)),
+        }
     }
 
     /// The preview of a page.
@@ -151,36 +144,42 @@ impl Cache {
 
     /// The size of the cache on disk, in bytes.
     pub async fn size(&self, now: i64) -> u64 {
-        let size = self.with_store(move |store| store.size(now)).await;
+        let size = self.ask(|reply| Request::Size { now, reply }).await;
         size.unwrap_or_default()
     }
 
-    /// Delete everything. The results of visits that are still running are not
-    /// saved.
+    /// Delete everything, and cancel the visits that refresh old entries. The
+    /// results of visits that are still running are not saved.
     pub async fn clear(&self) -> io::Result<()> {
-        self.stop();
-        let cleared = self.with_store(Store::clear).await;
+        let (reply, cleared) = oneshot::channel();
+        self.send(Request::Clear { reply });
+        // If the app quits, its runtime waits for blocking work that has
+        // started, so that no files are left behind.
+        let cleared = spawn_blocking(move || cleared.blocking_recv()).await;
+        let cleared = cleared.ok().and_then(Result::ok);
         cleared.unwrap_or_else(|| Err(io::ErrorKind::Interrupted.into()))
     }
 
     /// Cancel the visits that refresh old entries.
     pub fn stop(&self) {
-        lock(&self.0.refreshes).abort_all();
+        self.send(Request::Stop);
     }
 
     /// Wait for all visits that refresh old entries.
     #[cfg(test)]
     pub async fn wait(&self) {
-        let mut refreshes = std::mem::take(&mut *lock(&self.0.refreshes));
-        while refreshes.join_next().await.is_some() {}
+        let refreshes = self.ask(|reply| Request::Refreshes { reply }).await;
+        for address in refreshes.unwrap_or_default() {
+            // The turn comes when the refresh has ended.
+            self.turn(address).await;
+        }
     }
 
     /// Look up an address. A stale entry is returned at once and refreshed in
     /// the background. Without a usable entry, this waits for the visit to the
     /// site.
     async fn get(&self, address: Address, now: i64) -> Option<Entry> {
-        let text = address.text();
-        let known = self.with_store(move |store| store.get(&text, now)).await?;
+        let known = self.find(&address, now).await?.entry;
         match known.as_ref().map(|entry| entry.age(now)) {
             Some(Age::Fresh) => return known,
             Some(Age::Stale) => {
@@ -189,35 +188,39 @@ impl Cache {
             }
             Some(Age::Expired) | None => {}
         }
-        let turn = self.turn(&address);
-        let _turn = turn.lock().await;
+        let _turn = self.turn(address.text()).await?;
         self.fetch(&address, now).await
     }
 
     /// Refresh an address in the background, unless it is being visited
     /// already.
     fn refresh(&self, address: Address, now: i64) {
-        let Ok(turn) = self.turn(&address).try_lock_owned() else {
-            return;
-        };
+        let (reply, turn) = oneshot::channel();
+        let text = address.text();
         let cache = self.clone();
-        let mut refreshes = lock(&self.0.refreshes);
-        while refreshes.try_join_next().is_some() {}
-        refreshes.spawn(async move {
-            let _turn = turn;
-            let _permit = cache.0.refreshing.acquire().await;
+        let task = tokio::spawn(async move {
+            // The turn only comes once the owner can cancel this task.
+            let Ok(_turn) = turn.await else {
+                return;
+            };
+            let _permit = cache.refreshing.acquire().await;
             cache.fetch(&address, now).await;
+        });
+        self.send(Request::Refresh {
+            address: text,
+            task: task.abort_handle(),
+            reply,
         });
     }
 
-    /// Visit the site of an address and save the result. The caller must hold
-    /// the lock of the address. If another task already refreshed the entry
-    /// while the caller waited for the lock, that entry is returned.
+    /// Visit the site of an address and save the result. The caller must have
+    /// the turn of the address. If another task already refreshed the entry
+    /// while the caller waited for the turn, that entry is returned.
     async fn fetch(&self, address: &Address, now: i64) -> Option<Entry> {
-        let text = address.text();
-        let (old, generation) = self
-            .with_store(move |store| (store.get(&text, now), store.generation))
-            .await?;
+        let Found {
+            entry: old,
+            generation,
+        } = self.find(address, now).await?;
         if old.as_ref().is_some_and(|old| old.age(now) == Age::Fresh) {
             return old;
         }
@@ -225,7 +228,7 @@ impl Cache {
         let known = known.unwrap_or_default();
         let result = match address {
             Address::Page(url) => {
-                let answer = self.0.visitor.page(url, &known).await;
+                let answer = self.visitor.page(url, &known).await;
                 answer.map(|answer| Answer {
                     content: answer
                         .content
@@ -233,7 +236,7 @@ impl Cache {
                     caching: answer.caching,
                 })
             }
-            Address::Picture(picture) => match self.0.visitor.picture(picture, &known).await {
+            Address::Picture(picture) => match self.visitor.picture(picture, &known).await {
                 Ok(answer) => Ok(pack(answer).await),
                 Err(failure) => Err(failure),
             },
@@ -244,28 +247,42 @@ impl Cache {
         }
         let entry = Entry::after(address.text(), old, result, now);
         let kept = entry.clone();
-        self.with_store(move |store| store.put(kept, generation, now))
-            .await;
+        self.ask(|reply| Request::Put {
+            entry: Box::new(kept),
+            generation,
+            now,
+            reply,
+        })
+        .await;
         Some(entry)
     }
 
-    /// The lock of an address.
-    fn turn(&self, address: &Address) -> Arc<tokio::sync::Mutex<()>> {
-        let mut turns = lock(&self.0.turns);
-        // Remove the locks that nobody holds or waits for.
-        turns.retain(|_, turn| Arc::strong_count(turn) > 1);
-        turns.entry(address.text()).or_default().clone()
+    /// The entry of an address, whatever its age.
+    async fn find(&self, address: &Address, now: i64) -> Option<Found> {
+        let address = address.text();
+        self.ask(|reply| Request::Get {
+            address,
+            now,
+            reply,
+        })
+        .await
     }
 
-    /// Access the files on a thread for blocking work. `None` if the app is
-    /// quitting.
-    async fn with_store<T: Send + 'static>(
-        &self,
-        act: impl FnOnce(&mut Store) -> T + Send + 'static,
-    ) -> Option<T> {
-        let cache = self.clone();
-        let done = spawn_blocking(move || act(&mut lock(&cache.0.store)));
-        done.await.ok()
+    /// Wait for the turn to visit an address.
+    async fn turn(&self, address: String) -> Option<Turn> {
+        self.ask(|reply| Request::Turn { address, reply }).await
+    }
+
+    /// Send a request and wait for the reply. `None` if there is no owner.
+    async fn ask<T>(&self, request: impl FnOnce(oneshot::Sender<T>) -> Request) -> Option<T> {
+        let (reply, answer) = oneshot::channel();
+        self.send(request(reply));
+        answer.await.ok()
+    }
+
+    /// Send a request. Without an owner it is dropped, and so is its `reply`.
+    fn send(&self, request: Request) {
+        let _ = self.requests.send(request);
     }
 }
 
@@ -290,10 +307,6 @@ fn folder() -> PathBuf {
     #[cfg(test)]
     let folder = folder.join(format!("{:?}", std::thread::current().id()));
     folder
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
@@ -385,6 +398,26 @@ mod tests {
         let same = cache.page(&page, NOW + 4 * DAY).await;
         assert_eq!(same.content.unwrap().title, "Second edition");
         assert_eq!(same.until, NOW + 5 * DAY);
+        assert_eq!(
+            server.requests(),
+            ["GET /pages/edition", "unchanged /pages/edition"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refresh_that_is_stopped_at_once_visits_nothing() {
+        let (server, _client) = fixture::server().await;
+        let page = url(&server, "edition");
+        let cache = Cache::shared();
+        cache.page(&page, NOW).await;
+        server.requests();
+        cache.page(&page, NOW + 2 * DAY).await;
+        cache.stop();
+        cache.wait().await;
+        assert_eq!(visits(&server), 0);
+        // The next lookup refreshes it after all.
+        cache.page(&page, NOW + 2 * DAY).await;
+        cache.wait().await;
         assert_eq!(
             server.requests(),
             ["GET /pages/edition", "unchanged /pages/edition"]
