@@ -156,7 +156,7 @@ impl Org {
     pub fn open_direct(&mut self, people: &People) -> Task<super::Message> {
         let is_own = self.is_in(people);
         match &mut self.panes {
-            Some(panes) if is_own && panes.streams.people() != Some(people) => {
+            Some(panes) if is_own && panes.sidebar.people() != Some(people) => {
                 let place = Place::Direct(people.clone());
                 let opened = panes.open(place.into(), &self.client);
                 opened.map(super::Message::Panes)
@@ -170,7 +170,7 @@ impl Org {
         let Some(panes) = self
             .panes
             .as_mut()
-            .filter(|it| it.streams.people().is_some())
+            .filter(|it| it.sidebar.people().is_some())
         else {
             return Task::none();
         };
@@ -200,7 +200,7 @@ impl Org {
 
     /// Close the open conversation if the signed-in user is not part of it.
     pub(super) fn leave_foreign(&mut self) -> Task<super::Message> {
-        let open = self.panes.as_ref().and_then(|panes| panes.streams.people());
+        let open = self.panes.as_ref().and_then(|panes| panes.sidebar.people());
         if open.is_some_and(|people| !self.is_in(people)) {
             self.leave_direct()
         } else {

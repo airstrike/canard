@@ -11,8 +11,8 @@ use ui::{Element, Widget};
 use super::chat::{self, Place, content, open, time};
 use super::context::Target;
 use super::forum::cards::{Answers, Cards, Post};
-use super::stream::layouts::View;
-use super::stream::{self, Listing};
+use super::sidebar::layouts::View;
+use super::sidebar::{self, Listing};
 use super::{Panes, forum, name};
 use crate::org::Org;
 
@@ -169,7 +169,7 @@ impl Thread<'_> {
 /// The threads of a channel whose first message is loaded, in the order they
 /// started. `home` is the topic that is the channel's own chat.
 pub fn started<'a>(panes: &'a Panes, stream_id: i64, home: &Name) -> Vec<Thread<'a>> {
-    let topics = panes.streams.listing(stream_id).topics().iter();
+    let topics = panes.sidebar.listing(stream_id).topics().iter();
     let threads = topics
         .filter(|topic| topic.name != *home)
         .filter_map(|topic| {
@@ -260,9 +260,9 @@ pub fn list<'a>(
     let home = channel.shape.home();
     let as_posts = Message::Forum(forum::Message::Arrange {
         stream_id,
-        view: Some(View::Posts(panes.streams.layouts.of(stream_id))),
+        view: Some(View::Posts(panes.sidebar.layouts.of(stream_id))),
     });
-    let topics = match panes.streams.listing(stream_id) {
+    let topics = match panes.sidebar.listing(stream_id) {
         Listing::Known(topics) => topics,
         Listing::Loading => &[],
         Listing::Failed => {
@@ -279,7 +279,7 @@ pub fn list<'a>(
         .collect();
     // Message ids grow with time, so this sorts by activity.
     topics.sort_by_key(|topic| std::cmp::Reverse(topic.max_id));
-    let joined = panes.streams.joined.recent(stream_id, now);
+    let joined = panes.sidebar.joined.recent(stream_id, now);
     let activity = |topic: &Topic| panes.forum.cards.activity(stream_id, &topic.name);
     // The position of the first thread that is known to be old. All that follow
     // are older.
@@ -339,7 +339,7 @@ pub fn list<'a>(
     if !is_empty {
         return list.into();
     }
-    list.nothing(match panes.streams.listing(stream_id) {
+    list.nothing(match panes.sidebar.listing(stream_id) {
         Listing::Loading => "Loading...",
         _ if !query.is_empty() => "No threads found.",
         _ if can_create => "Start one to talk about something without filling the chat.",
@@ -362,7 +362,7 @@ fn card<'a>(
     let place = Place::topic(stream_id, name);
     let tally = org.tally(&place);
     let cards = &panes.forum.cards;
-    let card = thread::card(stream::topic_name(name), Message::Open(name.clone()))
+    let card = thread::card(sidebar::topic_name(name), Message::Open(name.clone()))
         .unread(tally.is_unread)
         .mentions(tally.mentions)
         .open(panes.chat.selected_topic.as_ref() == Some(name));
@@ -417,7 +417,7 @@ pub fn form<'a>(panes: &'a Panes, stream_id: i64) -> Option<Element<'a, Message>
         write,
         Message::Leave,
     );
-    let listing = panes.streams.listing(stream_id);
+    let listing = panes.sidebar.listing(stream_id);
     let (on_submit, error) = match listing {
         Listing::Known(topics) if draft.is_taken(topics) => {
             (None, Some("A thread with this name already exists."))

@@ -16,11 +16,11 @@ fn receive(canard: &mut Canard, event: Event) {
 /// An app where the thread "night shift" is open.
 fn at_the_night_shift() -> Canard {
     let mut canard = canard(vec![fixture::org()]);
-    let open = stream::Message::SelectTopic {
+    let open = sidebar::Message::SelectTopic {
         stream_id: OPEN,
         topic: "night shift".into(),
     };
-    let _ = canard.update(panes(panes::Message::Stream(open)));
+    let _ = canard.update(panes(panes::Message::Sidebar(open)));
     canard
 }
 

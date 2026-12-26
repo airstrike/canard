@@ -13,7 +13,7 @@ use ui::{Action, Element, Widget};
 use super::chat::content;
 use super::chat::{Place, Settings, time};
 use super::relocation::Relocation;
-use super::stream;
+use super::sidebar;
 use crate::org::Org;
 use crate::org::emoji::catalog::Standard;
 
@@ -318,7 +318,7 @@ fn results_of<'a>(
                     continue;
                 };
                 let topic = org.spelled(stream.id, &message.topic);
-                let words = stream::path(&stream.name, '\u{203a}', topic);
+                let words = sidebar::path(&stream.name, '\u{203a}', topic);
                 (Place::topic(stream.id, &message.topic), Some(words))
             }
         };

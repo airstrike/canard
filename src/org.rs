@@ -41,8 +41,8 @@ use crate::logo;
 use crate::notification;
 use crate::panes::chat::{Base, Place};
 use crate::panes::relocation::{Relocation, Topic};
-use crate::panes::stream::joined::Author;
-use crate::panes::stream::layouts::Layouts;
+use crate::panes::sidebar::joined::Author;
+use crate::panes::sidebar::layouts::Layouts;
 use crate::panes::{self, Panes};
 use crate::session;
 use crate::update;
@@ -234,7 +234,7 @@ impl Org {
         }
         if let Some(kept) = disk::load::<Layouts>(disk::Folder::Channels, &org.account) {
             if let Some(panes) = &mut org.panes {
-                panes.streams.layouts.clone_from(&kept);
+                panes.sidebar.layouts.clone_from(&kept);
             }
             org.layouts = kept;
         }
@@ -388,7 +388,7 @@ impl Org {
 
     /// The open channel or direct conversation.
     pub fn base(&self) -> Option<&Base> {
-        self.panes.as_ref()?.streams.selected.as_ref()
+        self.panes.as_ref()?.sidebar.selected.as_ref()
     }
 
     /// The name of a user, if they are known.
@@ -400,7 +400,7 @@ impl Org {
     /// messages in the topic can have others.
     pub fn spelled<'a>(&'a self, stream_id: i64, name: &'a Name) -> &'a Name {
         match &self.panes {
-            Some(panes) => panes.streams.listing(stream_id).spelled(name),
+            Some(panes) => panes.sidebar.listing(stream_id).spelled(name),
             None => name,
         }
     }
@@ -447,7 +447,7 @@ impl Org {
                 stream.is_some_and(|stream| !stream.is_archived)
             })
             .or_else(|| {
-                let first = panes.streams.first(&self.streams, &self.folders);
+                let first = panes.sidebar.first(&self.streams, &self.folders);
                 first.map(|id| panes::chat::Place::channel(id).into())
             });
         if let Some(open) = panes.channel_spot().map(|spot| spot.place) {
@@ -590,7 +590,7 @@ impl Org {
         let channels = self.streams.iter().map(|stream| stream.id).collect();
         let panes = self.panes.get_or_insert_with(|| {
             let mut panes = Panes::new(&self.account.server_url);
-            panes.streams.layouts.clone_from(&self.layouts);
+            panes.sidebar.layouts.clone_from(&self.layouts);
             restore_unsent(&mut panes, &self.account);
             panes
         });
@@ -680,7 +680,7 @@ impl Org {
     /// Hide muted channels in the sidebar, or show them.
     pub fn hide_muted(&mut self, hides_muted: bool) {
         if let Some(panes) = &mut self.panes {
-            panes.streams.hides_muted = hides_muted;
+            panes.sidebar.hides_muted = hides_muted;
         }
         self.persist();
     }
@@ -688,18 +688,18 @@ impl Org {
     /// Collapse all channel groups that have a title, as only those can be
     /// expanded again.
     pub fn collapse_groups(&mut self) {
-        let groups = panes::stream::group::groups(&self.streams, &self.folders, |_| true);
+        let groups = panes::sidebar::group::groups(&self.streams, &self.folders, |_| true);
         let keys = groups.iter().filter(|group| group.title.is_some());
         let keys = keys.map(|group| group.key);
         if let Some(panes) = &mut self.panes {
-            panes.streams.collapsed.extend(keys);
+            panes.sidebar.collapsed.extend(keys);
         }
         self.persist();
     }
 
     /// Save the layouts of channels, if they changed.
     fn keep_layouts(&mut self) {
-        let shown = self.panes.as_ref().map(|panes| &panes.streams.layouts);
+        let shown = self.panes.as_ref().map(|panes| &panes.sidebar.layouts);
         if let Some(layouts) = shown.filter(|it| **it != self.layouts) {
             disk::save(disk::Folder::Channels, &self.account, layouts);
             self.layouts.clone_from(layouts);
@@ -933,7 +933,7 @@ impl Org {
                     } else {
                         Author::Other
                     };
-                    let is_changed = panes.streams.record(message, author);
+                    let is_changed = panes.sidebar.record(message, author);
                     if is_changed && author == Author::Oneself {
                         self.persist();
                     }
@@ -999,9 +999,9 @@ impl Org {
         let Some(panes) = &self.panes else {
             return Task::none();
         };
-        let open = panes.streams.channel();
+        let open = panes.sidebar.channel();
         let open = open.and_then(|id| self.streams.iter().find(|stream| stream.id == id));
-        let shape = open.map(|stream| panes::stream::Shape::of(&panes.streams, self, stream));
+        let shape = open.map(|stream| panes::sidebar::Shape::of(&panes.sidebar, self, stream));
         let front = shape.map_or(panes::Front::Unknown, panes::Front::from);
         let Some(panes) = &mut self.panes else {
             return Task::none();
@@ -1093,7 +1093,7 @@ impl Org {
         let Some(panes) = &mut self.panes else {
             return Task::none();
         };
-        let Some(base) = panes.streams.selected.clone() else {
+        let Some(base) = panes.sidebar.selected.clone() else {
             return Task::none();
         };
         let is_archived = |id| self.streams.iter().any(|it| it.id == id && it.is_archived);

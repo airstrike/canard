@@ -149,7 +149,7 @@ fn unnamed(state: &State, stream_id: i64) -> &Name {
 mod tests {
     use super::*;
     use crate::fixture;
-    use crate::panes::stream::layouts::{Layout, Layouts};
+    use crate::panes::sidebar::layouts::{Layout, Layouts};
     use canard_model::topic::Topic;
 
     fn shape(names: Option<&[&str]>, change: impl Fn(&mut Stream)) -> String {
@@ -166,15 +166,15 @@ mod tests {
         let mut stream = fixture::channel(9, "watercooler", "");
         change(&mut stream);
         let mut panes = org.panes.take().unwrap();
-        panes.streams.topics.extend(names.map(|names| {
+        panes.sidebar.topics.extend(names.map(|names| {
             let topics = names.iter().map(|name| Topic {
                 name: (*name).into(),
                 max_id: 1,
             });
             (9, topics.collect())
         }));
-        chose(&mut panes.streams.layouts);
-        format!("{:?}", Shape::of(&panes.streams, &org, &stream))
+        chose(&mut panes.sidebar.layouts);
+        format!("{:?}", Shape::of(&panes.sidebar, &org, &stream))
     }
 
     fn chat(home: &str) -> String {

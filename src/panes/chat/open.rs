@@ -7,7 +7,7 @@ use ui::component::conversation;
 
 use super::place::{Base, Place};
 use crate::org::Org;
-use crate::panes::stream::{self, Listing, Shape};
+use crate::panes::sidebar::{self, Listing, Shape};
 
 /// The open channel or direct conversation, with what is needed to draw it.
 #[derive(Clone, Copy)]
@@ -99,7 +99,7 @@ impl<'a> Channel<'a> {
     where
         'a: 'b,
     {
-        stream::topic_name(Listing::Known(self.topics).spelled(name))
+        sidebar::topic_name(Listing::Known(self.topics).spelled(name))
     }
 
     /// Why the user can't write here. `None` if they can.

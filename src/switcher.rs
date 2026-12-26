@@ -17,7 +17,7 @@ use crate::org::{self, Org};
 use crate::panes::chat::{Base, Place};
 use crate::panes::context::RESOLVED;
 use crate::panes::direct::avatar;
-use crate::panes::stream::{self, Listing, Shape};
+use crate::panes::sidebar::{self, Listing, Shape};
 use crate::visit::Visits;
 use finder::{Entry, Kind, Query};
 
@@ -166,7 +166,7 @@ impl State {
             };
             let recent = recent(org, visits);
             for channel in &org.streams {
-                let Listing::Known(topics) = panes.streams.listing(channel.id) else {
+                let Listing::Known(topics) = panes.sidebar.listing(channel.id) else {
                     continue;
                 };
                 if !self.channels.insert((org.id, channel.id)) {
@@ -175,12 +175,12 @@ impl State {
                 let parent = format!("{} {}", channel.name, org.name());
                 // The topic that is the channel's own chat is left out, because
                 // the entry of the channel leads to it.
-                let home = Shape::of(&panes.streams, org, channel).home();
+                let home = Shape::of(&panes.sidebar, org, channel).home();
                 let topics = topics.iter().filter(|topic| Some(&topic.name) != home);
                 self.entries.extend(topics.map(|topic| {
                     let place = Place::topic(channel.id, &topic.name);
                     let time = recent.get(&place).copied().unwrap_or_default();
-                    let name = stream::topic_name(&topic.name);
+                    let name = sidebar::topic_name(&topic.name);
                     let name = name.trim_start_matches(RESOLVED).trim_start();
                     let target = Target {
                         org: org.id,
@@ -306,7 +306,7 @@ fn overview(orgs: &[Org], visits: &Visits, open: Option<&Target>) -> Vec<Target>
             if org.tally(&whole) == org::unread::Tally::default() {
                 continue;
             }
-            let shape = Shape::of(&panes.streams, org, channel);
+            let shape = Shape::of(&panes.sidebar, org, channel);
             let has_topics = shape.has_topics();
             // For the channel's own chat, the entry is the channel.
             let place = |name: &Name| match shape.home() {
@@ -362,7 +362,7 @@ fn whole(org: &Org, place: &Place) -> Place {
     let id = place.stream_id();
     let channel = org.streams.iter().find(|channel| Some(channel.id) == id);
     let home = org.panes.as_ref().zip(channel);
-    let home = home.and_then(|(panes, it)| Shape::of(&panes.streams, org, it).home());
+    let home = home.and_then(|(panes, it)| Shape::of(&panes.sidebar, org, it).home());
     match (id, home) {
         (Some(id), Some(home)) if place.name() == Some(home) => Place::channel(id),
         _ => place.clone(),
@@ -374,7 +374,7 @@ fn is_there(org: &Org, place: &Place) -> bool {
     match place.base() {
         Base::Direct(people) => org.is_in(&people),
         Base::Channel(id) => {
-            let topics = org.panes.as_ref().map(|panes| panes.streams.listing(id));
+            let topics = org.panes.as_ref().map(|panes| panes.sidebar.listing(id));
             let is_gone = match (place.name(), topics) {
                 (Some(name), Some(Listing::Known(topics))) => {
                     !topics.iter().any(|topic| topic.name == *name)
@@ -404,7 +404,7 @@ fn describe(org: &Org, target: Target) -> Option<Found> {
             let channel = org.streams.iter().find(|channel| channel.id == id)?;
             match place.name() {
                 Some(topic) => (
-                    stream::topic_name(org.spelled(id, topic)).to_owned(),
+                    sidebar::topic_name(org.spelled(id, topic)).to_owned(),
                     Some(channel.name.clone()),
                 ),
                 None => (channel.name.clone(), None),
@@ -471,7 +471,7 @@ fn row<'a>(state: &'a State, orgs: &'a [Org], index: usize) -> Element<'a, Messa
                 Place::Channel(id) => {
                     let channel = org.streams.iter().find(|channel| channel.id == *id);
                     let kind = org.panes.as_ref().zip(channel);
-                    let kind = kind.map(|(panes, it)| stream::kind(&panes.streams, org, it));
+                    let kind = kind.map(|(panes, it)| sidebar::kind(&panes.sidebar, org, it));
                     switcher::channel(kind.unwrap_or_default(), title, go)
                 }
             };
@@ -499,7 +499,7 @@ fn row<'a>(state: &'a State, orgs: &'a [Org], index: usize) -> Element<'a, Messa
 
 /// Load the topics of channels where they are not known yet, so that the search
 /// finds them. This is limited because Zulip has a rate limit.
-pub fn load(orgs: &mut [Org]) -> Task<(org::Id, stream::Message)> {
+pub fn load(orgs: &mut [Org]) -> Task<(org::Id, sidebar::Message)> {
     /// The most channels per organization that are loaded at the same time.
     const CHANNELS: usize = 50;
 
@@ -512,7 +512,7 @@ pub fn load(orgs: &mut [Org]) -> Task<(org::Id, stream::Message)> {
         let mut channels: Vec<_> = org.streams.iter().collect();
         channels.sort_by_key(|channel| (channel.is_archived, channel.is_muted));
         let channels = channels.into_iter().map(|channel| channel.id);
-        let loaded = panes.streams.complete(channels, CHANNELS, &org.client);
+        let loaded = panes.sidebar.complete(channels, CHANNELS, &org.client);
         tasks.push(loaded.map(move |message| (id, message)));
     }
     Task::batch(tasks)

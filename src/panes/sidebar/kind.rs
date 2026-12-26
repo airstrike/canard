@@ -158,7 +158,7 @@ mod tests {
         let mark = |change: fn(&mut stream::Stream)| {
             let mut stream = stream_with_policy(Some(stream::topics::Policy::DisableEmptyTopic));
             change(&mut stream);
-            kind(&panes.streams, &org, &stream)
+            kind(&panes.sidebar, &org, &stream)
         };
         assert_eq!(mark(|_| {}), Channel::Forum);
         assert_eq!(

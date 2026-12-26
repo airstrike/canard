@@ -18,9 +18,9 @@ fn channels(canard: &Canard) -> Vec<String> {
     let org = &canard.orgs[0];
     let mut names = Vec::new();
     let mut ids = Vec::new();
-    let mut state = stream::State::new();
-    state.collapsed = org.panes.as_ref().unwrap().streams.collapsed.clone();
-    let next = |state: &stream::State| stream::next(state, org, None, Step::Down, false);
+    let mut state = sidebar::State::new();
+    state.collapsed = org.panes.as_ref().unwrap().sidebar.collapsed.clone();
+    let next = |state: &sidebar::State| sidebar::next(state, org, None, Step::Down, false);
     while let Some(id) = next(&state).and_then(|place| place.stream_id()) {
         if ids.contains(&id) {
             break;
@@ -35,7 +35,7 @@ fn channels(canard: &Canard) -> Vec<String> {
 
 fn open_channel(canard: &Canard) -> i64 {
     let panes = canard.orgs[0].panes.as_ref().unwrap();
-    panes.streams.channel().unwrap()
+    panes.sidebar.channel().unwrap()
 }
 
 fn named(canard: &Canard, name: &str) -> i64 {
@@ -363,7 +363,7 @@ fn is_answering(canard: &Canard, pane: chat::Pane) -> bool {
     let panes = canard.orgs[0].panes.as_ref().unwrap();
     let place = panes
         .chat
-        .place_in(pane, panes.streams.selected.as_ref().unwrap());
+        .place_in(pane, panes.sidebar.selected.as_ref().unwrap());
     panes.chat.composer.draft(&place).reply.is_some()
 }
 

@@ -112,6 +112,6 @@ pub async fn draw(canard: &mut Canard, size: (f32, f32)) {
 
 /// Open a channel, and handle everything that follows.
 pub async fn visit(canard: &mut Canard, stream_id: i64) {
-    let select = stream::Message::Select(stream_id);
-    finish(canard, panes(panes::Message::Stream(select))).await;
+    let select = sidebar::Message::Select(stream_id);
+    finish(canard, panes(panes::Message::Sidebar(select))).await;
 }

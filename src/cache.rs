@@ -164,7 +164,7 @@ fn read(path: &Path) -> Option<Org> {
 mod tests {
     use super::*;
     use crate::fixture;
-    use crate::panes::stream::{group, joined};
+    use crate::panes::sidebar::{group, joined};
 
     #[test]
     fn filename_is_filesystem_safe() {
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn the_layouts_move_from_the_cache_to_their_own_file() {
         use crate::org;
-        use crate::panes::stream::layouts::Layout;
+        use crate::panes::sidebar::layouts::Layout;
 
         let ada = account("ada@harbor.example");
         let mut old = serde_json::to_value(kept(&ada.email, true)).unwrap();
@@ -269,7 +269,7 @@ mod tests {
             std::fs::write(path_for(&ada), value.to_string()).unwrap();
         };
         write(&old);
-        let layout = |org: &org::Org| org.panes.as_ref().unwrap().streams.layouts.of(2);
+        let layout = |org: &org::Org| org.panes.as_ref().unwrap().sidebar.layouts.of(2);
         let mut org = org::Org::new(org::Id(0), ada.clone());
         assert_eq!(layout(&org), Layout::Gallery);
         org.persist();

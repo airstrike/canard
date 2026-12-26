@@ -10,7 +10,7 @@ use ui::icon;
 
 use super::chat::Place;
 use super::context;
-use super::stream::Shape;
+use super::sidebar::Shape;
 use crate::org::Org;
 use crate::org::alerts::{Change, Level};
 

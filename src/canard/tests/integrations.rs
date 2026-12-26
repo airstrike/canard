@@ -7,7 +7,7 @@ use canard_client::event_queue::{Event, Signal};
 use super::harness::{draw, finish, receive, session, visit};
 use super::views::{choose, state};
 use super::*;
-use crate::panes::stream::layouts::{Layout, View};
+use crate::panes::sidebar::layouts::{Layout, View};
 
 /// The channel that the integration posts to, and its topics.
 const REPOSITORIES: i64 = 21;
@@ -19,11 +19,11 @@ fn base() -> chat::Base {
 }
 
 async fn select(canard: &mut Canard, topic: &str) {
-    let thread = stream::Message::SelectTopic {
+    let thread = sidebar::Message::SelectTopic {
         stream_id: REPOSITORIES,
         topic: topic.into(),
     };
-    finish(canard, panes(panes::Message::Stream(thread))).await;
+    finish(canard, panes(panes::Message::Sidebar(thread))).await;
 }
 
 /// An app with the topic open that contains every type of event.

@@ -52,7 +52,7 @@ use crate::panes::context::Target;
 use crate::panes::delivery::{self, Failure, To};
 use crate::panes::gallery;
 use crate::panes::relocation::{self, Relocation, Topic};
-use crate::panes::stream;
+use crate::panes::sidebar;
 use crate::panes::thread::{self, Thread};
 use crate::panes::typing;
 
@@ -1610,7 +1610,7 @@ fn transcript<'a>(
     let heading = |topic: &Name| {
         let write = can_write.then(|| Message::WriteTo(topic.clone()));
         let open = Message::SelectTopic(topic.clone());
-        let title = channel.map_or_else(|| stream::topic_name(topic), |it| it.title(topic));
+        let title = channel.map_or_else(|| sidebar::topic_name(topic), |it| it.title(topic));
         let line = conversation::topic(title.to_owned(), open, write);
         let target = Target::Topic(Place::topic(whole, topic));
         context::target(line, Message::Context(target))
@@ -1757,7 +1757,7 @@ fn card<'a>(
     let server = &org.account.server_url;
     let words = content::summary(&latest.content, server, &org.emoji.catalog.standard);
     let row = component::thread::start(
-        stream::topic_name(name),
+        sidebar::topic_name(name),
         thread::author(org, first, settings.names),
         time::moment(first.timestamp, settings.now),
         thread.count(),
@@ -1814,7 +1814,7 @@ fn welcome<'a>(
 mod tests {
     use super::*;
     use crate::fixture;
-    use crate::panes::stream::Shape;
+    use crate::panes::sidebar::Shape;
     use canard_model::emoji::{Emoji, Kind};
     use ui::content::text_editor::{self, Edit};
     use ui::runtime::keyboard::key::Named;
@@ -3056,8 +3056,8 @@ mod tests {
         let channel = Open::Channel(open::Channel {
             stream: &org.streams[0],
             kind: conversation::Channel::Public,
-            shape: Shape::of(&panes.streams, org, &org.streams[0]),
-            topics: panes.streams.listing(org.streams[0].id).topics(),
+            shape: Shape::of(&panes.sidebar, org, &org.streams[0]),
+            topics: panes.sidebar.listing(org.streams[0].id).topics(),
         });
         let settings = Settings {
             theme: &testing::theme(),

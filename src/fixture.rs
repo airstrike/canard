@@ -19,8 +19,8 @@ use ui::content::image::Handle;
 
 use crate::org::emoji::catalog::Standard;
 use crate::org::unread::hidden;
-use crate::panes::stream::joined::Author;
-use crate::panes::{Panes, chat, forum, stream};
+use crate::panes::sidebar::joined::Author;
+use crate::panes::{Panes, chat, forum, sidebar};
 use crate::{org, session};
 
 /// The emoji of a server, with two custom ones.
@@ -121,7 +121,7 @@ pub fn org() -> org::Org {
 
     let mut panes = Panes::new(&org.account.server_url);
     panes.chat.me = Some(1);
-    let _ = panes.streams.select(chat::Base::Channel(OPEN), &nowhere());
+    let _ = panes.sidebar.select(chat::Base::Channel(OPEN), &nowhere());
     let topics = [("night shift", 11), ("timetable", 9), ("", 8)]
         .map(|(name, max_id)| Topic {
             name: name.into(),
@@ -130,7 +130,7 @@ pub fn org() -> org::Org {
         .to_vec();
     // The channel has a chat without a topic, and two threads.
     org.streams[0].topics_policy = Some(topics::Policy::AllowEmptyTopic);
-    panes.streams.update(stream::Message::TopicsLoaded {
+    panes.sidebar.update(sidebar::Message::TopicsLoaded {
         stream_id: OPEN,
         topics: Ok(topics),
     });
@@ -151,7 +151,7 @@ pub fn org() -> org::Org {
     }
     for message in messages().into_iter().chain(threads()) {
         panes
-            .streams
+            .sidebar
             .record(&message, author(message.sender_id == 1));
     }
     for first in threads().into_iter().take(2) {
@@ -168,7 +168,7 @@ pub fn org() -> org::Org {
     }
     panes.forum.record(&threads());
     let topics = posts().into_iter().map(|(topic, _)| topic).collect();
-    panes.streams.update(stream::Message::TopicsLoaded {
+    panes.sidebar.update(sidebar::Message::TopicsLoaded {
         stream_id: FORUM,
         topics: Ok(topics),
     });
@@ -181,7 +181,7 @@ pub fn org() -> org::Org {
                 user_id: 1,
             });
         }
-        panes.streams.record(&first, author(topic.max_id == 80));
+        panes.sidebar.record(&first, author(topic.max_id == 80));
         let loaded = forum::Message::Loaded(forum::cards::Loaded {
             stream_id: FORUM,
             topic: topic.name,

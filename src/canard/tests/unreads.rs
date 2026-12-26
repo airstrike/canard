@@ -220,11 +220,11 @@ async fn new_messages_that_are_not_loaded_can_be_gone_to() {
     }
     let mut canard = signed_in(&client).await;
     finish(&mut canard, Message::Focused(true)).await;
-    let open = stream::Message::SelectTopic {
+    let open = sidebar::Message::SelectTopic {
         stream_id: GENERAL,
         topic: "waves".into(),
     };
-    finish(&mut canard, panes(panes::Message::Stream(open))).await;
+    finish(&mut canard, panes(panes::Message::Sidebar(open))).await;
     draw(&mut canard, WINDOW).await;
     assert!(shows(&canard, "70 new messages") && !shows(&canard, "NEW"));
     let jump = canard.update(chat(chat::Message::JumpToNew));

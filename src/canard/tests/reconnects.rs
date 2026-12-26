@@ -22,7 +22,7 @@ async fn reading(pane: chat::Pane) -> (fake::Server, Canard, Client, i64) {
     let id = id.unwrap();
     visit(&mut canard, GENERAL).await;
     let open = match pane {
-        chat::Pane::Main => panes::Message::Stream(stream::Message::SelectTopic {
+        chat::Pane::Main => panes::Message::Sidebar(sidebar::Message::SelectTopic {
             stream_id: GENERAL,
             topic: "boats".into(),
         }),
@@ -379,7 +379,7 @@ async fn in_a_post(pane: chat::Pane) -> (fake::Server, Canard, Client, i64) {
     visit(&mut canard, HELP).await;
     let topic = "boats".into();
     let open = match pane {
-        chat::Pane::Main => panes::Message::Stream(stream::Message::SelectTopic {
+        chat::Pane::Main => panes::Message::Sidebar(sidebar::Message::SelectTopic {
             stream_id: HELP,
             topic,
         }),
@@ -399,7 +399,7 @@ fn shows_posts(canard: &Canard) -> bool {
     let org = &canard.orgs[0];
     let panes = state(canard);
     let open = org.streams.iter().find(|it| it.id == HELP).unwrap();
-    assert_eq!(panes.streams.channel(), Some(HELP));
+    assert_eq!(panes.sidebar.channel(), Some(HELP));
     panes.lists(org, open)
 }
 
@@ -440,11 +440,11 @@ async fn what_was_written_for_a_post_that_went_out_of_reach_stays_with_it() {
         } else {
             visit(&mut canard, HELP).await;
             assert!(shows_posts(&canard));
-            let select = stream::Message::SelectTopic {
+            let select = sidebar::Message::SelectTopic {
                 stream_id: HELP,
                 topic: "boats".into(),
             };
-            finish(&mut canard, panes(panes::Message::Stream(select))).await;
+            finish(&mut canard, panes(panes::Message::Sidebar(select))).await;
         }
         let draft = state(&canard).chat.composer.text(&boats).text();
         assert_eq!(draft.trim(), "a draft");

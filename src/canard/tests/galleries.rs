@@ -9,7 +9,7 @@ use canard_client::event_queue::{Event, Signal};
 use super::harness::{draw, finish, receive, session, visit};
 use super::*;
 use crate::panes::context::{self, Target};
-use crate::panes::stream::layouts::Layout;
+use crate::panes::sidebar::layouts::Layout;
 
 const PROJECTS: i64 = 20;
 const HELP: i64 = 6;
@@ -18,22 +18,22 @@ const PAPER: &str = "Next paper";
 
 /// Open the thread about a paper in the main pane.
 async fn read_on(canard: &mut Canard) {
-    let thread = stream::Message::SelectTopic {
+    let thread = sidebar::Message::SelectTopic {
         stream_id: READING,
         topic: PAPER.into(),
     };
-    finish(canard, panes(panes::Message::Stream(thread))).await;
+    finish(canard, panes(panes::Message::Sidebar(thread))).await;
 }
 
 fn layout(canard: &Canard, stream_id: i64) -> Layout {
     let panes = canard.orgs[0].panes.as_ref().unwrap();
-    panes.streams.layouts.of(stream_id)
+    panes.sidebar.layouts.of(stream_id)
 }
 
 /// The layout of a forum after a restart of the app.
 fn kept_layout(canard: &Canard, stream_id: i64) -> Layout {
     let org = org::Org::new(org::Id(0), canard.orgs[0].account.clone());
-    org.panes.unwrap().streams.layouts.of(stream_id)
+    org.panes.unwrap().sidebar.layouts.of(stream_id)
 }
 
 #[tokio::test]

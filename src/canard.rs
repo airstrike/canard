@@ -393,7 +393,7 @@ impl Canard {
         let topics = switcher::load(&mut self.orgs);
         topics.map(|(id, message)| Message::Org {
             id,
-            msg: org::Message::Panes(panes::Message::Stream(message)),
+            msg: org::Message::Panes(panes::Message::Sidebar(message)),
         })
     }
 
@@ -475,8 +475,8 @@ impl Canard {
             let org = self.orgs.get(self.active_org);
             org.and_then(|org| {
                 let panes = org.panes.as_ref()?;
-                let (streams, open) = (&panes.streams, panes.place());
-                let next = panes::stream::next(streams, org, open.as_ref(), step, only_unread)?;
+                let (sidebar, open) = (&panes.sidebar, panes.place());
+                let next = panes::sidebar::next(sidebar, org, open.as_ref(), step, only_unread)?;
                 Some((org.id, next))
             })
         };
@@ -1243,7 +1243,7 @@ impl Canard {
         let org = org.filter(|org| is_signed_in && org.self_user.is_some())?;
         let panes = org.panes.as_ref()?;
         Some(menubar::Organization {
-            hides_muted: panes.streams.hides_muted,
+            hides_muted: panes.sidebar.hides_muted,
         })
     }
 
@@ -1353,7 +1353,7 @@ mod tests {
 
     use super::*;
     use crate::fixture;
-    use crate::panes::{forum, gallery, stream};
+    use crate::panes::{forum, gallery, sidebar};
     use canard_model::emoji;
     use canard_model::folder::Folder;
     use canard_model::reaction::Reaction;
@@ -1612,11 +1612,11 @@ mod tests {
 
         let mut canard = restart();
         assert_eq!(canard.active_org, 0);
-        let post = stream::Message::SelectTopic {
+        let post = sidebar::Message::SelectTopic {
             stream_id: fixture::FORUM,
             topic: "boats".into(),
         };
-        let _ = canard.update(panes(panes::Message::Stream(post)));
+        let _ = canard.update(panes(panes::Message::Sidebar(post)));
         let _ = canard.update(Message::SelectOrg(1));
         let mut canard = restart();
         assert_eq!(canard.active_org, 1);
@@ -1630,11 +1630,11 @@ mod tests {
         let _ = canard.update(connected);
         assert_eq!(place(&canard).unwrap().0, fixture::FORUM);
         // The post was deleted, so it is missing in the list of topics.
-        let topics = stream::Message::TopicsLoaded {
+        let topics = sidebar::Message::TopicsLoaded {
             stream_id: fixture::FORUM,
             topics: Ok(Vec::new()),
         };
-        let _ = canard.update(panes(panes::Message::Stream(topics)));
+        let _ = canard.update(panes(panes::Message::Sidebar(topics)));
         assert_eq!(place(&canard), Some((fixture::FORUM, None)));
     }
 
@@ -1642,7 +1642,7 @@ mod tests {
     fn the_first_channel_opens_if_the_last_one_is_gone() {
         let mut org = fixture::org();
         saved(&mut org);
-        let select = |id| panes(panes::Message::Stream(stream::Message::Select(id)));
+        let select = |id| panes(panes::Message::Sidebar(sidebar::Message::Select(id)));
         let _ = restart().update(select(3));
         // The channel was archived, and the cache already knows that.
         org.streams[2].is_archived = true;
@@ -1675,7 +1675,7 @@ mod tests {
         let mut org = fixture::org();
         saved(&mut org);
         let mut canard = restart();
-        let select = |id| panes(panes::Message::Stream(stream::Message::Select(id)));
+        let select = |id| panes(panes::Message::Sidebar(sidebar::Message::Select(id)));
         let _ = canard.update(select(4));
         let words = text_editor::Edit::Paste(std::sync::Arc::new("half a word".to_owned()));
         let typed = chat::composer::Message::Typed(text_editor::Action::Edit(words));
@@ -1746,7 +1746,7 @@ mod tests {
         assert!(shows(&canard, "Noor Haddad"));
         press(&mut canard, testing::symbol("users"));
         assert!(!shows(&canard, "Noor Haddad"));
-        let _ = canard.update(panes(panes::Message::Stream(stream::Message::Select(3))));
+        let _ = canard.update(panes(panes::Message::Sidebar(sidebar::Message::Select(3))));
         assert!(!shows(&canard, "Noor Haddad"), "it is so in every channel");
         let restarted = org::Org::new(org::Id(0), account);
         assert!(restarted.panes.unwrap().members.is_hidden);
@@ -1772,7 +1772,7 @@ mod tests {
         }
         assert!(lists(&canard));
         // In a narrow window, opening another channel hides the members list.
-        let _ = canard.update(panes(panes::Message::Stream(stream::Message::Select(3))));
+        let _ = canard.update(panes(panes::Message::Sidebar(sidebar::Message::Select(3))));
         assert!(!lists(&canard));
         assert!(shows(&canard, "Noor Haddad"));
     }
@@ -1784,7 +1784,7 @@ mod tests {
         let mut org = fixture::org();
         saved(&mut org);
         let mut canard = canard(vec![org]);
-        let _ = canard.update(panes(panes::Message::Stream(stream::Message::Select(2))));
+        let _ = canard.update(panes(panes::Message::Sidebar(sidebar::Message::Select(2))));
         assert!(shows(&canard, "Noor Haddad"));
         press(&mut canard, TITLE);
         assert!(shows(&canard, "Search or create a post..."));
@@ -1826,9 +1826,9 @@ mod tests {
         org.panes
             .as_mut()
             .unwrap()
-            .streams
+            .sidebar
             .collapsed
-            .toggle(stream::group::Key::Pinned);
+            .toggle(sidebar::group::Key::Pinned);
         saved(&mut org);
         let mut canard = canard(vec![org]);
         // Draw only the sidebar, so that the texts in the cards and the header
@@ -1840,7 +1840,7 @@ mod tests {
         };
         let count =
             |canard: &Canard, name: &str| listed(canard).iter().filter(|row| *row == name).count();
-        let _ = canard.update(panes(panes::Message::Stream(stream::Message::Select(2))));
+        let _ = canard.update(panes(panes::Message::Sidebar(sidebar::Message::Select(2))));
         let before = listed(&canard);
         let (joined, other, third) = (
             fixture::posts()[1].0.name.to_string(),
@@ -1879,11 +1879,11 @@ mod tests {
 
         // A click on the row opens the topic in the main pane, and closing it
         // removes the row.
-        let select = stream::Message::SelectTopic {
+        let select = sidebar::Message::SelectTopic {
             stream_id: fixture::FORUM,
             topic: "Two propellers".into(),
         };
-        let _ = canard.update(panes(panes::Message::Stream(select)));
+        let _ = canard.update(panes(panes::Message::Sidebar(select)));
         let spot = canard.orgs[0].panes.as_ref().unwrap().spot().unwrap();
         assert_eq!(spot.pane, chat::Pane::Main);
         let _ = canard.update(panes(panes::Message::Header(panes::header::Message::Leave)));
@@ -1949,7 +1949,7 @@ mod tests {
         choose(&mut canard, "Hide Muted Channels");
         assert!(!shows(&canard, "general"));
         let restarted = org::Org::new(org::Id(0), account);
-        assert!(restarted.panes.unwrap().streams.hides_muted);
+        assert!(restarted.panes.unwrap().sidebar.hides_muted);
         choose(&mut canard, "Hide Muted Channels");
         assert!(shows(&canard, "general"));
     }
@@ -2027,7 +2027,7 @@ mod tests {
         );
         assert_eq!(canard.theme().design().name, "ash");
         menu(&mut canard, menubar::Message::HideMuted(true));
-        assert!(canard.orgs[0].panes.as_ref().unwrap().streams.hides_muted);
+        assert!(canard.orgs[0].panes.as_ref().unwrap().sidebar.hides_muted);
         menu(&mut canard, menubar::Message::AddOrganization);
         assert!(matches!(canard.screen, Screen::Auth(_)));
         // On the login screen, the settings can't be opened.
@@ -2247,11 +2247,11 @@ mod tests {
     #[test]
     fn a_thread_of_the_sidebar_opens_in_place_of_the_chat_which_its_name_brings_back() {
         let mut canard = canard(vec![fixture::org()]);
-        let select = stream::Message::SelectTopic {
+        let select = sidebar::Message::SelectTopic {
             stream_id: fixture::OPEN,
             topic: "timetable".into(),
         };
-        let _ = canard.update(panes(panes::Message::Stream(select)));
+        let _ = canard.update(panes(panes::Message::Sidebar(select)));
         assert!(shows(&canard, "Where does the winter table hang?"));
         assert!(!shows(&canard, "The north light is out again."));
         // The first match is in the sidebar, and the second one in the header.
@@ -2316,8 +2316,8 @@ mod tests {
         let mut canard = canard(vec![org]);
         press(&mut canard, "Pinned");
         let org = org::Org::new(org::Id(0), account);
-        let collapsed = &org.panes.as_ref().unwrap().streams.collapsed;
-        assert!(collapsed.contains(stream::group::Key::Pinned));
+        let collapsed = &org.panes.as_ref().unwrap().sidebar.collapsed;
+        assert!(collapsed.contains(sidebar::group::Key::Pinned));
     }
 
     #[test]
@@ -2340,8 +2340,8 @@ mod tests {
         const TITLE: &str = "The Heron takes on water";
 
         let mut canard = canard(vec![fixture::org()]);
-        let _ = canard.update(panes(panes::Message::Stream(
-            stream::Message::SelectTopic {
+        let _ = canard.update(panes(panes::Message::Sidebar(
+            sidebar::Message::SelectTopic {
                 stream_id: fixture::FORUM,
                 topic: TITLE.into(),
             },
@@ -2371,11 +2371,11 @@ mod tests {
         press(&mut canard, "general");
         let org = &mut canard.orgs[0];
         let panes = org.panes.as_mut().unwrap();
-        let loaded = stream::Message::TopicsLoaded {
+        let loaded = sidebar::Message::TopicsLoaded {
             stream_id: 3,
             topics: Ok(Vec::new()),
         };
-        panes.streams.update(loaded);
+        panes.sidebar.update(loaded);
         let own = canard_model::message::Message {
             stream_id: Some(3),
             ..fixture::message(70, 1, "", fixture::NOW, "Good morning")
@@ -2400,7 +2400,7 @@ mod tests {
             let _ = canard.update(message);
         }
         let panes = canard.orgs[0].panes.as_ref().unwrap();
-        assert_eq!(panes.streams.channel(), Some(fixture::FORUM));
+        assert_eq!(panes.sidebar.channel(), Some(fixture::FORUM));
         assert_eq!(panes.chat.selected_topic, Some(topic));
     }
 
@@ -2673,7 +2673,7 @@ mod tests {
         )));
         save("sign-out", &main, WINDOW, None);
         let _ = main.update(settings(settings::Message::Cancel));
-        let _ = main.update(panes(panes::Message::Stream(stream::Message::Select(2))));
+        let _ = main.update(panes(panes::Message::Sidebar(sidebar::Message::Select(2))));
         for (topic, mut first) in fixture::posts().into_iter().skip(2) {
             first.content = "\u{1F980} Support copying the words and the plain text \u{1F389} \
                              together, as every other program that we have here already does"
@@ -2698,7 +2698,7 @@ mod tests {
             let _ = main.update(panes(panes::Message::Forum(message)));
         }
         save("forum-new", &main, WINDOW, None);
-        let _ = main.update(panes(panes::Message::Stream(stream::Message::Select(3))));
+        let _ = main.update(panes(panes::Message::Sidebar(sidebar::Message::Select(3))));
         save("loading", &main, WINDOW, None);
         main.orgs[0].panes = Some(Panes::new("https://harbor.example"));
         save("closed", &main, WINDOW, None);
@@ -2719,8 +2719,8 @@ mod tests {
         press(&mut headed, testing::symbol("users"));
         headed.orgs[0].streams[0].is_muted = true;
         save("header-hidden", &headed, WINDOW, None);
-        let _ = headed.update(panes(panes::Message::Stream(
-            stream::Message::SelectTopic {
+        let _ = headed.update(panes(panes::Message::Sidebar(
+            sidebar::Message::SelectTopic {
                 stream_id: fixture::OPEN,
                 topic: "night shift".into(),
             },
@@ -2738,7 +2738,7 @@ mod tests {
         let _ = beside.update(chat(open()));
         save("beside-chat", &beside, WINDOW, None);
         save("beside-narrow", &beside, (900.0, 700.0), None);
-        let _ = beside.update(panes(panes::Message::Stream(stream::Message::Select(2))));
+        let _ = beside.update(panes(panes::Message::Sidebar(sidebar::Message::Select(2))));
         for (topic, first) in fixture::posts() {
             let first = canard_model::message::Message {
                 stream_id: Some(2),
@@ -2761,7 +2761,7 @@ mod tests {
         let _ = shared.update(panes(panes::Message::Gallery(open)));
         save("picture-open", &shared, WINDOW, None);
         let _ = shared.update(panes(panes::Message::Gallery(gallery::Message::Close)));
-        let _ = shared.update(panes(panes::Message::Stream(stream::Message::Select(2))));
+        let _ = shared.update(panes(panes::Message::Sidebar(sidebar::Message::Select(2))));
         save("pictures-forum", &shared, WINDOW, None);
     }
 }

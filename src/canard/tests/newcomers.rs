@@ -169,11 +169,11 @@ async fn mentions_of_everyone_show_only_while_the_server_does_not_tell_them_apar
     assert!(shown(&canard).contains(&wild));
 
     newcomer.server.set("loads", "ok").unwrap();
-    let boats = stream::Message::SelectTopic {
+    let boats = sidebar::Message::SelectTopic {
         stream_id: DESIGN,
         topic: "boats".into(),
     };
-    finish(&mut canard, panes(panes::Message::Stream(boats))).await;
+    finish(&mut canard, panes(panes::Message::Sidebar(boats))).await;
     let line = |canard: &Canard| {
         let panes = canard.orgs[0].panes.as_ref().unwrap();
         panes

@@ -13,7 +13,7 @@ use ui::runtime::Task;
 
 use crate::panes::chat::{content, reactions};
 use crate::panes::relocation::Relocation;
-use crate::panes::stream::layouts::Layout;
+use crate::panes::sidebar::layouts::Layout;
 
 /// How many cards load at the same time.
 const MAX_LOADING: usize = 4;

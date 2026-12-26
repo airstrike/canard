@@ -18,7 +18,7 @@ use ui::runtime::Task;
 
 use crate::org::{self, Org};
 use crate::panes::chat::content;
-use crate::panes::stream;
+use crate::panes::sidebar;
 use decision::{Arrival, Outcome, Post};
 use delivery::{Delivery, Notice};
 use setting::Settings;
@@ -319,8 +319,8 @@ fn location(place: &Place, org: &Org, several: bool) -> Option<String> {
             let topic = org.spelled(*stream_id, topic);
             let channel = org.streams.iter().find(|stream| stream.id == *stream_id);
             Some(match channel {
-                Some(channel) => stream::path(&channel.name, '>', topic),
-                None => stream::topic_name(topic).to_owned(),
+                Some(channel) => sidebar::path(&channel.name, '>', topic),
+                None => sidebar::topic_name(topic).to_owned(),
             })
         }
         Place::Direct(people) => org.partner(people).is_none().then(|| org.title(people)),

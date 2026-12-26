@@ -5,7 +5,7 @@ use ui::{Element, icon};
 
 use crate::org;
 use crate::org::alerts::Change;
-use crate::panes::stream::layouts::Fallback;
+use crate::panes::sidebar::layouts::Fallback;
 use crate::panes::{Panes, alerts};
 
 /// What is chosen in the menu of an organization.
@@ -37,7 +37,7 @@ pub fn view<'a>(panes: &Panes, org: &'a org::Org) -> Element<'a, Message> {
 
 /// The items of the organization menu.
 pub fn groups<'a>(panes: &Panes, org: &org::Org) -> Vec<Vec<menu::Item<'a, Message>>> {
-    let hides_muted = panes.streams.hides_muted;
+    let hides_muted = panes.sidebar.hides_muted;
     let muted = menu::item(
         icon::eye_off,
         "Hide Muted Channels",
@@ -48,7 +48,7 @@ pub fn groups<'a>(panes: &Panes, org: &org::Org) -> Vec<Vec<menu::Item<'a, Messa
         "Collapse All Groups",
         Message::CollapseGroups,
     );
-    let fallback = panes.streams.layouts.fallback;
+    let fallback = panes.sidebar.layouts.fallback;
     let name = |fallback| match fallback {
         Fallback::Chats => "Chats",
         Fallback::Unrolled => "Unrolled",

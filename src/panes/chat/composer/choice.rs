@@ -7,7 +7,7 @@ use canard_model::topic::{Name, Topic};
 use ui::component::destination::{Choice, Kind, Row};
 
 use crate::panes::chat::open;
-use crate::panes::stream::{self, Shape};
+use crate::panes::sidebar::{self, Shape};
 
 /// The widget id of the search field.
 pub const FIELD: &str = "message topic";
@@ -52,7 +52,7 @@ pub fn view<'a>(
     let names: Vec<&'a Name> = unnamed.into_iter().chain(named).collect();
 
     let query = search.query.trim().to_lowercase();
-    let title = |name: &Name| stream::topic_name(name).to_lowercase();
+    let title = |name: &Name| sidebar::topic_name(name).to_lowercase();
     let is_known = names.iter().any(|name| title(name) == query);
     // A name that stands for "no topic" is not offered as a new topic, since
     // the channel may not allow messages without one.
@@ -86,7 +86,7 @@ pub fn view<'a>(
         .enumerate()
         .map(|(position, (kind, name))| Row {
             kind: *kind,
-            name: stream::topic_name(name).to_owned().into(),
+            name: sidebar::topic_name(name).to_owned().into(),
             on_reach: super::Message::ReachTopic {
                 topic: name.clone(),
                 position,

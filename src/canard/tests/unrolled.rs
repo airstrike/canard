@@ -16,7 +16,7 @@ use super::*;
 use crate::panes::chat::{Base, Pane, Place, composer};
 use crate::panes::context::{self, Target};
 use crate::panes::menu;
-use crate::panes::stream::layouts::{Fallback, View};
+use crate::panes::sidebar::layouts::{Fallback, View};
 
 const GENERAL: i64 = 2;
 const ENGINEERING: i64 = 4;

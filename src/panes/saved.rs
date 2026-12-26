@@ -2,16 +2,16 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{chat, stream};
+use super::{chat, sidebar};
 
 /// The state that survives a restart. Older files lack some of the fields.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
     /// The topics the signed-in user takes part in.
-    pub joined: stream::joined::Topics,
+    pub joined: sidebar::joined::Topics,
     /// Which groups of channels are collapsed.
-    pub collapsed: stream::group::Collapsed,
+    pub collapsed: sidebar::group::Collapsed,
     /// Whether muted channels are left out of the sidebar.
     pub hides_muted: bool,
     /// Whether the list of members is hidden.
@@ -23,5 +23,5 @@ pub struct Saved {
     /// The layouts of forums, read from old cache files. They have a file of
     /// their own, see [`crate::org::disk`], and are not written here.
     #[serde(skip_serializing)]
-    pub layouts: Vec<stream::layouts::Channel>,
+    pub layouts: Vec<sidebar::layouts::Channel>,
 }

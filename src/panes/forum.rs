@@ -27,8 +27,8 @@ use crate::panes::context::Target;
 use crate::panes::delivery::{self, Failure, To};
 use crate::panes::gallery::{self, Source};
 use crate::panes::relocation::{self, Relocation};
-use crate::panes::stream::layouts::{Layout, View};
-use crate::panes::stream::{self, Listing};
+use crate::panes::sidebar::layouts::{Layout, View};
+use crate::panes::sidebar::{self, Listing};
 
 /// How many more cards are shown each time the last one scrolls into view.
 const PAGE: usize = 40;
@@ -576,7 +576,7 @@ fn cards<'a>(
     let mut topics: Vec<&Topic> = topics
         .iter()
         .filter(|topic| {
-            stream::topic_name(&topic.name)
+            sidebar::topic_name(&topic.name)
                 .to_lowercase()
                 .contains(&query)
         })
@@ -696,7 +696,7 @@ fn cover<'a>(
     let open = Message::Open(topic.name.clone());
     let answers = state.cards.answers(stream_id, &topic.name);
     let tally = org.tally(&Place::topic(stream_id, &topic.name));
-    let cover = forum::cover(stream::topic_name(&topic.name), open)
+    let cover = forum::cover(sidebar::topic_name(&topic.name), open)
         .unread(tally.is_unread)
         .mentions(tally.mentions)
         .answers(answers.map(cards::Answers::label))
@@ -756,7 +756,7 @@ fn card<'a>(
 ) -> Element<'a, Message> {
     let tally = org.tally(&Place::topic(list.stream.id, &topic.name));
     let card = forum::card(
-        stream::topic_name(&topic.name),
+        sidebar::topic_name(&topic.name),
         Message::Open(topic.name.clone()),
     )
     .activity(ago)

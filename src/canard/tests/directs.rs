@@ -77,7 +77,7 @@ async fn write(canard: &mut Canard, words: &str) {
 
 /// The message for Enter in the open conversation.
 fn enter(canard: &Canard) -> chat::composer::Message {
-    let people = state(canard).streams.people().unwrap().clone();
+    let people = state(canard).sidebar.people().unwrap().clone();
     chat::composer::Message::Submit(chat::Place::Direct(people))
 }
 
@@ -290,7 +290,7 @@ async fn a_restart_opens_the_same_direct_conversation() {
     let canard = restart();
     assert!(canard.home.is_shown());
     assert_eq!(
-        state(&canard).streams.people(),
+        state(&canard).sidebar.people(),
         Some(&with(&[ODALYS, BRAM]))
     );
 }
@@ -319,8 +319,8 @@ async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
     finish(&mut canard, Message::EventQueue { id, signal }).await;
     assert_eq!(canard.home.open(), None);
     assert!(canard.home.is_shown(), "among the direct messages");
-    assert_eq!(state(&canard).streams.people(), None);
-    assert_eq!(state(&canard).streams.channel(), Some(GENERAL));
+    assert_eq!(state(&canard).sidebar.people(), None);
+    assert_eq!(state(&canard).sidebar.channel(), Some(GENERAL));
     let sidebar = {
         let view = home::sidebar(&canard.home, &canard.orgs);
         let mut ui = testing::view(view, (264.0, 9000.0));
@@ -348,7 +348,7 @@ async fn a_conversation_from_before_the_person_had_another_id_is_closed() {
     saved(&mut canard.orgs[0]);
     let canard = restart();
     assert_eq!(canard.home.open(), None);
-    assert_eq!(state(&canard).streams.people(), None);
+    assert_eq!(state(&canard).sidebar.people(), None);
 }
 
 #[tokio::test]
@@ -505,7 +505,7 @@ async fn whom_to_write_to_is_chosen_by_name() {
     finish(&mut canard, pick(picker::Message::Toggle(org::Id(0), INES))).await;
     press(&mut canard, "Create Group DM");
     assert!(!shows(&canard, "New Message"));
-    assert_eq!(state(&canard).streams.people(), Some(&with(&[18, INES])));
+    assert_eq!(state(&canard).sidebar.people(), Some(&with(&[18, INES])));
 }
 
 #[tokio::test]
@@ -519,7 +519,7 @@ async fn whom_one_may_not_write_to_can_not_be_chosen() {
     assert!(shows(&canard, "New Message"));
     finish(&mut canard, pick(picker::Message::Toggle(org::Id(0), INES))).await;
     press(&mut canard, "Create Group DM");
-    assert_eq!(state(&canard).streams.people(), Some(&with(&[18, INES])));
+    assert_eq!(state(&canard).sidebar.people(), Some(&with(&[18, INES])));
     assert!(canard.orgs[0].person(CORWIN).is_some());
 }
 
@@ -692,7 +692,7 @@ async fn the_tile_goes_back_to_the_conversation_and_an_organization_to_its_chann
 
     // The direct conversation and the channel are still open after a restart.
     let mut canard = restart();
-    assert_eq!(state(&canard).streams.people(), Some(&with(&[INES])));
+    assert_eq!(state(&canard).sidebar.people(), Some(&with(&[INES])));
     let _ = canard.update(Message::SelectOrg(0));
     assert_eq!(place(&canard).unwrap().0, GENERAL);
 }
@@ -730,7 +730,7 @@ async fn a_channel_below_a_conversation_is_followed() {
     let org = &canard.orgs[0];
     let connected = testing::first(start_event_queue(&org.client, org.id)).await;
     finish(&mut canard, connected.unwrap()).await;
-    assert_eq!(state(&canard).streams.people(), Some(&with(&[INES])));
+    assert_eq!(state(&canard).sidebar.people(), Some(&with(&[INES])));
     // The user unsubscribes from the channel in another client.
     let gone = canard.orgs[0].streams.iter().find(|it| it.id == GENERAL);
     let left = Event::Subscription {
@@ -738,7 +738,7 @@ async fn a_channel_below_a_conversation_is_followed() {
         subscriptions: gone.cloned().into_iter().collect(),
     };
     receive(&mut canard, Signal::Dispatch(left)).await;
-    assert_eq!(state(&canard).streams.people(), Some(&with(&[INES])));
+    assert_eq!(state(&canard).sidebar.people(), Some(&with(&[INES])));
     finish(&mut canard, Message::SelectOrg(0)).await;
     assert_ne!(place(&canard).unwrap().0, GENERAL);
 }
@@ -906,7 +906,7 @@ async fn a_search_goes_through_the_account_of_the_conversation() {
     talk_in(&mut canard, 1, &[MAUD]).await;
     let client = canard.orgs[1].client.clone();
     let people = canard.orgs[1].panes.as_ref().unwrap();
-    let people = people.streams.people().unwrap().clone();
+    let people = people.sidebar.people().unwrap().clone();
     let sent = api::message::send_direct(&client, &people, "The heron is back.").await;
     assert!(sent.is_ok());
     find(&mut canard, 1, "heron").await;

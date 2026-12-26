@@ -19,7 +19,7 @@ pub(crate) mod relocation;
 mod saved;
 pub mod search;
 pub mod settings;
-pub mod stream;
+pub mod sidebar;
 pub mod thread;
 pub mod typing;
 mod unsent;
@@ -52,7 +52,7 @@ pub use saved::Saved;
 #[derive(Debug, Clone)]
 pub enum Message {
     /// The sidebar with the channels and their topics.
-    Stream(stream::Message),
+    Sidebar(sidebar::Message),
     /// The conversation in the main pane.
     Chat(chat::Message),
     /// A chat message from the pane beside the channel, where a topic is open.
@@ -142,7 +142,7 @@ pub enum Instruction {
 /// itself, such as users and channels, is in [`crate::org::Org`].
 pub struct Panes {
     /// The sidebar, and which place is open.
-    pub streams: stream::State,
+    pub sidebar: sidebar::State,
     /// The conversations, in the main pane and in the pane beside it.
     pub chat: chat::State,
     /// The cards, drafts and search text of the lists of posts.
@@ -193,15 +193,15 @@ pub enum Front {
     Unknown,
 }
 
-impl From<stream::Shape<'_>> for Front {
-    fn from(shape: stream::Shape<'_>) -> Self {
+impl From<sidebar::Shape<'_>> for Front {
+    fn from(shape: sidebar::Shape<'_>) -> Self {
         match shape {
-            stream::Shape::Chat { home, .. } => Self::Chat(home.clone()),
-            stream::Shape::Unrolled { unnamed } => Self::Unrolled {
+            sidebar::Shape::Chat { home, .. } => Self::Chat(home.clone()),
+            sidebar::Shape::Unrolled { unnamed } => Self::Unrolled {
                 unnamed: unnamed.cloned(),
             },
-            stream::Shape::Posts => Self::Posts,
-            stream::Shape::Unknown => Self::Unknown,
+            sidebar::Shape::Posts => Self::Posts,
+            sidebar::Shape::Unknown => Self::Unknown,
         }
     }
 }
@@ -211,7 +211,7 @@ impl Panes {
     /// (users, streams, presence, avatars) lives on the parent `Org`.
     pub fn new(server: &str) -> Self {
         Self {
-            streams: stream::State::new(),
+            sidebar: sidebar::State::new(),
             chat: chat::State::new(server),
             forum: forum::State::new(),
             threads: thread::State::default(),
@@ -234,22 +234,22 @@ impl Panes {
     /// Build `Panes` with the state that the cache saved.
     pub fn restored(server: &str, saved: Saved) -> Self {
         let mut panes = Self::new(server);
-        panes.streams.joined = saved.joined;
-        panes.streams.collapsed = saved.collapsed;
-        panes.streams.hides_muted = saved.hides_muted;
+        panes.sidebar.joined = saved.joined;
+        panes.sidebar.collapsed = saved.collapsed;
+        panes.sidebar.hides_muted = saved.hides_muted;
         panes.members = members::State::new(saved.hides_members);
         panes.beside = saved.beside;
         panes.chat.reactions.favorites = saved.favorites;
-        panes.streams.layouts = saved.layouts.into();
+        panes.sidebar.layouts = saved.layouts.into();
         panes
     }
 
     /// The state that the cache saves.
     pub fn saved(&self) -> Saved {
         Saved {
-            joined: self.streams.joined.clone(),
-            collapsed: self.streams.collapsed.clone(),
-            hides_muted: self.streams.hides_muted,
+            joined: self.sidebar.joined.clone(),
+            collapsed: self.sidebar.collapsed.clone(),
+            hides_muted: self.sidebar.hides_muted,
             hides_members: self.members.is_hidden,
             beside: self.beside,
             favorites: self.chat.reactions.favorites.clone(),
@@ -265,7 +265,7 @@ impl Panes {
             self.search.close();
             self.threads.leave();
         }
-        let channel = self.streams.channel();
+        let channel = self.sidebar.channel();
         if channel.and_then(|id| self.forum.draft(id)).is_none() {
             self.threads.leave();
         }
@@ -324,7 +324,7 @@ impl Panes {
                         self.close_beside();
                         self.search.close();
                     }
-                    let shown = match self.streams.people() {
+                    let shown = match self.sidebar.people() {
                         Some(_) => &mut self.profile,
                         None => &mut self.members,
                     };
@@ -372,7 +372,7 @@ impl Panes {
                     return Action::none();
                 }
                 let pane = self.chat.pane();
-                let open = self.streams.selected.as_ref();
+                let open = self.sidebar.selected.as_ref();
                 let place = open.map(|open| self.chat.destination(pane, open));
                 if let Some(cancel) = place.and_then(|it| self.chat.composer.cancel(&it)) {
                     return self.chat(chat::Message::Composer(cancel), pane, client);
@@ -413,7 +413,7 @@ impl Panes {
                         settings::Instruction::SignOut => Instruction::SignOut,
                     })
             }
-            Message::Stream(msg) => self.stream(msg, client),
+            Message::Sidebar(msg) => self.sidebar(msg, client),
             Message::Forum(msg) => self.forum(msg, client),
             Message::Threads(msg) => self.threads(msg, client),
             Message::Chat(msg) => self.chat(msg, chat::Pane::Main, client),
@@ -422,38 +422,38 @@ impl Panes {
     }
 
     /// Handle a message of the sidebar.
-    fn stream(
+    fn sidebar(
         &mut self,
-        message: stream::Message,
+        message: sidebar::Message,
         client: &Client,
     ) -> Action<Instruction, Message> {
-        if let stream::Message::JoinedLoaded(joined) = &message {
+        if let sidebar::Message::JoinedLoaded(joined) = &message {
             let newest = joined.own.iter().chain(&joined.recent);
             if let Some(id) = newest.map(|message| message.id).max() {
                 self.chat.learn_newest(id);
             }
         }
-        let Some(instruction) = self.streams.update(message) else {
+        let Some(instruction) = self.sidebar.update(message) else {
             return Action::none();
         };
         match instruction {
-            stream::Instruction::Open(place) => Action::task(self.enter(place, client)),
-            stream::Instruction::Learn(messages) => {
+            sidebar::Instruction::Open(place) => Action::task(self.enter(place, client)),
+            sidebar::Instruction::Learn(messages) => {
                 self.forum.record(&messages);
                 Action::instruction(Instruction::Persist)
             }
-            stream::Instruction::TopicsUpdated { stream_id, count } => {
+            sidebar::Instruction::TopicsUpdated { stream_id, count } => {
                 self.leave_missing_topic(stream_id);
                 Action::instruction(Instruction::TopicsUpdated { stream_id, count })
             }
-            stream::Instruction::Persist => Action::instruction(Instruction::Persist),
-            stream::Instruction::Context(target) => self.open_menu(target),
+            sidebar::Instruction::Persist => Action::instruction(Instruction::Persist),
+            sidebar::Instruction::Context(target) => self.open_menu(target),
         }
     }
 
     /// Handle a message of the list of posts, or of the cards of threads.
     fn forum(&mut self, message: forum::Message, client: &Client) -> Action<Instruction, Message> {
-        let open = self.streams.channel();
+        let open = self.sidebar.channel();
         let action = self.forum.update(message, client, open);
         let task = action.task.map(Message::Forum);
         let beside = |stream_id, topic: Name| chat::Spot {
@@ -482,8 +482,8 @@ impl Panes {
             }
             forum::Instruction::Reload => match open {
                 Some(stream_id) => {
-                    let topics = self.streams.reload(stream_id, client);
-                    Action::task(topics.map(Message::Stream))
+                    let topics = self.sidebar.reload(stream_id, client);
+                    Action::task(topics.map(Message::Sidebar))
                 }
                 None => Action::none(),
             },
@@ -493,14 +493,14 @@ impl Panes {
                 let links = Action::task(links.map(Message::Gallery));
                 // Pick a list or a gallery once enough posts are loaded, and
                 // keep it while the channel is open.
-                if self.streams.layouts.is_undecided(stream_id) && self.arrange(stream_id) {
+                if self.sidebar.layouts.is_undecided(stream_id) && self.arrange(stream_id) {
                     links.with_instruction(Instruction::Persist)
                 } else {
                     links
                 }
             }
             forum::Instruction::Arrange { stream_id, view } => {
-                self.streams.layouts.choose(stream_id, view);
+                self.sidebar.layouts.choose(stream_id, view);
                 self.arrange(stream_id);
                 Action::instruction(Instruction::Persist)
             }
@@ -529,14 +529,14 @@ impl Panes {
         };
         match instruction {
             thread::Instruction::Open(topic) => {
-                let Some(stream_id) = self.streams.channel() else {
+                let Some(stream_id) = self.sidebar.channel() else {
                     return Action::none();
                 };
                 let place = chat::Place::topic(stream_id, topic);
                 Action::task(self.enter(place.into(), client))
             }
             thread::Instruction::Compose => {
-                let Some(stream_id) = self.streams.channel() else {
+                let Some(stream_id) = self.sidebar.channel() else {
                     return Action::none();
                 };
                 // The form for a new thread is beside the chat, so go
@@ -587,11 +587,11 @@ impl Panes {
     fn menu(&mut self, message: menu::Message, client: &Client) -> Action<Instruction, Message> {
         match message {
             menu::Message::HideMuted(hides_muted) => {
-                self.streams.hides_muted = hides_muted;
+                self.sidebar.hides_muted = hides_muted;
                 Action::instruction(Instruction::Persist)
             }
             menu::Message::ShowAs(common) => {
-                self.streams.layouts.fallback = common;
+                self.sidebar.layouts.fallback = common;
                 Action::instruction(Instruction::Persist)
             }
             menu::Message::Notify(change) => Action::instruction(Instruction::Notify(change)),
@@ -621,7 +621,7 @@ impl Panes {
         pane: chat::Pane,
         client: &Client,
     ) -> Action<Instruction, Message> {
-        let open = self.streams.selected.as_ref();
+        let open = self.sidebar.selected.as_ref();
         if let chat::Message::Composer(message) = &message
             && message.is_edit()
             && let Some(open) = open
@@ -743,10 +743,10 @@ impl Panes {
     /// Choose a list or a gallery for the posts of a channel, by whether the
     /// posts have pictures. Returns whether the layout changed.
     fn arrange(&mut self, stream_id: i64) -> bool {
-        let topics = self.streams.listing(stream_id).topics();
+        let topics = self.sidebar.listing(stream_id).topics();
         let server = self.chat.server();
         let fitting = self.forum.cards.fitting(stream_id, topics, server);
-        fitting.is_some_and(|layout| self.streams.layouts.fit(stream_id, layout))
+        fitting.is_some_and(|layout| self.sidebar.layouts.fit(stream_id, layout))
     }
 
     fn open_menu(&mut self, target: context::Target) -> Action<Instruction, Message> {
@@ -767,7 +767,7 @@ impl Panes {
         };
         let followed = match instruction {
             context::Instruction::Chat(pane, msg) => self.chat(msg, pane, client),
-            context::Instruction::Stream(msg) => self.stream(msg, client),
+            context::Instruction::Sidebar(msg) => self.sidebar(msg, client),
             context::Instruction::Gallery(msg) => Action::task(self.gallery(msg, client)),
             context::Instruction::Forum(msg) => self.forum(msg, client),
             context::Instruction::Organization(msg) => self.menu(msg, client),
@@ -777,11 +777,11 @@ impl Panes {
             context::Instruction::Notify(change) => {
                 Action::instruction(Instruction::Notify(change))
             }
-            context::Instruction::Edit { id, pane } => match &self.streams.selected {
+            context::Instruction::Edit { id, pane } => match &self.sidebar.selected {
                 Some(open) => Action::task(self.chat.edit(id, pane, open).map(route(pane))),
                 None => Action::none(),
             },
-            context::Instruction::Write(words) => match &self.streams.selected {
+            context::Instruction::Write(words) => match &self.sidebar.selected {
                 Some(open) => {
                     let pane = self.chat.pane();
                     Action::task(self.chat.insert(&words, open).map(route(pane)))
@@ -796,7 +796,7 @@ impl Panes {
     /// conversation.
     pub fn lists(&self, org: &org::Org, stream: &Stream) -> bool {
         self.chat.topic(chat::Pane::Main).is_none()
-            && stream::Shape::of(&self.streams, org, stream) == stream::Shape::Posts
+            && sidebar::Shape::of(&self.sidebar, org, stream) == sidebar::Shape::Posts
     }
 
     /// Apply the [`Front`] of the open channel, and load its messages if it
@@ -810,7 +810,7 @@ impl Panes {
     fn show(&mut self, front: &Front, client: &Client) -> Task<Message> {
         // A new thread or post that is being written stays open if the channel
         // changes between a chat and posts.
-        if let Some(stream_id) = self.streams.channel() {
+        if let Some(stream_id) = self.sidebar.channel() {
             if *front == Front::Posts {
                 self.threads.close();
                 self.forum.post_drafts(stream_id);
@@ -822,7 +822,7 @@ impl Panes {
                 self.threads.compose();
             }
         }
-        let Some(base) = &self.streams.selected else {
+        let Some(base) = &self.sidebar.selected else {
             return Task::none();
         };
         let (home, unnamed) = match front {
@@ -838,7 +838,7 @@ impl Panes {
             return messages;
         };
         let place = self.chat.place_in(chat::Pane::Main, base);
-        let topics = self.streams.listing(stream_id).topics();
+        let topics = self.sidebar.listing(stream_id).topics();
         let near = thread::near(&self.chat, &self.forum.cards, &place, topics);
         let threads = self.forum.request(stream_id, near, client);
         Task::batch([messages, threads.map(Message::Forum)])
@@ -866,7 +866,7 @@ impl Panes {
     /// The pane for a place that is opened from outside the sidebar. A thread
     /// of the open chat opens beside it, everything else in the main pane.
     fn pane_for(&self, place: &chat::Place) -> chat::Pane {
-        let is_here = self.chat.is_home() && self.streams.channel() == place.stream_id();
+        let is_here = self.chat.is_home() && self.sidebar.channel() == place.stream_id();
         let is_home = || self.main_place().as_ref() == Some(place);
         if is_here && place.as_topic().is_some() && !is_home() {
             chat::Pane::Beside
@@ -885,7 +885,7 @@ impl Panes {
     pub fn shows_members(&self, room: window::Room) -> bool {
         !self.has_beside()
             && !self.search.is_shown(room)
-            && match self.streams.people() {
+            && match self.sidebar.people() {
                 Some(_) => self.profile.is_shown(room),
                 None => self.members.is_shown(room),
             }
@@ -893,14 +893,14 @@ impl Panes {
 
     /// The place that is open in the main pane.
     fn main_place(&self) -> Option<chat::Place> {
-        let selected = self.streams.selected.as_ref();
+        let selected = self.sidebar.selected.as_ref();
         selected.map(|it| self.chat.place_in(chat::Pane::Main, it))
     }
 
     /// The conversation in a pane. `None` if the pane lists posts, is closed or
     /// has nothing open.
     pub fn conversation_in(&self, pane: chat::Pane) -> Option<chat::Place> {
-        let open = self.streams.selected.as_ref()?;
+        let open = self.sidebar.selected.as_ref()?;
         let is_there = pane == chat::Pane::Main || self.chat.pane() == pane;
         let place = is_there.then(|| self.chat.place_in(pane, open))?;
         let is_whole = matches!(place, chat::Place::Channel(_));
@@ -917,7 +917,7 @@ impl Panes {
     /// The open channel or topic and its pane. While a direct conversation is
     /// open, that is the channel to return to.
     pub fn channel_spot(&self) -> Option<chat::Spot> {
-        match self.streams.people() {
+        match self.sidebar.people() {
             Some(_) => self.previous.clone(),
             None => self.spot(),
         }
@@ -925,21 +925,21 @@ impl Panes {
 
     /// The open place. With a topic beside the channel, that is the topic.
     pub fn place(&self) -> Option<chat::Place> {
-        let selected = self.streams.selected.as_ref();
+        let selected = self.sidebar.selected.as_ref();
         selected.map(|it| self.chat.place(it))
     }
 
     /// The open channel or direct conversation with its data. `None` if the
     /// channel is not in the sidebar.
     pub fn opened<'a>(&'a self, org: &'a org::Org) -> Option<chat::Open<'a>> {
-        Some(match self.streams.selected.as_ref()? {
+        Some(match self.sidebar.selected.as_ref()? {
             chat::Base::Channel(id) => {
                 let stream = org.streams.iter().find(|stream| stream.id == *id)?;
                 chat::Open::Channel(chat::open::Channel {
                     stream,
-                    kind: stream::kind(&self.streams, org, stream),
-                    shape: stream::Shape::of(&self.streams, org, stream),
-                    topics: self.streams.listing(stream.id).topics(),
+                    kind: sidebar::kind(&self.sidebar, org, stream),
+                    shape: sidebar::Shape::of(&self.sidebar, org, stream),
+                    topics: self.sidebar.listing(stream.id).topics(),
                 })
             }
             chat::Base::Direct(people) => chat::Open::Direct(chat::open::Direct { people, org }),
@@ -968,7 +968,7 @@ impl Panes {
     pub fn restore(&mut self, spot: chat::Spot, client: &Client) -> Task<Message> {
         self.restored = Some(spot.place.clone());
         self.is_unsure = true;
-        if self.streams.people().is_some() {
+        if self.sidebar.people().is_some() {
             self.previous = Some(spot);
             return Task::none();
         }
@@ -978,7 +978,7 @@ impl Panes {
     /// Close the open channel, because the sidebar has none.
     pub fn close_channel(&mut self) {
         self.previous = None;
-        if self.streams.people().is_none() {
+        if self.sidebar.people().is_none() {
             self.close();
         }
     }
@@ -989,7 +989,7 @@ impl Panes {
     }
 
     fn leave(&mut self) {
-        self.streams.selected = None;
+        self.sidebar.selected = None;
         self.search.enter(Scope::Channels);
         self.threads.close();
         self.chat.leave();
@@ -1012,8 +1012,8 @@ impl Panes {
             return;
         };
         let place = spot.place;
-        let (stream::Listing::Known(topics), Some(name)) =
-            (self.streams.listing(stream_id), place.name())
+        let (sidebar::Listing::Known(topics), Some(name)) =
+            (self.sidebar.listing(stream_id), place.name())
         else {
             return;
         };
@@ -1040,9 +1040,9 @@ impl Panes {
             chat::Base::Channel(_) => Scope::Channels,
             chat::Base::Direct(people) => Scope::Direct(people.clone()),
         });
-        let is_open = self.streams.selected.as_ref() == Some(&base);
-        let topics = self.streams.select(base.clone(), client);
-        let topics = topics.map(Message::Stream);
+        let is_open = self.sidebar.selected.as_ref() == Some(&base);
+        let topics = self.sidebar.select(base.clone(), client);
+        let topics = topics.map(Message::Sidebar);
         let whole = if is_open {
             topics
         } else {
@@ -1172,13 +1172,13 @@ impl Panes {
         match event {
             event_queue::Event::Message(msg) => {
                 self.forum.record([&msg]);
-                let lacks_topics = msg.stream_id.filter(|id| self.streams.lacks_topics(*id));
+                let lacks_topics = msg.stream_id.filter(|id| self.sidebar.lacks_topics(*id));
                 let linked = content::has_previews(&msg).then_some(msg.id);
                 let links = self.gallery.read_links(linked, client);
                 self.typing.receive(&msg);
                 self.chat.insert_message(msg);
                 let topics = match lacks_topics {
-                    Some(id) => self.streams.reload(id, client).map(Message::Stream),
+                    Some(id) => self.sidebar.reload(id, client).map(Message::Sidebar),
                     None => Task::none(),
                 };
                 Task::batch([topics, links.map(Message::Gallery)])
@@ -1279,7 +1279,7 @@ impl Panes {
             self.leave();
         }
         self.context.relocate(&moves);
-        self.chat.find(&moves, self.streams.selected.as_ref());
+        self.chat.find(&moves, self.sidebar.selected.as_ref());
         let mut tasks = Vec::new();
         for relocation in &mut moves {
             // The cards can hold older messages than the lists, which load
@@ -1294,7 +1294,7 @@ impl Panes {
         if let Some(spot) = destination {
             tasks.push(self.enter(spot, client));
         }
-        let messages = self.chat.catch_up(client, self.streams.selected.as_ref());
+        let messages = self.chat.catch_up(client, self.sidebar.selected.as_ref());
         tasks.push(messages.map(Message::Chat));
         Task::batch(tasks)
     }
@@ -1322,16 +1322,16 @@ impl Panes {
             self.leave();
         }
         let to = &relocation.to;
-        let mut there = self.streams.listing(to.stream_id).topics().iter();
+        let mut there = self.sidebar.listing(to.stream_id).topics().iter();
         let joins = !relocation.is_respelled() && there.any(|topic| topic.name == to.name);
-        self.streams.relocate(relocation);
+        self.sidebar.relocate(relocation);
         if let Some(previous) = &mut self.previous {
             previous.place.relocate(slice::from_ref(relocation));
         }
         self.search
             .follow(search::Change::Moved(relocation.clone()));
         self.context.relocate(slice::from_ref(relocation));
-        let base = self.streams.selected.as_ref();
+        let base = self.sidebar.selected.as_ref();
         self.chat.relocate(relocation, base);
         let cards = self.forum.relocate(relocation, joins, client);
         let cards = cards.map(Message::Forum);
@@ -1340,7 +1340,7 @@ impl Panes {
             None => Task::none(),
         };
         // The new topic can have more messages than the ones that moved.
-        let messages = self.chat.refresh(client, self.streams.selected.as_ref());
+        let messages = self.chat.refresh(client, self.sidebar.selected.as_ref());
         let loads = Task::batch([cards, opened, messages.map(Message::Chat)]);
         if relocation.is_whole {
             return loads;
@@ -1360,8 +1360,8 @@ impl Panes {
     ) -> Task<Message> {
         let mut tasks = Vec::new();
         for id in channels {
-            if self.streams.topics.contains_key(&id) {
-                tasks.push(self.streams.reload(id, client).map(Message::Stream));
+            if self.sidebar.topics.contains_key(&id) {
+                tasks.push(self.sidebar.reload(id, client).map(Message::Sidebar));
             }
         }
         Task::batch(tasks)
@@ -1370,18 +1370,18 @@ impl Panes {
     /// Load the topic lists of these channels, and the topics that the
     /// signed-in user takes part in, for the sidebar.
     pub fn prefetch(&mut self, user_id: i64, channels: Vec<i64>, client: &Client) -> Task<Message> {
-        self.streams
+        self.sidebar
             .prefetch(user_id, channels, client)
-            .map(Message::Stream)
+            .map(Message::Sidebar)
     }
 
     /// Load what was missed while the connection was lost. `channels` are the
     /// ones that the signed-in user is subscribed to.
     pub fn resume(&mut self, client: &Client, channels: Vec<i64>) -> Task<Message> {
-        let topics = self.streams.resume(client).map(Message::Stream);
+        let topics = self.sidebar.resume(client).map(Message::Sidebar);
         let messages = self
             .chat
-            .resume(client, self.streams.selected.as_ref(), channels)
+            .resume(client, self.sidebar.selected.as_ref(), channels)
             .map(Message::Chat);
         let found = self.search.resume(client).map(Message::Search);
         Task::batch([topics, messages, found])
@@ -1401,9 +1401,9 @@ pub fn route(pane: chat::Pane) -> fn(chat::Message) -> Message {
 pub fn sidebar<'a>(panes: &'a Panes, org: &'a org::Org, now: i64) -> Element<'a, Message> {
     let topic = panes.chat.selected_topic.as_ref();
     let open = topic.map(|topic| (topic, panes.chat.pane()));
-    let rows = stream::rows(&panes.streams, &panes.chat, org, open, now)
+    let rows = sidebar::rows(&panes.sidebar, &panes.chat, org, open, now)
         .into_iter()
-        .map(|row| row.map(Message::Stream).boxed())
+        .map(|row| row.map(Message::Sidebar).boxed())
         .collect();
     let heading = menu::view(panes, org).map(Message::Menu).boxed();
     let open = context::Message::Open(context::Target::Organization);
@@ -1437,14 +1437,14 @@ pub fn conversation<'a>(
     let listed = channel.filter(|open| panes.lists(org, open.stream));
     let list = listed.map(|open| forum::List {
         stream: open.stream,
-        topics: panes.streams.listing(open.stream.id),
-        layout: panes.streams.layouts.of(open.stream.id),
-        allows_chat: stream::allows_chat(org, open.stream),
+        topics: panes.sidebar.listing(open.stream.id),
+        layout: panes.sidebar.layouts.of(open.stream.id),
+        allows_chat: sidebar::allows_chat(org, open.stream),
         gallery: &panes.gallery,
         open: panes.chat.topic(chat::Pane::Beside),
     });
     let threads = channel.map_or_else(Vec::new, |open| match open.shape {
-        stream::Shape::Chat {
+        sidebar::Shape::Chat {
             home,
             has_threads: true,
         } if panes.chat.is_home() => thread::started(panes, open.stream.id, home),
@@ -1513,7 +1513,7 @@ pub fn conversation<'a>(
                 Message::Context(context::Message::Open(target))
             };
             let on_press = |id, edges| Message::Profile(profile::Message::Open { id, edges });
-            is_shown.then(|| match panes.streams.people() {
+            is_shown.then(|| match panes.sidebar.people() {
                 Some(people) => match org.partner(people) {
                     Some(id) => profile::view(org, id, settings.now),
                     None => members::group(org, people, settings.names, on_press, on_menu),
@@ -1535,7 +1535,7 @@ mod tests {
     use super::*;
     use crate::fixture::{self, FORUM, OPEN};
     use crate::panes::relocation::Topic;
-    use crate::panes::stream::joined::Author;
+    use crate::panes::sidebar::joined::Author;
     use canard_model::message;
     use ui::content::text_editor::{self, Edit};
     use ui::runtime::keyboard::key::Named;
@@ -1552,7 +1552,10 @@ mod tests {
     /// The panes while a new post is being sent.
     fn publishing() -> Panes {
         let mut panes = fixture::org().panes.unwrap();
-        update(&mut panes, Message::Stream(stream::Message::Select(FORUM)));
+        update(
+            &mut panes,
+            Message::Sidebar(sidebar::Message::Select(FORUM)),
+        );
         for message in [
             forum::Message::Title("Oars for sale".into()),
             forum::Message::Compose,
@@ -1585,11 +1588,11 @@ mod tests {
     #[test]
     fn a_new_post_does_not_open_after_a_switch_to_another_place() {
         let mut panes = publishing();
-        let open = stream::Message::SelectTopic {
+        let open = sidebar::Message::SelectTopic {
             stream_id: FORUM,
             topic: "Spare propeller".into(),
         };
-        update(&mut panes, Message::Stream(open));
+        update(&mut panes, Message::Sidebar(open));
         update(&mut panes, published());
         assert_eq!(
             panes.chat.selected_topic.as_ref().map(Name::as_str),
@@ -1597,9 +1600,9 @@ mod tests {
         );
 
         let mut panes = publishing();
-        update(&mut panes, Message::Stream(stream::Message::Select(OPEN)));
+        update(&mut panes, Message::Sidebar(sidebar::Message::Select(OPEN)));
         update(&mut panes, published());
-        assert_eq!(panes.streams.channel(), Some(OPEN));
+        assert_eq!(panes.sidebar.channel(), Some(OPEN));
         assert_eq!(panes.chat.selected_topic, None);
     }
 
@@ -1616,7 +1619,7 @@ mod tests {
         assert_eq!(panes.main_place(), Some(chat::Place::topic(OPEN, "")));
         assert!(!panes.shows_members(window::Room::Beside));
 
-        let open = context::Message::Stream(stream::Message::SelectTopic {
+        let open = context::Message::Sidebar(sidebar::Message::SelectTopic {
             stream_id: OPEN,
             topic: topic(),
         });
@@ -1627,14 +1630,14 @@ mod tests {
         );
         assert!(panes.shows_members(window::Room::Beside));
 
-        update(&mut panes, Message::Stream(stream::Message::Select(OPEN)));
+        update(&mut panes, Message::Sidebar(sidebar::Message::Select(OPEN)));
         update(&mut panes, shown());
         assert_eq!(panes.chat.pane(), chat::Pane::Beside);
-        let open = stream::Message::SelectTopic {
+        let open = sidebar::Message::SelectTopic {
             stream_id: OPEN,
             topic: topic(),
         };
-        update(&mut panes, Message::Stream(open));
+        update(&mut panes, Message::Sidebar(open));
         assert_eq!(
             panes.chat.topic(chat::Pane::Main),
             Some(&"night shift".into())
@@ -1676,7 +1679,7 @@ mod tests {
     fn a_topic_that_is_resolved_has_its_new_name_everywhere() {
         let mut org = fixture::org();
         let mut panes = org.panes.take().unwrap();
-        panes.streams.record(
+        panes.sidebar.record(
             &fixture::message(60, 1, "night shift", 100, ""),
             Author::Oneself,
         );
@@ -1695,9 +1698,9 @@ mod tests {
             panes.chat.selected_topic.as_ref().map(Name::as_str),
             Some(resolved)
         );
-        let joined = panes.streams.joined.recent(OPEN, 100);
+        let joined = panes.sidebar.joined.recent(OPEN, 100);
         assert!(joined.contains(&&resolved.into()) && !joined.contains(&&"night shift".into()));
-        let topics = panes.streams.listing(OPEN).topics();
+        let topics = panes.sidebar.listing(OPEN).topics();
         let names: Vec<&str> = topics.iter().map(|topic| topic.name.as_str()).collect();
         assert!(names.contains(&resolved) && !names.contains(&"night shift"));
     }
@@ -1740,11 +1743,11 @@ mod tests {
                 name: name.into(),
                 max_id: 50,
             };
-            let loaded = stream::Message::TopicsLoaded {
+            let loaded = sidebar::Message::TopicsLoaded {
                 stream_id: GENERAL,
                 topics: Ok(vec![topic]),
             };
-            update(panes, Message::Stream(loaded));
+            update(panes, Message::Sidebar(loaded));
         };
         for names in [["tide", "rope"], ["rope", "tide"]] {
             let mut panes = Panes::new("https://harbor.example");
@@ -1763,7 +1766,7 @@ mod tests {
     #[test]
     fn a_topic_without_messages_is_still_where_the_person_writes() {
         const GENERAL: i64 = 3;
-        let topics = |names: &[&str]| stream::Message::TopicsLoaded {
+        let topics = |names: &[&str]| sidebar::Message::TopicsLoaded {
             stream_id: GENERAL,
             topics: Ok(names
                 .iter()
@@ -1775,19 +1778,19 @@ mod tests {
         };
         let mut org = fixture::org();
         let mut panes = org.panes.take().unwrap();
-        let open = stream::Message::SelectTopic {
+        let open = sidebar::Message::SelectTopic {
             stream_id: GENERAL,
             topic: "boats".into(),
         };
         update(
             &mut panes,
-            Message::Stream(stream::Message::Select(GENERAL)),
+            Message::Sidebar(sidebar::Message::Select(GENERAL)),
         );
         // The first list has one topic, so the channel does not count as a
         // forum.
-        update(&mut panes, Message::Stream(topics(&["lunch"])));
-        update(&mut panes, Message::Stream(topics(&["boats", "lunch"])));
-        update(&mut panes, Message::Stream(open));
+        update(&mut panes, Message::Sidebar(topics(&["lunch"])));
+        update(&mut panes, Message::Sidebar(topics(&["boats", "lunch"])));
+        update(&mut panes, Message::Sidebar(open));
         for (id, topic) in [(60, "boats"), (61, "lunch")] {
             let message = message::Message {
                 stream_id: Some(GENERAL),
@@ -1803,7 +1806,7 @@ mod tests {
             message_ids: vec![60],
         };
         let _ = panes.handle_event(deleted, &fixture::nowhere(), &[]);
-        update(&mut panes, Message::Stream(topics(&["lunch"])));
+        update(&mut panes, Message::Sidebar(topics(&["lunch"])));
         let composer = chat::Message::Composer(chat::composer::Message::Typed(typed()));
         update(&mut panes, Message::Chat(composer));
 
@@ -1874,7 +1877,7 @@ mod tests {
         let (_server, client) = fixture::server().await;
         let mut panes = Panes::new(client.base_url());
         let _ = panes
-            .streams
+            .sidebar
             .select(chat::Base::Channel(GENERAL), &fixture::nowhere());
         panes.chat.selected_topic = Some("boats".into());
         let place = panes.place().unwrap();

@@ -442,8 +442,8 @@ fn a_person_is_mentioned_where_one_writes() {
     choose_last(&mut canard, "Mention");
     assert!(draft(&canard).ends_with("@**Noor Haddad|5** "));
     // A forum that shows its posts has no composer for the mention.
-    let select = stream::Message::Select(fixture::FORUM);
-    let _ = canard.update(panes(panes::Message::Stream(select)));
+    let select = sidebar::Message::Select(fixture::FORUM);
+    let _ = canard.update(panes(panes::Message::Sidebar(select)));
     open(&mut canard, Target::Person(5));
     assert!(!items(&canard).contains(&"Mention".to_owned()));
 }

@@ -10,7 +10,7 @@ use super::harness::{draw, finish, receive, session, signed_in, visit};
 use super::*;
 use crate::panes::chat::{Pane, Place, composer};
 use crate::panes::context::{self, Target};
-use crate::panes::stream::layouts::{Fallback, Layout, View};
+use crate::panes::sidebar::layouts::{Fallback, Layout, View};
 use crate::panes::{forum, menu, thread};
 
 const GENERAL: i64 = 2;
@@ -131,7 +131,7 @@ async fn the_menu_of_a_channel_shows_it_as_posts_and_as_a_chat_again() {
 
     open_menu(&mut canard, GENERAL).await;
     press_on(&mut canard, &["View As", "Gallery"]).await;
-    let layouts = &state(&canard).streams.layouts;
+    let layouts = &state(&canard).sidebar.layouts;
     assert_eq!(layouts.chosen(GENERAL), Some(View::Posts(Layout::Gallery)));
     open_menu(&mut canard, GENERAL).await;
     press_on(&mut canard, &["View As", "Chat"]).await;
@@ -210,17 +210,17 @@ async fn the_person_stays_at_their_thread_and_every_draft_is_kept() {
         let place = Place::topic(GENERAL, "boats");
         let spot = chat::Spot { place, pane };
         let open = if pane == Pane::Main {
-            stream::Message::SelectTopic {
+            sidebar::Message::SelectTopic {
                 stream_id: GENERAL,
                 topic: "boats".into(),
             }
         } else {
-            stream::Message::Split {
+            sidebar::Message::Split {
                 stream_id: GENERAL,
                 topic: "boats".into(),
             }
         };
-        finish(&mut canard, panes(panes::Message::Stream(open))).await;
+        finish(&mut canard, panes(panes::Message::Sidebar(open))).await;
         write(&mut canard, pane, "oars").await;
         for view in [Some(LIST), Some(View::Chat), Some(LIST), None] {
             choose(&mut canard, GENERAL, view).await;
@@ -373,11 +373,11 @@ async fn the_chosen_layout_is_there_after_a_restart() {
 async fn the_switcher_opens_a_channel_in_its_current_layout() {
     let (_server, mut canard) = boats().await;
     choose(&mut canard, GENERAL, Some(LIST)).await;
-    let open = stream::Message::SelectTopic {
+    let open = sidebar::Message::SelectTopic {
         stream_id: GENERAL,
         topic: "".into(),
     };
-    finish(&mut canard, panes(panes::Message::Stream(open))).await;
+    finish(&mut canard, panes(panes::Message::Sidebar(open))).await;
     visit(&mut canard, ENGINEERING).await;
     let found = |canard: &Canard, words: &str| {
         let open = canard.target();

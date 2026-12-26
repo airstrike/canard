@@ -22,11 +22,11 @@ const ASKS: &str = "Are you sure?";
 async fn start() -> (fake::Server, Canard) {
     let (server, mut canard) = session().await;
     visit(&mut canard, READING).await;
-    let thread = stream::Message::SelectTopic {
+    let thread = sidebar::Message::SelectTopic {
         stream_id: READING,
         topic: TOPIC.into(),
     };
-    finish(&mut canard, panes(panes::Message::Stream(thread))).await;
+    finish(&mut canard, panes(panes::Message::Sidebar(thread))).await;
     (server, canard)
 }
 
@@ -209,11 +209,11 @@ async fn clearing_the_cache_keeps_the_visible_previews() {
     // The previews in memory are gone too, so they are loaded again when the
     // topic is opened again.
     for topic in ["Elsewhere", TOPIC] {
-        let thread = stream::Message::SelectTopic {
+        let thread = sidebar::Message::SelectTopic {
             stream_id: READING,
             topic: topic.into(),
         };
-        finish(&mut canard, panes(panes::Message::Stream(thread))).await;
+        finish(&mut canard, panes(panes::Message::Sidebar(thread))).await;
         draw(&mut canard, WINDOW).await;
     }
     assert!(shows(&canard, TITLE));

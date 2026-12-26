@@ -16,9 +16,9 @@ use ui::{Action, icon};
 
 use super::chat::{self, Base, Pane, Place, composer, reactions};
 use super::relocation::{Relocation, Topic};
-use super::stream::group;
-use super::stream::layouts::{Layout, View};
-use super::{Panes, alerts, forum, gallery, stream};
+use super::sidebar::group;
+use super::sidebar::layouts::{Layout, View};
+use super::{Panes, alerts, forum, gallery, sidebar};
 use crate::org::Org;
 use crate::org::alerts::Change;
 
@@ -82,7 +82,7 @@ pub enum Message {
     Close,
     /// Pass a message to a conversation.
     Chat(Pane, chat::Message),
-    Stream(stream::Message),
+    Sidebar(sidebar::Message),
     Gallery(gallery::Message),
     Forum(forum::Message),
     Organization(super::menu::Message),
@@ -113,7 +113,7 @@ pub enum Message {
 pub enum Instruction {
     /// Pass a message to a conversation.
     Chat(Pane, chat::Message),
-    Stream(stream::Message),
+    Sidebar(sidebar::Message),
     Gallery(gallery::Message),
     Forum(forum::Message),
     Organization(super::menu::Message),
@@ -183,7 +183,7 @@ impl State {
             }
             Message::Close => Action::none(),
             Message::Chat(pane, message) => Action::instruction(Instruction::Chat(pane, message)),
-            Message::Stream(message) => Action::instruction(Instruction::Stream(message)),
+            Message::Sidebar(message) => Action::instruction(Instruction::Sidebar(message)),
             Message::Gallery(message) => Action::instruction(Instruction::Gallery(message)),
             Message::Forum(message) => Action::instruction(Instruction::Forum(message)),
             Message::Organization(message) => {
@@ -295,8 +295,8 @@ pub fn groups<'a>(panes: &'a Panes, org: &'a Org, now: i64) -> Option<Groups<'a>
 }
 
 fn group<'a>(panes: &Panes, key: group::Key) -> Groups<'a> {
-    let toggle = Message::Stream(stream::Message::Toggle(key));
-    let toggle = if panes.streams.collapsed.contains(key) {
+    let toggle = Message::Sidebar(sidebar::Message::Toggle(key));
+    let toggle = if panes.sidebar.collapsed.contains(key) {
         menu::item(icon::chevron_down, "Expand", toggle)
     } else {
         menu::item(icon::chevron_up, "Collapse", toggle)
@@ -344,14 +344,14 @@ fn channel<'a>(panes: &Panes, org: &Org, stream: &Stream) -> Groups<'a> {
 /// The submenu to show a channel as a chat, unrolled or as posts, with the
 /// current view beside it. `None` if the channel can't have topics.
 fn view<'a>(panes: &Panes, org: &Org, stream: &Stream) -> Option<Item<'a>> {
-    use stream::Shape;
+    use sidebar::Shape;
 
-    if !stream::allows_topics(org, stream) {
+    if !sidebar::allows_topics(org, stream) {
         return None;
     }
-    let (streams, layouts) = (&panes.streams, &panes.streams.layouts);
+    let (sidebar, layouts) = (&panes.sidebar, &panes.sidebar.layouts);
     let stream_id = stream.id;
-    let allows_chat = stream::allows_chat(org, stream);
+    let allows_chat = sidebar::allows_chat(org, stream);
     let chosen = layouts.chosen(stream_id);
     let chosen = chosen.filter(|view| allows_chat || *view != View::Chat);
     let words = |view| match view {
@@ -364,7 +364,7 @@ fn view<'a>(panes: &Panes, org: &Org, stream: &Stream) -> Option<Item<'a>> {
         let arrange = forum::Message::Arrange { stream_id, view };
         menu::plain(name, Message::Forum(arrange)).chosen(view == chosen)
     };
-    let default = match Shape::fallback(streams, org, stream) {
+    let default = match Shape::fallback(sidebar, org, stream) {
         Shape::Chat { .. } => Some("Chat"),
         Shape::Unrolled { .. } => Some("Unrolled"),
         Shape::Posts => Some("Posts"),
@@ -381,7 +381,7 @@ fn view<'a>(panes: &Panes, org: &Org, stream: &Stream) -> Option<Item<'a>> {
         .filter(|view| allows_chat || *view != View::Chat)
         .map(|view| item(words(view), Some(view)));
     let default = item("Use Organization Default", None).detail(default);
-    let now = match Shape::of(streams, org, stream) {
+    let now = match Shape::of(sidebar, org, stream) {
         Shape::Chat { .. } => Some(View::Chat),
         Shape::Unrolled { .. } => Some(View::Unrolled),
         Shape::Posts => Some(View::Posts(layouts.of(stream_id))),
@@ -403,18 +403,18 @@ pub fn topic<'a>(panes: &Panes, org: &Org, place: &Place, now: i64) -> Option<Gr
         ref name,
     } = *place.as_topic()?;
     // Requests and links use the name as it is now.
-    let name = panes.streams.listing(id).spelled(name);
+    let name = panes.sidebar.listing(id).spelled(name);
     let stream = org.streams.iter().find(|stream| stream.id == id)?;
-    let shape = stream::Shape::of(&panes.streams, org, stream);
+    let shape = sidebar::Shape::of(&panes.sidebar, org, stream);
     let is_in_full =
-        panes.streams.channel() == Some(id) && panes.chat.topic(Pane::Main) == Some(name);
+        panes.sidebar.channel() == Some(id) && panes.chat.topic(Pane::Main) == Some(name);
     let (stream_id, topic) = (id, name.clone());
     let view = if is_in_full {
-        let split = stream::Message::Split { stream_id, topic };
-        menu::item(icon::columns, "Open in Split View", Message::Stream(split))
+        let split = sidebar::Message::Split { stream_id, topic };
+        menu::item(icon::columns, "Open in Split View", Message::Sidebar(split))
     } else {
-        let full = stream::Message::SelectTopic { stream_id, topic };
-        menu::item(icon::maximize, "Open in Full View", Message::Stream(full))
+        let full = sidebar::Message::SelectTopic { stream_id, topic };
+        menu::item(icon::maximize, "Open in Full View", Message::Sidebar(full))
     };
     let read = Message::Send(Request::Read(Some(place.clone())));
 
@@ -425,7 +425,7 @@ pub fn topic<'a>(panes: &Panes, org: &Org, place: &Place, now: i64) -> Option<Gr
         let rename = |name: String| Request::Rename {
             place: place.clone(),
             name,
-            is_post: shape == stream::Shape::Posts,
+            is_post: shape == sidebar::Shape::Posts,
         };
         // The app only knows the loaded messages, so the server can still
         // refuse.
@@ -652,7 +652,7 @@ fn names(people: &[&str]) -> String {
 
 /// Whether the user can write in the open conversation.
 fn can_write(panes: &Panes, org: &Org) -> bool {
-    match &panes.streams.selected {
+    match &panes.sidebar.selected {
         None => false,
         Some(Base::Direct(open)) => org.refusal(open).is_none(),
         Some(Base::Channel(open)) => {
@@ -674,9 +674,9 @@ pub fn about<'a>(panes: &Panes, org: &Org, id: i64) -> Option<Groups<'a>> {
 fn person<'a>(panes: &Panes, org: &Org, id: i64, can_write: bool) -> Option<Groups<'a>> {
     let user = org.person(id)?;
     let direct = People::new([org.me(), id]);
-    let is_open = panes.streams.people() == Some(&direct);
+    let is_open = panes.sidebar.people() == Some(&direct);
     let can_open = org.refusal(&direct).is_none() || org.direct.has(&direct);
-    let write = Message::Stream(stream::Message::Direct(direct));
+    let write = Message::Sidebar(sidebar::Message::Direct(direct));
     let write = menu::item(icon::message_circle, "Message", write);
     let write = (can_open && !is_open).then_some(write);
     let name = &user.full_name;
@@ -714,7 +714,7 @@ fn outgoing<'a>(panes: &Panes, id: u64, pane: Pane) -> Option<Groups<'a>> {
     let retry = menu::item(icon::rotate_ccw, "Retry", act(chat::Message::Retry(id)));
     let edit = menu::item(icon::pencil, "Edit", act(chat::Message::Edit(id)));
     let discard = menu::item(icon::trash, "Discard", act(chat::Message::Discard(id)));
-    let open = panes.streams.selected.as_ref();
+    let open = panes.sidebar.selected.as_ref();
     let place = open.map(|it| panes.chat.place_in(pane, it));
     let is_writing = place.is_some_and(|place| panes.chat.is_writing(&place));
     let change = [retry].into_iter().chain((!is_writing).then_some(edit));
@@ -727,7 +727,7 @@ fn text<'a>(panes: &Panes, pane: Pane) -> Option<Groups<'a>> {
     if pane == Pane::Beside {
         panes.chat.topic(pane)?;
     }
-    let place = panes.chat.place_in(pane, panes.streams.selected.as_ref()?);
+    let place = panes.chat.place_in(pane, panes.sidebar.selected.as_ref()?);
     let act = |command| {
         let place = place.clone();
         let command = composer::Message::Command { place, command };

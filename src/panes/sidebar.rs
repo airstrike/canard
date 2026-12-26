@@ -669,7 +669,7 @@ mod tests {
     ) -> testing::View<'a, Message> {
         let panes = org.panes.as_ref().unwrap();
         let open = open.map(|topic| (topic, Pane::Main));
-        let rows = rows(&panes.streams, &panes.chat, org, open, fixture::NOW);
+        let rows = rows(&panes.sidebar, &panes.chat, org, open, fixture::NOW);
         testing::view(window::sidebar(section::top(), rows), (264.0, 800.0))
     }
 
@@ -697,7 +697,7 @@ mod tests {
     }
 
     fn record(org: &mut org::Org, message: message::Message, author: joined::Author) {
-        org.panes.as_mut().unwrap().streams.record(&message, author);
+        org.panes.as_mut().unwrap().sidebar.record(&message, author);
     }
 
     /// A message to a channel that is not open.
@@ -741,7 +741,7 @@ mod tests {
                     max_id: 50,
                 }]),
             };
-            org.panes.as_mut().unwrap().streams.update(loaded);
+            org.panes.as_mut().unwrap().sidebar.update(loaded);
             assert!(sidebar(&org).find(topic_name(&topic.into())).is_err());
             // Another user starts a second topic.
             record(&mut org, other_channel("found keys"), joined::Author::Other);
@@ -757,19 +757,19 @@ mod tests {
             stream_id: 3,
             topics: Ok(Vec::new()),
         };
-        panes.streams.update(loaded);
-        let _ = panes.streams.select(Base::Channel(3), &fixture::nowhere());
+        panes.sidebar.update(loaded);
+        let _ = panes.sidebar.select(Base::Channel(3), &fixture::nowhere());
         for topic in ["one", "two"] {
             record(&mut org, other_channel(topic), joined::Author::Other);
         }
-        let is = |org: &org::Org| kind(&org.panes.as_ref().unwrap().streams, org, &org.streams[2]);
+        let is = |org: &org::Org| kind(&org.panes.as_ref().unwrap().sidebar, org, &org.streams[2]);
         assert_eq!(is(&org), Channel::Public);
         let panes = org.panes.as_mut().unwrap();
-        let _ = panes.streams.select(Base::Channel(3), &fixture::nowhere());
+        let _ = panes.sidebar.select(Base::Channel(3), &fixture::nowhere());
         assert_eq!(is(&org), Channel::Public);
         let panes = org.panes.as_mut().unwrap();
-        let _ = panes.streams.select(Base::Channel(1), &fixture::nowhere());
-        let _ = panes.streams.select(Base::Channel(3), &fixture::nowhere());
+        let _ = panes.sidebar.select(Base::Channel(1), &fixture::nowhere());
+        let _ = panes.sidebar.select(Base::Channel(3), &fixture::nowhere());
         assert_eq!(is(&org), Channel::Forum);
     }
 
@@ -791,7 +791,7 @@ mod tests {
         ui.click("Pinned").unwrap();
         let toggle = ui.into_messages().next().unwrap();
         let panes = org.panes.as_mut().unwrap();
-        panes.streams.update(toggle);
+        panes.sidebar.update(toggle);
         assert!(sidebar(&org).find("announcements").is_ok());
         assert!(sidebar(&org).find("general").is_err());
     }
@@ -801,9 +801,9 @@ mod tests {
         let mut org = fixture::org();
         org.streams[2].is_muted = true;
         assert!(sidebar(&org).find("general").is_ok());
-        org.panes.as_mut().unwrap().streams.hides_muted = true;
+        org.panes.as_mut().unwrap().sidebar.hides_muted = true;
         assert!(sidebar(&org).find("general").is_err());
-        org.panes.as_mut().unwrap().streams.selected = Some(Base::Channel(3));
+        org.panes.as_mut().unwrap().sidebar.selected = Some(Base::Channel(3));
         assert!(sidebar(&org).find("general").is_ok());
     }
 

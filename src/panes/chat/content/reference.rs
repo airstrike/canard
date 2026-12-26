@@ -6,7 +6,7 @@ use canard_model::topic::Name;
 use ui::content::markdown::Mention;
 
 use crate::org::Org;
-use crate::panes::stream;
+use crate::panes::sidebar;
 
 /// The names that mention everyone.
 const EVERYONE: [&str; 5] = ["all", "everyone", "channel", "stream", "topic"];
@@ -102,7 +102,7 @@ impl Reference {
             | Self::Everyone { name, is_silent }
             | Self::Group { name, is_silent } => at(name, *is_silent),
             Self::Channel { name } => format!("#{name}"),
-            Self::Topic { channel, name, .. } => stream::path(channel, '\u{203a}', name),
+            Self::Topic { channel, name, .. } => sidebar::path(channel, '\u{203a}', name),
         }
     }
 

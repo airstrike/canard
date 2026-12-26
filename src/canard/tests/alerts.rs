@@ -108,8 +108,8 @@ fn the_bell_offers_what_can_be_chosen_for_the_open_channel_or_topic() {
         let stream = org.streams.iter().find(|it| it.id == fixture::OPEN);
         org.alerts.level_of(stream.unwrap())
     };
-    let select = stream::Message::Select(fixture::OPEN);
-    let _ = canard.update(panes(panes::Message::Stream(select)));
+    let select = sidebar::Message::Select(fixture::OPEN);
+    let _ = canard.update(panes(panes::Message::Sidebar(select)));
     for (item, expected) in [
         ("All Messages", Some(Level::All)),
         ("Nothing", Some(Level::Nothing)),
@@ -127,11 +127,11 @@ fn the_bell_offers_what_can_be_chosen_for_the_open_channel_or_topic() {
     pick(&mut canard, "bell_off", &["Unmute Channel"]);
     assert!(!is_muted(&canard));
 
-    let select = stream::Message::SelectTopic {
+    let select = sidebar::Message::SelectTopic {
         stream_id: fixture::OPEN,
         topic: "night shift".into(),
     };
-    let _ = canard.update(panes(panes::Message::Stream(select)));
+    let _ = canard.update(panes(panes::Message::Sidebar(select)));
     pick(&mut canard, "bell", &["Mute Thread"]);
     assert!(is_muted(&canard));
     pick(&mut canard, "bell_off", &["Unmute Thread"]);
