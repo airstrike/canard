@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 552 252" width="828" height="378">
+<defs>
+  <g id="u1f534">
+    <circle cx="24" cy="24" r="21.5" fill="#F24B61"/>
+  </g>
+  <g id="u1f7e0">
+    <circle cx="24" cy="24" r="21.5" fill="#FF8B3D"/>
+  </g>
+  <g id="u1f7e1">
+    <circle cx="24" cy="24" r="21.5" fill="#FFCF50"/>
+  </g>
+  <g id="u1f7e2">
+    <circle cx="24" cy="24" r="21.5" fill="#42BE75"/>
+  </g>
+  <g id="u1f535">
+    <circle cx="24" cy="24" r="21.5" fill="#248EDC"/>
+  </g>
+  <g id="u1f7e3">
+    <circle cx="24" cy="24" r="21.5" fill="#925FC5"/>
+  </g>
+  <g id="u1f7e4">
+    <circle cx="24" cy="24" r="21.5" fill="#A86A4C"/>
+  </g>
+  <g id="u26ab">
+    <circle cx="24" cy="24" r="21.5" fill="#82A3B4"/>
+    <circle cx="24" cy="24" r="19.5" fill="#314759"/>
+  </g>
+  <g id="u26aa">
+    <circle cx="24" cy="24" r="21.5" fill="#82A3B4"/>
+    <circle cx="24" cy="24" r="18.5" fill="#FFFEF7"/>
+  </g>
+  <g id="u1f7e5">
+    <rect x="3.5" y="3.5" width="41" height="41" rx="5.54" fill="#F24B61"/>
+  </g>
+  <g id="u1f7e7">
+    <rect x="3.5" y="3.5" width="41" height="41" rx="5.54" fill="#FF8B3D"/>
+  </g>
+  <g id="u1f7e8">
+    <rect x="3.5" y="3.5" width="41" height="41" rx="5.54" fill="#FFCF50"/>
+  </g>
+  <g id="u1f7e9">
+    <rect x="3.5" y="3.5" width="41" height="41" rx="5.54" fill="#42BE75"/>
+  </g>
+  <g id="u1f7e6">
+    <rect x="3.5" y="3.5" width="41" height="41" rx="5.54" fill="#248EDC"/>
+  </g>
+  <g id="u1f7ea">
+    <rect x="3.5" y="3.5" width="41" height="41" rx="5.54" fill="#925FC5"/>
+  </g>
+  <g id="u1f7eb">
+    <rect x="3.5" y="3.5" width="41" height="41" rx="5.54" fill="#A86A4C"/>
+  </g>
+  <g id="u2b1b">
+    <rect x="3.5" y="3.5" width="41" height="41" rx="5.54" fill="#82A3B4"/>
+    <rect x="5.5" y="5.5" width="37" height="37" rx="4.54" fill="#314759"/>
+  </g>
+  <g id="u2b1c">
+    <rect x="3.5" y="3.5" width="41" height="41" rx="5.54" fill="#82A3B4"/>
+    <rect x="5.5" y="5.5" width="37" height="37" rx="4.54" fill="#FFFEF7"/>
+  </g>
+  <g id="u25fc">
+    <rect x="8.5" y="8.5" width="31" height="31" rx="4.19" fill="#82A3B4"/>
+    <rect x="10.5" y="10.5" width="27" height="27" rx="3.19" fill="#314759"/>
+  </g>
+  <g id="u25fb">
+    <rect x="8.5" y="8.5" width="31" height="31" rx="4.19" fill="#82A3B4"/>
+    <rect x="10.5" y="10.5" width="27" height="27" rx="3.19" fill="#FFFEF7"/>
+  </g>
+  <g id="u25fe">
+    <rect x="13" y="13" width="22" height="22" rx="2.97" fill="#82A3B4"/>
+    <rect x="15" y="15" width="18" height="18" rx="1.97" fill="#314759"/>
+  </g>
+  <g id="u25fd">
+    <rect x="13" y="13" width="22" height="22" rx="2.97" fill="#82A3B4"/>
+    <rect x="15" y="15" width="18" height="18" rx="1.97" fill="#FFFEF7"/>
+  </g>
+  <g id="u25aa">
+    <rect x="17.5" y="17.5" width="13" height="13" rx="1.76" fill="#82A3B4"/>
+    <rect x="19.5" y="19.5" width="9" height="9" rx="1.4" fill="#314759"/>
+  </g>
+  <g id="u25ab">
+    <rect x="17.5" y="17.5" width="13" height="13" rx="1.76" fill="#82A3B4"/>
+    <rect x="19.5" y="19.5" width="9" height="9" rx="1.4" fill="#FFFEF7"/>
+  </g>
+  <g id="u1f536">
+    <g transform="rotate(45 24 24)"><rect x="8" y="8" width="32" height="32" rx="3.52" fill="#FF8B3D"/></g>
+  </g>
+  <g id="u1f537">
+    <g transform="rotate(45 24 24)"><rect x="8" y="8" width="32" height="32" rx="3.52" fill="#1384CC"/></g>
+  </g>
+  <g id="u1f538">
+    <g transform="rotate(45 24 24)"><rect x="15.5" y="15.5" width="17" height="17" rx="1.87" fill="#FF8B3D"/></g>
+  </g>
+  <g id="u1f539">
+    <g transform="rotate(45 24 24)"><rect x="15.5" y="15.5" width="17" height="17" rx="1.87" fill="#1384CC"/></g>
+  </g>
+  <g id="u1f53a">
+    <path fill="#F24B61" d="M21 8.5Q24 3.1 27 8.5L44.4 37Q46.9 41.4 41.4 41.4H6.6Q1.1 41.4 3.6 37Z"/>
+  </g>
+  <g id="u1f53b">
+    <g transform="rotate(180 24 24)"><path fill="#F24B61" d="M21 8.5Q24 3.1 27 8.5L44.4 37Q46.9 41.4 41.4 41.4H6.6Q1.1 41.4 3.6 37Z"/></g>
+  </g>
+  <g id="u1f4a0">
+    <g transform="rotate(45 24 24)"><rect x="7.8" y="7.8" width="32.4" height="32.4" rx="4.3" fill="#1384CC"/>
+    <rect x="11" y="11" width="26" height="26" rx="3.2" fill="#79DDF0"/></g><circle cx="24" cy="24" r="7.2" fill="#F292B5"/>
+  </g>
+  <g id="u1f518">
+    <circle cx="24" cy="24" r="21.6" fill="#82A3B4"/>
+    <circle cx="24" cy="24" r="18.6" fill="#FFFEF7"/>
+    <circle cx="24" cy="24" r="13.4" fill="#1384CC"/>
+  </g>
+  <g id="u1f533">
+    <rect x="3" y="3" width="42" height="42" rx="7" fill="#82A3B4"/>
+    <rect x="5" y="5" width="38" height="38" rx="5" fill="#FFFEF7"/>
+    <rect x="12" y="12" width="24" height="24" rx="3" fill="#314759"/>
+  </g>
+  <g id="u1f532">
+    <rect x="3" y="3" width="42" height="42" rx="7" fill="#82A3B4"/>
+    <rect x="5" y="5" width="38" height="38" rx="5" fill="#314759"/>
+    <rect x="12" y="12" width="24" height="24" rx="3" fill="#FFFEF7"/>
+  </g>
+</defs>
+<rect x="0" y="0" width="552" height="252" fill="#FBFAF6"/>
+  <use xlink:href="#u1f534" x="12" y="12"/>
+  <use xlink:href="#u1f7e0" x="72" y="12"/>
+  <use xlink:href="#u1f7e1" x="132" y="12"/>
+  <use xlink:href="#u1f7e2" x="192" y="12"/>
+  <use xlink:href="#u1f535" x="252" y="12"/>
+  <use xlink:href="#u1f7e3" x="312" y="12"/>
+  <use xlink:href="#u1f7e4" x="372" y="12"/>
+  <use xlink:href="#u26ab" x="432" y="12"/>
+  <use xlink:href="#u26aa" x="492" y="12"/>
+  <use xlink:href="#u1f7e5" x="12" y="72"/>
+  <use xlink:href="#u1f7e7" x="72" y="72"/>
+  <use xlink:href="#u1f7e8" x="132" y="72"/>
+  <use xlink:href="#u1f7e9" x="192" y="72"/>
+  <use xlink:href="#u1f7e6" x="252" y="72"/>
+  <use xlink:href="#u1f7ea" x="312" y="72"/>
+  <use xlink:href="#u1f7eb" x="372" y="72"/>
+  <use xlink:href="#u2b1b" x="432" y="72"/>
+  <use xlink:href="#u2b1c" x="492" y="72"/>
+  <use xlink:href="#u25fc" x="12" y="132"/>
+  <use xlink:href="#u25fb" x="72" y="132"/>
+  <use xlink:href="#u25fe" x="132" y="132"/>
+  <use xlink:href="#u25fd" x="192" y="132"/>
+  <use xlink:href="#u25aa" x="252" y="132"/>
+  <use xlink:href="#u25ab" x="312" y="132"/>
+  <use xlink:href="#u1f536" x="372" y="132"/>
+  <use xlink:href="#u1f537" x="432" y="132"/>
+  <use xlink:href="#u1f538" x="492" y="132"/>
+  <use xlink:href="#u1f539" x="12" y="192"/>
+  <use xlink:href="#u1f53a" x="72" y="192"/>
+  <use xlink:href="#u1f53b" x="132" y="192"/>
+  <use xlink:href="#u1f4a0" x="192" y="192"/>
+  <use xlink:href="#u1f518" x="252" y="192"/>
+  <use xlink:href="#u1f533" x="312" y="192"/>
+  <use xlink:href="#u1f532" x="372" y="192"/>
+</svg>

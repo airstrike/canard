@@ -483,19 +483,20 @@ mod tests {
     }
 
     #[test]
-    fn an_adjacent_keycap_uses_its_own_font_between_canard_emoji() {
-        let content = "❤❤️1️⃣👍🏽";
+    fn adjacent_keycaps_flags_and_hands_use_the_same_font_as_hearts() {
+        let content = "❤❤️1️⃣🇵🇹👍🏽";
         let line = title(content).line(200.0, None);
         assert_eq!(shown(&line), content);
         let run = line.paragraph.buffer().layout_runs().next().unwrap();
-        let [heart, colored, keycap, hand] = run.glyphs else {
-            panic!("one glyph for each of the four emoji: {:?}", run.glyphs);
+        let [heart, colored, keycap, flag, hand] = run.glyphs else {
+            panic!("one glyph for each of the five emoji: {:?}", run.glyphs);
         };
         assert_eq!(heart.font_id, colored.font_id);
         assert_eq!(heart.glyph_id, colored.glyph_id);
-        assert_eq!(heart.font_id, hand.font_id);
-        assert_ne!(heart.font_id, keycap.font_id);
-        assert_ne!(keycap.glyph_id, 0);
+        for glyph in [keycap, flag, hand] {
+            assert_eq!(heart.font_id, glyph.font_id);
+            assert_ne!(glyph.glyph_id, 0);
+        }
     }
 
     #[test]

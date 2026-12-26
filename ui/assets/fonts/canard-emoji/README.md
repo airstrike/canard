@@ -1,5 +1,10 @@
 # Canard Emoji
 
+Canard draws all 3,963 fully qualified emoji and nine components in Unicode
+Emoji 18.0. The UI tests compare the sorted coverage list against the pinned
+[Unicode inventory](../../../tests/data/emoji-test.txt) and shape every
+spelling, including keycaps, regional flags and subdivision tag sequences.
+
 The same SVG drawings produce two fonts with identical Unicode mappings,
 ligatures and advances. `CanardEmoji.ttf` is the vector font (COLR v0/CPAL).
 The app embeds only `CanardEmoji-App.ttf`. It uses one 128 px sbix strike

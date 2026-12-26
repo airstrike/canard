@@ -216,7 +216,7 @@ fn has_color(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::{BTreeMap, HashSet};
 
     use iced::advanced::graphics::text::font_system;
 
@@ -227,7 +227,14 @@ mod tests {
     #[test]
     fn emoji_are_told_from_words() {
         assert!(runs("").is_empty());
-        for plain in ["no 1 # at all", "a ↔ b ↕ c", "☀ ☝ ☺ ✌", "❤\u{FE0E}"] {
+        for plain in [
+            "no 1 # at all",
+            "a ↔ b ↕ c",
+            "☀ ☝ ☺ ✌",
+            "© ® ™",
+            "❤\u{FE0E}",
+            "1\u{FE0E}\u{20E3}",
+        ] {
             assert_eq!(runs(plain), [Words(plain)]);
         }
         assert_eq!(
@@ -254,30 +261,16 @@ mod tests {
         }
         // These include characters Canard can draw, but the system must
         // shape the whole sequence, even when it has no glyph for it.
-        for one in ["🦆‍🚀", "👍🏽‍🔥", "1\u{20E3}"] {
+        for one in ["🦆‍🚀", "👍🏽‍🔥", "🇽🇽"] {
             assert_eq!(runs(one), [Emoji(one, font::SYSTEM_EMOJI)]);
         }
     }
 
     /// The official Emoji 18.0 keyboard test data groups the alternate
     /// spellings of each sequence under its fully qualified form.
-    fn spellings() -> HashMap<String, Vec<&'static str>> {
-        let mut forms = HashMap::<String, Vec<_>>::new();
-        let mut complete = false;
+    fn spellings() -> BTreeMap<String, Vec<&'static str>> {
+        let mut forms = BTreeMap::<String, Vec<_>>::new();
         for row in include_str!("../../tests/data/emoji-test.txt").lines() {
-            if let Some(group) = row.strip_prefix("# group: ") {
-                complete = matches!(
-                    group,
-                    "Smileys & Emotion"
-                        | "People & Body"
-                        | "Component"
-                        | "Animals & Nature"
-                        | "Food & Drink"
-                        | "Travel & Places"
-                        | "Activities"
-                        | "Objects"
-                );
-            }
             if row.is_empty() || row.starts_with('#') {
                 continue;
             }
@@ -286,9 +279,6 @@ mod tests {
             let sequence = example.split_whitespace().next().unwrap();
             let key = sequence.replace(COLOR, "");
             if matches!(status.trim(), "fully-qualified" | "component") {
-                if complete {
-                    assert_eq!(face(sequence), font::EMOJI, "{sequence}");
-                }
                 assert!(forms.insert(key, vec![sequence]).is_none());
             } else {
                 forms.get_mut(&key).unwrap().push(sequence);
@@ -298,9 +288,13 @@ mod tests {
         forms
     }
 
-    #[test]
-    fn every_bundled_sequence_shapes_to_one_canard_glyph() {
+    fn load_fonts() {
         drop(testing::view::<()>(layout::space().boxed(), (1.0, 1.0)));
+    }
+
+    #[test]
+    fn every_unicode_18_emoji_shapes_to_one_canard_glyph() {
+        load_fonts();
         let id = {
             let mut fonts = font_system().write().unwrap();
             let db = fonts.raw().db();
@@ -309,15 +303,14 @@ mod tests {
                 .find(|face| face.families.iter().any(|(name, _)| name == "Canard Emoji"));
             face.unwrap().id
         };
-        assert_eq!(COVERAGE.len(), 3482);
-        assert!(COVERAGE.is_sorted_by(|a, b| a < b));
         let forms = spellings();
+        assert_eq!(COVERAGE.len(), forms.len());
         let mut seen = HashSet::new();
-        for &key in COVERAGE.iter() {
-            let variants = forms.get(key).expect(key);
+        for (&entry, (key, variants)) in COVERAGE.iter().zip(forms) {
+            assert_eq!(entry, key);
             assert_eq!(runs(variants[0]), [Emoji(variants[0], font::EMOJI)]);
             let mut first = None;
-            for &sequence in variants {
+            for sequence in variants {
                 assert_eq!(sequence.graphemes(true).count(), 1, "{sequence}");
                 assert_eq!(face(sequence), font::EMOJI, "{sequence}");
                 assert!(can_draw(sequence), "{sequence}");
@@ -404,6 +397,7 @@ mod tests {
 
     #[test]
     fn an_emoji_the_system_lacks_is_not_drawn() {
+        load_fonts();
         for emoji in ["\u{1F602}", "\u{2764}\u{FE0F}", "1\u{FE0F}\u{20E3}"] {
             assert!(can_draw(emoji), "{emoji}: {:?}", glyphs(emoji));
         }
@@ -414,13 +408,27 @@ mod tests {
         }
     }
 
-    /// Windows shows the two letters of the country instead of a flag, so the
-    /// picker leaves these flags out there.
     #[test]
-    fn flags_of_countries_are_drawn_except_on_windows() {
-        let flag = "\u{1F1F5}\u{1F1F9}";
-        let glyphs = glyphs(flag);
-        assert_eq!(can_draw(flag), !cfg!(windows), "{glyphs:?}");
-        assert!(!glyphs.is_empty() && !glyphs.contains(&0), "{glyphs:?}");
+    fn keycaps_with_or_without_a_selector_use_the_same_glyph() {
+        load_fonts();
+        for digit in "#*0123456789".chars() {
+            let bare = format!("{digit}\u{20E3}");
+            let colored = format!("{digit}\u{FE0F}\u{20E3}");
+            assert_eq!(runs(&bare), [Emoji(&bare, font::EMOJI)]);
+            assert_eq!(runs(&colored), [Emoji(&colored, font::EMOJI)]);
+            assert_eq!(glyphs(&bare), glyphs(&colored));
+        }
+    }
+
+    #[test]
+    fn country_and_subdivision_flags_each_use_one_bundled_glyph() {
+        load_fonts();
+        let england = "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+        for flag in ["🇵🇹", england] {
+            assert_eq!(runs(flag), [Emoji(flag, font::EMOJI)]);
+            assert!(can_draw(flag));
+            assert!(matches!(glyphs(flag).as_slice(), [id] if *id != 0));
+        }
+        assert_ne!(glyphs(england), glyphs("🏴"));
     }
 }
