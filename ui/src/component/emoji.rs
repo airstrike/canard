@@ -268,7 +268,7 @@ mod tests {
                 .find(|face| face.families.iter().any(|(name, _)| name == "Canard Emoji"));
             face.unwrap().id
         };
-        assert_eq!(COVERAGE.len(), 326);
+        assert_eq!(COVERAGE.len(), 329);
         assert!(COVERAGE.is_sorted_by(|a, b| a < b));
         let variants = ["❤️", "❤️‍🔥", "❤️‍🩹", "👁️‍🗨️", "🙂‍↔️", "🙂‍↕️", "😶‍🌫️"];
         let sequences = COVERAGE.iter().copied().chain(variants);
