@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 288 312" width="288" height="312">
+<defs>
+  <g id="city">
+    <path fill="#315976" d="M2 39V22H12V31H15V13H23V26H28V23H38V32H46V39Q46 46 39 46H9Q2 46 2 39Z"/>
+    <path fill="#FFCF50" d="M6 27H9V32H6ZM18 17H21V21H18ZM18 25H21V29H18ZM31 27H35V32H31ZM38 35H42V39H38Z"/>
+  </g>
+  <g id="towers">
+    <path fill="#173E54" d="M2 39V37H13V32H21V38H31V34H38V42L46 39Q46 46 38 46H9Q2 46 2 39Z"/>
+  </g>
+  <g id="bridge">
+    <path fill="none" stroke="#FF675E" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" d="M12 12V42M36 10V42M5 30H43"/>
+    <path fill="none" stroke="#E83F53" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M3 25Q10 22 12 14Q22 36 36 12Q39 22 45 25M19 24V30M29 22V30"/>
+  </g>
+  <g id="sea">
+    <path fill="#40B7F7" d="M2 29H46V39Q46 46 39 46H9Q2 46 2 39Z"/>
+    <path fill="#8ADAF7" d="M19 31H33L28 35L34 38H17L21 35L16 34Z"/>
+  </g>
+  <g id="stars">
+    <path fill="#FFFEF7" d="M10 5L12 9L16 11L12 13L10 17L8 13L4 11L8 9Z M33 13L36 8L38 13L42 15L38 17L36 21L33 17L29 15Z"/>
+  </g>
+  <g id="u1f301">
+    <rect fill="#AECAD4" x="2" y="2" width="44" height="44" rx="7"/>
+    <use xlink:href="#bridge"/>
+    <path fill="none" stroke="#D6EAF2" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M5 32H43M10 22H36M8 41H40"/>
+  </g>
+  <g id="u1f303">
+    <rect fill="#173E54" x="2" y="2" width="44" height="44" rx="7"/>
+    <use xlink:href="#stars"/>
+    <circle fill="#FFFEF7" cx="24" cy="7" r="2.2"/>
+    <use xlink:href="#city"/>
+    <use xlink:href="#towers"/>
+  </g>
+  <g id="u1f3d9">
+    <rect fill="#8ADAF7" x="2" y="2" width="44" height="44" rx="7"/>
+    <circle fill="#FFCF50" cx="34" cy="12" r="9"/>
+    <rect fill="#257FD3" x="38" y="21" width="8" height="18" rx="0"/>
+    <use xlink:href="#city"/>
+    <use xlink:href="#towers"/>
+  </g>
+  <g id="u1f304">
+    <rect fill="#FCA068" x="2" y="2" width="44" height="44" rx="7"/>
+    <circle fill="#FFCF50" cx="24" cy="20" r="12"/>
+    <path fill="#315976" d="M2 31L14 19L28 31L37 23L46 31V39Q46 46 39 46H9Q2 46 2 39Z"/>
+    <path fill="#087979" d="M2 39L18 28L25 35L37 30L46 39Q46 46 39 46H9Q2 46 2 39Z"/>
+  </g>
+  <g id="u1f305">
+    <rect fill="#FCA068" x="2" y="2" width="44" height="44" rx="7"/>
+    <circle fill="#FFCF50" cx="24" cy="24" r="12"/>
+    <path fill="none" stroke="#F8DA99" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M24 5V8M10 11L13 14M35 14L38 11M6 23H9M39 23H42"/>
+    <use xlink:href="#sea"/>
+  </g>
+  <g id="u1f306">
+    <rect fill="#8155AC" x="2" y="2" width="44" height="44" rx="7"/>
+    <path fill="#FC813B" d="M2 20Q22 11 46 20V37H2Z"/>
+    <use xlink:href="#city"/>
+    <use xlink:href="#towers"/>
+    <path fill="#FFFEF7" d="M36 5Q31 12 40 15A6 6 0 1 1 36 5Z"/>
+  </g>
+  <g id="u1f307">
+    <rect fill="#FF675E" x="2" y="2" width="44" height="44" rx="7"/>
+    <circle fill="#FFCF50" cx="30" cy="16" r="12"/>
+    <use xlink:href="#city"/>
+    <use xlink:href="#towers"/>
+  </g>
+  <g id="u1f309">
+    <rect fill="#173E54" x="2" y="2" width="44" height="44" rx="7"/>
+    <circle fill="#FFCF50" cx="24" cy="10" r="5"/>
+    <use xlink:href="#sea"/>
+    <use xlink:href="#bridge"/>
+  </g>
+</defs>
+<rect fill="#FBFAF6" x="0" y="0" width="288" height="156" rx="0"/>
+<use xlink:href="#u1f301" x="24" y="22"/>
+<use xlink:href="#u1f303" x="88" y="22"/>
+<use xlink:href="#u1f3d9" x="152" y="22"/>
+<use xlink:href="#u1f304" x="216" y="22"/>
+<use xlink:href="#u1f305" x="24" y="86"/>
+<use xlink:href="#u1f306" x="88" y="86"/>
+<use xlink:href="#u1f307" x="152" y="86"/>
+<use xlink:href="#u1f309" x="216" y="86"/>
+<rect fill="#17282F" x="0" y="156" width="288" height="156" rx="0"/>
+<g transform="translate(0 156)">
+<use xlink:href="#u1f301" x="24" y="22"/>
+<use xlink:href="#u1f303" x="88" y="22"/>
+<use xlink:href="#u1f3d9" x="152" y="22"/>
+<use xlink:href="#u1f304" x="216" y="22"/>
+<use xlink:href="#u1f305" x="24" y="86"/>
+<use xlink:href="#u1f306" x="88" y="86"/>
+<use xlink:href="#u1f307" x="152" y="86"/>
+<use xlink:href="#u1f309" x="216" y="86"/>
+</g>
+</svg>

@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 416 312" width="416" height="312">
+<defs>
+  <g id="signal">
+    <rect fill="#315976" x="2" y="14" width="44" height="20" rx="6"/>
+    <circle fill="#E83F53" cx="11" cy="24" r="5.6"/>
+    <circle fill="#FFCF50" cx="24" cy="24" r="5.6"/>
+    <circle fill="#44C36B" cx="37" cy="24" r="5.6"/>
+  </g>
+  <g id="u1f68f">
+    <path fill="none" stroke="#80AAC2" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M20 8V43M12 44H28"/>
+    <rect fill="#13B4A1" x="7" y="3" width="26" height="27" rx="4"/>
+    <rect fill="#FFFEF7" x="11" y="8" width="18" height="15" rx="3"/>
+    <rect fill="#315976" x="13" y="10" width="14" height="7" rx="1"/>
+    <circle fill="#13B4A1" cx="15" cy="20" r="1.7"/>
+    <circle fill="#13B4A1" cx="25" cy="20" r="1.7"/>
+    <path fill="none" stroke="#FC813B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M28 39H44M32 39V44M41 39V44"/>
+  </g>
+  <g id="u1f6e3">
+    <rect fill="#8ADAF7" x="2" y="2" width="44" height="44" rx="7"/>
+    <path fill="#44C36B" d="M2 28Q12 13 26 25Q35 14 46 29V40Q46 46 39 46H9Q2 46 2 39Z"/>
+    <path fill="#315976" d="M9 46L21 24H27L39 46Z"/>
+    <path fill="#D6EAF2" d="M23 29H25V34H23ZM22 38H26V46H22Z"/>
+    <path fill="none" stroke="#80AAC2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M34 13V27"/>
+    <rect fill="#13855F" x="25" y="8" width="18" height="10" rx="1"/>
+  </g>
+  <g id="u1f6e4">
+    <rect fill="#8ADAF7" x="2" y="2" width="44" height="44" rx="7"/>
+    <path fill="#8BD65D" d="M2 22Q13 10 23 21Q35 11 46 20V39Q46 46 39 46H9Q2 46 2 39Z"/>
+    <path fill="none" stroke="#A5593C" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M14 23H34M10 31H38M6 40H42"/>
+    <path fill="none" stroke="#315976" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="M10 44L22 18M38 44L26 18"/>
+  </g>
+  <g id="u1f6e2">
+    <path fill="#257FD3" d="M8 8Q24 2 40 8V41Q24 47 8 41Z"/>
+    <ellipse fill="#8ADAF7" cx="24" cy="8" rx="17" ry="5"/>
+    <ellipse fill="#315976" cx="31" cy="8" rx="4" ry="2"/>
+    <path fill="none" stroke="#315976" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M7 18Q24 22 41 18M7 31Q24 35 41 31"/>
+  </g>
+  <g id="u26fd">
+    <path fill="none" stroke="#315976" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="M22 26Q35 20 35 33Q35 41 43 39V17L37 11"/>
+    <rect fill="#E83F53" x="5" y="4" width="25" height="39" rx="3"/>
+    <rect fill="#8ADAF7" x="9" y="9" width="17" height="12" rx="2"/>
+    <rect fill="#315976" x="3" y="40" width="29" height="5" rx="1"/>
+    <path fill="#E83F53" d="M39 15H45V24H39Z"/>
+    <path fill="none" stroke="#FFFEF7" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" d="M12 27H22"/>
+  </g>
+  <g id="u1f6de">
+    <circle fill="#173E54" cx="24" cy="24" r="22"/>
+    <circle fill="#AECAD4" cx="24" cy="24" r="15"/>
+    <circle fill="#315976" cx="24" cy="24" r="11"/>
+    <g transform="rotate(0 24 24)">
+    <path fill="none" stroke="#AECAD4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M24 24V12"/>
+    </g>
+    <g transform="rotate(72 24 24)">
+    <path fill="none" stroke="#AECAD4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M24 24V12"/>
+    </g>
+    <g transform="rotate(144 24 24)">
+    <path fill="none" stroke="#AECAD4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M24 24V12"/>
+    </g>
+    <g transform="rotate(216 24 24)">
+    <path fill="none" stroke="#AECAD4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M24 24V12"/>
+    </g>
+    <g transform="rotate(288 24 24)">
+    <path fill="none" stroke="#AECAD4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M24 24V12"/>
+    </g>
+    <circle fill="#10353E" cx="24" cy="24" r="4"/>
+  </g>
+  <g id="u1f6a8">
+    <path fill="#E83F53" d="M8 37L11 20C13 7 35 7 37 20L40 37Z"/>
+    <path fill="none" stroke="#FF99AF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M16 27L17 21Q18 17 23 17"/>
+    <rect fill="#315976" x="4" y="35" width="40" height="9" rx="3"/>
+    <path fill="none" stroke="#FC813B" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" d="M9 12L5 8M24 6V3M39 12L43 8"/>
+  </g>
+  <g id="u1f6a5">
+    <use xlink:href="#signal"/>
+  </g>
+  <g id="u1f6a6">
+    <g transform="rotate(90 24 24)">
+    <use xlink:href="#signal"/>
+    </g>
+  </g>
+  <g id="u1f6d1">
+    <path fill="#E83F53" d="M14 2H34L46 14V34L34 46H14L2 34V14Z"/>
+    <path fill="none" stroke="#FFFEF7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M10 19H6V23H10V29H6M13 19H20M16.5 19V29M23 19H30V29H23ZM34 29V19H40V24H34"/>
+  </g>
+  <g id="u1f6a7">
+    <path fill="none" stroke="#315976" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M9 15V42M39 15V42M5 42H14M34 42H43"/>
+    <rect fill="#FFCF50" x="2" y="14" width="44" height="17" rx="2"/>
+    <path fill="#10353E" d="M3 31L12 14H19L10 31ZM18 31L27 14H34L25 31ZM33 31L42 14H46V21L40 31Z"/>
+    <circle fill="#FC813B" cx="9" cy="9" r="5"/>
+    <g transform="translate(48 0) scale(-1 1)">
+    <circle fill="#FC813B" cx="9" cy="9" r="5"/>
+    </g>
+  </g>
+</defs>
+<rect fill="#FBFAF6" x="0" y="0" width="416" height="156" rx="0"/>
+<use xlink:href="#u1f68f" x="24" y="22"/>
+<use xlink:href="#u1f6e3" x="88" y="22"/>
+<use xlink:href="#u1f6e4" x="152" y="22"/>
+<use xlink:href="#u1f6e2" x="216" y="22"/>
+<use xlink:href="#u26fd" x="280" y="22"/>
+<use xlink:href="#u1f6de" x="344" y="22"/>
+<use xlink:href="#u1f6a8" x="24" y="86"/>
+<use xlink:href="#u1f6a5" x="88" y="86"/>
+<use xlink:href="#u1f6a6" x="152" y="86"/>
+<use xlink:href="#u1f6d1" x="216" y="86"/>
+<use xlink:href="#u1f6a7" x="280" y="86"/>
+<rect fill="#17282F" x="0" y="156" width="416" height="156" rx="0"/>
+<g transform="translate(0 156)">
+<use xlink:href="#u1f68f" x="24" y="22"/>
+<use xlink:href="#u1f6e3" x="88" y="22"/>
+<use xlink:href="#u1f6e4" x="152" y="22"/>
+<use xlink:href="#u1f6e2" x="216" y="22"/>
+<use xlink:href="#u26fd" x="280" y="22"/>
+<use xlink:href="#u1f6de" x="344" y="22"/>
+<use xlink:href="#u1f6a8" x="24" y="86"/>
+<use xlink:href="#u1f6a5" x="88" y="86"/>
+<use xlink:href="#u1f6a6" x="152" y="86"/>
+<use xlink:href="#u1f6d1" x="216" y="86"/>
+<use xlink:href="#u1f6a7" x="280" y="86"/>
+</g>
+</svg>

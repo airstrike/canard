@@ -273,7 +273,9 @@ mod tests {
                         | "Component"
                         | "Animals & Nature"
                         | "Food & Drink"
+                        | "Travel & Places"
                         | "Activities"
+                        | "Objects"
                 );
             }
             if row.is_empty() || row.starts_with('#') {
@@ -307,7 +309,7 @@ mod tests {
                 .find(|face| face.families.iter().any(|(name, _)| name == "Canard Emoji"));
             face.unwrap().id
         };
-        assert_eq!(COVERAGE.len(), 3009);
+        assert_eq!(COVERAGE.len(), 3482);
         assert!(COVERAGE.is_sorted_by(|a, b| a < b));
         let forms = spellings();
         let mut seen = HashSet::new();

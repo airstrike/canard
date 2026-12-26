@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 352 312" width="352" height="312">
+<defs>
+  <g id="facade">
+    <rect fill="#D6EAF2" x="5" y="12" width="38" height="33" rx="2"/>
+    <path fill="#80AAC2" d="M9 24h5v6h-5ZM9 32h5v6h-5ZM17 24h5v6h-5ZM17 32h5v6h-5ZM25 24h5v6h-5ZM25 32h5v6h-5ZM33 24h5v6h-5ZM33 32h5v6h-5Z"/>
+    <rect fill="#315976" x="18" y="32" width="12" height="13" rx="1"/>
+  </g>
+  <g id="pediment">
+    <path fill="#257FD3" d="M2 17L24 3L46 17V21H2Z"/>
+  </g>
+  <g id="hotel">
+    <rect fill="#F8DA99" x="9" y="5" width="30" height="40" rx="2"/>
+    <path fill="#257FD3" d="M13 23h6v6h-6ZM13 32h6v6h-6ZM21 23h6v6h-6ZM21 32h6v6h-6ZM29 23h6v6h-6ZM29 32h6v6h-6Z"/>
+    <rect fill="#A5593C" x="19" y="34" width="10" height="11" rx="1"/>
+  </g>
+  <g id="u1f3e3">
+    <use xlink:href="#facade"/>
+    <rect fill="#E83F53" x="3" y="11" width="42" height="8" rx="1"/>
+    <rect fill="#E83F53" x="13" y="3" width="22" height="20" rx="1"/>
+    <path fill="#FFFEF7" d="M17 7H31V10H17Z M17 12H31V15H26V21H22V15H17Z"/>
+  </g>
+  <g id="u1f3e4">
+    <use xlink:href="#facade"/>
+    <use xlink:href="#pediment"/>
+    <path fill="#FFCF50" d="M13 16L21 14L31 8V19L22 16L13 18Z"/>
+    <path fill="none" stroke="#FFCF50" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" d="M22 16Q17 24 16 16"/>
+  </g>
+  <g id="u1f3e5">
+    <use xlink:href="#facade"/>
+    <rect fill="#E83F53" x="4" y="11" width="40" height="5" rx="1"/>
+    <rect fill="#E83F53" x="14" y="3" width="20" height="20" rx="3"/>
+    <path fill="#FFFEF7" d="M21 5H27V10H32V16H27V21H21V16H16V10H21Z"/>
+  </g>
+  <g id="u1f3e6">
+    <rect fill="#AECAD4" x="6" y="18" width="36" height="25" rx="0"/>
+    <path fill="#315976" d="M12 18h4v22h-4ZM22 18h4v22h-4ZM32 18h4v22h-4Z"/>
+    <use xlink:href="#pediment"/>
+    <circle fill="#FFCF50" cx="24" cy="13" r="7.3"/>
+    <path fill="none" stroke="#A5593C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M24 8V18M27 10H23Q19 12 24 13T25 16H21"/>
+    <rect fill="#80AAC2" x="2" y="39" width="44" height="6" rx="1"/>
+  </g>
+  <g id="u1f3e8">
+    <use xlink:href="#hotel"/>
+    <rect fill="#13B4A1" x="7" y="4" width="34" height="18" rx="2"/>
+    <path fill="#FFFEF7" d="M18 8H22V12H26V8H30V20H26V15H22V20H18Z"/>
+    <rect fill="#13B4A1" x="14" y="35" width="20" height="4" rx="1"/>
+  </g>
+  <g id="u1f3e9">
+    <use xlink:href="#hotel"/>
+    <rect fill="#FF99AF" x="7" y="4" width="34" height="18" rx="2"/>
+    <g transform="translate(24 12) rotate(0) scale(0.395833) translate(-24 -24)">
+    <path fill="#E83F53" d="M24 11C35 -1 49 10 45 22Q42 32 27 43Q24 45 21 43Q6 32 3 22C-1 10 13 -1 24 11Z"/>
+    </g>
+    <rect fill="#E83F53" x="14" y="35" width="20" height="4" rx="1"/>
+  </g>
+  <g id="u1f3ea">
+    <rect fill="#D6EAF2" x="5" y="10" width="38" height="34" rx="1"/>
+    <rect fill="#8ADAF7" x="9" y="23" width="18" height="15" rx="1"/>
+    <rect fill="#315976" x="30" y="23" width="9" height="21" rx="1"/>
+    <rect fill="#44C36B" x="2" y="8" width="44" height="11" rx="2"/>
+    <path fill="#FFFEF7" d="M2 12H46V15H2Z"/>
+    <rect fill="#E83F53" x="7" y="4" width="18" height="17" rx="2"/>
+    <path fill="#FFFEF7" d="M10 8H15V14H12V16H15V18H10V12H13V10H10Z M17 8H19V12H20V8H22V18H20V14H17Z"/>
+  </g>
+  <g id="u1f3eb">
+    <rect fill="#F8DA99" x="3" y="19" width="42" height="26" rx="2"/>
+    <path fill="#40B7F7" d="M6 23h5v6h-5ZM6 32h5v6h-5ZM14 23h5v6h-5ZM14 32h5v6h-5ZM22 23h5v6h-5ZM22 32h5v6h-5ZM30 23h5v6h-5ZM30 32h5v6h-5ZM38 23h5v6h-5ZM38 32h5v6h-5Z"/>
+    <rect fill="#F39A34" x="15" y="10" width="18" height="35" rx="1"/>
+    <path fill="#E83F53" d="M10 13L24 3L38 13Z"/>
+    <rect fill="#633A36" x="20" y="34" width="8" height="11" rx="1"/>
+    <circle fill="#FFFEF7" cx="24" cy="20" r="7"/>
+    <path fill="none" stroke="#315976" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M24 15V20L28 22"/>
+  </g>
+  <g id="u1f3ec">
+    <rect fill="#AECAD4" x="4" y="15" width="40" height="29" rx="2"/>
+    <rect fill="#E83F53" x="8" y="7" width="32" height="14" rx="1"/>
+    <rect fill="#FFFEF7" x="10" y="11" width="28" height="5" rx="1"/>
+    <rect fill="#315976" x="19" y="33" width="10" height="11" rx="1"/>
+    <path fill="#257FD3" d="M7 23h7v6h-7ZM16 23h7v6h-7ZM25 23h7v6h-7ZM34 23h7v6h-7Z"/>
+    <rect fill="#FF675E" x="2" y="29" width="44" height="6" rx="1"/>
+    <path fill="#D6EAF2" d="M5 29h4v6h-4ZM13 29h4v6h-4ZM21 29h4v6h-4ZM29 29h4v6h-4ZM37 29h4v6h-4Z"/>
+  </g>
+  <g id="u1f3ed">
+    <rect fill="#80AAC2" x="5" y="5" width="9" height="33" rx="1"/>
+    <rect fill="#315976" x="18" y="9" width="9" height="26" rx="1"/>
+    <path fill="#E83F53" d="M5 8H14V13H5ZM18 12H27V17H18Z"/>
+    <path fill="#A5593C" d="M2 45V26L16 19V26L31 19V26L46 19V45Z"/>
+    <path fill="#FFCF50" d="M6 31h6v7h-6ZM16 31h6v7h-6ZM26 31h6v7h-6ZM36 31h6v7h-6Z"/>
+  </g>
+</defs>
+<rect fill="#FBFAF6" x="0" y="0" width="352" height="156" rx="0"/>
+<use xlink:href="#u1f3e3" x="24" y="22"/>
+<use xlink:href="#u1f3e4" x="88" y="22"/>
+<use xlink:href="#u1f3e5" x="152" y="22"/>
+<use xlink:href="#u1f3e6" x="216" y="22"/>
+<use xlink:href="#u1f3e8" x="280" y="22"/>
+<use xlink:href="#u1f3e9" x="24" y="86"/>
+<use xlink:href="#u1f3ea" x="88" y="86"/>
+<use xlink:href="#u1f3eb" x="152" y="86"/>
+<use xlink:href="#u1f3ec" x="216" y="86"/>
+<use xlink:href="#u1f3ed" x="280" y="86"/>
+<rect fill="#17282F" x="0" y="156" width="352" height="156" rx="0"/>
+<g transform="translate(0 156)">
+<use xlink:href="#u1f3e3" x="24" y="22"/>
+<use xlink:href="#u1f3e4" x="88" y="22"/>
+<use xlink:href="#u1f3e5" x="152" y="22"/>
+<use xlink:href="#u1f3e6" x="216" y="22"/>
+<use xlink:href="#u1f3e8" x="280" y="22"/>
+<use xlink:href="#u1f3e9" x="24" y="86"/>
+<use xlink:href="#u1f3ea" x="88" y="86"/>
+<use xlink:href="#u1f3eb" x="152" y="86"/>
+<use xlink:href="#u1f3ec" x="216" y="86"/>
+<use xlink:href="#u1f3ed" x="280" y="86"/>
+</g>
+</svg>
