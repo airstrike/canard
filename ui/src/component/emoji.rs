@@ -248,13 +248,13 @@ mod tests {
                 Words("b")
             ]
         );
-        for one in ["☝🏻", "✌🏿", "↔️", "🙂‍↔️", "👁️‍🗨️"] {
+        for one in ["☝🏻", "✌🏿", "↔️", "🙂‍↔️", "👁️‍🗨️", "👩‍⚕️", "🫱🏽‍🫲🏿", "👩‍❤️‍👨", "🚶🏽‍♀️‍➡️"]
+        {
             assert_eq!(runs(one), [Emoji(one, font::EMOJI)]);
         }
         // These include characters Canard can draw, but the system must
         // shape the whole sequence, even when it has no glyph for it.
-        for one in ["👩‍⚕️", "🦆‍🚀", "👍🏽‍🔥", "🫱🏽‍🫲🏿", "1\u{20E3}", "👩‍❤️‍👨"]
-        {
+        for one in ["🦆‍🚀", "👍🏽‍🔥", "1\u{20E3}"] {
             assert_eq!(runs(one), [Emoji(one, font::SYSTEM_EMOJI)]);
         }
     }
@@ -268,7 +268,12 @@ mod tests {
             if let Some(group) = row.strip_prefix("# group: ") {
                 complete = matches!(
                     group,
-                    "Smileys & Emotion" | "Animals & Nature" | "Food & Drink" | "Activities"
+                    "Smileys & Emotion"
+                        | "People & Body"
+                        | "Component"
+                        | "Animals & Nature"
+                        | "Food & Drink"
+                        | "Activities"
                 );
             }
             if row.is_empty() || row.starts_with('#') {
@@ -302,7 +307,7 @@ mod tests {
                 .find(|face| face.families.iter().any(|(name, _)| name == "Canard Emoji"));
             face.unwrap().id
         };
-        assert_eq!(COVERAGE.len(), 697);
+        assert_eq!(COVERAGE.len(), 3009);
         assert!(COVERAGE.is_sorted_by(|a, b| a < b));
         let forms = spellings();
         let mut seen = HashSet::new();
