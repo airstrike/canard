@@ -56,9 +56,8 @@ pub fn parse(source: &str) -> Content {
     }
 }
 
-/// Load the highlighter for Rust on a background thread. Until the task is
-/// done, blocks of Rust show bars instead of words. The view has to be drawn
-/// again after that.
+/// Load the highlighter for Rust on a background thread. Blocks of Rust have no
+/// colors before the task is done. The view has to be drawn again after that.
 pub fn load() -> Task<()> {
     Task::future(rust::load())
 }
@@ -114,7 +113,7 @@ pub enum Mention {
     Unknown(String),
 }
 
-/// The corner radius of a mention's background, and of the bars in a code block.
+/// The corner radius of a mention's background.
 const ROUND: f32 = 4.0;
 
 /// The prefix of a mention's link address in the Markdown.
@@ -244,25 +243,6 @@ impl Viewer<'_> {
             });
         }
         span
-    }
-
-    /// A line of Rust while the highlighter is loading: a bar instead of the
-    /// words, after the indentation. The words are there but can't be seen, so
-    /// that the line wraps as it does with its colors.
-    fn skeleton<'a>(&self, line: &'a str) -> Vec<Span<'a, Uri>> {
-        /// How much lower than the words the bar is at the top and the bottom,
-        /// so that the bars of two lines don't touch.
-        const INSET: f32 = 2.0;
-
-        let words = line.trim_start();
-        let indentation = &line[..line.len() - words.len()];
-        let bar = span(words)
-            .color(iced::Color::TRANSPARENT)
-            .background(iced::Color::from(theme::skeleton(&self.theme)))
-            .border(iced::border::rounded(ROUND))
-            .padding(padding::vertical(-INSET));
-        let parts = [span(indentation), bar].into_iter();
-        parts.filter(|part| !part.text.is_empty()).collect()
     }
 
     /// The mention that a span stands for, if it is one.
@@ -503,9 +483,6 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
             .iter()
             .map(|line| line.spans(settings, self.theme(), &common::mark));
         let lines: Vec<Vec<Span<'a, Uri>>> = match (&self.palette, self.rust) {
-            (Some(_), None) if language == Some(rust::NAME) => {
-                code.lines().map(|line| self.skeleton(line)).collect()
-            }
             (Some(palette), rust) => match rust.and_then(|it| it.get(language, code)) {
                 Some(lines) => {
                     let draw = |line| rust::spans(code, line, palette, font);
@@ -1163,15 +1140,6 @@ mod tests {
         assert_eq!(loading, loaded);
         let [_, long, last] = loaded;
         assert!(long.height > last.height, "the long line wraps");
-
-        // Only the highlighted words have the colors of the code theme.
-        let other = Palette::from(&theme::scheme::find("classic-dracula").unwrap());
-        let theme = testing::theme();
-        let draw = |rust, palette| {
-            testing::picture(block(&content, rust, palette), SIZE, None, &theme, 1.0).pixels
-        };
-        assert_eq!(draw(None, &palette), draw(None, &other));
-        assert_ne!(draw(highlighted, &palette), draw(highlighted, &other));
     }
 
     #[test]
