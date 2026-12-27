@@ -85,6 +85,13 @@ pub fn rail<'a, Message: 'a>(
     } else {
         0.0
     };
+    // Keep the divider in its own slot. A new unread conversation would
+    // otherwise inherit the horizontal offset of its centered line.
+    let mut places = places.into_iter().peekable();
+    let places = places
+        .peek()
+        .is_some()
+        .then(|| column(places).spacing(theme::MARGIN).into());
     let tiles = places
         .into_iter()
         .chain([line.into()])
@@ -281,6 +288,41 @@ mod tests {
         ui.click(crate::testing::symbol("users")).unwrap();
         ui.click("2").unwrap();
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [1, 2]);
+    }
+
+    #[test]
+    fn an_unread_conversation_keeps_its_avatar_and_badge_in_place_when_the_rail_changes() {
+        use crate::testing::Frames;
+
+        let size = (theme::RAIL, 300.0);
+        let show = |frames: &mut Frames, unread: bool| {
+            let view = || {
+                let inbox = icon(icon::messages_square(), "Direct Messages").on_press(());
+                let mut places = vec![inbox.into()];
+                if unread {
+                    let ada = super::super::avatar(7, "Ada");
+                    let tile = conversation(ada, "Ada")
+                        .unread(true)
+                        .mentions(2)
+                        .on_press(());
+                    places.push(tile.into());
+                }
+                rail(
+                    places,
+                    [tile("Zoo").active(true).on_press(()).into()],
+                    add(()),
+                )
+            };
+            ["A", "2", "Z"].map(|words| frames.find(view(), words))
+        };
+        let mut frames = Frames::new(size);
+        let empty = show(&mut frames, false);
+        let fresh = show(&mut Frames::new(size), true);
+        assert_eq!(fresh[0].unwrap().center_x(), theme::RAIL / 2.0);
+        assert!(fresh[1].is_some());
+        assert_eq!(show(&mut frames, true), fresh);
+        assert_eq!(show(&mut frames, false), empty);
+        assert_eq!(show(&mut frames, true), fresh);
     }
 
     #[test]
