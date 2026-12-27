@@ -29,6 +29,16 @@ pub fn card(theme: &Theme) -> Style {
     outlined(theme.card.base, &theme.card)
 }
 
+/// The account card straddles the rail and sidebar. Blend its tint once so
+/// neither the seam nor the gradient shows through it.
+pub(crate) fn account(theme: &Theme) -> Style {
+    outlined(account_fill(theme), &theme.card)
+}
+
+fn account_fill(theme: &Theme) -> Color {
+    theme.card.base.over(backdrop::sidebar_bottom(theme))
+}
+
 /// A continuous surface under the account, rail and composer.
 pub fn footer(theme: &Theme) -> Style {
     fill(theme.card.base.over(theme.neutral.base), 0.0)
@@ -439,6 +449,7 @@ pub fn presence(presence: Presence) -> impl Fn(&Theme) -> Style {
 pub enum Ground {
     Page,
     Card,
+    Account,
     Sidebar,
     /// The selected row of the sidebar.
     Row,
@@ -452,6 +463,7 @@ pub fn cutout(ground: Ground) -> impl Fn(&Theme) -> Style {
         let behind = match ground {
             Ground::Page => theme.neutral.base,
             Ground::Card => theme.card.base.over(theme.neutral.base),
+            Ground::Account => account_fill(theme),
             Ground::Sidebar => theme.sidebar.background,
             Ground::Row => theme.sidebar.accent.base.over(theme.sidebar.background),
         };
@@ -479,4 +491,32 @@ fn outlined(color: Color, role: &Palette) -> Style {
     style.border.width = 1.0;
     style.border.color = role.border;
     style
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::scheme::Family;
+
+    #[test]
+    fn the_account_card_and_presence_ring_use_the_same_opaque_sidebar_tint() {
+        for source in Family::ALL.into_iter().flat_map(Family::schemes) {
+            for gradient in [false, true] {
+                let scheme = source.clone().with_gradient(gradient);
+                let theme = Theme::from(&scheme);
+                let sidebar = scheme.grounds().sidebar;
+                let behind = if scheme.angle() == backdrop::Direction::Down.angle() {
+                    *sidebar.last().unwrap()
+                } else {
+                    sidebar[sidebar.len() / 2]
+                };
+                let color = theme.card.base.over(behind);
+                let bar = account(&theme);
+                assert_eq!(color.a, 1.0);
+                assert_eq!(bar.background, Some(color.into()), "{}", scheme.id);
+                assert_eq!(bar.border, card(&theme).border);
+                assert_eq!(cutout(Ground::Account)(&theme).background, bar.background);
+            }
+        }
+    }
 }

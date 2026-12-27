@@ -75,6 +75,12 @@ impl<'a> Avatar<'a> {
         self
     }
 
+    /// Match the presence ring to the account card at the foot of the sidebar.
+    pub(super) fn on_account(mut self) -> Self {
+        self.ground = Ground::Account;
+        self
+    }
+
     /// Put the avatar in the sidebar, on a row that is selected (`active`) or
     /// not.
     pub(super) fn in_sidebar(mut self, active: bool) -> Self {
@@ -83,8 +89,10 @@ impl<'a> Avatar<'a> {
     }
 
     fn opacity(&self) -> f32 {
-        match self.presence {
-            Some(Presence::Offline) if self.ground != Ground::Card => theme::OFFLINE_OPACITY,
+        match (self.presence, self.ground) {
+            (Some(Presence::Offline), Ground::Page | Ground::Sidebar | Ground::Row) => {
+                theme::OFFLINE_OPACITY
+            }
             _ => 1.0,
         }
     }

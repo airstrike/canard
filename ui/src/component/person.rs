@@ -36,7 +36,7 @@ pub fn bar<'a, Message: 'a>(
         .size(theme::AVATAR_ROW)
         .picture(picture)
         .presence(presence)
-        .on_card();
+        .on_account();
     let bar = container(
         row![avatar, who, row(controls).spacing(4)]
             .spacing(theme::MARGIN)
@@ -46,7 +46,7 @@ pub fn bar<'a, Message: 'a>(
     .padding(padding::horizontal(theme::MARGIN))
     .width(Fill)
     .center_y(theme::DOCK)
-    .style(theme::container::card);
+    .style(theme::container::account);
     // Keep the open settings dialog in the same slot as in the compact
     // footer, so switching layouts preserves its focus and scroll position.
     super::footer::card(bar)
@@ -184,6 +184,28 @@ mod tests {
         assert!(ui.find("Idle").is_ok());
         ui.click(crate::testing::symbol("settings")).unwrap();
         assert_eq!(ui.into_messages().count(), 1);
+    }
+
+    #[test]
+    fn the_rail_does_not_show_through_the_account_bar() {
+        use crate::Widget;
+        use crate::component::window;
+
+        let theme = crate::Theme::from(&theme::scheme::CANARD);
+        let blank = || crate::layout::space().width(Fill).height(Fill).boxed();
+        let account = bar::<()>(7, "Ada", None, Presence::Active, Vec::new());
+        let panes = window::panes(blank(), blank(), account, blank(), false);
+        let view = container(panes).style(theme::container::window);
+        let size = (720.0, 180.0);
+        let picture = testing::picture(view.into(), size, None, &theme, 2.0);
+        // Sample the empty strip above the name, across the rail boundary.
+        let y = (2.0 * (size.1 - theme::MARGIN - theme::DOCK + 4.0)) as u32;
+        let at = |x: u32| {
+            let index = ((y * picture.width + x) * 4) as usize;
+            &picture.pixels[index..index + 4]
+        };
+        let seam = (theme::RAIL * 2.0) as u32;
+        assert!((seam - 16..=seam + 16).all(|x| at(x) == at(seam)));
     }
 
     #[test]

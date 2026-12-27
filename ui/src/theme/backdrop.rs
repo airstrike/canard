@@ -83,6 +83,16 @@ pub(crate) fn sidebar_overlay(theme: &Theme) -> Color {
     theme.info.tint_text
 }
 
+/// The sidebar behind the account bar. A vertical gradient ends here.
+/// A diagonal one passes near its middle at the lower left.
+pub(super) fn sidebar_bottom(theme: &Theme) -> Color {
+    if theme.info.is_dark {
+        theme.sidebar.background
+    } else {
+        sidebar_overlay(theme).over(theme.info.border)
+    }
+}
+
 /// The window's background with `overlay` over it, as one opaque background that
 /// spans the window.
 pub(crate) fn under(theme: &Theme, overlay: Color) -> Background {
