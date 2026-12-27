@@ -2,7 +2,7 @@
 
 use ui::component::settings::typography::{self, Event};
 use ui::component::swatch::{swatch, swatches};
-use ui::component::{color, menu, settings, tabs};
+use ui::component::{avatar, color, menu, message, settings, tabs};
 use ui::content::markdown;
 use ui::font::typography::{Field, Settings};
 use ui::interaction::sensor;
@@ -24,22 +24,23 @@ pub enum Picked {
     Code(code::Part),
 }
 
-/// Parse the two examples once when the settings open.
+/// Parse the chat and code examples once when the settings open.
 pub(super) struct Sample {
     syntax: markdown::Content,
     reading: markdown::Content,
+    reply: markdown::Content,
 }
 
 impl Default for Sample {
     fn default() -> Self {
         Self {
-            reading: markdown::parse(
-                r#"The ducklings are back! 🦆
-I counted six by the bridge.
+            reading: markdown::parse("The ducklings are back! 🦆\nI counted six by the bridge."),
+            reply: markdown::parse(
+                r#"Adding them to `pond.log`!
 
 ```rust
 let ducks = 6;
-println!("{ducks}");
+log("bridge", ducks);
 ```"#,
             ),
             syntax: markdown::parse(
@@ -229,8 +230,18 @@ fn advanced<'a>(
     sample: &'a Sample,
     query: &str,
 ) -> Option<Row<'a, super::Message>> {
+    const GROUPS: [&[Field]; 4] = [
+        &[Field::InterfaceSize, Field::MessageSize, Field::CodeSize],
+        &[
+            Field::InterfaceWeight,
+            Field::MessageWeight,
+            Field::CodeWeight,
+        ],
+        &[Field::MessageSpacing, Field::CodeSpacing],
+        &[Field::MessageHeight, Field::CodeHeight],
+    ];
     let all = super::Section::Appearance.is_named(query) || "advanced typography".contains(query);
-    let matches = Field::ALL.into_iter().filter_map(|field| {
+    let matching = |field| {
         let (label, aliases) = match field {
             Field::InterfaceSize => ("Interface Font Size", "ui font size interface size"),
             Field::InterfaceWeight => ("Interface Font Weight", "ui font weight interface weight"),
@@ -254,9 +265,16 @@ fn advanced<'a>(
         };
         (all || aliases.contains(query) || label.to_lowercase().contains(query))
             .then_some((field, label))
-    });
-    let mut matches = matches.peekable();
-    matches.peek()?;
+    };
+    let mut groups = GROUPS
+        .into_iter()
+        .filter_map(|fields| {
+            let mut matches = fields.iter().copied().filter_map(matching).peekable();
+            matches.peek()?;
+            Some(matches)
+        })
+        .peekable();
+    groups.peek()?;
     let is_open = if query.is_empty() {
         opened.advanced
     } else {
@@ -265,9 +283,9 @@ fn advanced<'a>(
     let reset = (state.typography != Settings::default())
         .then_some(super::Message::Typography(Event::Restore));
     let heading = typography::heading(is_open, super::Message::Advanced(!is_open), reset);
-    let mut group = vec![heading];
+    let mut parts = vec![heading];
     if is_open {
-        group.extend(matches.map(|(field, label)| {
+        let control = |(field, label)| {
             let draft = opened
                 .draft
                 .as_ref()
@@ -276,13 +294,35 @@ fn advanced<'a>(
             typography::field(label, field, state.typography, draft)
                 .map(super::Message::Typography)
                 .boxed()
-        }));
-        group.push(typography::preview(example(state, &sample.reading)));
+        };
+        for fields in groups {
+            parts.push(typography::group(fields.map(control)));
+        }
+        parts.push(example(state, sample));
     }
-    Some(row(query, settings::stacked(group)))
+    Some(row(query, settings::stacked(parts)))
 }
 
-fn example<'a>(
+fn example<'a>(state: &appearance::State, sample: &'a Sample) -> Element<'a, super::Message> {
+    let post = |id, name: &'static str, clock: &'static str, time: &'static str, body| {
+        let (author, time) = if state.is_compact {
+            (message::compact(name), clock)
+        } else {
+            (message::author(name, avatar(id, name).into()), time)
+        };
+        message::post(rendered(state, body))
+            .author(author.tone(state.names.tone(id, None)))
+            .time(time, state.hides_timestamps)
+            .into()
+    };
+    typography::preview(
+        post(5, "Mina", "09:41", "9:41 AM", &sample.reading),
+        post(11, "Jules", "09:42", "9:42 AM", &sample.reply),
+        state.is_compact,
+    )
+}
+
+fn rendered<'a>(
     state: &appearance::State,
     sample: &'a markdown::Content,
 ) -> Element<'a, super::Message> {
@@ -504,7 +544,7 @@ fn code_theme<'a>(
             vec![item(CUSTOM, Choice::Custom)],
         ],
     );
-    let mut below = vec![example(state, &sample.syntax)];
+    let mut below = vec![rendered(state, &sample.syntax)];
     if *current == Choice::Custom {
         let chips = code::Part::ALL.map(|part| {
             let own = state.code.saved.custom.get(part);
@@ -555,15 +595,18 @@ mod tests {
     }
 
     #[test]
-    fn the_typography_preview_gives_the_message_room_for_its_two_lines() {
+    fn the_typography_preview_respects_message_and_code_line_heights() {
         let mut state = appearance::State::load();
         state.typography.set(Field::MessageSize, 17.0);
         state.typography.set(Field::MessageHeight, 1.6);
+        state.typography.set(Field::CodeSize, 16.0);
+        state.typography.set(Field::CodeHeight, 1.8);
         let sample = Sample::default();
         let group = state
             .typography
             .with(|| advanced(&state, &Opened::default(), &sample, "advanced").unwrap());
-        let mut ui = ui::testing::view(group.content, (600.0, 800.0));
+        let mut ui = ui::testing::view(group.content, (600.0, 1200.0));
+        assert!(ui.find("pond-watch").is_ok());
         let words = ui::testing::words(&mut ui);
         let paragraph = words
             .iter()
@@ -572,6 +615,47 @@ mod tests {
         let message = ui.find(paragraph.as_str()).unwrap().bounds();
         let two_lines = 2.0 * state.typography.message().line();
         assert!((message.height - two_lines).abs() < 1.0, "{message:?}");
+        assert!(words.iter().any(|it| it.contains("pond.log")));
+        let first = ui.find("let ducks = 6;").unwrap().bounds();
+        let next = ui.find(r#"log("bridge", ducks);"#).unwrap().bounds();
+        assert!((next.y - first.y - state.typography.code().line()).abs() < 1.0);
+    }
+
+    #[test]
+    fn the_chat_preview_follows_the_layout_and_timestamp_settings() {
+        let mut state = appearance::State::load();
+        let sample = Sample::default();
+        for compact in [false, true] {
+            state.is_compact = compact;
+            let times = if compact {
+                ["09:41", "09:42"]
+            } else {
+                ["9:41 AM", "9:42 AM"]
+            };
+            for hide in [false, true] {
+                state.hides_timestamps = hide;
+                let mut ui = ui::testing::view(example(&state, &sample), (370.0, 600.0));
+                for initial in ["M", "J"] {
+                    assert_eq!(ui.find(initial).is_ok(), !compact);
+                }
+                for time in times {
+                    assert_eq!(ui.find(time).is_ok(), !hide);
+                }
+                let [mina, jules] = ["Mina", "Jules"].map(|it| ui.find(it).unwrap().bounds());
+                assert!(mina.y < jules.y);
+                if compact {
+                    assert!((mina.x + mina.width - jules.x - jules.width).abs() < 1.0);
+                } else {
+                    assert_eq!(mina.x, jules.x);
+                }
+                if hide {
+                    ui::testing::hover(&mut ui, 200.0, mina.center_y());
+                    ui::testing::wait(&mut ui);
+                    assert!(ui.find(times[0]).is_ok());
+                    assert!(ui.find(times[1]).is_err());
+                }
+            }
+        }
     }
 
     #[test]

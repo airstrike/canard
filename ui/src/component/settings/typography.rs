@@ -1,6 +1,7 @@
 //! The disclosure and controls for Advanced typography.
 
-use super::{action, choice_at_width, restore};
+use super::{action, choice_at_width, divider, restore};
+use crate::component::conversation::Channel;
 use crate::component::{Tone, View, button, column, container, entry, glyph, menu, row, text};
 use crate::font::typography::{Field, Settings, Weight};
 use crate::{Center, Element, Fill, icon, padding, theme};
@@ -13,15 +14,33 @@ pub enum Event {
     Restore,
 }
 
-/// Give the example the full width of the settings page so the message
-/// wraps like a real conversation, independently of the short heading.
-pub fn preview<'a, Message: 'a>(example: Element<'a, Message>) -> Element<'a, Message> {
-    let content = column![text::label("Preview").width(Fill), example]
+/// A read-only channel showing the chosen typography in a conversation.
+pub fn preview<'a, Message: 'a>(
+    first: Element<'a, Message>,
+    second: Element<'a, Message>,
+    is_compact: bool,
+) -> Element<'a, Message> {
+    let header = row![
+        Channel::Public.glyph().size(18.0).tone(Tone::Muted),
+        text::line(text::heading("pond-watch")),
+        text::label("Preview"),
+    ]
+    .width(Fill)
+    .spacing(8)
+    .align_y(Center)
+    .padding(padding::horizontal(14).vertical(9));
+    // Standard posts already leave a gap above each author.
+    let messages = column![first, second]
         .width(Fill)
-        .spacing(8);
-    container(content)
+        .padding(padding::bottom(14).top(if is_compact { 12 } else { 0 }));
+    let content = column![header, divider::panel(), messages].width(Fill);
+    let channel = container(content)
         .width(Fill)
-        .padding(padding::vertical(8))
+        .padding(1)
+        .style(theme::container::preview);
+    container(channel)
+        .width(Fill)
+        .padding(padding::bottom(12))
         .into()
 }
 
@@ -48,9 +67,31 @@ pub fn heading<'a, Message: Clone + 'static>(
     let trigger = button::bare(title).height(34).on_press(toggle);
     let title = View::from(container(trigger).width(Fill));
     let reset = reset.map(|message| View::from(action("Restore defaults").on_press(message)));
-    row(std::iter::once(title).chain(reset))
+    let heading = row(std::iter::once(title).chain(reset))
         .width(Fill)
-        .align_y(Center)
+        .align_y(Center);
+    let mut parts = column![heading].width(Fill).spacing(8);
+    if is_open {
+        parts = parts.push(divider::panel().into());
+    }
+    parts.into()
+}
+
+/// Separate like controls with rules and leave more space before the next group.
+pub fn group<'a, Message: 'a>(
+    fields: impl IntoIterator<Item = Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut rows = Vec::new();
+    for field in fields {
+        if !rows.is_empty() {
+            rows.push(View::from(divider::panel()));
+        }
+        rows.push(View::from(field));
+    }
+    column(rows)
+        .width(Fill)
+        .spacing(4)
+        .padding(padding::bottom(8))
         .into()
 }
 

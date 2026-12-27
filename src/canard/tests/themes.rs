@@ -135,6 +135,43 @@ fn searching_for_blood_finds_it_on_either_tab() {
 }
 
 #[test]
+fn advanced_typography_groups_like_controls_and_omits_empty_groups_in_search() {
+    let mut canard = wearing("blood");
+    open_appearance(&mut canard);
+    let _ = canard.update(settings(settings::Message::Search("advanced".into())));
+    let mut ui = testing::view(canard.view(), WINDOW);
+    let labels = [
+        "Interface Font Size",
+        "Message Font Size",
+        "Code Font Size",
+        "Interface Font Weight",
+        "Message Font Weight",
+        "Code Font Weight",
+        "Message Letter Spacing",
+        "Code Letter Spacing",
+        "Message Line Height",
+        "Code Line Height",
+    ];
+    let rows = labels.map(|label| ui.find(label).unwrap().bounds());
+    let top = rows[0].y - ui.find("Advanced").unwrap().bounds().y;
+    let within = rows[1].y - rows[0].y;
+    for (index, pair) in rows.windows(2).enumerate() {
+        let gap = pair[1].y - pair[0].y;
+        assert!(gap > 0.0 && pair[0].x == pair[1].x);
+        assert_eq!(gap > within + 5.0, matches!(index, 2 | 5 | 7));
+    }
+    drop(ui);
+
+    let _ = canard.update(settings(settings::Message::Search("line height".into())));
+    let mut ui = testing::view(canard.view(), WINDOW);
+    let title = ui.find("Advanced").unwrap().bounds();
+    let first = ui.find("Message Line Height").unwrap().bounds();
+    assert!((first.y - title.y - top).abs() < 1.0);
+    assert!(ui.find("Code Line Height").is_ok());
+    assert!(ui.find("Code Letter Spacing").is_err());
+}
+
+#[test]
 fn searching_and_resetting_typography_preserves_the_disclosure_choice() {
     use ui::font::typography::{Field, Settings};
 

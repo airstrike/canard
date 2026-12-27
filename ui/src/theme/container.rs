@@ -57,6 +57,14 @@ pub fn inset(theme: &Theme) -> Style {
     outlined(theme.neutral.base, &theme.card)
 }
 
+/// The same background as a conversation, framed inside Settings.
+pub(crate) fn preview(theme: &Theme) -> Style {
+    Style {
+        background: Some(backdrop::under(theme, backdrop::page_overlay(theme))),
+        ..inset(theme)
+    }
+}
+
 /// A small panel over other content, such as the remove button on an
 /// attachment.
 pub fn panel(theme: &Theme) -> Style {
