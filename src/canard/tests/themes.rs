@@ -135,6 +135,40 @@ fn searching_for_blood_finds_it_on_either_tab() {
 }
 
 #[test]
+fn searching_and_resetting_typography_preserves_the_disclosure_choice() {
+    use ui::font::typography::{Field, Settings};
+
+    let mut canard = wearing("blood");
+    open_appearance(&mut canard);
+    let search = |canard: &mut Canard, query: &str| {
+        let _ = canard.update(settings(settings::Message::Search(query.to_owned())));
+    };
+    assert!(!shows(&canard, "Message Font Size"));
+    search(&mut canard, "font size");
+    for role in ["Interface Font Size", "Message Font Size", "Code Font Size"] {
+        assert!(shows(&canard, role));
+    }
+    assert!(!shows(&canard, "Code Letter Spacing"));
+    search(&mut canard, "");
+    assert!(!shows(&canard, "Message Font Size"));
+    press(&mut canard, "Advanced");
+    assert!(shows(&canard, "Message Font Size"));
+    search(&mut canard, "code spacing");
+    assert!(shows(&canard, "Code Letter Spacing"));
+    assert!(!shows(&canard, "Message Letter Spacing"));
+    assert!(!shows(&canard, "Restore defaults"));
+    press(&mut canard, "+");
+    assert_eq!(canard.appearance.typography.get(Field::CodeSpacing), 0.01);
+    assert_eq!(appearance::load().typography, canard.appearance.typography);
+    press(&mut canard, "Restore defaults");
+    assert_eq!(appearance::load().typography, Settings::default());
+    search(&mut canard, "");
+    assert!(shows(&canard, "Code Line Height"));
+    press(&mut canard, "Advanced");
+    assert!(!shows(&canard, "Code Line Height"));
+}
+
+#[test]
 fn a_theme_chosen_in_the_settings_applies_to_the_whole_app() {
     let mut canard = canard(vec![fixture::org()]);
     open_appearance(&mut canard);

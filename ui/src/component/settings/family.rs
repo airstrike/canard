@@ -3,12 +3,11 @@
 use iced::Length;
 use iced::widget::combo_box;
 
-use crate::component::tooltip::{Side, tooltip};
-use crate::component::{Tone, button, glyph, row};
-use crate::{Center, Element, Fill, Widget, font, icon, layout, theme};
+use super::{RESET, restore};
+use crate::component::row;
+use crate::{Center, Element, Fill, Widget, font, theme};
 
 const FIELD: f32 = 236.0;
-const RESET: f32 = 28.0;
 
 /// Choose an installed or Google family, or restore this setting's default.
 pub fn family<'a, Message: Clone + 'static>(
@@ -20,14 +19,7 @@ pub fn family<'a, Message: Clone + 'static>(
 ) -> Element<'a, Message> {
     let current = chosen.unwrap_or(default);
     let selected = font::Item::Selected(current.into());
-    // Keep the fields aligned without an invisible click or focus target.
-    let restore = if current == default {
-        layout::space().width(RESET).height(RESET).boxed()
-    } else {
-        let cross = glyph(icon::x()).size(15.0).tone(Tone::Muted);
-        let reset = button::square(cross, RESET).on_press(on_pick(None));
-        tooltip(reset, Side::Left, "Restore default")
-    };
+    let restore = restore((current != default).then(|| on_pick(None)));
     // Both pickers share the catalog's entries. The menu only lays out the
     // visible rows and opens above the field if there is more room there.
     let field = combo_box::ComboBox::new(
@@ -47,7 +39,7 @@ pub fn family<'a, Message: Clone + 'static>(
     .width(Fill)
     .menu_height(Length::Fit.max(288))
     .padding([7, 10])
-    .size(theme::TEXT_BASE)
+    .size(theme::interface(theme::TEXT_BASE))
     .boxed();
     row![restore, field]
         .spacing(theme::MARGIN)

@@ -1,8 +1,10 @@
 //! The settings page for the themes and colors of the app.
 
+use ui::component::settings::typography::{self, Event};
 use ui::component::swatch::{swatch, swatches};
 use ui::component::{color, menu, settings, tabs};
 use ui::content::markdown;
+use ui::font::typography::{Field, Settings};
 use ui::interaction::sensor;
 use ui::theme::code;
 use ui::theme::scheme::{Custom, Family, Group, Mode, Part, Scheme};
@@ -22,13 +24,26 @@ pub enum Picked {
     Code(code::Part),
 }
 
-/// A code sample that shows the colors of the code theme.
-pub(super) struct Sample(markdown::Content);
+/// Parse the two examples once when the settings open.
+pub(super) struct Sample {
+    syntax: markdown::Content,
+    reading: markdown::Content,
+}
 
 impl Default for Sample {
     fn default() -> Self {
-        Self(markdown::parse(
-            r#"```rust
+        Self {
+            reading: markdown::parse(
+                r#"The ducklings are back! 🦆
+I counted six by the bridge.
+
+```rust
+let ducks = 6;
+println!("{ducks}");
+```"#,
+            ),
+            syntax: markdown::parse(
+                r#"```rust
 impl Pond {
     // Counts the ducks that are awake.
     pub fn awake(&self, hour: u8) -> usize {
@@ -38,7 +53,8 @@ impl Pond {
     }
 }
 ```"#,
-        ))
+            ),
+        }
     }
 }
 
@@ -51,9 +67,42 @@ pub(super) struct Opened {
     pub(super) picking: Option<Picked>,
     /// The modes whose custom theme shows all of its colors.
     more: Vec<Mode>,
+    /// The user's disclosure choice survives a search.
+    pub(super) advanced: bool,
+    pub(super) hides_matches: bool,
+    /// Keep the number as typed, including unfinished decimals.
+    pub(super) draft: Option<(Field, String)>,
 }
 
 impl Opened {
+    /// Apply valid numbers live. Wait until blur or Enter to clamp an
+    /// out-of-range value, so a leading digit can still be typed.
+    pub(super) fn edit(&mut self, event: Event) -> Option<appearance::Message> {
+        let (field, value) = match event {
+            Event::Typed(field, text) => {
+                let value = number(&text);
+                self.draft = Some((field, text));
+                (
+                    field,
+                    value.filter(|value| (field.min()..=field.max()).contains(value))?,
+                )
+            }
+            Event::Done(field) => {
+                let (_, text) = self.draft.take_if(|(active, _)| *active == field)?;
+                (field, number(&text)?)
+            }
+            Event::Set(field, value) => {
+                self.draft = None;
+                (field, value)
+            }
+            Event::Restore => {
+                self.draft = None;
+                return Some(appearance::Message::Typography(None));
+            }
+        };
+        Some(appearance::Message::Typography(Some((field, value))))
+    }
+
     /// Show all colors of the custom theme of this mode, or only the main ones.
     pub(super) fn show_more(&mut self, mode: Mode, is_open: bool) {
         self.more.retain(|it| *it != mode);
@@ -61,6 +110,11 @@ impl Opened {
             self.more.push(mode);
         }
     }
+}
+
+fn number(text: &str) -> Option<f32> {
+    let value = text.trim().replace(',', ".").parse::<f32>().ok()?;
+    value.is_finite().then_some((value * 100.0).round() / 100.0)
 }
 
 /// The rows of the page. While the user searches with a `query`, the themes of
@@ -127,6 +181,9 @@ pub(super) fn rows<'a>(
             .map(appearance::Message::Font)
             .map(super::Message::Appearance)
     }));
+    if let Some(group) = advanced(state, opened, sample, query) {
+        rows.push(group);
+    }
     if query.is_empty() {
         let tab = |it: Family| (it.name(), it == family, super::Message::Themes(it));
         rows.push(row("themes", tabs::tabs(Family::ALL.map(tab))));
@@ -163,6 +220,77 @@ pub(super) fn rows<'a>(
     );
     rows.push(software.map(super::Message::Appearance));
     rows
+}
+
+/// A search reveals matching controls even if Advanced was originally closed.
+fn advanced<'a>(
+    state: &'a appearance::State,
+    opened: &Opened,
+    sample: &'a Sample,
+    query: &str,
+) -> Option<Row<'a, super::Message>> {
+    let all = super::Section::Appearance.is_named(query) || "advanced typography".contains(query);
+    let matches = Field::ALL.into_iter().filter_map(|field| {
+        let (label, aliases) = match field {
+            Field::InterfaceSize => ("Interface Font Size", "ui font size interface size"),
+            Field::MessageSize => (
+                "Message Font Size",
+                "content font size message size chat size",
+            ),
+            Field::MessageSpacing => (
+                "Message Letter Spacing",
+                "message spacing font spacing tracking",
+            ),
+            Field::MessageHeight => ("Message Line Height", "message height line spacing leading"),
+            Field::CodeSize => ("Code Font Size", "code size monospace"),
+            Field::CodeSpacing => ("Code Letter Spacing", "code spacing font spacing tracking"),
+            Field::CodeHeight => ("Code Line Height", "code height line spacing leading"),
+        };
+        (all || aliases.contains(query) || label.to_lowercase().contains(query))
+            .then_some((field, label))
+    });
+    let mut matches = matches.peekable();
+    matches.peek()?;
+    let is_open = if query.is_empty() {
+        opened.advanced
+    } else {
+        !opened.hides_matches
+    };
+    let reset = (state.typography != Settings::default())
+        .then_some(super::Message::Typography(Event::Restore));
+    let heading = typography::heading(is_open, super::Message::Advanced(!is_open), reset);
+    let mut group = vec![heading];
+    if is_open {
+        group.extend(matches.map(|(field, label)| {
+            let draft = opened
+                .draft
+                .as_ref()
+                .filter(|(active, _)| *active == field)
+                .map(|(_, text)| text.as_str());
+            typography::field(label, field, state.typography, draft)
+                .map(super::Message::Typography)
+                .boxed()
+        }));
+        group.push(settings::group("Preview", example(state, &sample.reading)));
+    }
+    Some(row(query, settings::stacked(group)))
+}
+
+fn example<'a>(
+    state: &appearance::State,
+    sample: &'a markdown::Content,
+) -> Element<'a, super::Message> {
+    markdown::view(
+        sample,
+        state.theme(),
+        state.palette(),
+        Vec::new(),
+        false,
+        |link| {
+            // The examples have no links.
+            super::Message::Search(link.to_string())
+        },
+    )
 }
 
 /// Discover fonts only once either control comes into view.
@@ -370,18 +498,7 @@ fn code_theme<'a>(
             vec![item(CUSTOM, Choice::Custom)],
         ],
     );
-    let sample = markdown::view(
-        &sample.0,
-        state.theme(),
-        state.palette(),
-        Vec::new(),
-        false,
-        |link| {
-            // The sample has no links, so this is never published.
-            super::Message::Search(link.to_string())
-        },
-    );
-    let mut below = vec![sample];
+    let mut below = vec![example(state, &sample.syntax)];
     if *current == Choice::Custom {
         let chips = code::Part::ALL.map(|part| {
             let own = state.code.saved.custom.get(part);
@@ -432,6 +549,39 @@ mod tests {
     }
 
     #[test]
+    fn typography_edits_apply_live_and_clamp_only_when_finished() {
+        let mut state = appearance::State::load();
+        let mut opened = Opened::default();
+        let size = Field::MessageSize;
+        let spacing = Field::MessageSpacing;
+        let mut edit = |event| {
+            if let Some(change) = opened.edit(event) {
+                state.update(change);
+            }
+            state.typography
+        };
+        let typing = |field, text: &str| Event::Typed(field, text.to_owned());
+        for text in ["", "1", "-", "NaN", "1e100"] {
+            assert_eq!(edit(typing(size, text)), Settings::default());
+        }
+        assert_eq!(edit(typing(size, "17")).get(size), 17.0);
+        assert_eq!(edit(typing(size, "170")).get(size), 17.0);
+        assert_eq!(edit(Event::Done(size)).get(size), size.max());
+        assert_eq!(edit(typing(spacing, "-0.02")).get(spacing), -0.02);
+        assert_eq!(edit(typing(spacing, "0,03")).get(spacing), 0.03);
+        // A late blur must not clear an edit in a different field or undo
+        // a reset from the same click.
+        edit(typing(size, "12"));
+        edit(Event::Done(spacing));
+        edit(Event::Set(spacing, 0.0));
+        assert_eq!(edit(Event::Done(spacing)).get(spacing), 0.0);
+        edit(typing(size, "99"));
+        assert_eq!(edit(Event::Restore), Settings::default());
+        assert_eq!(edit(Event::Done(size)), Settings::default());
+        assert_eq!(appearance::State::load().typography, Settings::default());
+    }
+
+    #[test]
     fn the_rows_are_the_same_whether_the_theme_follows_the_device() {
         let mut state = appearance::State::load();
         let words = |state: &appearance::State| {
@@ -468,8 +618,8 @@ mod tests {
             ("dracula", 1),
             ("embers", 1),
             ("google fonts", 2),
-            ("interface font", 1),
-            ("code font", 1),
+            ("interface font", 2),
+            ("code font", 2),
             ("your own theme", 2),
             ("custom dark", 1),
             ("custom light", 1),

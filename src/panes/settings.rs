@@ -50,6 +50,9 @@ pub enum Message {
     },
     /// Show all colors of the custom theme of this mode, or only the main ones.
     More(Mode, bool),
+    /// Expand or collapse the font metrics below the font family pickers.
+    Advanced(bool),
+    Typography(settings::typography::Event),
     /// Cancel signing out.
     Cancel,
     /// Sign out, after the user confirmed it.
@@ -197,6 +200,7 @@ impl State {
             Message::Select(section) => {
                 self.section = Some(section);
                 self.has_picked = true;
+                self.appearance.draft = None;
                 // The keyboard can leave the section while a color picker is
                 // open.
                 if self.appearance.picking.take().is_some() {
@@ -207,6 +211,8 @@ impl State {
             Message::Search(query) => {
                 self.query = query;
                 self.has_picked = false;
+                self.appearance.draft = None;
+                self.appearance.hides_matches = false;
             }
             Message::Account(message) => match self.account.update(message) {
                 Some(account::Instruction::OpenInBrowser) => {
@@ -268,6 +274,19 @@ impl State {
                 return Action::instruction(Instruction::Appearance(released));
             }
             Message::More(mode, is_open) => self.appearance.show_more(mode, is_open),
+            Message::Advanced(is_open) => {
+                self.appearance.draft = None;
+                if self.query.trim().is_empty() {
+                    self.appearance.advanced = is_open;
+                } else {
+                    self.appearance.hides_matches = !is_open;
+                }
+            }
+            Message::Typography(event) => {
+                if let Some(change) = self.appearance.edit(event) {
+                    return Action::instruction(Instruction::Appearance(change));
+                }
+            }
             Message::Cancel => self.is_asking = false,
             Message::SignOut => {
                 self.is_asking = false;

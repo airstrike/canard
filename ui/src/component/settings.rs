@@ -1,6 +1,7 @@
 //! The settings dialog: a list of sections beside the rows of the open one.
 
 mod family;
+pub mod typography;
 
 pub use family::family;
 
@@ -11,11 +12,12 @@ use iced::widget::image::Handle;
 use icedcn::Weight;
 use icedcn::widget;
 
+use super::tooltip::{Side, tooltip};
 use super::{
     Tone, View, avatar, button, column, container, divider, entry, glyph, header, menu, row,
     scroll_area, text,
 };
-use crate::{Center, Element, Fill, Theme, icon, layout, padding, theme};
+use crate::{Center, Element, Fill, Theme, Widget, icon, layout, padding, theme};
 
 /// The width of the list of sections.
 const LIST: f32 = 232.0;
@@ -25,6 +27,17 @@ const NARROW: f32 = 760.0;
 const CONTENT: f32 = 640.0;
 /// The maximum height of the dialog.
 const HEIGHT: f32 = 820.0;
+const RESET: f32 = 28.0;
+
+/// Keep fields aligned without an invisible click or focus target.
+fn restore<'a, Message: Clone + 'static>(reset: Option<Message>) -> Element<'a, Message> {
+    let Some(message) = reset else {
+        return layout::space().width(RESET).height(RESET).boxed();
+    };
+    let cross = glyph(icon::x()).size(15.0).tone(Tone::Muted);
+    let button = button::square(cross, RESET).on_press(message);
+    tooltip(button, Side::Left, "Restore default")
+}
 
 /// A section of the settings, such as "Appearance".
 #[derive(Clone)]
@@ -103,7 +116,7 @@ pub fn window<'a, Message: Clone + 'static>(
             .value(query)
             .on_input(on_search)
             .width(Fill)
-            .text_size(theme::TEXT_BASE)
+            .text_size(theme::interface(theme::TEXT_BASE))
             .padding([8, 12]);
         // Opening another section resets the state of the rows.
         let content = container(column(rows()).width(Fill))

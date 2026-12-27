@@ -124,6 +124,11 @@ impl Settings {
             Field::InterfaceSize => self.interface = value,
             Field::MessageSize => self.message.size = value,
             Field::MessageSpacing => self.message.spacing = Em(value),
+            // A trip through the two-decimal editor must preserve the exact
+            // 22 px line at the default message size.
+            Field::MessageHeight if value == 1.47 => {
+                self.message.height = Self::DEFAULT.message.height;
+            }
             Field::MessageHeight => self.message.height = value,
             Field::CodeSize => self.code.size = value,
             Field::CodeSpacing => self.code.spacing = Em(value),
@@ -204,6 +209,17 @@ mod tests {
             settings.set(field, Settings::default().get(field));
             assert_eq!(settings, Settings::default());
         }
+    }
+
+    #[test]
+    fn displayed_heights_round_trip_without_changing_the_default_line() {
+        let mut settings = Settings::default();
+        settings.set(Field::MessageHeight, 1.57);
+        assert_eq!(settings.message().height, 1.57);
+        settings.set(Field::MessageHeight, 1.47);
+        assert_eq!(settings, Settings::default());
+        settings.set(Field::CodeHeight, 1.47);
+        assert_eq!(settings.code().height, 1.47);
     }
 
     #[test]
