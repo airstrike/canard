@@ -118,10 +118,7 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
                 let height = line.min(theme::TEXT_SMALL * theme::LEADING);
                 View::from(clock(time).line_height(LineHeight::Absolute(height.into())))
             });
-            let name = body(self.name.clone())
-                .weight(Weight::Semibold)
-                .style(self.tone);
-            let name = with_menu(text::snug(name).into());
+            let name = with_menu(sender(self.name.clone(), self.tone).into());
             let name = tooltip::tooltip(name, tooltip::Side::Top, self.name);
             let tag = self.is_app.then(tag::app);
             let label = row(iter::once(View::from(name)).chain(tag))
@@ -131,7 +128,7 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
             let label = container(label).align_x(Right).width(Fill);
             let gutter = row(time.into_iter().chain([label.into()]))
                 .width(width)
-                .padding(padding::left(theme::GUTTER_INSET).right(12))
+                .padding(gutter_padding())
                 .spacing(theme::MARGIN)
                 .align_y(Center);
             return (gutter.into(), None);
@@ -184,7 +181,29 @@ fn compact_gutter(has_time: bool) -> Length {
     }
 }
 
-const BODY: Length = Length::FillPortion(6);
+pub(super) const BODY: Length = Length::FillPortion(6);
+
+fn sender<'a>(name: impl IntoFragment<'a>, tone: Tone) -> text::Text<'a> {
+    text::snug(body(name).weight(Weight::Semibold).style(tone))
+}
+
+fn gutter_padding() -> iced::Padding {
+    padding::left(theme::GUTTER_INSET).right(12)
+}
+
+/// The signed-in user's name beside the first line of a compact draft.
+pub(super) fn prompt<'a, Message: 'a>(
+    name: &'a str,
+    tone: Tone,
+    has_time: bool,
+    inset: f32,
+) -> View<'a, Message> {
+    container(sender(name, tone))
+        .align_x(Right)
+        .width(compact_gutter(has_time))
+        .padding(gutter_padding().top(inset))
+        .into()
+}
 
 enum Time<'a> {
     Inline(Cow<'a, str>),

@@ -6,15 +6,16 @@ use iced::advanced::text::parser::PlainText;
 use iced::keyboard::Modifiers;
 use iced::widget::text::LineHeight;
 use iced::widget::{Id, text_editor};
-use iced::{Event, edit};
+use iced::{Event, Top, edit, mouse};
 
 pub use text_editor::{Action, Binding, Content, KeyPress};
 
 use super::listener::{Outcome, is_held_enter, listener};
-use super::{Destination, View, column, container, divider, notice, reply, row};
+use super::{Destination, Tone, View, column, container, divider, message, notice, reply, row};
 use crate::font::typography;
+use crate::interaction::mouse_area;
 use crate::runtime::Task;
-use crate::{Element, Fill, Shrink, Theme, Widget, padding, theme};
+use crate::{Element, Fill, Shrink, Theme, Widget, layout, padding, theme};
 
 type Keys<'a, Message> = Box<dyn Fn(KeyPress) -> Option<Binding<Message>> + 'a>;
 
@@ -24,6 +25,7 @@ pub struct Composer<'a, Message> {
     name: &'static str,
     content: &'a Content,
     placeholder: Cow<'a, str>,
+    prompt: Option<Prompt<'a, Message>>,
     on_action: Option<Box<dyn Fn(Action) -> Message + 'a>>,
     keys: Option<Keys<'a, Message>>,
     on_paste: Option<Message>,
@@ -33,6 +35,13 @@ pub struct Composer<'a, Message> {
     error: Option<&'a str>,
 }
 
+struct Prompt<'a, Message> {
+    name: &'a str,
+    tone: Tone,
+    has_time: bool,
+    on_focus: Message,
+}
+
 /// Edit `content`. The `name` is the id of the editor. It has to differ between
 /// composers that are open at the same time.
 pub fn composer<'a, Message>(name: &'static str, content: &'a Content) -> Composer<'a, Message> {
@@ -40,6 +49,7 @@ pub fn composer<'a, Message>(name: &'static str, content: &'a Content) -> Compos
         name,
         content,
         placeholder: Cow::Borrowed(""),
+        prompt: None,
         on_action: None,
         keys: None,
         on_paste: None,
@@ -57,6 +67,7 @@ pub fn focus<Message: Send + 'static>(name: &'static str) -> Task<Message> {
 
 /// How many lines fit before the text scrolls.
 const MAX_LINES: f32 = 10.0;
+const BORDER: f32 = 1.0;
 
 /// Whether these modifiers make a letter a shortcut instead of typed text.
 /// macOS reports such a letter as if it was typed. With Alt it doesn't count,
@@ -78,6 +89,18 @@ pub(super) fn editor<'a, Message: Clone>(
 }
 
 impl<'a, Message> Composer<'a, Message> {
+    /// Place the signed-in user's name and the draft under the corresponding
+    /// columns of a compact message. Clicking the name requests focus.
+    pub fn compact(mut self, name: &'a str, tone: Tone, has_time: bool, on_focus: Message) -> Self {
+        self.prompt = Some(Prompt {
+            name,
+            tone,
+            has_time,
+            on_focus,
+        });
+        self
+    }
+
     /// Set the placeholder shown while there is no text.
     pub fn placeholder(mut self, placeholder: impl Into<Cow<'a, str>>) -> Self {
         self.placeholder = placeholder.into();
@@ -136,14 +159,20 @@ impl<'a, Message> Composer<'a, Message> {
 
 impl<'a, Message: Clone + 'static> Composer<'a, Message> {
     fn element(self) -> Element<'a, Message> {
-        // Keep a one-line composer level with the user bar. Allow for the
-        // card's border on both sides and let a very tall line grow the dock.
+        // Keep a one-line composer level with the user bar. The standard
+        // card includes its border, while the compact footer adds a rule.
         let line = typography::current().message().line();
-        let inset = ((theme::DOCK - line) / 2.0 - 1.0).max(0.0);
+        let is_compact = self.prompt.is_some();
+        let (dock, sides) = if is_compact {
+            (theme::compact_dock(), 0)
+        } else {
+            (theme::DOCK - 2.0 * BORDER, 16)
+        };
+        let inset = ((dock - line) / 2.0).max(0.0);
         let mut editor = editor(self.content)
             .id(self.name)
             .placeholder(self.placeholder)
-            .padding(padding::vertical(inset).horizontal(16))
+            .padding(padding::vertical(inset).horizontal(sides))
             .height(Shrink.max(MAX_LINES * line + 2.0 * inset));
         if let Some(on_action) = self.on_action {
             editor = editor.on_action(on_action);
@@ -178,6 +207,27 @@ impl<'a, Message: Clone + 'static> Composer<'a, Message> {
         // Ignore the repeats of a held Enter key, so that it sends only one
         // message.
         let editor = editor.skip(is_held_enter);
+        // Match the width and right inset of a compact post.
+        let (prompt, padding) = match &self.prompt {
+            Some(prompt) => {
+                let name = message::prompt(prompt.name, prompt.tone, prompt.has_time, inset);
+                (name, padding::right(theme::GUTTER_INSET))
+            }
+            None => (layout::space().width(0).into(), iced::Padding::ZERO),
+        };
+        // Keep the editor in the same slot even when switching layouts.
+        let draft = row![prompt, container(editor.boxed()).width(message::BODY)]
+            .align_y(Top)
+            .width(Fill)
+            .padding(padding);
+        // The editor handles its own presses first. Any remaining space,
+        // including the whole sender column, can still focus the editor.
+        let mut draft = mouse_area(draft);
+        if let Some(prompt) = self.prompt {
+            draft = draft
+                .on_press(prompt.on_focus)
+                .interaction(mouse::Interaction::Text);
+        }
 
         let mut parts: Vec<View<'a, Message>> = Vec::new();
         if let Some(draft) = self.reply {
@@ -200,17 +250,13 @@ impl<'a, Message: Clone + 'static> Composer<'a, Message> {
         }
         // The parts have a column of their own, so that the editor is always the
         // second child. If its position changed, it would lose the focus.
-        let content: [View<'a, Message>; 2] =
-            [column(parts).width(Fill).into(), editor.boxed().into()];
-        // The border of the card takes a pixel on each side.
-        let card = container(column(content).width(Fill))
-            .padding(1)
-            .width(Fill)
-            .style(theme::container::card);
-        container(card)
-            .padding(padding::all(theme::MARGIN).top(0))
-            .width(Fill)
-            .into()
+        let content = column![column(parts).width(Fill), draft].width(Fill);
+        let card = container(content).width(Fill);
+        if is_compact {
+            super::footer::footer(card)
+        } else {
+            super::footer::card(card.padding(BORDER).style(theme::container::card))
+        }
     }
 }
 
@@ -231,6 +277,7 @@ mod tests {
 
     #[derive(Debug, Clone)]
     enum Message {
+        Focus,
         Edit(Action),
         Submit,
         PasteImage,
@@ -393,14 +440,18 @@ mod tests {
         content.perform(Action::Move(text_editor::Motion::Right));
         content.perform(Action::Move(text_editor::Motion::Right));
         let plain = || composer("message", &content).on_action(Message::Edit);
+        let compact = || plain().compact("Ada", Tone::Body, true, Message::Focus);
         let picture = || vec![crate::component::text::body("picture").into()];
         let with_picture = || plain().attachments(picture());
         let with_error = || plain().error(Some("It failed."));
-        let changes: [[Element<'_, Message>; 2]; 4] = [
+        let changes: [[Element<'_, Message>; 2]; 7] = [
             [plain().into(), with_picture().into()],
             [with_picture().into(), plain().into()],
             [plain().into(), with_error().into()],
             [with_error().into(), plain().into()],
+            [plain().into(), compact().into()],
+            [compact().into(), plain().into()],
+            [compact().into(), compact().attachments(picture()).into()],
         ];
         for (index, [before, after]) in changes.into_iter().enumerate() {
             let mut frames = crate::testing::Frames::new(WINDOW);
@@ -437,6 +488,138 @@ mod tests {
         assert!(height(5) > height(1));
         assert!(height(40) > height(5));
         assert_eq!(height(40), height(60));
+    }
+
+    #[test]
+    fn compact_drafts_follow_both_columns_and_grow_up_to_ten_lines() {
+        use typography::{Field, Settings};
+
+        let mut large = Settings::default();
+        large.set(Field::MessageSize, 22.0);
+        large.set(Field::MessageHeight, 2.0);
+        for metrics in [Settings::default(), large] {
+            for (width, lines) in [(900.0, 1), (theme::CONVERSATION_MIN, 3), (455.0, 12)] {
+                for has_time in [false, true] {
+                    let text = Content::with_text(&vec!["Draft"; lines].join("\n"));
+                    let column =
+                        metrics.with(|| {
+                            let post = message::post(message::body("Hello").into())
+                                .author(message::compact("Ada"))
+                                .time("09:41", !has_time);
+                            let draft = composer("message", &text)
+                                .on_action(Message::Edit)
+                                .compact("Bo", Tone::Body, has_time, Message::Focus);
+                            crate::component::column![post, draft].width(Fill)
+                        });
+                    let mut ui = crate::testing::view(column.into(), (width, WINDOW.1));
+                    let [name, body, prompt] =
+                        ["Ada", "Hello", "Bo"].map(|word| ui.find(word).unwrap().bounds());
+                    let draft = ui.find(Id::new("message")).unwrap().bounds();
+                    assert_eq!(draft.x, body.x);
+                    assert!((name.x + name.width - prompt.x - prompt.width).abs() < 0.01);
+                    let dock = metrics.with(theme::compact_dock);
+                    let extra = (lines.min(10) - 1) as f32 * metrics.message().line();
+                    assert_eq!(draft.height, dock + extra);
+                    assert_eq!(prompt.center_y(), draft.y + dock / 2.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dragging_across_the_first_line_of_a_compact_draft_selects_it_for_typing() {
+        let mut content = Content::with_text("Hello\nthere");
+        let draft = composer("message", &content)
+            .on_action(Message::Edit)
+            .compact("Ada", Tone::Body, true, Message::Focus);
+        let mut ui = crate::testing::view(draft.into(), (theme::CONVERSATION_MIN, 100.0));
+        let y = ui.find("Ada").unwrap().bounds().center_y();
+        let x = ui.find(Id::new("message")).unwrap().bounds().x;
+        crate::testing::drag(&mut ui, [(x + 1.0, y), (x + 80.0, y)]);
+        ui.typewrite("A");
+        for message in ui.into_messages() {
+            let Message::Edit(action) = message else {
+                panic!("expected an edit");
+            };
+            content.perform(action);
+        }
+        assert_eq!(content.text().trim_end(), "A\nthere");
+    }
+
+    #[test]
+    fn clicks_on_the_prompt_and_the_space_below_it_focus_the_draft() {
+        use crate::testing;
+        use iced_test::futures::futures::executor::block_on;
+
+        let content = Content::with_text("Hello\nthere");
+        let view = || {
+            composer("message", &content)
+                .on_action(Message::Edit)
+                .compact("Ada", Tone::Body, true, Message::Focus)
+                .into()
+        };
+        let mut frames = testing::Frames::new(WINDOW);
+        let name = frames.find(view(), "Ada").unwrap();
+        for point in [
+            name.center(),
+            Point::new(24.0, name.center_y() + theme::LINE),
+        ] {
+            let messages = frames.send_at(view(), testing::left_click(), point);
+            assert!(matches!(messages[..], [Message::Focus]), "{messages:?}");
+            block_on(frames.run(view, focus("message")));
+            assert!(frames.is_focused(view(), "message"));
+        }
+        let events = frames.send(view(), [testing::press(Modifiers::empty(), 'a')]);
+        assert!(matches!(events[..], [Message::Edit(Action::Edit(_))]));
+    }
+
+    #[test]
+    fn the_compact_prompt_and_first_typed_line_share_a_baseline_at_both_scales() {
+        use crate::testing;
+        use typography::{Field, Settings};
+
+        let mut large = Settings::default();
+        large.set(Field::MessageSize, 20.0);
+        large.set(Field::MessageHeight, 1.8);
+        let theme = testing::theme();
+        for scale in [1.0, 2.0] {
+            for (metrics, draft) in [(Settings::default(), "HH"), (large, "HH\nmore")] {
+                let draw = |name, text| {
+                    let content = Content::with_text(text);
+                    let view = metrics.with(|| {
+                        composer("message", &content)
+                            .on_action(Message::Edit)
+                            .compact(name, Tone::Body, true, Message::Focus)
+                            .into()
+                    });
+                    testing::picture(view, (416.0, 100.0), None, &theme, scale)
+                };
+                let empty = draw(" ", if draft.contains('\n') { " \n " } else { " " });
+                let ink = draw("HH", draft);
+                // At this width the two columns split at 160. Scan the
+                // first line for the bottom edge of each capital H.
+                let split = (160.0 * scale) as usize * 4;
+                let width = ink.width as usize * 4;
+                let rows = (metrics.with(theme::compact_dock) * scale) as usize;
+                let bottom = |columns: std::ops::Range<usize>| {
+                    (0..rows)
+                        .rev()
+                        .find(|y| {
+                            columns.clone().any(|x| {
+                                let i = y * width + x;
+                                ink.pixels[i].abs_diff(empty.pixels[i]) > 64
+                            })
+                        })
+                        .unwrap()
+                };
+                let name = bottom(0..split);
+                let text = bottom(split..width);
+                assert!(
+                    name.abs_diff(text) <= 1,
+                    "{scale}× {draft:?}: {name} vs {text}"
+                );
+            }
+        }
     }
 
     #[test]

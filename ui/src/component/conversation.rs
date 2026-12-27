@@ -13,8 +13,8 @@ use icedcn::{Top, Weight};
 
 use super::anchor::{self, Edges};
 use super::{
-    Tone, View, button, column, container, distance::distance, divider, glyph, message, notice,
-    row, skeleton, text, thread, toolbar, tooltip, typing,
+    Tone, View, button, column, container, distance::distance, divider, footer, glyph, message,
+    notice, row, skeleton, text, thread, toolbar, tooltip, typing,
 };
 use crate::interaction::opaque;
 use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
@@ -199,19 +199,22 @@ pub fn with_composer<'a, Message: Clone + 'static>(
 pub fn read_only<'a, Message: Clone + 'static>(
     messages: Element<'a, Message>,
     reason: impl Into<Cow<'a, str>>,
+    is_compact: bool,
 ) -> Element<'a, Message> {
     let reason: Cow<'a, str> = reason.into();
-    let bar = layout::center_x(text::small(reason))
-        .center_y(theme::DOCK)
-        .style(theme::container::card);
+    let bar = layout::center_x(text::small(reason));
+    let bar = if is_compact {
+        // A long reason can wrap in a narrow thread.
+        footer::footer(bar.center_y(iced::Shrink.min(theme::compact_dock())))
+    } else {
+        footer::card(bar.center_y(theme::DOCK).style(theme::container::card))
+    };
     column![
         container(messages)
             .padding(padding::bottom(theme::MARGIN))
             .width(Fill)
             .height(Fill),
-        container(bar)
-            .padding(padding::all(theme::MARGIN).top(0))
-            .width(Fill)
+        bar
     ]
     .width(Fill)
     .height(Fill)

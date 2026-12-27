@@ -28,8 +28,10 @@ use self::attachment::{Attachment, Pixels, Upload};
 use self::edit::Edit;
 use self::edits::Edits;
 use self::unsent::{Changed, Written};
+use super::Settings;
 use super::open::Open;
 use super::place::{Pane, Place};
+use crate::org::Org;
 use crate::panes::context::Target;
 use crate::panes::delivery::To;
 use crate::panes::relocation::{Relocation, Topic};
@@ -40,6 +42,8 @@ pub use draft::{Draft, Reply};
 /// The messages of the composer.
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// Focus the editor after a click on the compact sender prompt.
+    Focus,
     /// The text was edited, or its caret or selection moved.
     Typed(text_editor::Action),
     /// Send the draft of this place.
@@ -335,6 +339,7 @@ impl State {
             return Action::none();
         }
         match message {
+            Message::Focus => Action::task(composer::focus(pane.text())),
             Message::Typed(action) => {
                 self.perform(place, action);
                 Action::none()
@@ -625,23 +630,34 @@ impl State {
 }
 
 /// The composer for a `place` that is `open` in a pane. If the channel is
-/// `unrolled`, it shows the chosen topic and lets the user change it. In a
-/// direct conversation it names the organization if there are `several`. `tone`
-/// is the color of the name in the "Replying to" bar.
+/// `unrolled`, it shows the chosen topic and lets the user change it.
 pub fn view<'a>(
     state: &'a State,
     pane: Pane,
     open: Open<'a>,
     place: Place,
     unrolled: bool,
-    several: bool,
-    tone: impl Fn(&Reply) -> Tone,
+    org: &'a Org,
+    settings: Settings<'_>,
 ) -> Element<'a, Message> {
-    let with_menu = |composer: Element<'a, Message>| -> Element<'a, Message> {
-        context::target(composer, Message::Context(Target::Text(pane))).into()
+    let finish = |editor: component::Composer<'a, Message>| -> Element<'a, Message> {
+        let editor = if settings.is_compact {
+            let id = org.me();
+            let user = org.person(id);
+            let name = user.map_or("You", |user| user.full_name.as_str());
+            editor.compact(
+                name,
+                settings.names.tone(id, user),
+                !settings.hides_timestamps,
+                Message::Focus,
+            )
+        } else {
+            editor
+        };
+        context::target(editor, Message::Context(Target::Text(pane))).into()
     };
     if let Some(edit) = state.edits.get(&place) {
-        return with_menu(editing(edit, pane));
+        return finish(editing(edit, pane));
     }
     let draft = state.draft(&place);
     let placeholder = match open {
@@ -655,7 +671,7 @@ pub fn view<'a>(
             Some(thread) => format!("Message \"{thread}\""),
             None => format!("Message #{}", open.stream.name),
         },
-        Open::Direct(open) => format!("Message {}", open.address(several)),
+        Open::Direct(open) => format!("Message {}", open.address(settings.several)),
     };
     let destination = open.channel().filter(|_| unrolled).map(|open| {
         let topic = place.name().map(|it| open.title(it).to_owned());
@@ -715,16 +731,20 @@ pub fn view<'a>(
     let editor = match &draft.reply {
         Some(answered) => {
             let link = answered.link.clone().map(Message::ShowAnswered);
-            let bar = reply::draft(&answered.sender, tone(answered), Message::CancelReply);
+            let tone = match answered.sender_id {
+                Some(id) => settings.names.tone(id, org.person(id)),
+                None => Tone::Body,
+            };
+            let bar = reply::draft(&answered.sender, tone, Message::CancelReply);
             editor.reply(bar.on_press(link))
         }
         None => editor,
     };
-    with_menu(editor.into())
+    finish(editor)
 }
 
 /// The composer while a message is being edited.
-fn editing(edit: &Edit, pane: Pane) -> Element<'_, Message> {
+fn editing(edit: &Edit, pane: Pane) -> component::Composer<'_, Message> {
     composer(pane.text(), &edit.text)
         .placeholder("Edit message")
         .on_action(Message::Typed)
@@ -743,7 +763,6 @@ fn editing(edit: &Edit, pane: Pane) -> Element<'_, Message> {
         })
         .reply(reply::editing(Message::CancelEdit))
         .error(edit.error())
-        .into()
 }
 
 /// Whether a key press is Alt with Up or Down, which switches conversations and

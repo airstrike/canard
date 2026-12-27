@@ -1420,7 +1420,7 @@ pub fn view<'a>(
     let written = state.destination(pane, &base);
     let is_editing = state.composer.is_editing(&written);
     match open.is_read_only().filter(|_| !is_editing) {
-        Some(reason) => conversation::read_only(messages, reason),
+        Some(reason) => conversation::read_only(messages, reason, settings.is_compact),
         None => {
             let composer = composer::view(
                 &state.composer,
@@ -1428,11 +1428,8 @@ pub fn view<'a>(
                 open,
                 written,
                 is_unrolled,
-                settings.several,
-                |reply| match reply.sender_id {
-                    Some(id) => settings.names.tone(id, org.person(id)),
-                    None => component::Tone::Body,
-                },
+                org,
+                settings,
             );
             let typing = typing::words(typing, &place, org);
             let typing = typing.map(|(who, what)| component::typing(who, what));
@@ -1828,6 +1825,7 @@ mod tests {
     use crate::panes::sidebar::Shape;
     use canard_model::emoji::{Emoji, Kind};
     use ui::content::text_editor::{self, Edit};
+    use ui::interaction::Id;
     use ui::runtime::keyboard::key::Named;
     use ui::testing;
 
@@ -3177,6 +3175,44 @@ mod tests {
     }
 
     #[test]
+    fn compact_drafts_and_edits_start_under_the_message_text() {
+        let mut org = fixture::org();
+        change(&mut org, typed("A new message"));
+        for editing in [false, true] {
+            if editing {
+                let chat = &mut org.panes.as_mut().unwrap().chat;
+                let _ = chat.edit(7, Pane::Main, &Base::Channel(fixture::OPEN));
+                // Losing permission to post still allows edits of earlier messages.
+                org.streams[0].is_closed = true;
+            }
+            for hidden in [false, true] {
+                let mut ui = with_layout(&org, true, hidden);
+                testing::click_last(&mut ui, "Ada Novak");
+                assert!(
+                    ui.drain()
+                        .any(|it| matches!(it, Message::Composer(composer::Message::Focus)))
+                );
+                let body = ui.find("The north light is out again.").unwrap().bounds();
+                let editor = ui.click(Id::new(Pane::Main.text())).unwrap().bounds();
+                assert_eq!(editor.x, body.x);
+                let _ = ui.tap_key(Named::Enter);
+                let sent = published(ui);
+                if editing {
+                    assert!(
+                        sent.iter()
+                            .any(|it| matches!(it, Message::Composer(composer::Message::SaveEdit)))
+                    );
+                } else {
+                    assert!(sent.iter().any(|it| matches!(
+                        it, Message::Composer(composer::Message::Submit(place))
+                            if *place == Place::topic(fixture::OPEN, "")
+                    )));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn hidden_timestamps_keep_the_date_and_reveal_each_messages_own_time() {
         let mut org = fixture::org();
         org.panes.as_mut().unwrap().chat = State::new("https://harbor.example");
@@ -3394,7 +3430,12 @@ mod tests {
         org.streams[0].is_closed = true;
         let mut ui = shown(&org);
         let reason = "You do not have permission to send messages in this channel.";
-        assert!(ui.find(reason).is_ok());
+        let standard = ui.find(reason).unwrap().bounds().center_y();
         assert!(ui.find("Posting in").is_err());
+        let mut compact = with_layout(&org, true, false);
+        let center = compact.find(reason).unwrap().bounds().center_y();
+        let saved = ui::theme::DOCK - ui::theme::compact_dock();
+        assert_eq!(center - standard, ui::theme::MARGIN + saved / 2.0);
+        assert!(compact.find(Id::new(Pane::Main.text())).is_err());
     }
 }
