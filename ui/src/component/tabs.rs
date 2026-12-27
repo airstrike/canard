@@ -26,6 +26,26 @@ pub fn tabs<'a, Message: Clone + 'static>(
         .into()
 }
 
+/// A short selector within a page, with a quiet fill on the current choice.
+pub(super) fn segments<'a, Message: Clone + 'static>(
+    choices: impl IntoIterator<Item = (&'a str, bool, Message)>,
+) -> Element<'a, Message> {
+    let mut messages = Vec::new();
+    let mut buttons = Vec::new();
+    for (name, active, message) in choices {
+        messages.push(message.clone());
+        let name = text::role(name, theme::TEXT_BASE, Weight::Medium, Tone::Inherit);
+        let button = button::chip(name)
+            .height(32)
+            .padding(padding::horizontal(12))
+            .focus_border(2, |theme| theme.neutral.ring)
+            .style(theme::button::segment(active))
+            .on_press(message);
+        buttons.push(View::from(button));
+    }
+    keys::arrows(row(buttons).spacing(4).into(), messages)
+}
+
 /// [`tabs`] without the divider, for a bar of this height that has its own.
 pub(super) fn strip<'a, Message: Clone + 'static>(
     tabs: impl IntoIterator<Item = (&'a str, bool, Message)>,

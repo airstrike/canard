@@ -8,6 +8,8 @@ mod notifications;
 pub mod previews;
 pub mod updates;
 
+pub use appearance::Scope;
+
 use std::time::Instant;
 
 use canard_model::user::User;
@@ -52,6 +54,8 @@ pub enum Message {
     More(Mode, bool),
     /// Expand or collapse the font metrics below the font family pickers.
     Advanced(bool),
+    /// Choose which text to adjust in Advanced.
+    Scope(Scope),
     Typography(settings::typography::Event),
     /// Cancel signing out.
     Cancel,
@@ -282,6 +286,10 @@ impl State {
                     self.appearance.hides_matches = !is_open;
                 }
             }
+            Message::Scope(scope) => {
+                self.appearance.draft = None;
+                self.appearance.scope = scope;
+            }
             Message::Typography(event) => {
                 if let Some(change) = self.appearance.edit(event) {
                     return Action::instruction(Instruction::Appearance(change));
@@ -484,6 +492,29 @@ impl<'a, M: 'a> Row<'a, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_the_text_scope_discards_unfinished_input_and_ignores_a_late_blur() {
+        use settings::typography::Event;
+        use ui::font::typography::Field;
+
+        let mut state = State::default();
+        let now = Instant::now();
+        assert_eq!(state.appearance.scope, Scope::Messages);
+        let draft = Event::Typed(Field::MessageSize, "1".into());
+        let _ = state.update(Message::Typography(draft), now);
+        assert!(state.appearance.draft.is_some());
+        let _ = state.update(Message::Scope(Scope::Code), now);
+        assert!(state.appearance.draft.is_none());
+        let blur = Event::Done(Field::MessageSize);
+        assert!(
+            state
+                .update(Message::Typography(blur), now)
+                .instruction
+                .is_none()
+        );
+        assert_eq!(state.appearance.scope, Scope::Code);
+    }
 
     #[test]
     fn another_section_closes_the_color_picker() {

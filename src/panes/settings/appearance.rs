@@ -59,6 +59,47 @@ impl Pond {
     }
 }
 
+/// The type of text shown when Advanced isn't filtered by a search.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scope {
+    Interface,
+    #[default]
+    Messages,
+    Code,
+}
+
+impl Scope {
+    const ALL: [Self; 3] = [Self::Interface, Self::Messages, Self::Code];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Interface => "Interface",
+            Self::Messages => "Messages",
+            Self::Code => "Code",
+        }
+    }
+
+    fn fields(self) -> impl Iterator<Item = (Field, &'static str)> {
+        let fields: &[Field] = match self {
+            Self::Interface => &[Field::InterfaceSize, Field::InterfaceWeight],
+            Self::Messages => &[
+                Field::MessageSize,
+                Field::MessageWeight,
+                Field::MessageSpacing,
+                Field::MessageHeight,
+            ],
+            Self::Code => &[
+                Field::CodeSize,
+                Field::CodeWeight,
+                Field::CodeSpacing,
+                Field::CodeHeight,
+            ],
+        };
+        let labels = ["Font size", "Weight", "Letter spacing", "Line height"];
+        fields.iter().copied().zip(labels)
+    }
+}
+
 /// Which tab and color picker are open on the page.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Opened {
@@ -70,6 +111,7 @@ pub(super) struct Opened {
     more: Vec<Mode>,
     /// The user's disclosure choice survives a search.
     pub(super) advanced: bool,
+    pub(super) scope: Scope,
     pub(super) hides_matches: bool,
     /// Keep the number as typed, including unfinished decimals.
     pub(super) draft: Option<(Field, String)>,
@@ -223,13 +265,10 @@ pub(super) fn rows<'a>(
     rows
 }
 
-/// A search reveals matching controls even if Advanced was originally closed.
-fn advanced<'a>(
-    state: &'a appearance::State,
-    opened: &Opened,
-    sample: &'a Sample,
+/// Search across all three scopes, keeping related results together.
+fn matching_groups(
     query: &str,
-) -> Option<Row<'a, super::Message>> {
+) -> impl Iterator<Item = impl Iterator<Item = (Field, &'static str)>> {
     const GROUPS: [&[Field]; 4] = [
         &[Field::InterfaceSize, Field::MessageSize, Field::CodeSize],
         &[
@@ -241,7 +280,7 @@ fn advanced<'a>(
         &[Field::MessageHeight, Field::CodeHeight],
     ];
     let all = super::Section::Appearance.is_named(query) || "advanced typography".contains(query);
-    let matching = |field| {
+    let matching = move |field| {
         let (label, aliases) = match field {
             Field::InterfaceSize => ("Interface Font Size", "ui font size interface size"),
             Field::InterfaceWeight => ("Interface Font Weight", "ui font weight interface weight"),
@@ -266,18 +305,29 @@ fn advanced<'a>(
         (all || aliases.contains(query) || label.to_lowercase().contains(query))
             .then_some((field, label))
     };
-    let mut groups = GROUPS
-        .into_iter()
-        .filter_map(|fields| {
-            let mut matches = fields.iter().copied().filter_map(matching).peekable();
-            matches.peek()?;
-            Some(matches)
-        })
-        .peekable();
-    groups.peek()?;
+    GROUPS.into_iter().filter_map(move |fields| {
+        let mut matches = fields.iter().copied().filter_map(matching).peekable();
+        matches.peek()?;
+        Some(matches)
+    })
+}
+
+/// A search reveals matching controls even if Advanced was originally closed.
+fn advanced<'a>(
+    state: &'a appearance::State,
+    opened: &Opened,
+    sample: &'a Sample,
+    query: &str,
+) -> Option<Row<'a, super::Message>> {
+    // The Messages selector is plural, while its individual labels are singular.
+    let singular = query
+        .strip_prefix("messages")
+        .map(|rest| format!("message{rest}"));
+    let mut groups = matching_groups(singular.as_deref().unwrap_or(query)).peekable();
     let is_open = if query.is_empty() {
         opened.advanced
     } else {
+        groups.peek()?;
         !opened.hides_matches
     };
     let reset = (state.typography != Settings::default())
@@ -295,8 +345,20 @@ fn advanced<'a>(
                 .map(super::Message::Typography)
                 .boxed()
         };
-        for fields in groups {
-            parts.push(typography::group(fields.map(control)));
+        if query.is_empty() {
+            let scopes = Scope::ALL.map(|scope| {
+                (
+                    scope.name(),
+                    scope == opened.scope,
+                    super::Message::Scope(scope),
+                )
+            });
+            parts.push(typography::scopes(scopes));
+            parts.push(typography::group(opened.scope.fields().map(control)));
+        } else {
+            for fields in groups {
+                parts.push(typography::group(fields.map(control)));
+            }
         }
         parts.push(example(state, sample));
     }
@@ -592,6 +654,25 @@ mod tests {
         };
         let rows = rows(state, &opened, &sample, "").into_iter();
         rows.filter(|row| row.words.contains(words)).count()
+    }
+
+    #[test]
+    fn every_typography_control_appears_once_by_scope_and_once_in_search() {
+        let scoped = Scope::ALL
+            .into_iter()
+            .flat_map(Scope::fields)
+            .map(|(field, _)| field)
+            .collect::<Vec<_>>();
+        assert_eq!(scoped, Field::ALL);
+        let results = matching_groups("typography").flatten().collect::<Vec<_>>();
+        assert_eq!(results.len(), scoped.len());
+        let mut labels = std::collections::HashSet::new();
+        for (_, label) in &results {
+            assert!(labels.insert(label), "duplicate setting label: {label}");
+        }
+        for field in scoped {
+            assert!(results.iter().any(|(found, _)| *found == field));
+        }
     }
 
     #[test]

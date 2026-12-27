@@ -140,6 +140,8 @@ fn advanced_typography_groups_like_controls_and_omits_empty_groups_in_search() {
     open_appearance(&mut canard);
     let _ = canard.update(settings(settings::Message::Search("advanced".into())));
     let mut ui = testing::view(canard.view(), WINDOW);
+    assert!(ui.find("Interface").is_err());
+    assert!(ui.find("Messages").is_err());
     let labels = [
         "Interface Font Size",
         "Message Font Size",
@@ -172,6 +174,45 @@ fn advanced_typography_groups_like_controls_and_omits_empty_groups_in_search() {
 }
 
 #[test]
+fn switching_typography_scopes_keeps_edits_and_restore_resets_all_three() {
+    use ui::font::typography::{Field, Settings};
+
+    let mut canard = wearing("blood");
+    open_appearance(&mut canard);
+    press(&mut canard, "Advanced");
+    for label in [
+        "Interface",
+        "Messages",
+        "Code",
+        "Font size",
+        "Weight",
+        "Letter spacing",
+        "Line height",
+    ] {
+        assert!(shows(&canard, label), "{label}");
+    }
+    assert!(!shows(&canard, "Message Font Size"));
+    press(&mut canard, "+");
+    assert_eq!(canard.appearance.typography.get(Field::MessageSize), 16.0);
+    press(&mut canard, "Code");
+    assert!(shows(&canard, "Regular"));
+    press(&mut canard, "+");
+    assert_eq!(canard.appearance.typography.get(Field::CodeSize), 14.0);
+    press(&mut canard, "Interface");
+    assert!(shows(&canard, "Font size") && shows(&canard, "Weight"));
+    assert!(!shows(&canard, "Letter spacing") && !shows(&canard, "Line height"));
+    press(&mut canard, "+");
+    let saved = appearance::load().typography;
+    assert_eq!(saved.get(Field::InterfaceSize), 15.0);
+    assert_eq!(saved.get(Field::MessageSize), 16.0);
+    assert_eq!(saved.get(Field::CodeSize), 14.0);
+    press(&mut canard, "Restore all defaults");
+    assert_eq!(appearance::load().typography, Settings::default());
+    assert!(!shows(&canard, "Restore all defaults"));
+    assert!(!shows(&canard, "Letter spacing"));
+}
+
+#[test]
 fn searching_and_resetting_typography_preserves_the_disclosure_choice() {
     use ui::font::typography::{Field, Settings};
 
@@ -180,29 +221,42 @@ fn searching_and_resetting_typography_preserves_the_disclosure_choice() {
     let search = |canard: &mut Canard, query: &str| {
         let _ = canard.update(settings(settings::Message::Search(query.to_owned())));
     };
-    assert!(!shows(&canard, "Message Font Size"));
+    assert!(!shows(&canard, "Font size"));
     search(&mut canard, "font size");
     for role in ["Interface Font Size", "Message Font Size", "Code Font Size"] {
         assert!(shows(&canard, role));
     }
     assert!(!shows(&canard, "Code Letter Spacing"));
     search(&mut canard, "");
-    assert!(!shows(&canard, "Message Font Size"));
+    assert!(!shows(&canard, "Font size"));
     press(&mut canard, "Advanced");
-    assert!(shows(&canard, "Message Font Size"));
+    press(&mut canard, "Interface");
+    assert!(shows(&canard, "Font size") && !shows(&canard, "Line height"));
+    search(&mut canard, "messages");
+    for label in [
+        "Message Font Size",
+        "Message Font Weight",
+        "Message Letter Spacing",
+        "Message Line Height",
+    ] {
+        assert!(shows(&canard, label), "{label}");
+    }
+    assert!(!shows(&canard, "Code Font Size"));
     search(&mut canard, "code spacing");
     assert!(shows(&canard, "Code Letter Spacing"));
     assert!(!shows(&canard, "Message Letter Spacing"));
-    assert!(!shows(&canard, "Restore defaults"));
+    assert!(!shows(&canard, "Restore all defaults"));
     press(&mut canard, "+");
     assert_eq!(canard.appearance.typography.get(Field::CodeSpacing), 0.01);
     assert_eq!(appearance::load().typography, canard.appearance.typography);
-    press(&mut canard, "Restore defaults");
+    press(&mut canard, "Restore all defaults");
     assert_eq!(appearance::load().typography, Settings::default());
     search(&mut canard, "");
-    assert!(shows(&canard, "Code Line Height"));
+    assert!(shows(&canard, "Font size") && !shows(&canard, "Line height"));
     press(&mut canard, "Advanced");
-    assert!(!shows(&canard, "Code Line Height"));
+    assert!(!shows(&canard, "Font size"));
+    press(&mut canard, "Advanced");
+    assert!(shows(&canard, "Font size") && !shows(&canard, "Line height"));
 }
 
 #[test]
@@ -233,7 +287,7 @@ fn searching_for_weights_can_change_and_restore_just_the_code_font_weight() {
     assert_eq!(saved.message().weight, Weight::Medium);
     assert_eq!(saved.code().weight, Weight::Bold);
     assert_eq!(saved, canard.appearance.typography);
-    press(&mut canard, "Restore defaults");
+    press(&mut canard, "Restore all defaults");
     assert_eq!(appearance::load().typography, Settings::default());
     assert!(shows(&canard, "Regular"));
 }

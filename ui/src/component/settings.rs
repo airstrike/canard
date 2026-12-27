@@ -321,13 +321,17 @@ fn choice_at_width<'a, Message: Clone + 'static>(
         } else {
             content
         };
-        let button = button::chip(content)
-            .height(34)
-            .padding(padding::left(14).right(10))
-            .style(theme::button::secondary);
+        let button = button::chip(content);
         match width {
-            Some(width) => button.width(width),
-            None => button,
+            Some(width) => button
+                .width(width)
+                .height(32)
+                .padding(padding::horizontal(10))
+                .style(theme::button::choice),
+            None => button
+                .height(34)
+                .padding(padding::left(14).right(10))
+                .style(theme::button::secondary),
         }
     };
     menu::menu(trigger, groups)

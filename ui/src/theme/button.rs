@@ -61,6 +61,29 @@ pub fn tab(active: bool) -> impl Fn(&Theme, Status) -> Style {
     }
 }
 
+/// A selection within a settings page.
+pub(crate) fn segment(active: bool) -> impl Fn(&Theme, Status) -> Style {
+    move |theme, status| {
+        if active {
+            let text = theme.neutral.foreground;
+            surface(text.alpha(0.08), text, theme::RADIUS)
+        } else {
+            tab(false)(theme, status)
+        }
+    }
+}
+
+/// A menu beside other fields, with the same outline as a text entry.
+pub(crate) fn choice(theme: &Theme, status: Status) -> Style {
+    let edge = if is_hovered(status) {
+        theme.input
+    } else {
+        theme.card.border
+    };
+    let fill = theme.neutral.base;
+    edged(surface(fill, theme.neutral.foreground, theme::RADIUS), edge)
+}
+
 /// The round icon button at the end of a row in a list of people.
 pub fn round(theme: &Theme, status: Status) -> Style {
     let color = theme.neutral.foreground;

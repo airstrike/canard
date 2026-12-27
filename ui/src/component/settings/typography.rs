@@ -1,10 +1,12 @@
 //! The disclosure and controls for Advanced typography.
 
-use super::{action, choice_at_width, divider, restore};
+use super::{choice_at_width, divider, restore};
 use crate::component::conversation::Channel;
-use crate::component::{Tone, View, button, column, container, entry, glyph, menu, row, text};
+use crate::component::{
+    Tone, View, button, column, container, entry, glyph, menu, row, tabs, text,
+};
 use crate::font::typography::{Field, Settings, Weight};
-use crate::{Center, Element, Fill, icon, padding, theme};
+use crate::{Center, Element, Fill, icon, layout, padding, theme};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -40,7 +42,7 @@ pub fn preview<'a, Message: 'a>(
         .style(theme::container::preview);
     container(channel)
         .width(Fill)
-        .padding(padding::bottom(12))
+        .padding(padding::bottom(18))
         .into()
 }
 
@@ -55,29 +57,41 @@ pub fn heading<'a, Message: Clone + 'static>(
     } else {
         icon::chevron_right()
     };
-    let label = text::role(
-        "Advanced",
-        theme::TEXT_BODY,
-        icedcn::Weight::Semibold,
-        Tone::Title,
-    );
+    let label = text::heading("Advanced");
     let title = row![label, glyph(arrow).size(15.0).tone(Tone::Muted)]
         .spacing(5)
         .align_y(Center);
     let trigger = button::bare(title).height(34).on_press(toggle);
     let title = View::from(container(trigger).width(Fill));
-    let reset = reset.map(|message| View::from(action("Restore defaults").on_press(message)));
+    let reset = reset.map(|message| {
+        let label = text::label("Restore all defaults").style(Tone::Inherit);
+        button::bare(label)
+            .height(32)
+            .style(theme::button::tab(false))
+            .on_press(message)
+            .into()
+    });
     let heading = row(std::iter::once(title).chain(reset))
         .width(Fill)
         .align_y(Center);
-    let mut parts = column![heading].width(Fill).spacing(8);
+    let mut parts = column![heading]
+        .width(Fill)
+        .spacing(8)
+        .padding(padding::top(8));
     if is_open {
         parts = parts.push(divider::panel().into());
     }
     parts.into()
 }
 
-/// Separate like controls with rules and leave more space before the next group.
+/// Switch between the three kinds of text without navigating away from the preview.
+pub fn scopes<'a, Message: Clone + 'static>(
+    choices: [(&'static str, bool, Message); 3],
+) -> Element<'a, Message> {
+    tabs::segments(choices)
+}
+
+/// Leave room around the controls and separate them with a single rule.
 pub fn group<'a, Message: 'a>(
     fields: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Element<'a, Message> {
@@ -86,21 +100,19 @@ pub fn group<'a, Message: 'a>(
         if !rows.is_empty() {
             rows.push(View::from(divider::panel()));
         }
-        rows.push(View::from(field));
+        rows.push(View::from(
+            container(field).width(Fill).padding(padding::vertical(12)),
+        ));
     }
-    column(rows)
-        .width(Fill)
-        .spacing(4)
-        .padding(padding::bottom(8))
-        .into()
+    column(rows).width(Fill).padding(padding::bottom(4)).into()
 }
 
 const STEP: f32 = 28.0;
-const NUMBER: f32 = 76.0;
+const NUMBER: f32 = 74.0;
 const UNIT: f32 = 26.0;
-const GAP: f32 = 4.0;
+const GAP: f32 = 8.0;
 
-/// Weight menus take the same space as the field, steppers and unit.
+/// A menu or numeric input with a reset button for a non-default value.
 pub fn field(
     label: &'static str,
     field: Field,
@@ -120,7 +132,13 @@ pub fn field(
     };
     let reset = restore((value != default).then_some(Event::Set(field, default)));
     let controls = row![reset, control].spacing(GAP).align_y(Center);
-    row![text::name(label).width(Fill), controls]
+    let controls = if field.is_weight() {
+        controls.into()
+    } else {
+        steppers(field, value, controls.into())
+    };
+    let label = text::role(label, theme::TEXT_BASE, icedcn::Weight::Medium, Tone::Body);
+    row![label.width(Fill), controls]
         .width(Fill)
         .align_y(Center)
         .spacing(8)
@@ -131,8 +149,12 @@ fn weights(field: Field, chosen: Weight) -> Element<'static, Event> {
     let items = Weight::ALL.map(|weight| {
         menu::plain(weight.label(), Event::Set(field, weight.value())).chosen(weight == chosen)
     });
-    let width = 2.0 * STEP + NUMBER + UNIT + 3.0 * GAP;
+    let width = input_width() + GAP + UNIT;
     choice_at_width(chosen.label(), vec![Vec::from(items)], Some(width))
+}
+
+fn input_width() -> f32 {
+    NUMBER.max(theme::interface(NUMBER))
 }
 
 fn number(
@@ -154,23 +176,33 @@ fn number(
         .on_blur(Event::Done(field))
         .text_size(theme::interface(theme::TEXT_BASE))
         .align_x(Center)
-        .width(NUMBER)
+        .width(input_width())
         .padding([5, 6]);
+    row![input, text::label(unit).width(UNIT).align_x(iced::Right)]
+        .spacing(GAP)
+        .align_y(Center)
+        .into()
+}
+
+/// Reserve the space so moving between the value and its steps never moves
+/// the input. The buttons also appear when reached from the keyboard.
+fn steppers(
+    field: Field,
+    value: f32,
+    controls: Element<'static, Event>,
+) -> Element<'static, Event> {
     let step = |label, delta, disabled| {
         let sign = text::role(label, 18.0, icedcn::Weight::Medium, Tone::Muted);
         button::square(sign, STEP)
             .on_press(Event::Set(field, rounded(value + delta)))
             .disabled(disabled)
     };
-    row![
+    let steps = row![
         step("−", -field.step(), value <= field.min()),
-        input,
         step("+", field.step(), value >= field.max()),
-        text::label(unit).width(UNIT).align_x(Center),
-    ]
-    .spacing(GAP)
-    .align_y(Center)
-    .into()
+    ];
+    let base = container(controls).padding(padding::left(2.0 * STEP + GAP));
+    layout::hover(base, layout::center_y(steps)).into()
 }
 
 /// Use the same precision on screen and after a step, including a step back
@@ -181,11 +213,58 @@ fn rounded(value: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use iced::keyboard::key::Named;
+    use iced::keyboard::{Modifiers, key::Named};
     use iced::widget::Id;
 
     use super::*;
-    use crate::testing;
+    use crate::{Widget, testing};
+
+    #[test]
+    fn the_scope_selector_accepts_arrows_and_takes_focus_out_of_the_field() {
+        let view = |metric| {
+            let selector = scopes([
+                (
+                    "Interface",
+                    metric == Field::InterfaceSize,
+                    Some(Field::InterfaceSize),
+                ),
+                (
+                    "Messages",
+                    metric == Field::MessageSize,
+                    Some(Field::MessageSize),
+                ),
+                ("Code", metric == Field::CodeSize, Some(Field::CodeSize)),
+            ]);
+            let input = field("Font size", metric, Settings::default(), None)
+                .map(|_| None)
+                .boxed();
+            super::column![selector, input].width(Fill).into()
+        };
+        let mut frames = testing::Frames::new((430.0, 120.0));
+        let messages = || view(Field::MessageSize);
+        frames.focus(messages(), 1);
+        let right = testing::press_named(Modifiers::NONE, Named::ArrowRight);
+        assert_eq!(frames.send(messages(), [right]), [Some(Field::CodeSize)]);
+
+        frames.focus(messages(), 3);
+        assert!(frames.is_focused(messages(), "Font size"));
+        let code = frames.find(messages(), "Code").unwrap().center();
+        let events = frames.send_at(messages(), testing::left_click(), code);
+        assert!(events.contains(&Some(Field::CodeSize)));
+        assert!(!frames.is_focused(view(Field::CodeSize), "Font size"));
+    }
+
+    #[test]
+    fn the_step_buttons_are_reachable_without_a_pointer() {
+        let metric = Field::MessageSize;
+        let row = field("Font size", metric, Settings::default(), None);
+        let mut ui = testing::view(row, (430.0, 80.0));
+        testing::focus_next(&mut ui);
+        testing::focus_next(&mut ui);
+        testing::redraw(&mut ui);
+        ui.tap_key(Named::Enter);
+        assert!(ui.into_messages().any(|it| it == Event::Set(metric, 14.0)));
+    }
 
     #[test]
     fn keyboard_edits_preserve_an_unfinished_decimal_until_enter_or_blur() {
@@ -216,6 +295,9 @@ mod tests {
         for (sign, expected) in [("+", 1.57), ("−", 1.47)] {
             let row = field("Height", metric, settings, None);
             let mut ui = testing::view(row, (430.0, 80.0));
+            let input = ui.find(Id::new("Height")).unwrap().bounds();
+            testing::hover(&mut ui, input.center_x(), input.center_y());
+            assert_eq!(ui.find(Id::new("Height")).unwrap().bounds(), input);
             ui.click(sign).unwrap();
             let events: Vec<_> = ui.into_messages().collect();
             assert_eq!(events, [Event::Set(metric, expected)]);
@@ -294,6 +376,7 @@ mod tests {
         let metric = Field::MessageSpacing;
         let mut settings = Settings::default();
         settings.set(Field::InterfaceSize, Field::InterfaceSize.max());
+        settings.set(Field::InterfaceWeight, Weight::Bold.value());
         settings.set(metric, metric.max());
         settings.set(Field::MessageWeight, 600.0);
         for width in [340.0, 480.0, 592.0] {
@@ -316,6 +399,11 @@ mod tests {
                 .with(|| field("Message Font Weight", Field::MessageWeight, settings, None));
             let mut ui = testing::view(row, (width, 110.0));
             let weight = ui.find("Semibold").unwrap().bounds();
+            let arrow = ui.find(testing::symbol("chevron_down")).unwrap().bounds();
+            assert!(
+                weight.height < 25.0 && weight.x + weight.width < arrow.x,
+                "{weight:?}"
+            );
             assert_eq!(ui.find(cross).unwrap().bounds().x, reset.x);
             assert!(weight.x > reset.x + reset.width && weight.x + weight.width <= width);
         }
