@@ -39,11 +39,12 @@ fn restore<'a, Message: Clone + 'static>(reset: Option<Message>) -> Element<'a, 
     tooltip(button, Side::Left, "Restore default")
 }
 
-/// A section of the settings, such as "Appearance".
+/// A section of the settings, such as "Fonts".
 #[derive(Clone)]
 pub struct Section<'a, Message> {
     icon: fn() -> Text<'a, Theme>,
     name: &'a str,
+    group: Option<&'a str>,
     is_open: bool,
     is_separate: bool,
     on_press: Message,
@@ -59,6 +60,7 @@ pub fn section<'a, Message>(
     Section {
         icon,
         name,
+        group: None,
         is_open,
         is_separate: false,
         on_press,
@@ -66,6 +68,12 @@ pub fn section<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'static> Section<'a, Message> {
+    /// Show a heading above the first visible section of this group.
+    pub fn group(mut self, name: &'a str) -> Self {
+        self.group = Some(name);
+        self
+    }
+
     /// Put the section at the bottom of the list, apart from the others.
     pub fn separate(mut self) -> Self {
         self.is_separate = true;
@@ -84,7 +92,7 @@ impl<'a, Message: Clone + 'static> Section<'a, Message> {
         let label = text::role(self.name, theme::TEXT_BASE, Weight::Medium, self.tone());
         button::chip(label)
             .height(34)
-            .padding(padding::horizontal(10))
+            .padding(padding::horizontal(theme::MARGIN))
             .style(theme::button::section(self.is_open))
             .on_press(self.on_press)
     }
@@ -171,15 +179,11 @@ pub fn window<'a, Message: Clone + 'static>(
         .width(Fill);
         let sections = sections.clone().into_iter();
         let (separate, sections): (Vec<_>, Vec<_>) = sections.partition(|it| it.is_separate);
-        let list = |sections: Vec<Section<'a, Message>>| {
-            let sections = sections.into_iter().map(|it| View::from(it.button()));
-            column(sections).spacing(2).width(Fill)
-        };
         let list = column![
             container(who).padding(padding::horizontal(theme::MARGIN).vertical(4)),
             search,
-            list(sections),
-            layout::bottom(list(separate)).width(Fill),
+            scroll_area(list(sections)).width(Fill).height(Fill),
+            list(separate),
         ]
         .spacing(12)
         .width(Fill)
@@ -200,9 +204,30 @@ pub fn window<'a, Message: Clone + 'static>(
         .into()
 }
 
+/// Groups come from the visible sections, so filtering never leaves a heading
+/// without an item below it.
+fn list<'a, Message: Clone + 'static>(sections: Vec<Section<'a, Message>>) -> Element<'a, Message> {
+    let mut rows = Vec::new();
+    let mut previous = None;
+    for section in sections {
+        if let Some(group) = section.group
+            && previous != Some(group)
+        {
+            let gap = if rows.is_empty() { 6 } else { 16 };
+            let heading = container(text::label(group))
+                .padding(padding::horizontal(theme::MARGIN).top(gap).bottom(4));
+            rows.push(View::from(heading));
+        }
+        previous = section.group;
+        rows.push(View::from(section.button()));
+    }
+    column(rows).spacing(2).width(Fill).into()
+}
+
 /// A setting: a label, a description and a control.
 pub struct Row<'a, Message> {
     label: &'a str,
+    inset: f32,
     description: Cow<'a, str>,
     control: Option<View<'a, Message>>,
     below: Option<View<'a, Message>>,
@@ -212,6 +237,7 @@ pub struct Row<'a, Message> {
 pub fn setting<'a, Message>(label: &'a str) -> Row<'a, Message> {
     Row {
         label,
+        inset: 12.0,
         description: Cow::Borrowed(""),
         control: None,
         below: None,
@@ -250,7 +276,7 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
             .width(Fill);
         let parts = std::iter::once(View::from(line)).chain(self.below);
         container(column(parts).spacing(12).width(Fill))
-            .padding(padding::vertical(12))
+            .padding(padding::vertical(self.inset))
             .width(Fill)
             .into()
     }
@@ -264,9 +290,14 @@ pub fn group<'a, Message: 'a>(
     choices: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let heading: Cow<'a, str> = heading.into();
-    container(column![text::label(heading), choices].spacing(8))
-        .padding(padding::vertical(8))
-        .into()
+    container(
+        column![text::label(heading), choices]
+            .spacing(8)
+            .width(Fill),
+    )
+    .width(Fill)
+    .padding(padding::vertical(8))
+    .into()
 }
 
 /// [`group`] with an action beside its heading, such as "Customize" for the
@@ -403,42 +434,95 @@ mod tests {
         }
     }
 
-    #[test]
-    fn narrow_settings_keep_every_section_readable_and_clickable_at_large_type() {
-        use crate::font::typography::{Field, Settings};
+    const PAGES: [&str; 7] = [
+        "Account",
+        "App",
+        "Notifications",
+        "Link Previews",
+        "Theme",
+        "Fonts",
+        "About",
+    ];
 
-        let names = [
-            "Account",
-            "Appearance",
-            "Notifications",
-            "Link Previews",
-            "About",
-        ];
+    fn pages(include: fn(&str) -> bool) -> Element<'static, &'static str> {
         let person = Person {
             id: 7,
             name: "Ada Novak",
             picture: None,
         };
-        let dialog = || {
-            modal::floating(modal::Size::Large, true, "close", move || {
-                let sections =
-                    names.map(|name| section(icon::info, name, name == "Appearance", name));
-                window(
-                    person,
-                    "",
-                    |_| "search",
-                    sections.into(),
-                    "Settings",
-                    Vec::new,
-                )
-            })
-        };
+        modal::floating(modal::Size::Large, true, "close", move || {
+            let sections = PAGES
+                .into_iter()
+                .filter(|name| include(name))
+                .map(|name| {
+                    let page = section(icon::info, name, name == "Fonts", name);
+                    match name {
+                        "Theme" | "Fonts" => page.group("Appearance"),
+                        "About" => page.separate(),
+                        _ => page.group("General"),
+                    }
+                })
+                .collect();
+            window(person, "", |_| "search", sections, "Settings", Vec::new)
+        })
+    }
+
+    #[test]
+    fn the_sidebar_shows_each_visible_heading_once_and_keeps_about_pinned() {
+        let mut ui = testing::view(pages(|_| true), (1160.0, 920.0));
+        let words = testing::words(&mut ui);
+        for group in ["General", "Appearance"] {
+            assert_eq!(words.iter().filter(|word| *word == group).count(), 1);
+        }
+        let [first, account, previews, next, theme, fonts, about] = [
+            "General",
+            "Account",
+            "Link Previews",
+            "Appearance",
+            "Theme",
+            "Fonts",
+            "About",
+        ]
+        .map(|word| ui.find(word).unwrap().bounds());
+        assert_eq!(first.x, next.x);
+        assert!(first.y < account.y && previews.y < next.y && next.y < theme.y);
+        assert!(about.y > fonts.y + 200.0);
+        ui.click("Fonts").unwrap();
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["Fonts"]);
+
+        let mut ui = testing::view(pages(|name| name == "Fonts"), (1160.0, 920.0));
+        assert!(ui.find("General").is_err());
+        let remaining = ui.find("Appearance").unwrap().bounds();
+        assert_eq!((remaining.x, remaining.y), (first.x, first.y));
+    }
+
+    #[test]
+    fn a_short_sidebar_scrolls_the_groups_without_moving_about() {
+        let mut ui = testing::view(pages(|_| true), (1080.0, 480.0));
+        let pinned = ui.find("About").unwrap().visible_bounds().unwrap();
+        let first = ui.find("Account").unwrap().visible_bounds().unwrap();
+        testing::hover(&mut ui, first.center_x(), first.center_y());
+        testing::scroll(&mut ui, -12.0);
+        testing::wait(&mut ui);
+        let fonts = ui.find("Fonts").unwrap().visible_bounds().unwrap();
+        assert!(fonts.y + fonts.height < pinned.y);
+        assert_eq!(ui.find("About").unwrap().visible_bounds(), Some(pinned));
+        ui.click("Fonts").unwrap();
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["Fonts"]);
+    }
+
+    #[test]
+    fn narrow_settings_keep_every_section_readable_and_clickable_at_large_type() {
+        use crate::font::typography::{Field, Settings};
+
         let mut settings = Settings::default();
         settings.set(Field::InterfaceSize, 18.0);
         for width in [720.0, 775.0, 420.0] {
-            let mut ui = testing::view(settings.with(dialog), (width, 700.0));
-            let labels = names.map(|name| ui.find(name).unwrap().bounds());
-            assert_eq!(labels[0].y == labels[4].y, width >= 720.0);
+            let dialog = settings.with(|| pages(|_| true));
+            let mut ui = testing::view(dialog, (width, 700.0));
+            assert!(ui.find("General").is_err() && ui.find("Appearance").is_err());
+            let labels = PAGES.map(|name| ui.find(name).unwrap().bounds());
+            assert_eq!(labels[0].y == labels[6].y, width >= 720.0);
             for bounds in labels {
                 assert!(bounds.x > 40.0 && bounds.x + bounds.width < width - 40.0);
                 assert!(bounds.height < 34.0);
@@ -447,10 +531,10 @@ mod tests {
                 let (a, b) = (pair[0], pair[1]);
                 assert!(a.x + a.width < b.x || a.y + a.height < b.y);
             }
-            for name in names {
+            for name in PAGES {
                 ui.click(name).unwrap();
             }
-            assert_eq!(ui.into_messages().collect::<Vec<_>>(), names);
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), PAGES);
         }
     }
 
@@ -480,6 +564,20 @@ mod tests {
         crate::testing::click(&mut ui, 900.0, row.y);
         let messages: Vec<_> = ui.into_messages().collect();
         assert_eq!(messages, ["bell true"]);
+    }
+
+    #[test]
+    fn the_first_setting_under_a_short_heading_uses_the_whole_row() {
+        let note = "Hide avatars and put the sender beside each message.";
+        let first = setting("Compact Chat")
+            .description(note)
+            .control(switch(false, |on| on));
+        let mut ui = testing::view(group("Chat", first.into()), (592.0, 160.0));
+        let label = ui.find("Compact Chat").unwrap().bounds();
+        let text = ui.find(note).unwrap().bounds();
+        assert!(text.width > 500.0 && text.height < 24.0);
+        testing::click(&mut ui, 572.0, (label.y + text.y + text.height) / 2.0);
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), [true]);
     }
 
     #[test]

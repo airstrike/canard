@@ -52,9 +52,9 @@ pub enum Message {
     },
     /// Show all colors of the custom theme of this mode, or only the main ones.
     More(Mode, bool),
-    /// Expand or collapse the font metrics below the font family pickers.
+    /// Show or hide the advanced font controls.
     Advanced(bool),
-    /// Choose which text to adjust in Advanced.
+    /// Choose which text to adjust on the Fonts page.
     Scope(Scope),
     Typography(settings::typography::Event),
     /// Cancel signing out.
@@ -84,27 +84,41 @@ pub enum Instruction {
 pub enum Section {
     #[default]
     Account,
-    Appearance,
+    App,
     Notifications,
     Previews,
+    Theme,
+    Fonts,
     About,
 }
 
 impl Section {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 7] = [
         Self::Account,
-        Self::Appearance,
+        Self::App,
         Self::Notifications,
         Self::Previews,
+        Self::Theme,
+        Self::Fonts,
         Self::About,
     ];
+
+    fn group(self) -> Option<&'static str> {
+        match self {
+            Self::Account | Self::App | Self::Notifications | Self::Previews => Some("General"),
+            Self::Theme | Self::Fonts => Some("Appearance"),
+            Self::About => None,
+        }
+    }
 
     fn name(self) -> &'static str {
         match self {
             Self::Account => "Account",
-            Self::Appearance => "Appearance",
+            Self::App => "App",
             Self::Notifications => "Notifications",
             Self::Previews => "Link Previews",
+            Self::Theme => "Theme",
+            Self::Fonts => "Fonts",
             Self::About => "About",
         }
     }
@@ -114,19 +128,37 @@ impl Section {
         self.name().to_lowercase().contains(query)
     }
 
+    /// Searching for a page or its group shows the ordinary, unfiltered page.
+    fn filter(self, query: &str) -> &str {
+        if self.name().eq_ignore_ascii_case(query)
+            || self
+                .group()
+                .is_some_and(|name| name.eq_ignore_ascii_case(query))
+        {
+            ""
+        } else {
+            query
+        }
+    }
+
     /// The name of the section in saved files.
     pub fn id(self) -> &'static str {
         match self {
             Self::Account => "account",
-            Self::Appearance => "appearance",
+            Self::App => "app",
             Self::Notifications => "notifications",
             Self::Previews => "previews",
+            Self::Theme => "theme",
+            Self::Fonts => "fonts",
             Self::About => "about",
         }
     }
 
     /// The section with this id.
     pub fn find(id: &str) -> Option<Self> {
+        if id == "appearance" {
+            return Some(Self::Theme);
+        }
         Self::ALL.into_iter().find(|section| section.id() == id)
     }
 }
@@ -175,14 +207,19 @@ impl State {
         self.is_open = false;
     }
 
-    /// The section that is open while these `sections` are shown. A search opens
-    /// the first one, unless the user picks another.
+    /// Prefer a matching page title without moving the page out of its group.
     fn open_among(&self, sections: &[Section]) -> Option<Section> {
         let last = self.section.unwrap_or_default();
-        let is_searching = !self.query.trim().is_empty();
-        let is_shown = sections.contains(&last) && (self.has_picked || !is_searching);
-        let first = sections.first().copied();
-        if is_shown { Some(last) } else { first }
+        let query = self.query.trim().to_lowercase();
+        if (self.has_picked || query.is_empty()) && sections.contains(&last) {
+            return Some(last);
+        }
+        let mut shown = sections.iter().copied();
+        shown
+            .clone()
+            .find(|it| it.name().eq_ignore_ascii_case(&query))
+            .or_else(|| shown.find(|it| it.is_named(&query)))
+            .or_else(|| sections.first().copied())
     }
 
     /// Whether the dialog that confirms signing out is open.
@@ -279,8 +316,7 @@ impl State {
             }
             Message::More(mode, is_open) => self.appearance.show_more(mode, is_open),
             Message::Advanced(is_open) => {
-                self.appearance.draft = None;
-                if self.query.trim().is_empty() {
+                if Section::Fonts.filter(self.query.trim()).is_empty() {
                     self.appearance.advanced = is_open;
                 } else {
                     self.appearance.hides_matches = !is_open;
@@ -366,16 +402,20 @@ fn found<'a>(
     section: Section,
 ) -> Vec<Row<'a, Message>> {
     let query = state.query.trim().to_lowercase();
+    let query = section.filter(&query);
     let rows: Vec<Row<'a, Message>> = match section {
         Section::Account => account::rows(&state.account, org, user)
             .into_iter()
             .map(|row| row.map(Message::Account))
             .collect(),
+        Section::App => appearance::app(theme),
         Section::Notifications => notifications::rows(notification)
             .into_iter()
             .map(|row| row.map(Message::Notification))
             .collect(),
         Section::Previews => previews::rows(theme, &state.previews).into(),
+        Section::Theme => appearance::theme(theme, &state.appearance, &state.sample, query),
+        Section::Fonts => appearance::fonts(theme, &state.appearance, &state.sample, query),
         Section::About => about::rows(&state.about)
             .into_iter()
             .map(|row| row.map(Message::About))
@@ -385,25 +425,23 @@ fn found<'a>(
                     .map(|row| row.map(Message::Update)),
             )
             .collect(),
-        Section::Appearance => appearance::rows(theme, &state.appearance, &state.sample, &query),
     };
     // If the search matches the name of a section, all of its rows are shown.
-    let is_named = section.is_named(&query);
+    let is_named = section.is_named(query);
     rows.into_iter()
-        .filter(|row| is_named || row.words.contains(&query))
+        .filter(|row| is_named || row.words.contains(query))
         .collect()
 }
 
-/// The sections in which the search `found` something. Those whose name matches
-/// the search come first.
+/// Keep the sidebar and keyboard order stable as sections drop out of a search.
 fn shown<'a>(state: &State, found: impl Fn(Section) -> Vec<Row<'a, Message>>) -> Vec<Section> {
-    let query = state.query.trim().to_lowercase();
-    let sections = Section::ALL.into_iter();
-    let mut sections: Vec<_> = sections
+    if state.query.trim().is_empty() {
+        return Section::ALL.to_vec();
+    }
+    Section::ALL
+        .into_iter()
         .filter(|section| !found(*section).is_empty())
-        .collect();
-    sections.sort_by_key(|section| !section.is_named(&query));
-    sections
+        .collect()
 }
 
 /// The message that opens the previous or next section of those that are shown.
@@ -442,17 +480,18 @@ fn window<'a>(
         .map(|section| {
             let icon = match section {
                 Section::Account => icon::user,
-                Section::Appearance => icon::palette,
+                Section::App => icon::settings,
                 Section::Notifications => icon::bell,
                 Section::Previews => icon::link,
+                Section::Theme => icon::palette,
+                Section::Fonts => icon::type_face,
                 Section::About => icon::info,
             };
             let is_open = open == Some(section);
             let entry = settings::section(icon, section.name(), is_open, Message::Select(section));
-            if section == Section::About {
-                entry.separate()
-            } else {
-                entry
+            match section.group() {
+                Some(group) => entry.group(group),
+                None => entry.separate(),
             }
         })
         .collect();
@@ -504,6 +543,11 @@ mod tests {
         let draft = Event::Typed(Field::MessageSize, "1".into());
         let _ = state.update(Message::Typography(draft), now);
         assert!(state.appearance.draft.is_some());
+        for open in [false, true] {
+            let _ = state.update(Message::Advanced(open), now);
+            assert_eq!(state.appearance.advanced, open);
+            assert!(state.appearance.draft.is_some());
+        }
         let _ = state.update(Message::Scope(Scope::Code), now);
         assert!(state.appearance.draft.is_none());
         let blur = Event::Done(Field::MessageSize);

@@ -1,4 +1,4 @@
-//! The settings page for the themes and colors of the app.
+//! Chat and rendering preferences, themes and fonts.
 
 use ui::component::settings::typography::{self, Event};
 use ui::component::swatch::{swatch, swatches};
@@ -59,7 +59,7 @@ impl Pond {
     }
 }
 
-/// The type of text shown when Advanced isn't filtered by a search.
+/// The kind of text being adjusted on the Fonts page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Scope {
     Interface,
@@ -109,9 +109,10 @@ pub(super) struct Opened {
     pub(super) picking: Option<Picked>,
     /// The modes whose custom theme shows all of its colors.
     more: Vec<Mode>,
-    /// The user's disclosure choice survives a search.
-    pub(super) advanced: bool,
+    /// Filtering settings leaves the selected Fonts tab intact.
     pub(super) scope: Scope,
+    /// Collapsing search results does not change the ordinary Fonts page.
+    pub(super) advanced: bool,
     pub(super) hides_matches: bool,
     /// Keep the number as typed, including unfinished decimals.
     pub(super) draft: Option<(Field, String)>,
@@ -160,9 +161,61 @@ fn number(text: &str) -> Option<f32> {
     value.is_finite().then_some((value * 100.0).round() / 100.0)
 }
 
-/// The rows of the page. While the user searches with a `query`, the themes of
-/// all tabs are included.
-pub(super) fn rows<'a>(
+pub(super) fn app(state: &appearance::State) -> Vec<Row<'_, super::Message>> {
+    let people = settings::setting("Colorful Names").control(settings::switch(
+        state.names == name::Style::Colorful,
+        |is_on| {
+            let names = if is_on {
+                name::Style::Colorful
+            } else {
+                name::Style::Plain
+            };
+            appearance::Message::Names(names)
+        },
+    ));
+    let people = row(
+        "chat colorful names people color role",
+        settings::group("Chat", people.into()),
+    );
+    let compact = row(
+        "compact chat layout messages hide avatars sender irc",
+        settings::setting("Compact Chat")
+            .description("Hide avatars and put the sender beside each message.")
+            .control(settings::switch(
+                state.is_compact,
+                appearance::Message::Compact,
+            )),
+    );
+    let timestamps = row(
+        "show timestamps time clock messages hide hover chat",
+        settings::setting("Show Timestamps")
+            .description("When off, hover over a message to see the time.")
+            .control(settings::switch(
+                !state.hides_timestamps,
+                appearance::Message::Timestamps,
+            )),
+    );
+    let renderer = settings::setting("Use Software Rendering")
+        .description(if state.renderer_failed {
+            "Couldn't switch renderers. Canard kept the previous setting."
+        } else {
+            "Use the CPU to draw the app if you have trouble with GPU graphics."
+        })
+        .control(settings::switch(
+            state.uses_software,
+            appearance::Message::Software,
+        ));
+    let software = row(
+        "use software rendering renderer cpu gpu graphics hardware acceleration",
+        settings::group("Rendering", renderer.into()),
+    );
+    [people, compact, timestamps, software]
+        .map(|row| row.map(super::Message::Appearance))
+        .into()
+}
+
+/// Search both families of themes, even if the selected tab has no matches.
+pub(super) fn theme<'a>(
     state: &'a appearance::State,
     opened: &'a Opened,
     sample: &'a Sample,
@@ -175,41 +228,6 @@ pub(super) fn rows<'a>(
             appearance::Message::FollowDevice,
         )),
     );
-    let people = row(
-        "colorful names people color role",
-        settings::setting("Colorful Names").control(settings::switch(
-            state.names == name::Style::Colorful,
-            |is_on| {
-                let names = if is_on {
-                    name::Style::Colorful
-                } else {
-                    name::Style::Plain
-                };
-                appearance::Message::Names(names)
-            },
-        )),
-    );
-    let compact = row(
-        "compact chat layout messages hide avatars sender irc",
-        settings::setting("Compact Chat")
-            .description("Hide avatars and put the sender beside each message.")
-            .control(settings::switch(
-                state.is_compact,
-                appearance::Message::Compact,
-            )),
-    );
-    let timestamps = row(
-        "show timestamps time clock messages hide hover",
-        settings::setting("Show Timestamps")
-            .description("When off, hover over a message to see the time.")
-            .control(settings::switch(
-                !state.hides_timestamps,
-                appearance::Message::Timestamps,
-            )),
-    );
-    let family = opened.family.unwrap_or_else(|| state.current().family());
-    let themes = |family| themes(state, family).map(|row| row.map(super::Message::Appearance));
-
     let gradient = row(
         "apply gradient themes blend smooth",
         settings::setting("Apply Gradient").control(settings::switch(
@@ -217,16 +235,9 @@ pub(super) fn rows<'a>(
             appearance::Message::Gradient,
         )),
     );
-    let switches = [device, gradient, people, compact, timestamps];
-    let mut rows = Vec::from(switches.map(|row| row.map(super::Message::Appearance)));
-    rows.extend([Role::Interface, Role::Code].map(|role| {
-        font_row(&state.fonts, role)
-            .map(appearance::Message::Font)
-            .map(super::Message::Appearance)
-    }));
-    if let Some(group) = advanced(state, opened, sample, query) {
-        rows.push(group);
-    }
+    let mut rows = Vec::from([device, gradient].map(|row| row.map(super::Message::Appearance)));
+    let family = opened.family.unwrap_or_else(|| state.current().family());
+    let themes = |family| themes(state, family).map(|row| row.map(super::Message::Appearance));
     if query.is_empty() {
         let tab = |it: Family| (it.name(), it == family, super::Message::Themes(it));
         rows.push(row("themes", tabs::tabs(Family::ALL.map(tab))));
@@ -248,20 +259,35 @@ pub(super) fn rows<'a>(
         "code theme syntax highlighting colors",
         code_theme(state, opened.picking, sample),
     ));
-    let software = row(
-        "use software rendering renderer cpu gpu graphics hardware acceleration",
-        settings::setting("Use Software Rendering")
-            .description(if state.renderer_failed {
-                "Couldn't switch renderers. Canard kept the previous setting."
-            } else {
-                "Use the CPU to draw the app if you have trouble with GPU graphics."
-            })
-            .control(settings::switch(
-                state.uses_software,
-                appearance::Message::Software,
-            )),
-    );
-    rows.push(software.map(super::Message::Appearance));
+    rows
+}
+
+pub(super) fn fonts<'a>(
+    state: &'a appearance::State,
+    opened: &'a Opened,
+    sample: &'a Sample,
+    query: &str,
+) -> Vec<Row<'a, super::Message>> {
+    let mut rows = Vec::new();
+    for role in [Role::Interface, Role::Code] {
+        let mut picker = font_row(&state.fonts, role);
+        if !picker.words.contains(query) {
+            continue;
+        }
+        if rows.is_empty() {
+            picker.content = settings::group("Font families", picker.content);
+        }
+        rows.push(
+            picker
+                .map(appearance::Message::Font)
+                .map(super::Message::Appearance),
+        );
+    }
+    let parts = controls(state, opened, query);
+    if !rows.is_empty() || !parts.is_empty() {
+        let section = typography::section(!rows.is_empty(), parts, example(state, sample));
+        rows.push(row(query, section));
+    }
     rows
 }
 
@@ -279,7 +305,7 @@ fn matching_groups(
         &[Field::MessageSpacing, Field::CodeSpacing],
         &[Field::MessageHeight, Field::CodeHeight],
     ];
-    let all = super::Section::Appearance.is_named(query) || "advanced typography".contains(query);
+    let all = "advanced typography".contains(query);
     let matching = move |field| {
         let (label, aliases) = match field {
             Field::InterfaceSize => ("Interface Font Size", "ui font size interface size"),
@@ -312,57 +338,59 @@ fn matching_groups(
     })
 }
 
-/// A search reveals matching controls even if Advanced was originally closed.
-fn advanced<'a>(
+/// Show one tab at a time, or matching controls across tabs during a search.
+fn controls<'a>(
     state: &'a appearance::State,
     opened: &Opened,
-    sample: &'a Sample,
     query: &str,
-) -> Option<Row<'a, super::Message>> {
-    // The Messages selector is plural, while its individual labels are singular.
+) -> Vec<Element<'a, super::Message>> {
+    // The Messages tab is plural, while its individual labels are singular.
     let singular = query
         .strip_prefix("messages")
         .map(|rest| format!("message{rest}"));
     let mut groups = matching_groups(singular.as_deref().unwrap_or(query)).peekable();
     let is_open = if query.is_empty() {
         opened.advanced
-    } else {
-        groups.peek()?;
+    } else if groups.peek().is_some() {
         !opened.hides_matches
+    } else {
+        return Vec::new();
     };
+    let heading = typography::advanced(is_open, super::Message::Advanced(!is_open));
+    if !is_open {
+        return vec![typography::controls(heading, [])];
+    }
     let reset = (state.typography != Settings::default())
         .then_some(super::Message::Typography(Event::Restore));
-    let heading = typography::heading(is_open, super::Message::Advanced(!is_open), reset);
-    let mut parts = vec![heading];
-    if is_open {
-        let control = |(field, label)| {
-            let draft = opened
-                .draft
-                .as_ref()
-                .filter(|(active, _)| *active == field)
-                .map(|(_, text)| text.as_str());
-            typography::field(label, field, state.typography, draft)
-                .map(super::Message::Typography)
-                .boxed()
-        };
-        if query.is_empty() {
-            let scopes = Scope::ALL.map(|scope| {
-                (
-                    scope.name(),
-                    scope == opened.scope,
-                    super::Message::Scope(scope),
-                )
-            });
-            parts.push(typography::scopes(scopes));
-            parts.push(typography::group(opened.scope.fields().map(control)));
-        } else {
-            for fields in groups {
-                parts.push(typography::group(fields.map(control)));
-            }
+    let control = |(field, label)| {
+        let draft = opened
+            .draft
+            .as_ref()
+            .filter(|(active, _)| *active == field)
+            .map(|(_, text)| text.as_str());
+        typography::field(label, field, state.typography, draft)
+            .map(super::Message::Typography)
+            .boxed()
+    };
+    if query.is_empty() {
+        let scopes = Scope::ALL.map(|scope| {
+            (
+                scope.name(),
+                scope == opened.scope,
+                super::Message::Scope(scope),
+            )
+        });
+        let tabs = typography::tabs(scopes, reset);
+        let fields = typography::group(opened.scope.fields().map(control));
+        vec![typography::controls(heading, [tabs, fields])]
+    } else {
+        let mut parts = vec![typography::controls(heading, [])];
+        parts.extend(reset.map(typography::reset));
+        for fields in groups {
+            parts.push(typography::group(fields.map(control)));
         }
-        parts.push(example(state, sample));
+        parts
     }
-    Some(row(query, settings::stacked(parts)))
 }
 
 fn example<'a>(state: &appearance::State, sample: &'a Sample) -> Element<'a, super::Message> {
@@ -412,9 +440,9 @@ fn font_row(state: &font::State, role: Role) -> Row<'_, font::Message> {
         Role::Code => ("Code Font", ui::font::MONO_FAMILY, "code monospace"),
     };
     let choice = state.choice(role);
-    let words = format!("{label} {words} family local google fonts {default}");
+    let words = format!("{label} {words} family font families local google fonts {default}");
     let pick = move |family| font::Message::Choose(role, family);
-    let mut setting = settings::setting(label);
+    let mut setting = typography::picker(label);
     let Some(catalog) = state.catalog() else {
         let name = choice.selected().unwrap_or(default);
         let loading = setting.control(settings::action(name).disabled(true));
@@ -652,8 +680,56 @@ mod tests {
             family: opened,
             ..Opened::default()
         };
-        let rows = rows(state, &opened, &sample, "").into_iter();
+        let rows = theme(state, &opened, &sample, "").into_iter();
         rows.filter(|row| row.words.contains(words)).count()
+    }
+
+    #[test]
+    fn every_app_switch_uses_the_same_right_edge_under_both_headings() {
+        use crate::panes::settings::Message::Appearance;
+
+        let state = appearance::State::load();
+        let rows = app(&state).into_iter().map(|row| row.content).collect();
+        let width = 560.0;
+        let mut page = ui::testing::view(settings::stacked(rows), (width, 520.0));
+        for title in ["Chat", "Rendering"] {
+            assert!(page.find(title).unwrap().visible_bounds().is_some());
+        }
+        for (label, description) in [
+            ("Colorful Names", None),
+            (
+                "Compact Chat",
+                Some("Hide avatars and put the sender beside each message."),
+            ),
+            (
+                "Show Timestamps",
+                Some("When off, hover over a message to see the time."),
+            ),
+            (
+                "Use Software Rendering",
+                Some("Use the CPU to draw the app if you have trouble with GPU graphics."),
+            ),
+        ] {
+            let title = page.find(label).unwrap().visible_bounds().unwrap();
+            let last = description.map_or(title, |text| {
+                page.find(text).unwrap().visible_bounds().unwrap()
+            });
+            let y = (title.y + last.y + last.height) / 2.0;
+            ui::testing::click(&mut page, width - 20.0, y);
+        }
+        let changes = page.into_messages().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                changes.as_slice(),
+                [
+                    Appearance(appearance::Message::Names(name::Style::Colorful)),
+                    Appearance(appearance::Message::Compact(true)),
+                    Appearance(appearance::Message::Timestamps(false)),
+                    Appearance(appearance::Message::Software(true)),
+                ]
+            ),
+            "{changes:?}"
+        );
     }
 
     #[test]
@@ -683,10 +759,12 @@ mod tests {
         state.typography.set(Field::CodeSize, 16.0);
         state.typography.set(Field::CodeHeight, 1.8);
         let sample = Sample::default();
-        let group = state
+        let opened = Opened::default();
+        let rows = state
             .typography
-            .with(|| advanced(&state, &Opened::default(), &sample, "advanced").unwrap());
-        let mut ui = ui::testing::view(group.content, (600.0, 1200.0));
+            .with(|| fonts(&state, &opened, &sample, ""));
+        let content = settings::stacked(rows.into_iter().map(|row| row.content).collect());
+        let mut ui = ui::testing::view(content, (600.0, 1200.0));
         assert!(ui.find("pond-watch").is_ok());
         let words = ui::testing::words(&mut ui);
         let paragraph = words
@@ -778,7 +856,7 @@ mod tests {
         let words = |state: &appearance::State| {
             let sample = Sample::default();
             let opened = Opened::default();
-            let rows = rows(state, &opened, &sample, "").into_iter();
+            let rows = theme(state, &opened, &sample, "").into_iter();
             rows.map(|row| row.words).collect::<Vec<_>>()
         };
         let before = words(&state);
@@ -808,7 +886,6 @@ mod tests {
         for (words, expected) in [
             ("dracula", 1),
             ("embers", 1),
-            ("google fonts", 2),
             ("interface font", 2),
             ("code font", 2),
             ("your own theme", 2),
@@ -820,7 +897,10 @@ mod tests {
             ("gpu", 1),
         ] {
             let (sample, opened) = (Sample::default(), Opened::default());
-            let rows = rows(&state, &opened, &sample, words).into_iter();
+            let rows = theme(&state, &opened, &sample, words)
+                .into_iter()
+                .chain(fonts(&state, &opened, &sample, words))
+                .chain(app(&state));
             let found = rows.filter(|row| row.words.contains(words)).count();
             assert_eq!(found, expected, "{words}");
         }

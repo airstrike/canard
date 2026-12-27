@@ -1,4 +1,4 @@
-//! The disclosure and controls for Advanced typography.
+//! The tabs, controls and conversation preview on the Fonts page.
 
 use super::{choice_at_width, divider, restore};
 use crate::component::conversation::Channel;
@@ -14,6 +14,33 @@ pub enum Event {
     Done(Field),
     Set(Field, f32),
     Restore,
+}
+
+/// The two family pickers sit closer together than unrelated settings.
+pub fn picker<'a, Message>(label: &'a str) -> super::Row<'a, Message> {
+    super::Row {
+        inset: 6.0,
+        ..super::setting(label)
+    }
+}
+
+/// Keep the preview beside the family pickers. When a search only finds
+/// advanced controls, show the matches first.
+pub fn section<'a, Message: 'a>(
+    has_families: bool,
+    mut parts: Vec<Element<'a, Message>>,
+    preview: Element<'a, Message>,
+) -> Element<'a, Message> {
+    if has_families {
+        let after = if parts.is_empty() { 0 } else { 24 };
+        let preview = container(preview)
+            .width(Fill)
+            .padding(padding::top(14).bottom(after));
+        parts.insert(0, preview.into());
+    } else {
+        parts.push(preview);
+    }
+    super::stacked(parts)
 }
 
 /// A read-only channel showing the chosen typography in a conversation.
@@ -36,59 +63,57 @@ pub fn preview<'a, Message: 'a>(
         .width(Fill)
         .padding(padding::bottom(14).top(if is_compact { 12 } else { 0 }));
     let content = column![header, divider::panel(), messages].width(Fill);
-    let channel = container(content)
+    container(content)
         .width(Fill)
         .padding(1)
-        .style(theme::container::preview);
-    container(channel)
-        .width(Fill)
-        .padding(padding::bottom(18))
+        .style(theme::container::preview)
         .into()
 }
 
-/// Keep the group reset separate from the disclosure button.
-pub fn heading<'a, Message: Clone + 'static>(
-    is_open: bool,
-    toggle: Message,
-    reset: Option<Message>,
-) -> Element<'a, Message> {
-    let arrow = if is_open {
+/// A collapsible heading with the same size and inset as the other settings groups.
+pub fn advanced<'a, Message: Clone + 'static>(open: bool, toggle: Message) -> Element<'a, Message> {
+    let arrow = if open {
         icon::chevron_down()
     } else {
         icon::chevron_right()
     };
-    let label = text::heading("Advanced");
-    let title = row![label, glyph(arrow).size(15.0).tone(Tone::Muted)]
-        .spacing(5)
-        .align_y(Center);
-    let trigger = button::bare(title).height(34).on_press(toggle);
-    let title = View::from(container(trigger).width(Fill));
-    let reset = reset.map(|message| {
-        let label = text::label("Restore all defaults").style(Tone::Inherit);
-        button::bare(label)
-            .height(32)
-            .style(theme::button::tab(false))
-            .on_press(message)
-            .into()
-    });
-    let heading = row(std::iter::once(title).chain(reset))
-        .width(Fill)
-        .align_y(Center);
-    let mut parts = column![heading]
-        .width(Fill)
-        .spacing(8)
-        .padding(padding::top(8));
-    if is_open {
-        parts = parts.push(divider::panel().into());
-    }
-    parts.into()
+    let label = text::label("Advanced").style(Tone::Inherit);
+    let chevron = glyph(arrow).size(14.0).tone(Tone::Inherit);
+    button::bare(row![label, chevron].spacing(4).align_y(Center))
+        .padding(padding::vertical(8))
+        .style(theme::button::tab(false))
+        .on_press(toggle)
+        .into()
 }
 
 /// Switch between the three kinds of text without navigating away from the preview.
-pub fn scopes<'a, Message: Clone + 'static>(
+pub fn tabs<'a, Message: Clone + 'static>(
     choices: [(&'static str, bool, Message); 3],
+    restore: Option<Message>,
 ) -> Element<'a, Message> {
-    tabs::segments(choices)
+    tabs::with_action(choices, restore.map(reset))
+}
+
+/// Keep the heading in the same place in the widget tree when folded, so it
+/// keeps keyboard focus as the tabs and fields appear or disappear.
+pub fn controls<'a, Message: 'a>(
+    heading: Element<'a, Message>,
+    parts: impl IntoIterator<Item = Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let rows = std::iter::once(heading).chain(parts).map(View::from);
+    column(rows).width(Fill).into()
+}
+
+/// Also shown above search results, which can include fields from every tab.
+pub fn reset<'a, Message: Clone + 'static>(message: Message) -> Element<'a, Message> {
+    let label = text::label("Restore all defaults")
+        .align_x(iced::Right)
+        .style(Tone::Inherit);
+    let reset = button::bare(label)
+        .padding(padding::vertical(8))
+        .style(theme::button::tab(false))
+        .on_press(message);
+    layout::right(reset).into()
 }
 
 /// Leave room around the controls and separate them with a single rule.
@@ -101,7 +126,7 @@ pub fn group<'a, Message: 'a>(
             rows.push(View::from(divider::panel()));
         }
         rows.push(View::from(
-            container(field).width(Fill).padding(padding::vertical(12)),
+            container(field).width(Fill).padding(padding::vertical(10)),
         ));
     }
     column(rows).width(Fill).padding(padding::bottom(4)).into()
@@ -217,24 +242,71 @@ mod tests {
     use iced::widget::Id;
 
     use super::*;
+    use crate::component::settings;
     use crate::{Widget, testing};
 
     #[test]
-    fn the_scope_selector_accepts_arrows_and_takes_focus_out_of_the_field() {
+    fn advanced_matches_other_group_headings_and_toggles_by_click_or_keyboard() {
+        for (open, icon) in [(false, "chevron_right"), (true, "chevron_down")] {
+            let families = settings::group("Font families", layout::space().height(28).boxed());
+            let content = settings::stacked(vec![families, advanced(open, !open)]);
+            let mut ui = testing::view(content, (430.0, 150.0));
+            let first = ui.find("Font families").unwrap().bounds();
+            let heading = ui.find("Advanced").unwrap().bounds();
+            assert_eq!(heading.x, first.x);
+            assert!((heading.height - first.height).abs() < 0.1);
+            assert!(ui.find(testing::symbol(icon)).unwrap().bounds().x > heading.x + heading.width);
+            if open {
+                ui.click("Advanced").unwrap();
+            } else {
+                testing::focus_next(&mut ui);
+                ui.tap_key(Named::Enter);
+            }
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), [!open]);
+        }
+    }
+
+    #[test]
+    fn the_disclosure_keeps_focus_when_toggled_from_the_keyboard() {
+        let open = || {
+            let tabs = tabs(
+                [
+                    ("Interface", false, false),
+                    ("Messages", true, false),
+                    ("Code", false, false),
+                ],
+                None,
+            );
+            controls(advanced(true, false), [tabs])
+        };
+        let folded = || controls(advanced(false, true), []);
+        let mut frames = testing::Frames::new((430.0, 120.0));
+        frames.focus(folded(), 0);
+        let enter = || testing::press_named(Modifiers::NONE, Named::Enter);
+        assert_eq!(frames.send(folded(), [enter()]), [true]);
+        assert_eq!(frames.send(open(), [enter()]), [false]);
+        assert_eq!(frames.send(folded(), [enter()]), [true]);
+    }
+
+    #[test]
+    fn the_font_tabs_accept_arrows_and_take_focus_out_of_the_field() {
         let view = |metric| {
-            let selector = scopes([
-                (
-                    "Interface",
-                    metric == Field::InterfaceSize,
-                    Some(Field::InterfaceSize),
-                ),
-                (
-                    "Messages",
-                    metric == Field::MessageSize,
-                    Some(Field::MessageSize),
-                ),
-                ("Code", metric == Field::CodeSize, Some(Field::CodeSize)),
-            ]);
+            let selector = tabs(
+                [
+                    (
+                        "Interface",
+                        metric == Field::InterfaceSize,
+                        Some(Field::InterfaceSize),
+                    ),
+                    (
+                        "Messages",
+                        metric == Field::MessageSize,
+                        Some(Field::MessageSize),
+                    ),
+                    ("Code", metric == Field::CodeSize, Some(Field::CodeSize)),
+                ],
+                None,
+            );
             let input = field("Font size", metric, Settings::default(), None)
                 .map(|_| None)
                 .boxed();
@@ -252,6 +324,33 @@ mod tests {
         let events = frames.send_at(messages(), testing::left_click(), code);
         assert!(events.contains(&Some(Field::CodeSize)));
         assert!(!frames.is_focused(view(Field::CodeSize), "Font size"));
+    }
+
+    #[test]
+    fn reset_sits_beside_the_tabs_but_is_not_part_of_arrow_navigation() {
+        let choices = [
+            ("Interface", false, 1),
+            ("Messages", true, 2),
+            ("Code", false, 3),
+        ];
+        let view = || tabs(choices, Some(4));
+        let mut settings = Settings::default();
+        settings.set(Field::InterfaceSize, Field::InterfaceSize.max());
+        for width in [480.0, 592.0] {
+            let mut ui = testing::view(settings.with(view), (width, 100.0));
+            let reset = "Restore all defaults";
+            let tab = ui.find("Code").unwrap().bounds();
+            let action = ui.find(reset).unwrap().bounds();
+            assert!(tab.x + tab.width < action.x);
+            assert!((tab.center_y() - action.center_y()).abs() < 4.0);
+            assert!((action.x + action.width - width).abs() < 1.0);
+            ui.click(reset).unwrap();
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), [4]);
+        }
+        let mut frames = testing::Frames::new((480.0, 100.0));
+        frames.focus(view(), 2);
+        let next = testing::press_named(Modifiers::NONE, Named::ArrowRight);
+        assert_eq!(frames.send(view(), [next]), [1]);
     }
 
     #[test]

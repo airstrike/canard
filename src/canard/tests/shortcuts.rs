@@ -163,11 +163,11 @@ fn the_sections_of_the_settings_wrap_around_in_both_directions() {
     for (step, titles) in [
         (
             Step::Down,
-            [Appearance, Notifications, Previews, About, Account],
+            [App, Notifications, Previews, Theme, Fonts, About, Account],
         ),
         (
             Step::Up,
-            [About, Previews, Notifications, Appearance, Account],
+            [About, Fonts, Theme, Previews, Notifications, App, Account],
         ),
     ] {
         for section in titles {
@@ -195,6 +195,13 @@ fn only_sections_that_match_the_search_are_reached() {
     assert_eq!(next(&mut canard), Some(Previews));
     assert_eq!(next(&mut canard), Some(Notifications));
     assert_eq!(next(&mut canard), Some(Previews));
+    let _ = canard.update(search("appearance"));
+    assert_eq!(next(&mut canard), Some(Fonts));
+    assert_eq!(next(&mut canard), Some(Theme));
+    let _ = canard.update(search("general"));
+    for section in [App, Notifications, Previews, Account] {
+        assert_eq!(next(&mut canard), Some(section));
+    }
     let _ = canard.update(search("zebra"));
     let before = settings_of(&canard).section;
     assert_eq!(next(&mut canard), before);
@@ -220,8 +227,8 @@ fn the_section_stays_while_the_settings_are_closed_or_covered() {
         let _ = canard.update(press(cover));
     }
     let _ = canard.update(next());
-    let appearance = Some(settings::Section::Appearance);
-    assert_eq!(settings_of(&canard).section, appearance);
+    let app = Some(settings::Section::App);
+    assert_eq!(settings_of(&canard).section, app);
     canard.orgs[0]
         .panes
         .as_mut()
@@ -229,7 +236,7 @@ fn the_section_stays_while_the_settings_are_closed_or_covered() {
         .settings
         .ask_sign_out();
     let _ = canard.update(next());
-    assert_eq!(settings_of(&canard).section, appearance);
+    assert_eq!(settings_of(&canard).section, app);
 }
 
 /// Press a key while the composer has the focus.

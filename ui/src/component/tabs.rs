@@ -19,31 +19,26 @@ const INSET: f32 = 10.0;
 pub fn tabs<'a, Message: Clone + 'static>(
     tabs: impl IntoIterator<Item = (&'a str, bool, Message)>,
 ) -> Element<'a, Message> {
-    let line = column![strip(tabs, HEIGHT), divider::card()].width(Fill);
+    with_action(tabs, None)
+}
+
+/// Keep the trailing action outside the tabs' arrow-key navigation.
+pub(super) fn with_action<'a, Message: Clone + 'static>(
+    tabs: impl IntoIterator<Item = (&'a str, bool, Message)>,
+    action: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut bar = row![strip(tabs, HEIGHT)]
+        .width(Fill)
+        .spacing(theme::MARGIN)
+        .align_y(iced::Bottom);
+    if let Some(action) = action {
+        bar = bar.push(action.into());
+    }
+    let line = column![bar, divider::card()].width(Fill);
     container(line)
         .padding(padding::bottom(4))
         .width(Fill)
         .into()
-}
-
-/// A short selector within a page, with a quiet fill on the current choice.
-pub(super) fn segments<'a, Message: Clone + 'static>(
-    choices: impl IntoIterator<Item = (&'a str, bool, Message)>,
-) -> Element<'a, Message> {
-    let mut messages = Vec::new();
-    let mut buttons = Vec::new();
-    for (name, active, message) in choices {
-        messages.push(message.clone());
-        let name = text::role(name, theme::TEXT_BASE, Weight::Medium, Tone::Inherit);
-        let button = button::chip(name)
-            .height(32)
-            .padding(padding::horizontal(12))
-            .focus_border(2, |theme| theme.neutral.ring)
-            .style(theme::button::segment(active))
-            .on_press(message);
-        buttons.push(View::from(button));
-    }
-    keys::arrows(row(buttons).spacing(4).into(), messages)
 }
 
 /// [`tabs`] without the divider, for a bar of this height that has its own.

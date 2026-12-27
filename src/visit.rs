@@ -346,6 +346,24 @@ mod tests {
     }
 
     #[test]
+    fn the_old_appearance_page_maps_to_theme_and_each_new_page_keeps_its_own_id() {
+        let mut visits = read(r#"{"settings":"appearance"}"#);
+        assert_eq!(visits.section, Some(Section::Theme));
+        for (page, id) in [
+            (Section::Theme, "theme"),
+            (Section::Fonts, "fonts"),
+            (Section::App, "app"),
+        ] {
+            visits.section = Some(page);
+            visits.save();
+            let file: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(path()).unwrap()).unwrap();
+            assert_eq!(file["settings"], id);
+            assert_eq!(Visits::load().section, Some(page));
+        }
+    }
+
+    #[test]
     fn each_account_has_its_place_after_a_restart() {
         let (first, second) = (
             fixture::account(),
@@ -362,12 +380,12 @@ mod tests {
         visits.open(&first, Place::channel(1).into());
         visits.open(&second, post.clone());
         visits.enter(&second);
-        visits.section = Some(Section::Appearance);
+        visits.section = Some(Section::Fonts);
         visits.save();
         let mut visits = Visits::load();
         assert_eq!(visits.place(&first), Some(&Place::channel(1).into()));
         assert_eq!(visits.place(&second), Some(&post));
-        assert_eq!(visits.section, Some(Section::Appearance));
+        assert_eq!(visits.section, Some(Section::Fonts));
         assert!(visits.is_last(&second) && !visits.is_last(&first));
         visits.forget(&second);
         assert_eq!(visits.place(&second), None);

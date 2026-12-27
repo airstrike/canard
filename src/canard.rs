@@ -1724,14 +1724,19 @@ mod tests {
         let mut canard = restart();
         press(&mut canard, testing::symbol("settings"));
         assert!(shows(&canard, "Organization"));
-        let open = settings::Message::Select(settings::Section::Appearance);
-        let _ = canard.update(settings(open));
-        let _ = canard.update(settings(settings::Message::Close));
-        let _ = canard.update(Message::Menu(menubar::Message::Settings));
-        assert!(shows(&canard, "Dark Themes"));
-        let mut canard = restart();
-        press(&mut canard, testing::symbol("settings"));
-        assert!(shows(&canard, "Dark Themes"));
+        for (page, setting) in [
+            ("Theme", "Dark Themes"),
+            ("Fonts", "Interface Font"),
+            ("App", "Use Software Rendering"),
+        ] {
+            press(&mut canard, page);
+            let _ = canard.update(settings(settings::Message::Close));
+            let _ = canard.update(Message::Menu(menubar::Message::Settings));
+            assert!(shows(&canard, setting), "{page} via the menu");
+            canard = restart();
+            press(&mut canard, testing::symbol("settings"));
+            assert!(shows(&canard, setting), "{page} after restarting");
+        }
     }
 
     #[test]
@@ -2030,7 +2035,8 @@ mod tests {
         };
         let mut canard = canard(vec![fixture::org()]);
         menu(&mut canard, menubar::Message::Settings);
-        assert!(shows(&canard, "Appearance"));
+        assert!(shows(&canard, "General") && shows(&canard, "Appearance"));
+        assert!(shows(&canard, "Organization"));
         menu(
             &mut canard,
             menubar::Message::Theme(appearance::Choice::Fixed(appearance::Pick::BuiltIn(
@@ -2193,7 +2199,7 @@ mod tests {
         let mut canard = canard(vec![fixture::org()]);
         let _ = canard.update(settings(settings::Message::Open));
         assert!(!shows(&canard, "Dark Themes"));
-        press(&mut canard, "Appearance");
+        press(&mut canard, "Theme");
         assert!(shows(&canard, "Dark Themes"));
         let search = |text: &str| settings(settings::Message::Search(text.into()));
         let _ = canard.update(search("gradient"));
@@ -2227,11 +2233,59 @@ mod tests {
     }
 
     #[test]
+    fn searching_by_group_shows_whole_pages_without_unrelated_headings() {
+        let mut canard = canard(vec![fixture::org()]);
+        let _ = canard.update(settings(settings::Message::Open));
+        let search = |text: &str| settings(settings::Message::Search(text.into()));
+        let _ = canard.update(search("  APPEARANCE "));
+        assert!(!shows(&canard, "General") && !shows(&canard, "About"));
+        assert!(shows(&canard, "Appearance") && shows(&canard, "Theme"));
+        assert!(shows(&canard, "Same as Device") && shows(&canard, "Dark Themes"));
+        assert!(!shows(&canard, "Interface Font"));
+        press(&mut canard, "Fonts");
+        assert!(shows(&canard, "Interface Font") && shows(&canard, "Code Font"));
+        assert!(shows(&canard, "Advanced") && !shows(&canard, "Font size"));
+        assert!(shows(&canard, "pond-watch"));
+        assert!(!shows(&canard, "Dark Themes"));
+        press(&mut canard, "Advanced");
+        assert!(shows(&canard, "Font size"));
+        let _ = canard.update(search("Fonts"));
+        assert!(shows(&canard, "Interface Font") && shows(&canard, "Font size"));
+        assert!(shows(&canard, "Messages") && !shows(&canard, "Message Font Size"));
+
+        let _ = canard.update(search("general"));
+        assert!(!shows(&canard, "Appearance") && !shows(&canard, "About"));
+        for name in [
+            "General",
+            "Account",
+            "App",
+            "Notifications",
+            "Link Previews",
+            "Organization",
+        ] {
+            assert!(shows(&canard, name), "{name}");
+        }
+        press(&mut canard, "App");
+        for name in [
+            "Compact Chat",
+            "Show Timestamps",
+            "Colorful Names",
+            "Use Software Rendering",
+        ] {
+            assert!(shows(&canard, name), "{name}");
+        }
+        assert!(!shows(&canard, "Fonts") && !shows(&canard, "Theme"));
+    }
+
+    #[test]
     fn a_search_opens_the_section_with_that_name() {
         let mut canard = canard(vec![fixture::org()]);
         let _ = canard.update(settings(settings::Message::Open));
         press(&mut canard, "Notifications");
         let search = |text: &str| settings(settings::Message::Search(text.into()));
+        let _ = canard.update(search("App"));
+        assert!(shows(&canard, "Compact Chat") && shows(&canard, "Use Software Rendering"));
+        assert!(!shows(&canard, "Fonts"));
         let _ = canard.update(search("preview"));
         assert!(shows(&canard, "Show Website Previews"));
         assert!(!shows(&canard, "Show Message Text"));
@@ -2673,7 +2727,7 @@ mod tests {
         let _ = main.update(settings(settings::Message::Open));
         save("settings", &main, WINDOW, None);
         save("settings-narrow", &main, narrow, None);
-        let open = settings::Message::Select(settings::Section::Appearance);
+        let open = settings::Message::Select(settings::Section::Theme);
         let _ = main.update(settings(open));
         save("appearance", &main, WINDOW, None);
         let follow = |follows| appearance::Message::FollowDevice(follows);
