@@ -5,7 +5,7 @@
 #
 # The program needs the glibc of the system that builds it, or a newer one, so
 # .github/workflows/release.yml runs this on Ubuntu 22.04 (glibc 2.35). Needs
-# curl, gcc, make, perl, pkg-config, python3 and squashfs-tools.
+# curl, gcc, make, perl, pkg-config, python3 and file.
 set -euo pipefail
 
 fail() {
@@ -22,6 +22,13 @@ case "$arch" in
   x86_64) runtime_sum="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d" ;;
   aarch64) runtime_sum="00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444" ;;
   *) fail "no AppImage runtime is known for $arch" ;;
+esac
+
+app_image_update_tool_version="1.9.1"
+case "$arch" in
+  x86_64) app_image_update_tool_sum="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0" ;;
+  aarch64) app_image_update_tool_sum="f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158" ;;
+  *) fail "appimagetool is not found for $arch" ;;
 esac
 
 package="$(cargo pkgid --locked -p canard)"
@@ -80,8 +87,13 @@ ln -s canard.png "$app/.DirIcon"
 curl -fsSL --retry 3 -o "$work/runtime" \
   "https://github.com/AppImage/type2-runtime/releases/download/$runtime_version/runtime-$arch"
 echo "$runtime_sum  $work/runtime" | sha256sum --check --quiet
-mksquashfs "$app" "$work/squashfs" -root-owned -noappend -comp zstd -quiet -no-progress
-cat "$work/runtime" "$work/squashfs" >"$dist/$name.AppImage"
-chmod 755 "$dist/$name.AppImage"
+curl -fsSL --retry 3 -o "$work/appimagetool" \
+  "https://github.com/AppImage/appimagetool/releases/download/$app_image_update_tool_version/appimagetool-$arch.AppImage"
+echo "$app_image_update_tool_sum  $work/appimagetool" | sha256sum --check --quiet
+chmod +x "$work/appimagetool"
+updates="gh-releases-zsync|airstrike|canard|latest|Canard-*-linux-$arch.AppImage.zsync"
+cd "$dist"
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" "$work/appimagetool" \
+    --runtime-file "$work/runtime" -u "$updates" "$app" "$name.AppImage"
 
-echo "Created '$dist/$name.tar.gz' and '$dist/$name.AppImage'"
+echo "Created '$dist/$name.tar.gz', '$dist/$name.AppImage' and '$dist/$name.AppImage.zsync'"

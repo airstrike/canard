@@ -56,7 +56,7 @@ jobs:
       - run: |
           apt-get -q update
           DEBIAN_FRONTEND=noninteractive apt-get -q install -y --no-install-recommends \
-            ca-certificates curl gcc libc6-dev make perl pkg-config python3 squashfs-tools
+            ca-certificates curl gcc libc6-dev make perl pkg-config python3 file
       - run: |
           curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain none
           echo "${CARGO_HOME:-$HOME/.cargo}/bin" >>"$GITHUB_PATH"
