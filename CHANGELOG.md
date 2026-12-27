@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-27
+
 ### Added
 
 - Turn on **Compact Chat** in **General → App** to see more messages at once in channels, threads and direct messages. Each message starts with a clickable name and an optional 24-hour timestamp, with no avatar. [`5f3e43d`](https://github.com/airstrike/canard/commit/5f3e43d06ded492c9a3ddd76dd7a56f9369a8dfb) [`0cc0f83`](https://github.com/airstrike/canard/commit/0cc0f835ebfe0d6121f8defc94da0b71603e4c41)
@@ -113,7 +115,8 @@ First public release.
 - Pick your own colors and choose a separate theme for code.
 - Download Canard for macOS on Apple silicon, Windows or Linux. You can get automatic updates on macOS only.
 
-[unreleased]: https://github.com/airstrike/canard/compare/v0.1.3...HEAD
+[unreleased]: https://github.com/airstrike/canard/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/airstrike/canard/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/airstrike/canard/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/airstrike/canard/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/airstrike/canard/compare/v0.1.0...v0.1.1
