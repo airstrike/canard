@@ -517,7 +517,7 @@ fn post<'a>(
             )]);
         }
         Part::Link(address) => groups.push(link(org, pane, address)),
-        Part::Picture(path) => groups.push(picture(org, path)),
+        Part::Picture(selected) => groups.push(picture(org, selected)),
         Part::Reaction(emoji) => {
             let of_it = message.reactions.iter();
             let people: Vec<&str> = of_it
@@ -613,9 +613,10 @@ fn link<'a>(org: &Org, pane: Pane, address: &str) -> Vec<Item<'a>> {
     ]
 }
 
-fn picture<'a>(org: &Org, path: &upload::Path) -> Vec<Item<'a>> {
-    let open = Message::Gallery(gallery::Message::Open(path.clone()));
-    let browse = Message::Gallery(gallery::Message::Browse(path.clone()));
+fn picture<'a>(org: &Org, selected: &gallery::Selection<upload::Path>) -> Vec<Item<'a>> {
+    let path = selected.current();
+    let open = Message::Gallery(gallery::Message::Open(selected.clone()));
+    let browse = Message::Gallery(gallery::Message::Browse(selected.clone()));
     let copy = Message::Send(Request::CopyPicture(path.clone()));
     let save = Message::Send(Request::SavePicture(path.clone()));
     let mut items = vec![
@@ -777,7 +778,7 @@ pub enum Part {
     /// The selected text.
     Selection(String),
     Link(String),
-    Picture(upload::Path),
+    Picture(gallery::Selection<upload::Path>),
     Reaction(Emoji),
 }
 

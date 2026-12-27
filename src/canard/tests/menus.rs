@@ -237,7 +237,8 @@ fn links_pictures_and_reactions_have_items_of_their_own() {
 
     let path =
         canard_client::upload::Path::parse("https://harbor.example", "/user_uploads/2/ab/cat.png");
-    open(&mut canard, post(2, Part::Picture(path.unwrap())));
+    let selected = gallery::Selection::at([path.unwrap()].into(), 0).unwrap();
+    open(&mut canard, post(2, Part::Picture(selected)));
     let picture = items(&canard);
     for item in ["Open Image", "Copy Image", "Save Image", "Copy Image Link"] {
         assert!(picture.contains(&item.to_owned()), "{item}");

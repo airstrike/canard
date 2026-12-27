@@ -245,8 +245,8 @@ fn with_menu<'a>(
             let part = match pressed {
                 Message::Link(address) => Part::Link(address),
                 Message::Pictures(
-                    gallery::Message::Open(path) | gallery::Message::Browse(path),
-                ) => Part::Picture(path),
+                    gallery::Message::Open(selected) | gallery::Message::Browse(selected),
+                ) => Part::Picture(selected),
                 Message::Pictures(gallery::Message::Visit(url)) => Part::Link(url),
                 Message::Reactions(
                     reactions::Message::Add { emoji, .. }

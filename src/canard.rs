@@ -2611,7 +2611,8 @@ mod tests {
             }),
         });
         let _ = canard.update(panes(panes::Message::Forum(loaded)));
-        gallery::Message::Open(path("pier.png"))
+        let paths = [path("pier.png"), path("tall.png"), path("wide.png")];
+        gallery::Message::Open(gallery::Selection::at(paths.into(), 0).unwrap())
     }
 
     /// Measures the speed of the emoji picker. The result is only meaningful in

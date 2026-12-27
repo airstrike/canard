@@ -4,6 +4,7 @@
 pub(crate) mod bitmap;
 pub mod links;
 mod pages;
+mod selection;
 
 use std::collections::{HashMap, VecDeque};
 
@@ -16,6 +17,7 @@ use ui::component::embed::{self, embed};
 use ui::component::forum::Corners;
 use ui::component::lightbox::{self, lightbox};
 use ui::component::thumbnail::{self, Pixels, Room, thumbnail};
+use ui::content::image;
 use ui::interaction::sensor;
 use ui::runtime::{Task, task};
 use ui::{Element, Widget};
@@ -29,6 +31,7 @@ use crate::panes::chat::content::links::Link;
 use crate::panes::chat::time;
 
 pub use bitmap::Bitmap;
+pub use selection::{Direction, Selection};
 
 /// How many pictures load at the same time.
 const MAX_LOADING: usize = 4;
@@ -54,16 +57,22 @@ pub enum Message {
         source: Source,
         result: Result<Bitmap, Failure>,
     },
-    /// Show a picture enlarged.
-    Open(upload::Path),
+    /// Show an uploaded picture and its neighbours in the message.
+    Open(Selection<upload::Path>),
+    /// Show pictures already in the draft, even if uploading failed.
+    Preview {
+        pictures: Vec<Local>,
+        index: usize,
+    },
+    Step(Direction),
     /// The original file of the enlarged picture has loaded, or failed to load.
     OriginalLoaded {
-        path: upload::Path,
+        request: u64,
         result: Result<Bitmap, Failure>,
     },
     Close,
     /// Open an uploaded file in the browser.
-    Browse(upload::Path),
+    Browse(Selection<upload::Path>),
     /// Open the page of a link preview in the browser.
     Visit(String),
     /// The link previews from the server have loaded, or failed to load.
@@ -171,29 +180,39 @@ impl State {
                 self.make_room();
                 self.load(client)
             }
-            Message::Open(path) => {
-                let picture = original(client.clone(), path.clone());
-                let key = path.clone();
-                let (task, load) = Task::perform(picture, move |result| Message::OriginalLoaded {
-                    path: key.clone(),
-                    result,
-                })
-                .abortable();
-                self.open = Some(Open {
-                    path,
-                    original: None,
-                    _load: load.abort_on_drop(),
-                });
-                task
+            Message::Open(selected) => self.enlarge(selected, client),
+            Message::Preview { pictures, index } => {
+                self.open = Selection::at(pictures.into(), index).map(Open::Draft);
+                Task::none()
             }
-            Message::OriginalLoaded { path, result } => {
-                match (&mut self.open, result) {
-                    (Some(open), Ok(bitmap)) if open.path == path => open.original = Some(bitmap),
-                    (_, Ok(_)) => {}
-                    (_, Err(failure)) => {
-                        let origin = Source::Upload(path).origin(client);
-                        tracing::warn!("A picture stays small ({origin}): {failure}");
+            Message::Step(direction) => {
+                match &mut self.open {
+                    Some(Open::Upload { selected, .. }) => {
+                        if let Some(next) = selected.neighbour(direction) {
+                            return self.enlarge(next, client);
+                        }
                     }
+                    Some(Open::Draft(selected)) => {
+                        if let Some(next) = selected.neighbour(direction) {
+                            *selected = next;
+                        }
+                    }
+                    None => {}
+                }
+                Task::none()
+            }
+            Message::OriginalLoaded { request, result } => {
+                if let Some(Open::Upload { selected, original }) = &mut self.open
+                    && matches!(original, Original::Loading { id, .. } if *id == request)
+                {
+                    *original = match result {
+                        Ok(bitmap) => Original::Ready(bitmap),
+                        Err(failure) => {
+                            let origin = Source::Upload(selected.current().clone()).origin(client);
+                            tracing::warn!("Could not enlarge a picture ({origin}): {failure}");
+                            Original::Failed
+                        }
+                    };
                 }
                 Task::none()
             }
@@ -201,8 +220,8 @@ impl State {
                 self.close();
                 Task::none()
             }
-            Message::Browse(path) => {
-                browse(client, &path.link());
+            Message::Browse(selected) => {
+                browse(client, &selected.current().link());
                 Task::none()
             }
             Message::Visit(url) => {
@@ -228,6 +247,27 @@ impl State {
                 visits.map(Message::Visited)
             }
         }
+    }
+
+    /// Replacing the selection cancels its download. The clock distinguishes
+    /// late replies even if the user has already returned to the same file.
+    fn enlarge(&mut self, selected: Selection<upload::Path>, client: &Client) -> Task<Message> {
+        self.clock += 1;
+        let request = self.clock;
+        let picture = original(client.clone(), selected.current().clone());
+        let (task, load) = Task::perform(picture, move |result| Message::OriginalLoaded {
+            request,
+            result,
+        })
+        .abortable();
+        self.open = Some(Open::Upload {
+            selected,
+            original: Original::Loading {
+                id: request,
+                _load: load.abort_on_drop(),
+            },
+        });
+        task
     }
 
     /// Load the link previews of these messages from the server.
@@ -387,7 +427,7 @@ impl State {
     }
 
     /// The uploaded pictures of a message, or `None` if it has none.
-    pub fn view<'a>(&'a self, pictures: &[content::Picture]) -> Option<Element<'a, Message>> {
+    pub fn view<'a>(&'a self, pictures: &'a [content::Picture]) -> Option<Element<'a, Message>> {
         let room = match pictures {
             [] => return None,
             [_] => Room::Alone,
@@ -395,20 +435,25 @@ impl State {
         };
         let pictures = pictures
             .iter()
-            .map(|picture| {
+            .enumerate()
+            .map(|(index, picture)| {
                 let path = &picture.path;
                 let source = Source::Upload(path.clone());
                 let entry = self.pictures.get(&source);
+                // Snapshot the order only when a thumbnail is clicked.
+                let select = move || {
+                    let paths = pictures.iter().map(|it| it.path.clone()).collect();
+                    Selection::at(paths, index).expect("the clicked picture is in this message")
+                };
                 let picture = match entry.map(|entry| &entry.status) {
-                    Some(Status::Ready(bitmap)) => thumbnail(
-                        &bitmap.handle,
-                        bitmap.pixels,
-                        room,
-                        Message::Open(path.clone()),
-                    ),
-                    Some(Status::Failed) => {
-                        thumbnail::missing(picture.name.clone(), Message::Browse(path.clone()))
+                    Some(Status::Ready(bitmap)) => {
+                        thumbnail(&bitmap.handle, bitmap.pixels, room, ())
+                            .map(move |()| Message::Open(select()))
+                            .boxed()
                     }
+                    Some(Status::Failed) => thumbnail::missing(picture.name.clone(), ())
+                        .map(move |()| Message::Browse(select()))
+                        .boxed(),
                     _ => thumbnail::placeholder(entry.and_then(|entry| entry.pixels), room),
                 };
                 self.watched(&source, picture)
@@ -534,21 +579,43 @@ impl State {
         base: Element<'a, Parent>,
         on_event: impl Fn(Message) -> Parent,
     ) -> Element<'a, Parent> {
-        let picture = self.open.as_ref().and_then(|open| {
-            let bitmap = open
-                .original
-                .as_ref()
-                .or_else(|| self.uploaded(&open.path))?;
-            Some(lightbox::Picture {
-                handle: &bitmap.handle,
-                pixels: bitmap.pixels,
-            })
-        });
-        let browse = match &self.open {
-            Some(open) => Message::Browse(open.path.clone()),
-            None => Message::Close,
+        let mut actions = lightbox::Actions {
+            previous: None,
+            next: None,
+            browse: None,
         };
-        lightbox(base, picture, on_event(Message::Close), on_event(browse))
+        let picture = self.open.as_ref().map(|open| {
+            let (picture, previous, next) = match open {
+                Open::Draft(selected) => {
+                    let local = selected.current();
+                    let picture = lightbox::Picture::Image {
+                        handle: &local.handle,
+                        pixels: local.pixels,
+                    };
+                    (picture, selected.has_previous(), selected.has_next())
+                }
+                Open::Upload { selected, original } => {
+                    actions.browse = Some(on_event(Message::Browse(selected.clone())));
+                    let bitmap = match original {
+                        Original::Ready(bitmap) => Some(bitmap),
+                        _ => self.uploaded(selected.current()),
+                    };
+                    let picture = match bitmap {
+                        Some(bitmap) => lightbox::Picture::Image {
+                            handle: &bitmap.handle,
+                            pixels: bitmap.pixels,
+                        },
+                        None if matches!(original, Original::Failed) => lightbox::Picture::Failed,
+                        None => lightbox::Picture::Loading,
+                    };
+                    (picture, selected.has_previous(), selected.has_next())
+                }
+            };
+            actions.previous = previous.then(|| on_event(Message::Step(Direction::Previous)));
+            actions.next = next.then(|| on_event(Message::Step(Direction::Next)));
+            picture
+        });
+        lightbox(base, picture, on_event(Message::Close), actions)
     }
 }
 
@@ -673,11 +740,26 @@ impl Entry {
     }
 }
 
-/// The enlarged picture.
-struct Open {
-    path: upload::Path,
-    original: Option<Bitmap>,
-    _load: task::Handle,
+/// A draft picture at its original size.
+#[derive(Debug, Clone)]
+pub struct Local {
+    pub handle: image::Handle,
+    pub pixels: Pixels,
+}
+
+/// Drafts use their local image handles and never need a download.
+enum Open {
+    Draft(Selection<Local>),
+    Upload {
+        selected: Selection<upload::Path>,
+        original: Original,
+    },
+}
+
+enum Original {
+    Loading { id: u64, _load: task::Handle },
+    Ready(Bitmap),
+    Failed,
 }
 
 /// The link previews to show below a message.
@@ -764,7 +846,7 @@ mod tests {
         ui.click("gone.png").unwrap();
         let browsed = ui
             .into_messages()
-            .any(|message| matches!(message, Message::Browse(file) if file == pictures[4].path));
+            .any(|message| matches!(message, Message::Browse(file) if file.current() == &pictures[4].path));
         assert!(browsed);
     }
 
@@ -899,11 +981,14 @@ mod tests {
         testing::click(&mut ui, 100.0, 100.0);
         let open = ui.into_messages().find(|it| matches!(it, Message::Open(_)));
         finish(&mut gallery, &client, open.unwrap()).await;
-        let original = gallery
-            .open
-            .as_ref()
-            .and_then(|open| open.original.as_ref());
-        assert_eq!(original.unwrap().pixels, (1200, 750));
+        let Some(Open::Upload {
+            original: Original::Ready(bitmap),
+            ..
+        }) = &gallery.open
+        else {
+            panic!("the full image should have loaded");
+        };
+        assert_eq!(bitmap.pixels, (1200, 750));
 
         let closes = |act: fn(&mut testing::View<'_, Message>)| {
             let base = ui::component::text::body("behind").into();
