@@ -140,7 +140,9 @@ impl Canard {
             Some(Obstacle::Unmanaged) => Task::none(),
             _ => listed,
         };
+        let mut appearance = appearance::State::from(saved);
         let start = Task::batch([
+            appearance.start().map(Message::Appearance),
             device::mode().map(device_mode),
             notices.map(Message::Notification),
             waited.map(Message::Update),
@@ -158,7 +160,7 @@ impl Canard {
             next_id: 0,
             now: panes::chat::time::now(),
             is_focused: false,
-            appearance: saved.into(),
+            appearance,
             visits: visit::Visits::load(),
             placement: placement::State::load(),
             notification,

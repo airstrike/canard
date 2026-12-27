@@ -3,11 +3,13 @@
 use ui::component::swatch::{swatch, swatches};
 use ui::component::{color, menu, settings, tabs};
 use ui::content::markdown;
+use ui::interaction::sensor;
 use ui::theme::code;
 use ui::theme::scheme::{Custom, Family, Group, Mode, Part, Scheme};
 use ui::{Element, Widget};
 
 use super::{Row, row};
+use crate::appearance::font::{self, Role};
 use crate::appearance::{self, Choice, Pick};
 use crate::panes::name;
 
@@ -120,6 +122,11 @@ pub(super) fn rows<'a>(
     );
     let switches = [device, gradient, people, compact, timestamps];
     let mut rows = Vec::from(switches.map(|row| row.map(super::Message::Appearance)));
+    rows.extend([Role::Interface, Role::Code].map(|role| {
+        font_row(&state.fonts, role)
+            .map(appearance::Message::Font)
+            .map(super::Message::Appearance)
+    }));
     if query.is_empty() {
         let tab = |it: Family| (it.name(), it == family, super::Message::Themes(it));
         rows.push(row("themes", tabs::tabs(Family::ALL.map(tab))));
@@ -156,6 +163,42 @@ pub(super) fn rows<'a>(
     );
     rows.push(software.map(super::Message::Appearance));
     rows
+}
+
+/// Discover fonts only once either control comes into view.
+fn font_row(state: &font::State, role: Role) -> Row<'_, font::Message> {
+    let (label, default, words) = match role {
+        Role::Interface => (
+            "Interface Font",
+            ui::font::UI_FAMILY,
+            "interface chat messages",
+        ),
+        Role::Code => ("Code Font", ui::font::MONO_FAMILY, "code monospace"),
+    };
+    let choice = state.choice(role);
+    let words = format!("{label} {words} family local google fonts {default}");
+    let pick = move |family| font::Message::Choose(role, family);
+    let mut setting = settings::setting(label);
+    let Some(catalog) = state.catalog() else {
+        let name = choice.selected().unwrap_or(default);
+        let loading = setting.control(settings::action(name).disabled(true));
+        let loading = sensor(Element::from(loading)).on_show(|_| font::Message::Shown);
+        return row(words, loading.boxed());
+    };
+    setting = setting.control(settings::family(
+        catalog,
+        default,
+        choice.selected(),
+        pick,
+        font::Message::Dismiss,
+    ));
+    if choice.is_loading() {
+        setting = setting.description("Loading font…");
+    } else if let Some((name, reason)) = choice.failure() {
+        let retry = settings::action("Try Again").on_press(pick(Some(name.to_owned())));
+        setting = setting.description(reason).below(retry);
+    }
+    row(words, setting)
 }
 
 /// The themes of a family in two rows, one for each mode. If the theme follows
@@ -424,6 +467,9 @@ mod tests {
         for (words, expected) in [
             ("dracula", 1),
             ("embers", 1),
+            ("google fonts", 2),
+            ("interface font", 1),
+            ("code font", 1),
             ("your own theme", 2),
             ("custom dark", 1),
             ("custom light", 1),

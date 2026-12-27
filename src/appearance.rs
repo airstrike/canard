@@ -3,6 +3,7 @@
 pub mod code;
 pub mod custom;
 mod file;
+pub mod font;
 mod pair;
 
 use ui::Theme;
@@ -53,6 +54,7 @@ pub enum Message {
     Gradient(bool),
     /// A change to the colors of code.
     Code(code::Message),
+    Font(font::Message),
     /// Turn previews of linked websites on or off.
     Previews(bool),
 }
@@ -72,6 +74,7 @@ pub struct State {
     /// Whether the built-in themes have a gradient.
     pub has_gradient: bool,
     pub code: code::State,
+    pub fonts: font::State,
     /// Whether previews of linked websites are turned off, so that no website
     /// is visited for them.
     pub hides_previews: bool,
@@ -99,6 +102,7 @@ impl From<Saved> for State {
             renderer_failed: false,
             has_gradient: saved.has_gradient,
             code: saved.code.into(),
+            fonts: saved.fonts.into(),
             hides_previews: saved.hides_previews,
             typed: None,
             is_dragged: false,
@@ -112,6 +116,11 @@ impl From<Saved> for State {
 }
 
 impl State {
+    /// Restore saved font choices once the renderer is ready.
+    pub fn start(&mut self) -> Task<Message> {
+        self.fonts.start().map(Message::Font)
+    }
+
     #[cfg(test)]
     pub fn load() -> Self {
         file::load().into()
@@ -187,9 +196,20 @@ impl State {
     /// Apply a change and save it. The mode of the device and unfinished input,
     /// such as a drag, are not saved.
     pub fn change(&mut self, message: Message) -> Task<Message> {
-        self.typed = None;
-        self.code.forget_typed();
+        if !matches!(message, Message::Font(_)) {
+            self.typed = None;
+            self.code.forget_typed();
+        }
         match message {
+            Message::Font(message) => {
+                let before = self.fonts.saved();
+                let task = self.fonts.update(message);
+                self.fonts.apply(&mut self.theme);
+                if before != self.fonts.saved() {
+                    self.save();
+                }
+                return task.map(Message::Font);
+            }
             Message::FollowDevice(true) | Message::Choose(Choice::Device) => {
                 // The current theme becomes the one for its own mode.
                 if let Choice::Fixed(pick) = std::mem::replace(&mut self.choice, Choice::Device) {
@@ -262,6 +282,11 @@ impl State {
         }
         self.is_dragged = false;
         self.apply();
+        self.save();
+        Task::none()
+    }
+
+    fn save(&self) {
         file::save(&file::Saved {
             choice: self.choice.clone(),
             pair: self.pair.clone(),
@@ -272,9 +297,9 @@ impl State {
             uses_software: self.uses_software,
             has_gradient: self.has_gradient,
             code: self.code.saved.clone(),
+            fonts: self.fonts.saved(),
             hides_previews: self.hides_previews,
         });
-        Task::none()
     }
 
     /// Change the custom theme of this mode and select it: for its mode if the
@@ -301,6 +326,7 @@ impl State {
         });
         let scheme = scheme.with_code(self.code.colors());
         (self.theme, self.palette) = scheme.build();
+        self.fonts.apply(&mut self.theme);
     }
 }
 

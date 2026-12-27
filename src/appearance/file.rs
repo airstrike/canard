@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ui::theme;
 use ui::theme::scheme::{self, Mode, Part, Tint};
 
-use super::{Choice, Pair, Pick, code, custom};
+use super::{Choice, Pair, Pick, code, custom, font};
 use crate::panes::name;
 use crate::storage;
 
@@ -26,6 +26,7 @@ pub struct Saved {
     pub uses_software: bool,
     pub has_gradient: bool,
     pub code: code::Saved,
+    pub fonts: font::Saved,
     pub hides_previews: bool,
 }
 
@@ -41,6 +42,7 @@ impl Default for Saved {
             uses_software: false,
             has_gradient: true,
             code: code::Saved::default(),
+            fonts: font::Saved::default(),
             hides_previews: false,
         }
     }
@@ -77,6 +79,11 @@ struct File {
     /// Empty for the colors of the theme, `custom`, or the id of a code theme.
     code: String,
     custom_code: Code,
+    /// Missing names use the bundled fonts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    interface_font: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code_font: Option<String>,
     hides_previews: bool,
 }
 
@@ -275,6 +282,10 @@ pub fn load() -> Saved {
             },
             custom: own_code,
         },
+        fonts: font::Saved {
+            interface: file.interface_font,
+            code: file.code_font,
+        },
         hides_previews: file.hides_previews,
     }
 }
@@ -331,6 +342,8 @@ pub fn save(saved: &Saved) {
             code::Choice::Published(id) => id.clone(),
         },
         custom_code,
+        interface_font: saved.fonts.interface.clone(),
+        code_font: saved.fonts.code.clone(),
         hides_previews: saved.hides_previews,
     };
     if let Err(error) = write(&file) {

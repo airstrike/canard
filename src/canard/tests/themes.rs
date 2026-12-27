@@ -90,6 +90,16 @@ fn click(canard: &mut Canard, name: &'static str) {
     take(canard, messages);
 }
 
+/// Scroll the Appearance page far enough to see the custom themes and code.
+fn lower_settings(canard: &Canard) -> testing::View<'_, Message> {
+    let mut ui = testing::view(canard.view(), WINDOW);
+    testing::hover(&mut ui, WINDOW.0 / 2.0, WINDOW.1 / 2.0);
+    testing::scroll(&mut ui, -9.0);
+    testing::wait(&mut ui);
+    ui.drain().for_each(drop);
+    ui
+}
+
 fn take(canard: &mut Canard, messages: Vec<Message>) {
     for message in messages {
         let _ = canard.update(message);
@@ -141,8 +151,8 @@ fn a_color_of_ones_own_theme_is_dragged_in_a_panel_below_its_chip() {
     let before = canard.appearance.custom;
     assert_eq!(picking(&canard), [Part::First]);
 
-    let mut ui = testing::view(canard.view(), WINDOW);
-    let chip = ui.find(Id::new("Color")).unwrap().bounds();
+    let mut ui = lower_settings(&canard);
+    let chip = ui.find(Id::new("Color")).unwrap().visible_bounds().unwrap();
     let (x, y) = (chip.x + 60.0, chip.y + chip.height + 100.0);
     testing::drag(&mut ui, [(x, y), (x + 100.0, y - 30.0)]);
     let messages = ui.into_messages().collect();
@@ -216,9 +226,13 @@ fn each_custom_theme_has_its_own_colors_and_warning() {
     open_appearance(&mut canard);
     // Both themes have a chip with this name. This clicks that of the light one.
     let click_light = |canard: &mut Canard, name: &'static str| {
-        let mut ui = testing::view(canard.view(), TALL);
+        let mut ui = lower_settings(canard);
         let chip = ui.find(Id::new(name)).unwrap().bounds();
-        let tile = ui.find(Id::new("Custom Light")).unwrap().bounds();
+        let tile = ui
+            .find(Id::new("Custom Light"))
+            .unwrap()
+            .visible_bounds()
+            .unwrap();
         testing::click(&mut ui, chip.center_x(), tile.center_y());
         let messages = ui.into_messages().collect();
         take(canard, messages);
@@ -266,7 +280,7 @@ fn a_menu_sets_a_separate_theme_for_code() {
     let mut canard = wearing("light");
     open_appearance(&mut canard);
     let choose = |canard: &mut Canard, from: &str, to: &str| {
-        let mut ui = testing::view(canard.view(), (1200.0, 2000.0));
+        let mut ui = lower_settings(canard);
         ui.click(from).unwrap();
         ui.click(to).unwrap();
         let messages = ui.into_messages().collect();
@@ -279,6 +293,12 @@ fn a_menu_sets_a_separate_theme_for_code() {
     let theme = canard.theme();
     assert!(theme.design().code != before.code && theme.design().card == before.card);
     assert!(!offers(&canard, "Keywords"));
+    choose(&mut canard, "Dracula", "Blood");
+    assert_eq!(
+        canard.appearance.code.saved.choice,
+        Choice::Published("blood".into())
+    );
+    assert_eq!(canard.theme().design().card, before.card);
 }
 
 #[test]
