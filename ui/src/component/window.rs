@@ -318,7 +318,7 @@ mod tests {
             let top = picture.height as usize - (dock as usize + 1) * scale;
             let rows = picture.pixels[top * stride..].chunks_exact(stride);
             for (y, row) in rows.enumerate() {
-                for (x, pixel) in row.chunks_exact(4).enumerate() {
+                for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
                     assert_eq!(pixel, &row[..4], "{scale}× at {x},{}", top + y);
                 }
             }
