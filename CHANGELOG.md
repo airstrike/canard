@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-27
+
 ### Added
 
 - Open an image and use **←** and **→** or click the on-screen arrows to browse images in the same message. The keys are listed under **Messages** in **Keyboard Shortcuts**. [`82a94ab`](https://github.com/airstrike/canard/commit/82a94ab79b8615b182dab462dcdfd414e3cdb664) [`97f32e8`](https://github.com/airstrike/canard/commit/97f32e842cd6d46fc4d36ed7f35d9e342443b31a) [`c89f3f7`](https://github.com/airstrike/canard/commit/c89f3f7b32bc63a2fdce8d0b6855df0fe2cff57c)
@@ -138,7 +140,8 @@ First public release.
 - Pick your own colors and choose a separate theme for code.
 - Download Canard for macOS on Apple silicon, Windows or Linux. You can get automatic updates on macOS only.
 
-[unreleased]: https://github.com/airstrike/canard/compare/v0.1.4...HEAD
+[unreleased]: https://github.com/airstrike/canard/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/airstrike/canard/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/airstrike/canard/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/airstrike/canard/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/airstrike/canard/compare/v0.1.1...v0.1.2
