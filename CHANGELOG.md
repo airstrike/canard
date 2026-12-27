@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Use **Back** and **Forward** at the top left of the window or the side buttons on your mouse to retrace visits to channels, topics, Recent, Feed and direct messages across organizations. [`21f3c58`](https://github.com/airstrike/canard/commit/21f3c58d27beb65f085d23a27d5dad909b3823eb) [`ffd4e8d`](https://github.com/airstrike/canard/commit/ffd4e8dea449c62460c65d14749fda835d3d8b7b)
 - Open **Recent** at the top of the channel list to see topics and direct conversations with the latest activity first. Filter by text, show only unread conversations or turn off **Include DMs**. [`674e675`](https://github.com/airstrike/canard/commit/674e675879c69abb8dfdd7e518d197c825b2b785)
 - **Feed** brings unmuted conversations together in chronological order. Click a message to open it in its original topic or DM. Browsing Recent or Feed leaves your unread counts alone. [`674e675`](https://github.com/airstrike/canard/commit/674e675879c69abb8dfdd7e518d197c825b2b785)
 - In **Recent** and **Feed**, hovering over a channel increases the contrast of its #, name and chevron. Click the # or channel name to open the whole channel. Click the chevron or topic name to open that conversation. [`e8d8cdc`](https://github.com/airstrike/canard/commit/e8d8cdc76c298939155cf89020ff662c634e6553) [`8cdcf23`](https://github.com/airstrike/canard/commit/8cdcf23b26d1cc5eda58714f338730caed9a8164) [`b2a5b32`](https://github.com/airstrike/canard/commit/b2a5b320b80ae28215560a198164ac773681aa55)
@@ -17,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Selected text in messages, drafts and text fields now has a softer tint of the theme’s accent color. The highlight adjusts to the background to keep the text readable. [`09b733d`](https://github.com/airstrike/canard/commit/09b733de2f68292c0d16b3101e20266fb90a0714) [`b609c3c`](https://github.com/airstrike/canard/commit/b609c3cd10af4a42b12683ff4d0ab512ce197a9a)
+
+### Fixed
+
+- The account bar now uses a solid color from the current theme, so the sidebar boundary no longer shows through it. [`f97276a`](https://github.com/airstrike/canard/commit/f97276a2c89fc9c2d08a06c178c1c5fde289c256)
 
 ## [0.1.4] - 2026-12-27
 
