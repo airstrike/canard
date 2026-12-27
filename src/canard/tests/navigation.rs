@@ -7,6 +7,7 @@ use super::views::{press_on, say, state, write};
 use super::*;
 use crate::panes::activity::View;
 use crate::panes::chat::{Pane, Place};
+use crate::panes::context;
 
 const GENERAL: i64 = 2;
 
@@ -44,7 +45,15 @@ fn dialogs_block_navigation_and_hidden_destinations_are_skipped() {
     press(&mut app, "Recent");
     press(&mut app, "Feed");
 
+    let open = context::Message::Open(context::Target::Sidebar);
+    let _ = app.update(panes(panes::Message::Context(open)));
+    assert!(matches!(app.navigation(), (None, None)));
+    let _ = app.update(Message::Back);
+    assert_eq!(state(&app).sidebar.activity, Some(View::Feed));
+    let _ = app.update(panes(panes::Message::Context(context::Message::Close)));
+
     let _ = app.update(settings(settings::Message::Open));
+    assert!(matches!(app.navigation(), (None, None)));
     let _ = app.update(Message::Back);
     assert!(state(&app).settings.is_open());
     assert_eq!(state(&app).sidebar.activity, Some(View::Feed));

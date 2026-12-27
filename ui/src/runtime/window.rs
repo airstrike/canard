@@ -7,8 +7,10 @@ use std::time::Duration;
 
 use iced::advanced::subscription::{self, EventStream, Hasher, Recipe};
 use iced::futures::stream::{self, BoxStream, StreamExt};
+use iced::keyboard::key::Named;
+use iced::keyboard::{self, Key, Modifiers};
 use iced::window::{self, Icon, Position, Settings};
-use iced::{Event, Size, Subscription, Task, event};
+use iced::{Event, Size, Subscription, Task, event, mouse};
 
 pub use iced::window::{Id, close};
 pub use placement::{Mode, Placement};
@@ -234,10 +236,117 @@ pub fn focus() -> Subscription<bool> {
     })
 }
 
+/// A request to retrace a visit in this window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Navigation {
+    Back,
+    Forward,
+}
+
+/// A mouse driver can send a browser key or a Mac shortcut in place of a side
+/// button. Listen even if the widget under the pointer captured the press.
+pub fn navigation() -> Subscription<Navigation> {
+    event::listen_with(|event, _status, _window| match event {
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Navigation::Back),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => {
+            Some(Navigation::Forward)
+        }
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modifiers,
+            repeat: false,
+            ..
+        }) => {
+            let command = cfg!(target_os = "macos") && modifiers == Modifiers::COMMAND;
+            match key.as_ref() {
+                Key::Named(Named::BrowserBack) if modifiers.is_empty() => Some(Navigation::Back),
+                Key::Named(Named::BrowserForward) if modifiers.is_empty() => {
+                    Some(Navigation::Forward)
+                }
+                Key::Character("[") if command => Some(Navigation::Back),
+                Key::Character("]") if command => Some(Navigation::Forward),
+                _ => None,
+            }
+        }
+        _ => None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{press, press_named};
     use iced::Point;
+    use iced::mouse::Button;
+
+    async fn check_navigation(events: &[Event], expected: &[Navigation]) {
+        for status in [event::Status::Ignored, event::Status::Captured] {
+            let window = Id::unique();
+            let events =
+                stream::iter(events.to_vec()).map(move |event| subscription::Event::Interaction {
+                    window,
+                    event,
+                    status,
+                });
+            let mut recipes = subscription::into_recipes(navigation());
+            let recipe = recipes.pop().unwrap();
+            let actual = recipe.stream(events.boxed()).collect::<Vec<_>>().await;
+            assert_eq!(actual, expected, "{status:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn side_buttons_navigate_once_on_press_even_above_a_widget_that_captures_them() {
+        let buttons = [
+            Button::Back,
+            Button::Forward,
+            Button::Middle,
+            Button::Right,
+            Button::Other(3),
+        ];
+        let events = buttons.map(|button| {
+            [
+                Event::Mouse(mouse::Event::ButtonPressed(button)),
+                Event::Mouse(mouse::Event::ButtonReleased(button)),
+            ]
+        });
+        check_navigation(
+            events.as_flattened(),
+            &[Navigation::Back, Navigation::Forward],
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn driver_keys_navigate_without_repeats_or_editing_shortcuts() {
+        let none = Modifiers::empty();
+        let command = Modifiers::COMMAND;
+        let mut held = press_named(none, Named::BrowserBack);
+        if let Event::Keyboard(keyboard::Event::KeyPressed { repeat, .. }) = &mut held {
+            *repeat = true;
+        }
+        let events = [
+            press_named(none, Named::BrowserBack),
+            held,
+            press_named(none, Named::BrowserForward),
+            press_named(Modifiers::SHIFT, Named::BrowserBack),
+            press_named(command, Named::ArrowLeft),
+            press_named(command, Named::ArrowRight),
+            press(none, '['),
+            press(none, ']'),
+            press(command | Modifiers::SHIFT, '['),
+            press(command | Modifiers::ALT, ']'),
+        ];
+        let both = [Navigation::Back, Navigation::Forward];
+        check_navigation(&events, &both).await;
+        let brackets = [press(command, '['), press(command, ']')];
+        let expected = if cfg!(target_os = "macos") {
+            &both[..]
+        } else {
+            &[]
+        };
+        check_navigation(&brackets, expected).await;
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_window_that_keeps_moving_is_reported_once() {

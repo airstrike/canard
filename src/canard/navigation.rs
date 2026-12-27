@@ -1,6 +1,9 @@
 //! The places visited in this window. The current place lives in the panes,
 //! so restoring an account or changing a topic name never adds a stop.
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 use std::collections::VecDeque;
 use std::slice;
 
@@ -24,6 +27,8 @@ pub enum Direction {
 pub struct History {
     back: VecDeque<Visit>,
     forward: VecDeque<Visit>,
+    #[cfg(target_os = "macos")]
+    _swipes: Option<macos::Monitor>,
 }
 
 const LIMIT: usize = 100;
@@ -196,6 +201,18 @@ impl Visit {
 }
 
 impl History {
+    pub fn start() -> (Self, Task<Message>) {
+        #[cfg(target_os = "macos")]
+        if let Some((monitor, swipes)) = macos::swipes() {
+            let history = Self {
+                _swipes: Some(monitor),
+                ..Self::default()
+            };
+            return (history, swipes);
+        }
+        (Self::default(), Task::none())
+    }
+
     fn record(&mut self, origin: Visit) {
         self.forward.clear();
         if self.back.len() == LIMIT {
@@ -234,10 +251,37 @@ impl History {
     }
 }
 
+/// AppKit reports a swipe to the right (Back) with a positive delta.
+#[cfg(any(target_os = "macos", test))]
+fn swipe(x: f64, y: f64) -> Option<Message> {
+    if x > y.abs() {
+        Some(Message::Back)
+    } else if x < -y.abs() {
+        Some(Message::Forward)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::panes::relocation::Topic;
+
+    #[test]
+    fn only_horizontal_swipes_navigate() {
+        assert!(matches!(swipe(1.0, 0.0), Some(Message::Back)));
+        assert!(matches!(swipe(-1.0, 0.0), Some(Message::Forward)));
+        for (x, y) in [
+            (0.0, 0.0),
+            (0.0, 1.0),
+            (0.0, -1.0),
+            (-1.0, 1.0),
+            (0.1, -1.0),
+        ] {
+            assert!(swipe(x, y).is_none());
+        }
+    }
 
     #[test]
     fn only_the_last_hundred_places_are_kept_across_both_directions() {

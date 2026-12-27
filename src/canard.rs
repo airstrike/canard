@@ -137,6 +137,7 @@ impl Canard {
             session::Error::Unreadable => "Couldn't read your saved accounts.",
         });
         let (notification, notices) = notification::State::start();
+        let (history, swipes) = navigation::History::start();
         let (update, waited) = update::State::start();
         let (update_item, listed) = menubar::UpdateItem::new();
         // If something else installs updates, such as a package manager, the
@@ -150,6 +151,7 @@ impl Canard {
             appearance.start().map(Message::Appearance),
             device::mode().map(device_mode),
             notices.map(Message::Notification),
+            swipes,
             waited.map(Message::Update),
             listed.map(Message::Menu),
             markdown::load().map(|()| Message::HighlighterLoaded),
@@ -167,7 +169,7 @@ impl Canard {
             is_focused: false,
             appearance,
             visits: visit::Visits::load(),
-            history: navigation::History::default(),
+            history,
             placement: placement::State::load(),
             notification,
             update,
@@ -1329,7 +1331,11 @@ impl Canard {
                 let is_sending = all_panes.into_iter().any(|panes| panes.chat.is_sending());
                 let seconds = if is_sending { 2 } else { 60 };
                 let ticks = time::every(Duration::from_secs(seconds)).map(|_| Message::Tick);
-                Subscription::batch([ticks, url_sub])
+                let navigation = runtime::window::navigation().map(|direction| match direction {
+                    runtime::window::Navigation::Back => Message::Back,
+                    runtime::window::Navigation::Forward => Message::Forward,
+                });
+                Subscription::batch([ticks, url_sub, navigation])
             }
         }
     }

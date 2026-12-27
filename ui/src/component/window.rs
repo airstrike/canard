@@ -4,7 +4,6 @@
 use iced::widget::Id;
 use iced::widget::image;
 use iced::widget::image::Handle;
-use iced::{Event, mouse};
 
 use super::edge::Edge;
 pub use super::grip::Drag;
@@ -35,8 +34,7 @@ pub fn frame<'a, Message: 'a>(
     window(title, picture, content, None)
 }
 
-/// The main window. The two mouse buttons retrace the same visits as the
-/// arrows next to the window controls.
+/// The main window, with Back and Forward next to the window controls.
 pub fn navigable<'a, Message: Clone + 'a>(
     title: &'a str,
     picture: Option<&'a Handle>,
@@ -53,20 +51,14 @@ pub fn navigable<'a, Message: Clone + 'a>(
         tooltip(button, Side::Bottom, name)
     };
     let arrows = row![
-        action(icon::chevron_left(), "Back", back.clone()),
-        action(icon::chevron_right(), "Forward", forward.clone()),
+        action(icon::chevron_left(), "Back", back),
+        action(icon::chevron_right(), "Forward", forward),
     ]
     .spacing(GAP);
     let controls = container(arrows)
         .padding(padding::left(LEFT))
         .center_y(theme::TITLE_BAR);
-    let window = window(title, picture, content, Some(controls.into()));
-    listener(window, move |event, _| match event {
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => back.clone(),
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => forward.clone(),
-        _ => None,
-    })
-    .boxed()
+    window(title, picture, content, Some(controls.into()))
 }
 
 const GAP: f32 = 4.0;
@@ -388,7 +380,7 @@ mod tests {
     use crate::component::organization;
     use crate::testing;
     use iced::keyboard::key::Named;
-    use iced::mouse::Button;
+    use iced::mouse::{self, Button};
 
     const SIZE: (f32, f32) = (720.0, 480.0);
 
@@ -430,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn mouse_history_buttons_navigate_once_on_press_and_leave_focus_alone() {
+    fn the_frame_leaves_mouse_navigation_to_the_subscription_and_keeps_focus() {
         let mut ui = testing::view(history(Some("back"), Some("forward")), SIZE);
         ui.click("H").unwrap();
         for button in [Button::Back, Button::Forward, Button::Middle, Button::Right] {
@@ -440,21 +432,14 @@ mod tests {
             ]);
         }
         ui.tap_key(Named::Enter);
-        assert_eq!(
-            ui.into_messages().collect::<Vec<_>>(),
-            ["home", "back", "forward", "home"]
-        );
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["home", "home"]);
     }
 
     #[test]
-    fn disabled_navigation_ignores_clicks_mouse_buttons_and_tab() {
+    fn disabled_navigation_ignores_clicks_and_tab() {
         let mut ui = testing::view(history(None, None), SIZE);
         ui.click(testing::symbol("chevron_left")).unwrap();
         ui.click(testing::symbol("chevron_right")).unwrap();
-        let _ = ui.simulate([
-            iced::Event::Mouse(mouse::Event::ButtonPressed(Button::Back)),
-            iced::Event::Mouse(mouse::Event::ButtonPressed(Button::Forward)),
-        ]);
         testing::focus_next(&mut ui);
         ui.tap_key(Named::Enter);
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["home"]);
