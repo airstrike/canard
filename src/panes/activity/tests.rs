@@ -10,14 +10,6 @@ fn channel(id: i64, topic: &str, words: &str) -> message::Message {
     fixture::message(id, 2, topic, NOW + id, words)
 }
 
-fn direct(id: i64, ids: &[i64], words: &str) -> message::Message {
-    message::Message {
-        stream_id: None,
-        people: ids.to_vec(),
-        ..channel(id, "", words)
-    }
-}
-
 fn page(request: u64, messages: Vec<message::Message>) -> Message {
     Message::Loaded {
         request,
@@ -29,40 +21,51 @@ fn page(request: u64, messages: Vec<message::Message>) -> Message {
 }
 
 #[test]
-fn recent_groups_topics_and_direct_conversations_by_identity() {
+fn recent_groups_topics_by_channel_and_name() {
     let other = message::Message {
         stream_id: Some(2),
         ..channel(2, "Rigging", "Different channel")
     };
     let mut history = history::State::default();
-    history.extend(
+    let first = history.extend(
         vec![
             channel(1, "Rigging", "Same channel"),
             other,
-            direct(3, &[1, 2, 3], "Group"),
-            direct(4, &[1, 2], "Private"),
-            direct(5, &[2, 3, 1], "Group again"),
-            fixture::message(6, 3, "rigging", NOW + 6, "Same topic"),
-            direct(7, &[], "Missing recipients"),
+            fixture::message(3, 3, "rigging", NOW + 3, "Same topic"),
         ],
         &[],
     );
     let order = || history.recent.iter().map(|it| it.last).collect::<Vec<_>>();
-    assert_eq!(order(), [6, 5, 4, 2]);
+    assert_eq!(first, Some(1));
+    assert_eq!(order(), [3, 2]);
     assert_eq!(history.recent[0].authors, [3, 2]);
-    assert_eq!(
-        history.messages[&5].place,
-        Place::Direct(People::new([1, 2, 3]))
-    );
-    assert_eq!(history.messages.len(), 6);
+    assert_eq!(history.messages.len(), 3);
     history.follow(
         &Event::DeleteMessage {
-            message_ids: vec![6],
+            message_ids: vec![3],
         },
         false,
     );
     assert_eq!(history.recent.last().unwrap().last, 1);
     assert_eq!(history.recent.last().unwrap().authors, [2]);
+}
+
+#[test]
+fn pages_and_live_events_keep_direct_messages_out_of_both_indexes_and_the_cursor() {
+    let client = fixture::nowhere();
+    let mut state = State::default();
+    let _ = state.enter(View::Recent, &client);
+    let direct = |id| fixture::direct(id, 2, &[1, 2], NOW + id, "Private");
+    let group = |id| fixture::direct(id, 3, &[1, 2, 3], NOW + id, "Group");
+    state.follow(&Event::Message(direct(5)));
+    let messages = vec![direct(1), group(2), channel(3, "Crew", "Public"), direct(4)];
+    let _ = state.update(page(1, messages), &client);
+    let _ = state.enter(View::Feed, &client);
+    state.follow(&Event::Message(group(6)));
+    assert_eq!(state.oldest, Some(3));
+    assert_eq!(state.history.messages.len(), 1);
+    assert_eq!(state.history.recent.len(), 1);
+    assert_eq!(state.history.recent[0].last, 3);
 }
 
 #[test]
@@ -176,7 +179,7 @@ fn activity_honors_current_subscriptions_and_muting_with_topic_exceptions() {
     org.streams.retain(|it| it.id != OPEN);
     assert!(source(&org, &dock).is_none());
     assert!(source(&org, &Place::Direct(People::new([2, 3]))).is_none());
-    assert!(source(&org, &Place::Direct(People::new([1, 3]))).is_some());
+    assert!(source(&org, &Place::Direct(People::new([1, 3]))).is_none());
 }
 
 fn visible(state: &State, org: &Org) -> String {
@@ -209,15 +212,9 @@ fn recent_filters_do_not_hide_feed_messages_or_mark_them_read() {
     let _ = state.enter(View::Recent, &org.client);
     let crew = channel(1, "Crew", "Red sail");
     org.unread.receive(&crew, org.me(), false);
-    let messages = vec![
-        crew,
-        channel(2, "Dock", "Blue sail"),
-        direct(3, &[1, 2], "The crane"),
-    ];
+    let messages = vec![crew, channel(2, "Dock", "Blue sail")];
     let _ = state.update(page(1, messages), &org.client);
-    assert!(visible(&state, &org).contains("The crane"));
-    let _ = state.update(Message::Direct(false), &org.client);
-    assert!(!visible(&state, &org).contains("The crane"));
+    assert!(visible(&state, &org).contains("Blue sail"));
     let _ = state.update(Message::Unread(true), &org.client);
     let recent = visible(&state, &org);
     assert!(recent.contains("Red sail"));
@@ -227,7 +224,7 @@ fn recent_filters_do_not_hide_feed_messages_or_mark_them_read() {
     let _ = state.enter(View::Feed, &org.client);
     let feed = visible(&state, &org);
     assert!(feed.contains("Blue sail"));
-    assert!(feed.contains("The crane"));
+    assert!(feed.contains("Red sail"));
     let _ = state.update(Message::Filter("  BlUe ".into()), &org.client);
     let filtered = visible(&state, &org);
     assert!(filtered.contains("Blue sail"));
@@ -258,7 +255,7 @@ fn headers_stay_above_full_width_rows_and_grouping_matches_the_chat() {
     {
         let mut ui = panel(&state, &org, false);
         let title = ui.find("Recent").unwrap().bounds();
-        let filter = ui.find("Include DMs").unwrap().bounds();
+        let filter = ui.find("Unread").unwrap().bounds();
         assert!(title.y >= 0. && title.center_y() < filter.y);
         assert!(filter.center_x() > 480., "{filter:?}");
         let y = ui.find("Boat").unwrap().bounds().center_y();

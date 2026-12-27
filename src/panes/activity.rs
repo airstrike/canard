@@ -1,4 +1,4 @@
-//! Recent conversations and the chronological feed share one message history.
+//! Recent and Feed share one history of this server's channel messages.
 //! Browsing either of them leaves unread state and the open chat alone.
 
 mod history;
@@ -22,7 +22,6 @@ use crate::org::emoji::catalog::Standard;
 pub enum Message {
     Filter(String),
     Unread(bool),
-    Direct(bool),
     More,
     Loaded {
         request: u64,
@@ -55,7 +54,6 @@ pub struct State {
     recent: Filter,
     feed: Filter,
     unread_only: bool,
-    hides_direct: bool,
     away: bool,
     far: bool,
     history: history::State,
@@ -122,7 +120,6 @@ impl State {
                 None => {}
             },
             Message::Unread(value) => self.unread_only = value,
-            Message::Direct(value) => self.hides_direct = !value,
             Message::More => return Action::task(self.ask(client)),
             Message::Loaded { request, page } => {
                 if self.load != Load::Loading(request) {
@@ -131,10 +128,9 @@ impl State {
                 let pending = std::mem::take(&mut self.pending);
                 self.load = match page {
                     Ok(page) => {
-                        let first = page.messages.first().map(|it| it.id);
+                        let first = self.history.extend(page.messages, &pending);
                         let done = page.has_oldest || first.is_none() || first == self.oldest;
                         self.oldest = first.or(self.oldest);
-                        self.history.extend(page.messages, &pending);
                         if done { Load::Done } else { Load::More }
                     }
                     Err(error) => {
@@ -163,13 +159,18 @@ impl State {
         self.load = Load::Loading(request);
         self.pending.clear();
         self.history.server = client.base_url().to_owned();
-        let range = Range {
-            anchor: self.oldest.map_or(Anchor::Newest, Anchor::Message),
-            ..Range::newest("[]", 100)
-        };
+        let anchor = self.oldest.map_or(Anchor::Newest, Anchor::Message);
         let client = client.clone();
         Task::perform(
-            async move { api::message::get(&client, range).await },
+            async move {
+                let narrow =
+                    serde_json::json!([api::message::channels_filter(&client)]).to_string();
+                let range = Range {
+                    anchor,
+                    ..Range::newest(&narrow, 100)
+                };
+                api::message::get(&client, range).await
+            },
             move |page| Message::Loaded { request, page },
         )
     }
@@ -200,6 +201,10 @@ impl Filter {
 
     fn matches(&self, name: &str) -> bool {
         self.needle.is_empty() || name.to_lowercase().contains(&self.needle)
+    }
+
+    fn matches_source(&self, source: &activity::Source<'_, Message>) -> bool {
+        self.matches(source.channel) || self.matches(source.topic)
     }
 }
 
@@ -236,9 +241,6 @@ fn recent<'a>(state: &'a State, org: &'a Org, settings: Settings<'_>) -> Element
     let mut rows = Vec::new();
     for group in &state.history.recent {
         let entry = &state.history.messages[&group.last];
-        if state.hides_direct && matches!(entry.place, Place::Direct(_)) {
-            continue;
-        }
         let Some(source) = source(org, &entry.place) else {
             continue;
         };
@@ -289,8 +291,8 @@ fn recent<'a>(state: &'a State, org: &'a Org, settings: Settings<'_>) -> Element
     }
     let filters = activity::filters(
         rows.len(),
-        (state.unread_only, Message::Unread(!state.unread_only)),
-        (!state.hides_direct, Message::Direct(state.hides_direct)),
+        state.unread_only,
+        Message::Unread(!state.unread_only),
     );
     if rows.is_empty() {
         let words = if state.unread_only {
@@ -398,37 +400,19 @@ fn feed<'a>(state: &'a State, org: &'a Org, settings: Settings<'_>) -> Element<'
 }
 
 fn source<'a>(org: &'a Org, place: &'a Place) -> Option<activity::Source<'a, Message>> {
+    let topic = place.as_topic()?;
     if org.is_muted(place) {
         return None;
     }
-    match place {
-        Place::Topic(topic) => {
-            let stream = org.streams.iter().find(|it| it.id == topic.stream_id)?;
-            Some(activity::Source::Topic {
-                channel: &stream.name,
-                topic: org.spelled(topic.stream_id, &topic.name).as_str(),
-                open_channel: Message::Open {
-                    place: Place::channel(topic.stream_id),
-                    id: None,
-                },
-            })
-        }
-        Place::Direct(people) if org.is_in(people) => {
-            Some(activity::Source::Direct(org.title(people)))
-        }
-        _ => None,
-    }
-}
-
-impl Filter {
-    fn matches_source(&self, source: &activity::Source<'_, Message>) -> bool {
-        match source {
-            activity::Source::Topic { channel, topic, .. } => {
-                self.matches(channel) || self.matches(topic)
-            }
-            activity::Source::Direct(name) => self.matches(name),
-        }
-    }
+    let stream = org.streams.iter().find(|it| it.id == topic.stream_id)?;
+    Some(activity::Source {
+        channel: &stream.name,
+        topic: org.spelled(topic.stream_id, &topic.name).as_str(),
+        open_channel: Message::Open {
+            place: Place::channel(topic.stream_id),
+            id: None,
+        },
+    })
 }
 
 fn progress(load: Load) -> Option<Element<'static, Message>> {

@@ -202,25 +202,58 @@ async fn a_link_in_a_feed_message_opens_its_destination_instead_of_the_post() {
 }
 
 #[tokio::test]
-async fn opening_a_direct_message_uses_home_and_returning_keeps_recent() {
+async fn server_activity_requests_only_channel_messages_before_paging() {
+    let (_server, client) = fixture::server().await;
+    let channel = message::send(&client, GENERAL, "skiffs", "Bring the paddles")
+        .await
+        .unwrap();
+    for people in [People::new([8, 9]), People::new([8, 9, 10])] {
+        message::send_direct(&client, &people, "Meet me by the crane")
+            .await
+            .unwrap();
+    }
+
+    // Inspect the server response before the history's local checks. A direct
+    // message taking a place on this page would push out an older topic.
+    let mut activity = activity::State::default();
+    let task = activity.enter(View::Recent, &client);
+    let Some(activity::Message::Loaded { page: Ok(page), .. }) = testing::first(task).await else {
+        panic!("the first page loads");
+    };
+    assert_eq!(page.messages.last().unwrap().id, channel);
+    assert!(
+        page.messages
+            .iter()
+            .all(|message| message.stream_id.is_some())
+    );
+}
+
+#[tokio::test]
+async fn a_direct_link_in_feed_uses_home_and_returning_keeps_feed() {
     let (_server, mut app) = session().await;
     let before = state(&app).spot();
     let people = People::new([8, 9]);
     let words = "Meet me by the crane";
     let client = app.orgs[0].client.clone();
     message::send_direct(&client, &people, words).await.unwrap();
-    press_on(&mut app, &["Recent"]).await;
-    let click = click_result(&app, words);
+    let link = format!("[Ask Ines]({}/#narrow/dm/8,9-dm)", client.base_url());
+    message::send(&client, GENERAL, "boats", &link)
+        .await
+        .unwrap();
+    press_on(&mut app, &["Feed"]).await;
+    assert!(!shows(&app, words));
+    let click = click_result(&app, "Ask Ines");
     finish(&mut app, click).await;
     assert_eq!(app.home.shown().unwrap().people, people);
     assert_eq!(state(&app).sidebar.people(), Some(&people));
     assert_eq!(state(&app).sidebar.activity, None);
+    assert!(shows(&app, words));
 
     finish(&mut app, Message::SelectOrg(0)).await;
     assert!(!app.home.is_shown());
-    assert_eq!(state(&app).sidebar.activity, Some(View::Recent));
+    assert_eq!(state(&app).sidebar.activity, Some(View::Feed));
     assert_eq!(state(&app).channel_spot(), before);
-    finish(&mut app, hide(View::Recent)).await;
+    finish(&mut app, hide(View::Feed)).await;
     assert_eq!(state(&app).spot(), before);
 }
 

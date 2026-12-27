@@ -38,7 +38,8 @@ impl State {
         }
     }
 
-    pub fn extend(&mut self, messages: Vec<Message>, pending: &[Event]) {
+    /// Return the first channel message on the page, for the next request.
+    pub fn extend(&mut self, messages: Vec<Message>, pending: &[Event]) -> Option<i64> {
         // Replay a move only on the incoming page. The live history already
         // saw it, and a newer message can have reused the old topic name.
         let mut live = if pending.is_empty() {
@@ -46,9 +47,14 @@ impl State {
         } else {
             std::mem::take(&mut self.messages)
         };
+        let mut first = None;
         for message in messages {
+            let Some(stream_id) = message.stream_id else {
+                continue;
+            };
+            first.get_or_insert(message.id);
             if !live.contains_key(&message.id) {
-                self.insert(message);
+                self.insert(stream_id, message);
             }
         }
         for event in pending {
@@ -56,6 +62,7 @@ impl State {
         }
         self.messages.append(&mut live);
         self.index();
+        first
     }
 
     /// Cap unsolicited growth while allowing the user to fetch older pages.
@@ -77,17 +84,14 @@ impl State {
         }
     }
 
-    fn insert(&mut self, message: Message) -> bool {
-        let Some(place) = message.place() else {
-            return false;
-        };
+    fn insert(&mut self, stream_id: i64, message: Message) -> bool {
         let std::collections::btree_map::Entry::Vacant(slot) = self.messages.entry(message.id)
         else {
             return false;
         };
         let emoji = self.emoji.get_or_insert_with(Arc::default);
         slot.insert(Entry {
-            place: place.into(),
+            place: Place::topic(stream_id, message.topic.clone()),
             text: Text::read(&message, &self.server, emoji),
             raw: message,
         });
@@ -96,7 +100,9 @@ impl State {
 
     fn apply(&mut self, event: &Event) -> bool {
         match event {
-            Event::Message(message) => self.insert(message.clone()),
+            Event::Message(message) => message
+                .stream_id
+                .is_some_and(|id| self.insert(id, message.clone())),
             Event::DeleteMessage { message_ids } => {
                 let before = self.messages.len();
                 for id in message_ids {

@@ -1,4 +1,4 @@
-//! Organization-wide conversations and messages.
+//! Conversations and messages across channels.
 
 use iced::widget::Text;
 use icedcn::Weight;
@@ -9,13 +9,10 @@ use super::{
 use crate::{Center, Element, Fill, Shrink, Theme, icon, layout, padding, theme};
 
 /// Where to read and reply to an entry in Recent or Feed.
-pub enum Source<'a, Message> {
-    Topic {
-        channel: &'a str,
-        topic: &'a str,
-        open_channel: Message,
-    },
-    Direct(String),
+pub struct Source<'a, Message> {
+    pub channel: &'a str,
+    pub topic: &'a str,
+    pub open_channel: Message,
 }
 
 /// The title and search field above an organization's activity.
@@ -42,37 +39,35 @@ pub fn header<'a, Message: 'a>(
     )
 }
 
-/// The number of conversations that match, and the filters that narrow the list.
+/// The number of conversations that match and the option to limit them to unread ones.
 pub fn filters<'a, Message: Clone + 'a>(
     count: usize,
-    unread: (bool, Message),
-    direct: (bool, Message),
+    unread_only: bool,
+    toggle: Message,
 ) -> Element<'a, Message> {
-    let toggle = |label: &'static str, (active, change)| {
-        let tone = if active { Tone::Title } else { Tone::Muted };
-        let label = text::label(label).style(tone);
-        let check = active.then(|| glyph(icon::check()).size(14.0).tone(tone).into());
-        let content = row(check.into_iter().chain([View::from(label)]))
-            .spacing(4)
-            .align_y(Center);
-        button::chip(content)
-            .style(theme::button::section(active))
-            .on_press(change)
+    let tone = if unread_only {
+        Tone::Title
+    } else {
+        Tone::Muted
     };
+    let label = text::label("Unread").style(tone);
+    let check = unread_only.then(|| glyph(icon::check()).size(14.0).tone(tone).into());
+    let content = row(check.into_iter().chain([View::from(label)]))
+        .spacing(4)
+        .align_y(Center);
+    let unread = button::chip(content)
+        .style(theme::button::section(unread_only))
+        .on_press(toggle);
     let noun = if count == 1 {
         "conversation"
     } else {
         "conversations"
     };
     let count = text::line(text::label(format!("{count} {noun}")));
-    let bar = row![
-        count,
-        toggle("Unread", unread),
-        toggle("Include DMs", direct)
-    ]
-    .spacing(theme::MARGIN)
-    .align_y(Center)
-    .width(Fill);
+    let bar = row![count, unread]
+        .spacing(theme::MARGIN)
+        .align_y(Center)
+        .width(Fill);
     container(bar)
         .padding(padding::horizontal(theme::GUTTER_INSET).vertical(theme::MARGIN))
         .width(Fill)
@@ -156,37 +151,22 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
         const GAP: f32 = 1.0;
 
         let inset = padding::horizontal(4).vertical(2);
-        let marked = |icon, ink, name: View<'a, Message>| {
-            row![glyph(icon).size(16.0).tone(ink), name]
-                .spacing(4)
-                .align_y(Center)
-                .width(text::own())
-        };
-        let (channel, topic, open_channel) = match self {
-            Self::Topic {
-                channel,
-                topic,
-                open_channel,
-            } => (channel, topic, open_channel),
-            Self::Direct(name) => {
-                let name = text::phrase(name.into(), size, Weight::Semibold, tone);
-                return marked(icon::message_circle(), Tone::Muted, name)
-                    .padding(inset)
-                    .into();
-            }
-        };
-        let channel = if topic.is_empty() {
-            text::phrase(channel.into(), size, Weight::Semibold, tone)
+        let channel = if self.topic.is_empty() {
+            text::phrase(self.channel.into(), size, Weight::Semibold, tone)
         } else {
             text::phrase(
-                channel.into(),
+                self.channel.into(),
                 theme::TEXT_BASE,
                 Weight::Medium,
                 Tone::Inherit,
             )
         };
-        let label = marked(icon::hash(), Tone::Inherit, channel);
-        let label = if topic.is_empty() {
+        let hash = glyph(icon::hash()).size(16.0).tone(Tone::Inherit);
+        let label = row![hash, channel]
+            .spacing(4)
+            .align_y(Center)
+            .width(text::own());
+        let label = if self.topic.is_empty() {
             label
         } else {
             // Paint the arrow with the button's animated ink, but reserve its
@@ -203,14 +183,14 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
             .width(text::own())
             .padding(inset)
             .style(theme::button::navigation)
-            .on_press(open_channel);
-        if topic.is_empty() {
+            .on_press(self.open_channel);
+        if self.topic.is_empty() {
             return channel.into();
         }
 
         // The enclosing button already opens the topic. Give its name a
         // separate hover cue without adding a duplicate keyboard stop.
-        let topic = text::phrase(topic.into(), size, Weight::Semibold, tone);
+        let topic = text::phrase(self.topic.into(), size, Weight::Semibold, tone);
         let topic = container(topic).padding(inset).width(text::own());
         let highlight = container(layout::space())
             .width(Fill)
@@ -275,15 +255,15 @@ mod tests {
     use crate::testing;
 
     #[test]
-    fn a_narrow_list_keeps_both_filters_and_the_latest_message_clickable() {
+    fn a_narrow_list_keeps_the_unread_filter_and_the_latest_message_clickable() {
         let mut settings = Settings::default();
         settings.set(Field::InterfaceSize, 18.0);
         let panel = settings.with(|| {
             let field = search::field("Filter conversations", "", |_| "filter", "filter");
             let title = header(icon::history(), "Recent", field.into());
-            let controls = filters(1, (true, "unread"), (true, "direct"));
+            let controls = filters(1, true, "unread");
             let people = (1..=3).map(|id| avatar(id, "Mina").size(22.0).into());
-            let topic = Source::Topic {
+            let topic = Source {
                 channel: "travel",
                 topic: "By the river",
                 open_channel: "channel",
@@ -302,6 +282,7 @@ mod tests {
         let mut ui = testing::view(panel, (383.0, 330.0));
         let title = ui.find("Recent").unwrap().visible_bounds().unwrap();
         let filter = ui.find("Unread").unwrap().visible_bounds().unwrap();
+        assert!(ui.find("Include DMs").is_err());
         assert!(title.y + title.height < filter.y);
         let source = ui.find("travel").unwrap().bounds();
         let topic = ui.find("By the river").unwrap().bounds();
@@ -313,7 +294,6 @@ mod tests {
         assert!(time.x + time.width <= 383.0);
         for label in [
             "Unread",
-            "Include DMs",
             testing::symbol("hash"),
             "travel",
             "By the river",
@@ -328,8 +308,7 @@ mod tests {
         assert_eq!(
             ui.into_messages().collect::<Vec<_>>(),
             [
-                "unread", "direct", "channel", "channel", "open", "open", "open", "open", "open",
-                "more"
+                "unread", "channel", "channel", "open", "open", "open", "open", "open", "more"
             ]
         );
     }
@@ -340,7 +319,7 @@ mod tests {
         settings.set(Field::InterfaceSize, 18.0);
         let channel = "travel and expeditions along the northern shore";
         let topic = "🦆 Planning a very long trip to the duck pond";
-        let source = || Source::Topic {
+        let source = || Source {
             channel,
             topic,
             open_channel: "channel",
@@ -385,7 +364,7 @@ mod tests {
         const SIZE: (f32, f32) = (383.0, 80.0);
 
         let entry = || {
-            let source = Source::Topic {
+            let source = Source {
                 channel: "travel",
                 topic: "By the river",
                 open_channel: (),
@@ -423,7 +402,7 @@ mod tests {
 
     #[test]
     fn the_row_still_opens_an_unnamed_topic_beside_its_channel_link() {
-        let source = Source::Topic {
+        let source = Source {
             channel: "travel",
             topic: "",
             open_channel: "channel",
@@ -443,40 +422,37 @@ mod tests {
 
     #[test]
     fn a_topic_and_its_channel_each_have_one_keyboard_stop() {
-        let source = Source::Topic {
+        let source = Source {
             channel: "travel",
             topic: "By the river",
             open_channel: "channel",
         };
         let entry = recent(source, "Summary".into(), String::new(), 0, vec![], "topic");
-        let direct = recent(
-            Source::Direct("Mina".into()),
-            "Hello".into(),
-            String::new(),
-            0,
-            vec![],
-            "direct",
-        );
-        let mut ui = testing::view(stack([entry, direct, more("more")]), (383.0, 300.0));
-        for _ in 0..4 {
+        let mut ui = testing::view(stack([entry, more("more")]), (383.0, 300.0));
+        for _ in 0..3 {
             testing::focus_next(&mut ui);
             ui.tap_key(Named::Enter);
         }
         assert_eq!(
             ui.into_messages().collect::<Vec<_>>(),
-            ["topic", "channel", "direct", "more"]
+            ["topic", "channel", "more"]
         );
     }
 
     #[test]
     fn feed_opens_both_the_source_and_the_individual_message() {
-        let source = origin(Source::Direct("Jules".into()), "conversation");
+        let source = Source {
+            channel: "travel",
+            topic: "Boating",
+            open_channel: "channel",
+        };
+        let source = origin(source, "conversation");
         let content = message::post(message::body("Found the paddle!").into())
             .author(message::compact("Mina"))
             .time("11:42", true);
         let entry = jump(content.into(), "message", true);
         let mut ui = testing::view(stack([source, entry]), (500.0, 200.0));
-        ui.click("Jules").unwrap();
+        ui.click("Boating").unwrap();
         ui.click("Found the paddle!").unwrap();
         assert_eq!(
             ui.into_messages().collect::<Vec<_>>(),
@@ -487,7 +463,12 @@ mod tests {
     #[test]
     fn a_feed_source_uses_the_space_before_the_rule() {
         let name = "Planning the expedition along the northern shore";
-        let source = origin(Source::Direct(name.into()), ());
+        let source = Source {
+            channel: name,
+            topic: "",
+            open_channel: (),
+        };
+        let source = origin(source, ());
         let mut ui = testing::view(source, (440.0, 80.0));
         let bounds = ui.find(name).unwrap().visible_bounds().unwrap();
         assert!(bounds.width > 220.0, "{bounds:?}");
