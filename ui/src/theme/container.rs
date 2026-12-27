@@ -29,6 +29,11 @@ pub fn card(theme: &Theme) -> Style {
     outlined(theme.card.base, &theme.card)
 }
 
+/// A continuous surface under the account, rail and composer.
+pub fn footer(theme: &Theme) -> Style {
+    fill(theme.card.base.over(theme.neutral.base), 0.0)
+}
+
 /// The profile card that floats over the window. It is opaque.
 pub fn profile(theme: &Theme) -> Style {
     let mut style = card(theme);

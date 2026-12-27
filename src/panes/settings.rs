@@ -326,12 +326,17 @@ pub fn view<'a>(
             ],
         )
     });
+    let presence = members::presence(org, user.id);
+    let controls = mark.into_iter().chain([gear, question]).collect();
+    if theme.is_compact {
+        return person::compact(presence, controls);
+    }
     person::bar(
         user.id,
         &user.full_name,
         avatar::picture(&org.avatar_cache, user.id),
-        members::presence(org, user.id),
-        mark.into_iter().chain([gear, question]).collect(),
+        presence,
+        controls,
     )
 }
 

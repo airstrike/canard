@@ -10,6 +10,7 @@ use super::{
     Avatar, Presence, Rank, Tone, View, avatar, column, container, rank, row, scroll_area, tag,
     text,
 };
+use crate::theme::container::Ground;
 use crate::{Center, Element, Fill, padding, theme};
 
 /// The box at the bottom left with the signed-in user, with `controls` such as
@@ -47,10 +48,29 @@ pub fn bar<'a, Message: 'a>(
     .width(Fill)
     .center_y(theme::DOCK)
     .style(theme::container::card);
-    container(bar)
-        .padding(padding::all(theme::MARGIN).top(0))
-        .width(Fill)
-        .into()
+    // Keep the open settings dialog in the same slot as in the compact
+    // footer, so switching layouts preserves its focus and scroll position.
+    super::footer::card(bar)
+}
+
+/// Presence and controls at the left of the footer. The compact composer
+/// already shows the name of the person writing.
+pub fn compact<'a, Message: 'a>(
+    presence: Presence,
+    controls: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mark = presence.mark(Ground::Card, theme::AVATAR_ROW);
+    let status = text::line(text::small(presence.label()).style(Tone::Body));
+    let content = row![mark, status, row(controls).spacing(4)]
+        .spacing(theme::MARGIN)
+        .align_y(Center)
+        .width(Fill);
+    super::footer::footer(
+        container(content)
+            .padding(padding::horizontal(theme::MARGIN))
+            .width(Fill)
+            .center_y(theme::compact_dock()),
+    )
 }
 
 /// A person in the member list.
@@ -145,6 +165,9 @@ pub fn members<'a, Message: 'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::component::{button, entry, modal, update};
+    use crate::font::typography::{Field, Settings};
+    use crate::{icon, testing};
     use iced_test::simulator;
 
     #[test]
@@ -157,6 +180,85 @@ mod tests {
         assert!(ui.find("Idle").is_ok());
         ui.click(crate::testing::symbol("settings")).unwrap();
         assert_eq!(ui.into_messages().count(), 1);
+    }
+
+    #[test]
+    fn the_compact_footer_shows_only_the_status_without_a_name_or_initials() {
+        for presence in [Presence::Active, Presence::Idle, Presence::Offline] {
+            let bar = compact::<()>(presence, Vec::new());
+            let mut ui = testing::view(bar, (theme::SIDEBAR, 60.0));
+            assert_eq!(testing::words(&mut ui), [presence.label()]);
+            let label = ui.find(presence.label()).unwrap().bounds();
+            assert!((label.center_y() - 19.0).abs() < 1.0);
+        }
+    }
+
+    #[test]
+    fn compact_footer_controls_stay_centered_as_the_type_size_changes() {
+        let mut large = Settings::default();
+        large.set(Field::InterfaceSize, Field::InterfaceSize.max());
+        large.set(Field::MessageSize, 20.0);
+        large.set(Field::MessageHeight, 1.8);
+        for metrics in [Settings::default(), large] {
+            let bar = metrics.with(|| {
+                let gear = button::round(icon::settings()).on_press("settings").into();
+                let download = update::button("Update Canard", "update");
+                compact(Presence::Offline, vec![download, gear])
+            });
+            let content = crate::component::column![bar, text::label("below")].width(Fill);
+            let mut ui = testing::view(content.into(), (theme::SIDEBAR, 120.0));
+            let height = metrics.with(theme::compact_dock);
+            let label = ui.find("Offline").unwrap().bounds();
+            let download = ui.find(testing::symbol("download")).unwrap().bounds();
+            let gear = ui.find(testing::symbol("settings")).unwrap().bounds();
+            assert!(label.width > 0.0 && label.x + label.width < download.x);
+            assert!(download.x + download.width < gear.x);
+            assert!(gear.x + gear.width <= theme::SIDEBAR - theme::MARGIN);
+            for part in [label, download, gear] {
+                assert!(
+                    (part.center_y() - (height / 2.0 + 1.0)).abs() < 1.0,
+                    "{part:?}"
+                );
+            }
+            assert_eq!(ui.find("below").unwrap().bounds().y, height + 1.0);
+            ui.click(testing::symbol("download")).unwrap();
+            ui.click(testing::symbol("settings")).unwrap();
+            assert_eq!(
+                ui.into_messages().collect::<Vec<_>>(),
+                ["update", "settings"]
+            );
+        }
+    }
+
+    #[test]
+    fn the_open_settings_dialog_keeps_its_focus_when_switching_to_the_compact_footer() {
+        let view = |is_compact| {
+            let gear = modal::modal(
+                modal::Size::Large,
+                || button::round(icon::settings()),
+                true,
+                |_| (),
+                || {
+                    let input = |id: &'static str| entry::field("").id(id).on_input(|_| ());
+                    crate::component::column![input("search"), input("size")].into()
+                },
+            );
+            if is_compact {
+                compact(Presence::Active, vec![gear])
+            } else {
+                bar(7, "Ada", None, Presence::Active, vec![gear])
+            }
+        };
+        let mut frames = testing::Frames::new((600.0, 300.0));
+        frames.send(view(false), []);
+        let tab = testing::press_named(
+            iced::keyboard::Modifiers::empty(),
+            iced::keyboard::key::Named::Tab,
+        );
+        frames.send(view(false), [tab]);
+        for is_compact in [false, true, false] {
+            assert!(frames.is_focused(view(is_compact), "size"));
+        }
     }
 
     #[test]

@@ -25,6 +25,7 @@ mod edge;
 pub mod embed;
 pub mod emoji;
 mod entry;
+mod footer;
 pub mod form;
 pub mod forum;
 pub mod glyph;

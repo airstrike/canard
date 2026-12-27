@@ -1043,7 +1043,13 @@ impl Canard {
                 &self.update,
             )?;
             let user_bar = self.with_question(user_bar.map(route).boxed(), org);
-            Some(window::panes(rail(), sidebar, user_bar, page))
+            Some(window::panes(
+                rail(),
+                sidebar,
+                user_bar,
+                page,
+                settings.is_compact,
+            ))
         });
         let connecting = || {
             let words = org.account.server_url.as_str();

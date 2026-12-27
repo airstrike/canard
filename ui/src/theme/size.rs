@@ -65,6 +65,12 @@ pub const CONVERSATION_MIN: f32 = 370.0;
 pub const HEADER: f32 = 48.0;
 /// The height of the user bar, and of the composer with one line of text.
 pub const DOCK: f32 = 56.0;
+/// The user bar and one-line composer in Compact Chat. Keep a little room
+/// above and below the text even at the largest message size.
+pub fn compact_dock() -> f32 {
+    (crate::font::typography::current().message().line() + 10.0).max(36.0)
+}
+
 /// The space around floating panels and rows.
 pub const MARGIN: f32 = 8.0;
 /// The height of a row of the sidebar, with the space between rows.
