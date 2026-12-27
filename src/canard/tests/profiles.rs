@@ -107,6 +107,36 @@ async fn a_name_in_the_chat_and_a_row_of_the_members_open_the_card() {
 }
 
 #[tokio::test]
+async fn compact_chat_opens_a_profile_from_the_name_on_a_second_message() {
+    const ODALYS: i64 = 11;
+    const SECOND: &str = "I can bring the chart.";
+
+    let (_server, mut canard) = session().await;
+    visit(&mut canard, GENERAL).await;
+    finish(&mut canard, toggle_members()).await;
+    for words in ["Is there room?", SECOND] {
+        views::say(&mut canard, GENERAL, "", words).await;
+    }
+    let name = name_of(&canard, ODALYS);
+    let mut frames = testing::Frames::new(WINDOW);
+    let mut name_on_second = |canard: &Canard| {
+        let sender = frames.find(canard.view(), &name).unwrap();
+        let body = frames.find(canard.view(), SECOND).unwrap();
+        (body.y..body.y + body.height)
+            .contains(&sender.center_y())
+            .then(|| sender.center())
+    };
+    assert!(name_on_second(&canard).is_none());
+    let compact = settings::Message::Appearance(appearance::Message::Compact(true));
+    finish(&mut canard, settings(compact)).await;
+    let point = name_on_second(&canard).unwrap();
+    for message in frames.send_at(canard.view(), testing::left_click(), point) {
+        finish(&mut canard, message).await;
+    }
+    assert_eq!(shown(&canard), Some(ODALYS));
+}
+
+#[tokio::test]
 async fn a_card_shows_the_profile_of_the_person() {
     let (_server, mut canard) = session().await;
     visit(&mut canard, GENERAL).await;
