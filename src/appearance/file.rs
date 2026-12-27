@@ -21,6 +21,7 @@ pub struct Saved {
     pub pair: Pair,
     pub custom: custom::Themes,
     pub names: name::Style,
+    pub is_compact: bool,
     pub has_gradient: bool,
     pub code: code::Saved,
     pub hides_previews: bool,
@@ -33,6 +34,7 @@ impl Default for Saved {
             pair: Pair::default(),
             custom: custom::Themes::default(),
             names: name::Style::default(),
+            is_compact: false,
             has_gradient: true,
             code: code::Saved::default(),
             hides_previews: false,
@@ -61,6 +63,7 @@ struct File {
     #[serde(skip_serializing)]
     custom: Option<Custom>,
     colorful_names: bool,
+    compact_chat: bool,
     /// Whether built-in themes have a gradient. A missing value means yes.
     /// Another field, `classic_gradient`, is ignored: the first release always
     /// wrote it, so its value doesn't show what the user chose.
@@ -254,6 +257,7 @@ pub fn load() -> Saved {
         } else {
             name::Style::Plain
         },
+        is_compact: file.compact_chat,
         has_gradient: file.gradient.unwrap_or(true),
         code: code::Saved {
             choice: match file.code.as_str() {
@@ -309,6 +313,7 @@ pub fn save(saved: &Saved) {
         custom_light: Some(saved.custom.get(Mode::Light).into()),
         custom: None,
         colorful_names: saved.names == name::Style::Colorful,
+        compact_chat: saved.is_compact,
         gradient: Some(saved.has_gradient),
         code: match &saved.code.choice {
             code::Choice::Match => String::new(),
@@ -510,6 +515,7 @@ mod tests {
                 "hides_previews": false}}"#
         ));
         assert_eq!(saved.choice, Choice::Device);
+        assert!(!saved.is_compact);
         assert_eq!(saved.pair.get(Mode::Light), &Pick::Custom(Mode::Light));
         let nord = Pick::BuiltIn("classic-nord".into());
         assert_eq!(saved.pair.get(Mode::Dark), &nord);

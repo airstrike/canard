@@ -39,6 +39,8 @@ pub enum Message {
     Customize(Pick),
     /// Set how the names of senders are colored.
     Names(name::Style),
+    /// Show the time and sender beside each message, without avatars.
+    Compact(bool),
     /// Turn the gradient of built-in themes on or off.
     Gradient(bool),
     /// A change to the colors of code.
@@ -55,6 +57,7 @@ pub struct State {
     pub pair: Pair,
     pub custom: custom::Themes,
     pub names: name::Style,
+    pub is_compact: bool,
     /// Whether the built-in themes have a gradient.
     pub has_gradient: bool,
     pub code: code::State,
@@ -81,6 +84,7 @@ impl State {
             pair: saved.pair,
             custom: saved.custom,
             names: saved.names,
+            is_compact: saved.is_compact,
             has_gradient: saved.has_gradient,
             code: saved.code.into(),
             hides_previews: saved.hides_previews,
@@ -208,6 +212,7 @@ impl State {
                 }
             }
             Message::Names(names) => self.names = names,
+            Message::Compact(is_compact) => self.is_compact = is_compact,
             Message::Code(message) => {
                 let is_done = self.code.update(message);
                 self.apply();
@@ -225,6 +230,7 @@ impl State {
             pair: self.pair.clone(),
             custom: self.custom,
             names: self.names,
+            is_compact: self.is_compact,
             has_gradient: self.has_gradient,
             code: self.code.saved.clone(),
             hides_previews: self.hides_previews,
@@ -287,6 +293,22 @@ mod tests {
 
     fn fixed(id: &str) -> Choice {
         Choice::Fixed(built_in(id))
+    }
+
+    #[test]
+    fn compact_chat_and_name_colors_are_saved_independently() {
+        let mut state = State::load();
+        assert!(!state.is_compact);
+        state.update(Message::Compact(true));
+        assert!(state.is_compact);
+        assert_eq!(state.names, name::Style::Plain);
+        state.update(Message::Names(name::Style::Colorful));
+        let mut restarted = State::load();
+        assert!(restarted.is_compact);
+        restarted.update(Message::Compact(false));
+        let restored = State::load();
+        assert!(!restored.is_compact);
+        assert_eq!(restored.names, name::Style::Colorful);
     }
 
     #[test]
