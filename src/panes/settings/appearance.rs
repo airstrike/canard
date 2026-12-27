@@ -189,6 +189,7 @@ fn font_row(state: &font::State, role: Role) -> Row<'_, font::Message> {
         catalog,
         default,
         choice.selected(),
+        choice.failure().is_some(),
         pick,
         font::Message::Dismiss,
     ));

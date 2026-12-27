@@ -22,7 +22,6 @@ pub struct Catalog {
 /// Keep the search labels separate from the family names sent to Fount.
 #[derive(Debug, Clone)]
 pub(crate) enum Item {
-    Reset,
     Local(Arc<str>),
     Google(Arc<str>),
     Selected(Arc<str>),
@@ -31,7 +30,6 @@ pub(crate) enum Item {
 impl fmt::Display for Item {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Reset => f.write_str("Restore default"),
             Self::Local(name) => write!(f, "{name} · Local"),
             Self::Google(name) => write!(f, "{name} · Google Fonts"),
             Self::Selected(name) => f.write_str(name),
@@ -77,14 +75,12 @@ impl Catalog {
         }
         let mut google = fonts.families();
         google.retain(|name| fonts.system_families().binary_search(name).is_err());
-        let mut choices = vec![Item::Reset];
-        choices.extend(
-            fonts
-                .system_families()
-                .iter()
-                .map(|name| Item::Local(name.as_str().into())),
-        );
-        choices.extend(google.iter().map(|name| Item::Google(name.as_str().into())));
+        let local = fonts
+            .system_families()
+            .iter()
+            .map(|name| Item::Local(name.as_str().into()));
+        let remote = google.iter().map(|name| Item::Google(name.as_str().into()));
+        let choices = local.chain(remote).collect();
         Self {
             fonts: Arc::new(fonts),
             google: google.into(),
@@ -274,6 +270,16 @@ mod tests {
             ["Custom local", UI_FAMILY, MONO_FAMILY, "Roboto"]
         );
         assert!(catalog.google().iter().any(|name| name == "Lato"));
+        let choices = catalog.choices.options();
+        assert_eq!(
+            choices.len(),
+            catalog.local().len() + catalog.google().len()
+        );
+        assert!(
+            choices
+                .iter()
+                .all(|item| matches!(item, Item::Local(_) | Item::Google(_)))
+        );
         for name in catalog.local() {
             assert!(!catalog.google().contains(name));
             assert_eq!(testing::first(catalog.load(name)).await, Some(Ok(())));
