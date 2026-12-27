@@ -236,13 +236,17 @@ async fn a_direct_link_in_feed_uses_home_and_returning_keeps_feed() {
     let words = "Meet me by the crane";
     let client = app.orgs[0].client.clone();
     message::send_direct(&client, &people, words).await.unwrap();
-    let link = format!("[Ask Ines]({}/#narrow/dm/8,9-dm)", client.base_url());
+    let link = format!(
+        "[Ask Ines to confirm]({}/#narrow/dm/8,9-dm)",
+        client.base_url()
+    );
     message::send(&client, GENERAL, "boats", &link)
         .await
         .unwrap();
     press_on(&mut app, &["Feed"]).await;
     assert!(!shows(&app, words));
-    let click = click_result(&app, "Ask Ines");
+    finish(&mut app, filter("to confirm")).await;
+    let click = click_result(&app, "Ask Ines to confirm");
     finish(&mut app, click).await;
     assert_eq!(app.home.shown().unwrap().people, people);
     assert_eq!(state(&app).sidebar.people(), Some(&people));
