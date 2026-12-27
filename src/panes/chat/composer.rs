@@ -34,6 +34,7 @@ use super::place::{Pane, Place};
 use crate::org::Org;
 use crate::panes::context::Target;
 use crate::panes::delivery::To;
+use crate::panes::gallery;
 use crate::panes::relocation::{Relocation, Topic};
 
 pub use attachment::Uploaded;
@@ -70,6 +71,8 @@ pub enum Message {
         id: u64,
         result: Result<Uploaded, attachment::Error>,
     },
+    /// Enlarge a picture from the current draft.
+    PreviewAttachment(u64),
     /// Remove a picture from the draft.
     RemoveAttachment(u64),
     /// Remove the reply from the draft.
@@ -120,6 +123,8 @@ pub enum Instruction {
     Follow(String),
     /// Show this picture without downloading it again.
     Uploaded(Uploaded),
+    /// Show the draft's pictures in the gallery.
+    Pictures(gallery::Message),
     /// Edit the signed-in user's last message in the open place.
     EditLast,
     /// Open a context menu.
@@ -406,6 +411,29 @@ impl State {
                 Action::task(composer::focus(pane.text()))
             }
             Message::PasteImage => Action::task(paste_image(place)),
+            Message::PreviewAttachment(id) => {
+                if self.is_editing(&place) {
+                    return Action::none();
+                }
+                let mut pictures = Vec::new();
+                let mut index = None;
+                for attachment in &self.draft(&place).attachments {
+                    let Some(picture) = attachment.preview() else {
+                        continue;
+                    };
+                    if attachment.id == id {
+                        index = Some(pictures.len());
+                    }
+                    pictures.push(picture);
+                }
+                let Some(index) = index else {
+                    return Action::none();
+                };
+                Action::instruction(Instruction::Pictures(gallery::Message::Preview {
+                    pictures,
+                    index,
+                }))
+            }
             Message::RemoveAttachment(id) => {
                 self.draft_mut(place).attachments.retain(|it| it.id != id);
                 Action::none()
@@ -797,7 +825,8 @@ fn preview(attachment: &Attachment, pane: Pane) -> Element<'_, Message> {
         &attachment.filename,
         progress,
         Message::RemoveAttachment(attachment.id),
-    );
+    )
+    .on_open(Message::PreviewAttachment(attachment.id));
     let target = Target::Attachment {
         id: attachment.id,
         pane,

@@ -712,6 +712,9 @@ impl State {
                     Some(composer::Instruction::Uploaded(uploaded)) => {
                         Action::task(written).with_instruction(Instruction::Uploaded(uploaded))
                     }
+                    Some(composer::Instruction::Pictures(message)) => {
+                        Action::instruction(Instruction::Pictures(message))
+                    }
                     Some(composer::Instruction::Context(target)) => {
                         Action::instruction(Instruction::Context(target))
                     }
@@ -2813,6 +2816,60 @@ mod tests {
         });
         update(&mut chat, uploaded);
         assert!(chat.composer.draft(&boats).attachments[0].is_ready());
+    }
+
+    #[test]
+    fn a_pasted_picture_opens_with_its_draft_before_upload_and_after_restart() {
+        let mut chat = chat();
+        let place = current(&chat);
+        update(&mut chat, typed("Still writing"));
+        for (width, height) in [(3, 2), (5, 9)] {
+            let image = ui::runtime::clipboard::Image {
+                size: (width, height).into(),
+                rgba: vec![255; (width * height * 4) as usize].into(),
+            };
+            let pasted = composer::Message::ImagePasted {
+                place: place.clone(),
+                image,
+            };
+            update(&mut chat, Message::Composer(pasted));
+        }
+        let open = |chat: &mut State, id| {
+            chat.update(
+                Message::Composer(composer::Message::PreviewAttachment(id)),
+                &fixture::nowhere(),
+                Some(&Base::Channel(GENERAL)),
+                Pane::Main,
+            )
+            .instruction
+        };
+        for restored in [false, true] {
+            if restored {
+                let saved = chat.composer.written().collect();
+                chat.composer = composer::State::default();
+                chat.composer.restore(saved, Vec::new());
+            }
+            let id = chat.composer.draft(&place).attachments[1].id;
+            let Some(Instruction::Pictures(gallery::Message::Preview { pictures, index })) =
+                open(&mut chat, id)
+            else {
+                panic!("the picture should open locally");
+            };
+            assert_eq!(index, 1);
+            assert_eq!(pictures.len(), 2);
+            assert_eq!(pictures[0].pixels, (3, 2));
+            assert_eq!(pictures[1].pixels, (5, 9));
+            let draft = chat.composer.draft(&place);
+            assert_eq!(draft.attachments.len(), 2);
+            assert_eq!(draft.attachments[1].handle, pictures[1].handle);
+            assert_eq!(text(&chat), "Still writing");
+        }
+        let id = chat.composer.draft(&place).attachments[1].id;
+        update(
+            &mut chat,
+            Message::Composer(composer::Message::RemoveAttachment(id)),
+        );
+        assert!(open(&mut chat, id).is_none());
     }
 
     #[test]

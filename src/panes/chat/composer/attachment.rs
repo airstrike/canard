@@ -1,12 +1,13 @@
 //! Pictures in a draft.
 
+use std::io::Cursor;
 use std::sync::Arc;
 
-use ::image::RgbaImage;
+use ::image::{ImageFormat, ImageReader, RgbaImage};
 use canard_client::{Client, api};
 use ui::content::image;
 
-use crate::panes::gallery::Bitmap;
+use crate::panes::gallery::{self, Bitmap};
 
 /// A pending attachment staged for inclusion in the next outgoing message.
 ///
@@ -31,6 +32,24 @@ pub enum Upload {
 }
 
 impl Attachment {
+    /// Reuse the full picture, even while the upload is pending or has failed.
+    pub(super) fn preview(&self) -> Option<gallery::Local> {
+        let pixels = match &self.handle {
+            image::Handle::Rgba { width, height, .. } => (*width, *height),
+            // Restored drafts keep the original PNG. Only read its dimensions.
+            image::Handle::Bytes(_, png) => {
+                ImageReader::with_format(Cursor::new(png), ImageFormat::Png)
+                    .into_dimensions()
+                    .ok()?
+            }
+            image::Handle::Path(..) => return None,
+        };
+        Some(gallery::Local {
+            handle: self.handle.clone(),
+            pixels,
+        })
+    }
+
     /// Whether the picture is still uploading.
     pub fn is_uploading(&self) -> bool {
         matches!(self.state, Upload::Uploading)
