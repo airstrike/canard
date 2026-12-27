@@ -839,6 +839,7 @@ mod tests {
                 palette: &testing::palette(),
                 names: name::Style::Plain,
                 is_compact: false,
+                hides_timestamps: false,
                 now: fixture::NOW,
                 several: false,
                 previews: true,

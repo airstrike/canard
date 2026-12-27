@@ -26,39 +26,32 @@ use crate::{Alignment, Center, Element, Fill, Theme, Widget, font, layout, paddi
 
 pub use stage::{Failure, Stage};
 
-/// The author and time of a message or group of messages.
+/// The author of a message or group of messages.
 pub struct Author<'a, Message> {
     name: Cow<'a, str>,
     avatar: Option<Element<'a, Message>>,
-    time: Cow<'a, str>,
     tone: Tone,
     is_app: bool,
     on_menu: Option<Message>,
     on_press: Option<Rc<dyn Fn(Edges) -> Message + 'a>>,
 }
 
-/// The heading of a group of messages, with the author's name and avatar and
-/// the `time` of the first message.
+/// The heading of a group of messages, with the author's name and avatar.
 pub fn author<'a, Message>(
     name: impl Into<Cow<'a, str>>,
     avatar: Element<'a, Message>,
-    time: impl Into<Cow<'a, str>>,
 ) -> Author<'a, Message> {
     Author {
         avatar: Some(avatar),
-        ..compact(name, time)
+        ..compact(name)
     }
 }
 
-/// Show the time and name beside the message, without an avatar or heading.
-pub fn compact<'a, Message>(
-    name: impl Into<Cow<'a, str>>,
-    time: impl Into<Cow<'a, str>>,
-) -> Author<'a, Message> {
+/// Show the name beside the message, without an avatar or heading.
+pub fn compact<'a, Message>(name: impl Into<Cow<'a, str>>) -> Author<'a, Message> {
     Author {
         name: name.into(),
         avatar: None,
-        time: time.into(),
         tone: Tone::Body,
         is_app: false,
         on_menu: None,
@@ -92,7 +85,7 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
     }
 
     /// The gutter beside the message and the optional heading above it.
-    fn parts(self) -> (View<'a, Message>, Option<View<'a, Message>>) {
+    fn parts(self, time: Option<Cow<'a, str>>) -> (View<'a, Message>, Option<View<'a, Message>>) {
         let (on_menu, on_press) = (self.on_menu, self.on_press);
         let with_menu = |part: Element<'a, Message>| {
             let part = match &on_press {
@@ -108,10 +101,8 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
             }
         };
         let Some(avatar) = self.avatar else {
-            let time = text::caption(self.time)
-                .font(font::MONO)
-                .letter_spacing(0)
-                .wrapping(Wrapping::None);
+            let width = compact_gutter(time.is_some());
+            let time = time.map(|time| View::from(clock(time)));
             let name = text::body(self.name.clone())
                 .weight(Weight::Semibold)
                 .style(self.tone);
@@ -123,8 +114,8 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
                 .spacing(4)
                 .align_y(Center);
             let label = container(label).align_x(Right).width(Fill);
-            let gutter = row![time, label]
-                .width(compact_gutter())
+            let gutter = row(time.into_iter().chain([label.into()]))
+                .width(width)
                 .padding(padding::left(theme::GUTTER_INSET).right(12))
                 .spacing(theme::MARGIN)
                 .align_y(Center);
@@ -141,11 +132,13 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
         let tag = self
             .is_app
             .then(|| View::from(container(tag::app()).padding(padding::bottom(1.5))));
-        let time = container(text::caption(self.time).wrapping(Wrapping::None))
-            .padding(padding::bottom(1.5));
+        let time = time.map(|time| {
+            let time = text::caption(time).wrapping(Wrapping::None);
+            View::from(container(time).padding(padding::bottom(1.5)))
+        });
         let heading = row(iter::once(View::from(with_menu(name.into())))
             .chain(tag)
-            .chain([time.into()]))
+            .chain(time))
         .spacing(theme::MARGIN)
         .align_y(Alignment::End)
         .width(Fill);
@@ -153,13 +146,31 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
     }
 }
 
-/// Reserve at least three fifths of a narrow conversation for the text.
-/// On wider panes, only the text column grows after the gutter reaches its cap.
-fn compact_gutter() -> Length {
-    Length::FillPortion(2).max(204)
+/// A short, fixed-width clock for a compact row or a hover toolbar.
+pub(super) fn clock(time: Cow<'_, str>) -> text::Text<'_> {
+    text::caption(time)
+        .font(font::MONO)
+        .letter_spacing(0)
+        .wrapping(Wrapping::None)
 }
 
-const BODY: Length = Length::FillPortion(3);
+/// Reserve at least three fifths of a narrow conversation for the text,
+/// or two thirds if the clock is hidden.
+/// On wider panes, only the text column grows after the gutter reaches its cap.
+fn compact_gutter(has_time: bool) -> Length {
+    if has_time {
+        Length::FillPortion(4).max(204)
+    } else {
+        Length::FillPortion(3).max(160)
+    }
+}
+
+const BODY: Length = Length::FillPortion(6);
+
+enum Time<'a> {
+    Inline(Cow<'a, str>),
+    OnHover(Cow<'a, str>),
+}
 
 /// A message, the first of a group or a later one.
 pub struct Post<'a, Message> {
@@ -167,6 +178,7 @@ pub struct Post<'a, Message> {
     pictures: Option<Element<'a, Message>>,
     links: Option<Element<'a, Message>>,
     author: Option<Author<'a, Message>>,
+    time: Option<Time<'a>>,
     reply: Option<(reply::Quote<'a>, Option<Message>)>,
     reactions: Vec<Element<'a, Message>>,
     actions: Option<Toolbar<'a, Message>>,
@@ -185,6 +197,7 @@ pub fn post<'a, Message>(body: Element<'a, Message>) -> Post<'a, Message> {
         pictures: None,
         links: None,
         author: None,
+        time: None,
         reply: None,
         reactions: Vec::new(),
         actions: None,
@@ -200,6 +213,17 @@ impl<'a, Message> Post<'a, Message> {
     /// Show the author beside the message or above a new group.
     pub fn author(mut self, author: Author<'a, Message>) -> Self {
         self.author = Some(author);
+        self
+    }
+
+    /// Show the time beside the author or in the hover toolbar. The latter
+    /// works even for a continuation that has no author heading.
+    pub fn time(mut self, time: impl Into<Cow<'a, str>>, on_hover: bool) -> Self {
+        self.time = Some(if on_hover {
+            Time::OnHover(time.into())
+        } else {
+            Time::Inline(time.into())
+        });
         self
     }
 
@@ -274,8 +298,17 @@ const INSET: f32 = 16.0;
 impl<'a, Message: Clone + 'static> Post<'a, Message> {
     fn element(self) -> Element<'a, Message> {
         let is_compact = self.author.as_ref().is_some_and(|it| it.avatar.is_none());
+        let (time, actions) = match self.time {
+            Some(Time::Inline(time)) => (Some(time), self.actions),
+            Some(Time::OnHover(time)) if !time.is_empty() => {
+                let actions = self.actions.unwrap_or_else(super::toolbar);
+                (None, Some(actions.time(time)))
+            }
+            _ => (None, self.actions),
+        };
+        let compact_width = is_compact.then(|| compact_gutter(time.is_some()));
         let (gutter, heading) = match self.author {
-            Some(author) => author.parts(),
+            Some(author) => author.parts(time),
             None => (layout::space().width(theme::GUTTER).into(), None),
         };
         let starts_group = heading.is_some();
@@ -296,7 +329,7 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
             .width(Fill);
         let quote = self
             .reply
-            .map(|(quote, on_press)| quoted(quote, on_press, is_compact));
+            .map(|(quote, on_press)| quoted(quote, on_press, compact_width));
         let post = column(quote.into_iter().chain([content.into()])).width(Fill);
         let padding = if is_compact {
             padding::vertical(1).right(theme::GUTTER_INSET)
@@ -319,8 +352,8 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
             post.into()
         };
 
-        if let Some(actions) = self.actions {
-            post = with_actions(post, actions, is_compact);
+        if let Some(actions) = actions {
+            post = with_actions(post, actions, !starts_group);
         }
         if let Some((picker, on_close)) = self.picker {
             post = layout::stack![post, floating(picker, on_close)]
@@ -340,11 +373,11 @@ impl<'a, Message: Clone + 'static> Post<'a, Message> {
 pub(super) fn with_actions<'a, Message: Clone + 'static>(
     row: Element<'a, Message>,
     actions: Toolbar<'a, Message>,
-    is_compact: bool,
+    above_text: bool,
 ) -> Element<'a, Message> {
-    // In a compact row the first line can contain links all the way to the
-    // right edge. Overlap only the padding so the toolbar is still reachable.
-    let offset = if is_compact { -2.0 } else { -20.0 };
+    // Without an author heading the first line can contain links all the way
+    // to the right edge. Overlap only the padding to keep the toolbar reachable.
+    let offset = if above_text { -2.0 } else { -20.0 };
     let actions = reveal(row, actions).side_offset(offset).align_offset(INSET);
     hover(actions).boxed()
 }
@@ -353,7 +386,7 @@ pub(super) fn with_actions<'a, Message: Clone + 'static>(
 fn quoted<'a, Message: Clone + 'static>(
     quote: reply::Quote<'a>,
     on_press: Option<Message>,
-    is_compact: bool,
+    compact_width: Option<Length>,
 ) -> View<'a, Message> {
     const HEIGHT: f32 = 22.0;
 
@@ -365,11 +398,11 @@ fn quoted<'a, Message: Clone + 'static>(
             .into(),
         None => quote,
     };
-    let connector = if is_compact {
+    let connector = if let Some(width) = compact_width {
         container(connector::above(0.0, (20.0, HEIGHT)).boxed())
             .padding(padding::right(4))
             .align_x(Right)
-            .width(compact_gutter())
+            .width(width)
     } else {
         let middle = theme::GUTTER_INSET + theme::AVATAR / 2.0 - 1.0;
         container(connector::above(middle, (theme::GUTTER - 4.0, HEIGHT)).boxed())
@@ -532,7 +565,11 @@ mod tests {
             let mut ui = simulator(Element::from(post));
             ui.find("Hello").unwrap().bounds().x
         };
-        let first = left(post(body()).author(author("Ada", avatar(), "9:41 AM")));
+        let first = left(
+            post(body())
+                .author(author("Ada", avatar()))
+                .time("9:41 AM", false),
+        );
         assert_eq!(first, theme::GUTTER);
         assert_eq!(first, left(post(body())));
         assert_eq!(
@@ -545,7 +582,7 @@ mod tests {
     #[test]
     fn compact_names_and_times_share_the_first_line_even_in_a_narrow_pane() {
         let positions = |name: &'static str, width| {
-            let post = post(body()).author(compact(name, "09:41"));
+            let post = post(body()).author(compact(name)).time("09:41", false);
             let mut ui = crate::testing::view(post.into(), (width, 100.0));
             let [clock, name, body] =
                 ["09:41", name, "Hello"].map(|it| ui.find(it).unwrap().bounds());
@@ -568,10 +605,11 @@ mod tests {
 
     #[test]
     fn a_compact_reply_keeps_the_author_and_the_quote_clickable() {
-        let author = compact("Ada", "09:41")
-            .on_press(|_| "profile")
-            .on_menu("menu");
-        let reply = post(body()).author(author).reply(said("Hi"), Some("jump"));
+        let author = compact("Ada").on_press(|_| "profile").on_menu("menu");
+        let reply = post(body())
+            .author(author)
+            .time("09:41", false)
+            .reply(said("Hi"), Some("jump"));
         let mut ui = crate::testing::view(reply.into(), (theme::CONVERSATION_MIN, 100.0));
         let sender = ui.find("Bo").unwrap().bounds();
         let body = ui.find("Hello").unwrap().bounds();
@@ -588,8 +626,8 @@ mod tests {
 
     #[test]
     fn a_long_name_leaves_room_for_the_app_tag_in_a_compact_row() {
-        let author = compact("A very long bot name", "09:41").app(true);
-        let post = post(body()).author(author);
+        let author = compact("A very long bot name").app(true);
+        let post = post(body()).author(author).time("09:41", false);
         let mut ui = crate::testing::view(post.into(), (theme::CONVERSATION_MIN, 100.0));
         let [name, app, body] =
             ["A very long bot name", "APP", "Hello"].map(|it| ui.find(it).unwrap().bounds());
@@ -599,20 +637,66 @@ mod tests {
     }
 
     #[test]
+    fn hovering_reveals_timestamps_without_moving_the_message() {
+        use crate::testing;
+
+        for author in [Some(author("Ada", avatar())), Some(compact("Ada")), None] {
+            let mut post = post(body()).time("09:41", true);
+            if let Some(author) = author {
+                post = post.author(author);
+            }
+            let below = crate::component::column![layout::space().height(80), post].width(Fill);
+            let mut ui = testing::view(below.into(), (theme::CONVERSATION_MIN, 240.0));
+            assert!(ui.find("09:41").is_err());
+            let before = ui.find("Hello").unwrap().bounds();
+            testing::hover(&mut ui, before.center_x(), before.center_y());
+            testing::wait(&mut ui);
+            assert!(ui.find("09:41").is_ok());
+            assert_eq!(ui.find("Hello").unwrap().bounds(), before);
+            testing::hover(&mut ui, 12.0, 218.0);
+            testing::wait(&mut ui);
+            assert!(ui.find("09:41").is_err());
+        }
+    }
+
+    #[test]
+    fn hiding_timestamps_gives_compact_text_and_its_quote_more_space() {
+        for width in [theme::CONVERSATION_MIN, 700.0] {
+            let left = |hide| {
+                let post = post(body())
+                    .time("09:41", hide)
+                    .author(compact("Ada"))
+                    .reply(said("Hi"), Some("jump"));
+                let mut ui = crate::testing::view(post.into(), (width, 100.0));
+                let body = ui.find("Hello").unwrap().bounds();
+                assert_eq!(ui.find("Bo").unwrap().bounds().x, body.x);
+                body.x
+            };
+            assert!(left(true) < left(false));
+        }
+    }
+
+    #[test]
     fn compact_actions_leave_the_first_line_clear() {
         use crate::testing;
-        let post = post(body())
-            .author(compact("Ada", "09:41"))
-            .actions(toolbar().action(crate::icon::reply(), "Reply", "reply"));
-        let below = crate::component::column![layout::space().height(80), post].width(Fill);
-        let mut ui = testing::view(below.into(), (400.0, 200.0));
-        testing::hover(&mut ui, 360.0, 90.0);
-        testing::wait(&mut ui);
-        let reply = testing::symbol("reply");
-        let icon = ui.find(reply).unwrap().bounds();
-        assert!(icon.y + icon.height < ui.find("Hello").unwrap().bounds().y);
-        ui.click(reply).unwrap();
-        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["reply"]);
+        for hide in [false, true] {
+            let post = post(body())
+                .author(compact("Ada"))
+                .time("09:41", hide)
+                .actions(toolbar().action(crate::icon::reply(), "Reply", "reply"));
+            let below = crate::component::column![layout::space().height(80), post].width(Fill);
+            let mut ui = testing::view(below.into(), (400.0, 200.0));
+            testing::hover(&mut ui, 360.0, 90.0);
+            testing::wait(&mut ui);
+            let reply = testing::symbol("reply");
+            let icon = ui.find(reply).unwrap().bounds();
+            let text = ui.find("Hello").unwrap().bounds();
+            assert!(icon.y + icon.height < text.y);
+            let clock = ui.find("09:41").unwrap().bounds();
+            assert_eq!(clock.y + clock.height < text.y, hide);
+            ui.click(reply).unwrap();
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["reply"]);
+        }
     }
 
     #[test]
@@ -625,7 +709,7 @@ mod tests {
         };
         for is_mention in [false, true] {
             let row = || post(body()).mention(is_mention);
-            let first = || row().author(author("Ada", avatar(), "9:41 AM"));
+            let first = || row().author(author("Ada", avatar())).time("9:41 AM", false);
             assert_eq!(place(row()), place(row().replying(true)));
             assert_eq!(place(first()), place(first().replying(true)));
         }
@@ -646,7 +730,8 @@ mod tests {
     #[test]
     fn a_quote_sits_above_the_text_and_lines_up_with_it() {
         let post = post(body())
-            .author(author("Ada", avatar(), "9:41 AM"))
+            .author(author("Ada", avatar()))
+            .time("9:41 AM", false)
             .reply(said("Hi"), None);
         let mut ui = simulator(Element::from(post));
         let mut bounds = |words: &str| -> Rectangle { ui.find(words).unwrap().bounds() };
@@ -658,7 +743,8 @@ mod tests {
     #[test]
     fn a_press_on_a_quote_opens_the_quoted_message() {
         let post = post(body())
-            .author(author("Ada", avatar(), "9:41 AM"))
+            .author(author("Ada", avatar()))
+            .time("9:41 AM", false)
             .reply(said("Hi"), Some("led"));
         let mut ui = simulator(Element::from(post));
         for words in ["Hi", "Bo", "Hello"] {
@@ -711,7 +797,8 @@ mod tests {
         const SIZE: (f32, f32) = (600.0, 200.0);
         let draw = |pointer| {
             let post = post(body())
-                .author(author("Ada", avatar(), "9:41 AM"))
+                .author(author("Ada", avatar()))
+                .time("9:41 AM", false)
                 .actions(toolbar().action(crate::icon::reply(), "Reply", "replied"));
             let below = crate::component::column![layout::space().height(80), post].width(Fill);
             crate::testing::picture(below.into(), SIZE, pointer, &crate::testing::theme(), 1.0)

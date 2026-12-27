@@ -6,11 +6,13 @@ mod file;
 mod pair;
 
 use ui::Theme;
+use ui::runtime::{Task, renderer};
 use ui::theme::code::Palette;
 use ui::theme::scheme::{self, Custom, Mode, Part, Scheme, Tint};
 
 use crate::panes::name;
 
+pub use file::{Saved, load};
 pub use pair::{Pair, Pick};
 
 /// A change to the appearance settings.
@@ -39,8 +41,14 @@ pub enum Message {
     Customize(Pick),
     /// Set how the names of senders are colored.
     Names(name::Style),
-    /// Show the time and sender beside each message, without avatars.
+    /// Show the sender beside each message, without avatars.
     Compact(bool),
+    /// Show message times without having to hover.
+    Timestamps(bool),
+    /// Request a different renderer.
+    Software(bool),
+    /// The runtime has tried to apply the new renderer.
+    Configured(bool, Result<(), renderer::Error>),
     /// Turn the gradient of built-in themes on or off.
     Gradient(bool),
     /// A change to the colors of code.
@@ -58,6 +66,9 @@ pub struct State {
     pub custom: custom::Themes,
     pub names: name::Style,
     pub is_compact: bool,
+    pub hides_timestamps: bool,
+    pub uses_software: bool,
+    pub renderer_failed: bool,
     /// Whether the built-in themes have a gradient.
     pub has_gradient: bool,
     pub code: code::State,
@@ -75,16 +86,17 @@ pub struct State {
     palette: Palette,
 }
 
-impl State {
-    /// Load the saved settings. The default is the dark theme.
-    pub fn load() -> Self {
-        let saved = file::load();
+impl From<Saved> for State {
+    fn from(saved: Saved) -> Self {
         let mut state = Self {
             choice: saved.choice,
             pair: saved.pair,
             custom: saved.custom,
             names: saved.names,
             is_compact: saved.is_compact,
+            hides_timestamps: saved.hides_timestamps,
+            uses_software: saved.uses_software,
+            renderer_failed: false,
             has_gradient: saved.has_gradient,
             code: saved.code.into(),
             hides_previews: saved.hides_previews,
@@ -96,6 +108,19 @@ impl State {
         };
         state.apply();
         state
+    }
+}
+
+impl State {
+    #[cfg(test)]
+    pub fn load() -> Self {
+        file::load().into()
+    }
+
+    /// Apply a synchronous change in a test.
+    #[cfg(test)]
+    pub fn update(&mut self, message: Message) {
+        let _ = self.change(message);
     }
 
     /// The theme to draw the app with.
@@ -161,7 +186,7 @@ impl State {
 
     /// Apply a change and save it. The mode of the device and unfinished input,
     /// such as a drag, are not saved.
-    pub fn update(&mut self, message: Message) {
+    pub fn change(&mut self, message: Message) -> Task<Message> {
         self.typed = None;
         self.code.forget_typed();
         match message {
@@ -179,17 +204,17 @@ impl State {
             Message::Device(mode) => {
                 self.device = mode.unwrap_or_default();
                 self.apply();
-                return;
+                return Task::none();
             }
             Message::Tint(mode, part, tint) => {
                 self.is_dragged = true;
-                self.change(mode, |custom| custom.set(part, tint));
+                self.edit(mode, |custom| custom.set(part, tint));
                 self.apply();
-                return;
+                return Task::none();
             }
             Message::Released => {
                 if !self.is_dragged && !self.code.is_dragged() {
-                    return;
+                    return Task::none();
                 }
                 self.code.release();
             }
@@ -197,27 +222,39 @@ impl State {
                 let tint = self.custom.get(mode).tint(part).with_hex(&text);
                 self.typed = Some((mode, part, text));
                 let Some(tint) = tint else {
-                    return;
+                    return Task::none();
                 };
-                self.change(mode, |custom| custom.set(part, tint));
+                self.edit(mode, |custom| custom.set(part, tint));
             }
-            Message::Blend(mode) => self.change(mode, |custom| {
+            Message::Blend(mode) => self.edit(mode, |custom| {
                 custom.set(Part::Second, custom.tint(Part::Second));
             }),
-            Message::Reset(mode, part) => self.change(mode, |custom| custom.reset(part)),
+            Message::Reset(mode, part) => self.edit(mode, |custom| custom.reset(part)),
             Message::Customize(pick) => {
                 if let Some(scheme) = self.resolve(&pick) {
                     let copy = Custom::of(&scheme);
-                    self.change(copy.mode, |custom| *custom = copy);
+                    self.edit(copy.mode, |custom| *custom = copy);
                 }
             }
             Message::Names(names) => self.names = names,
             Message::Compact(is_compact) => self.is_compact = is_compact,
+            Message::Timestamps(are_shown) => self.hides_timestamps = !are_shown,
+            Message::Software(enabled) => {
+                self.renderer_failed = false;
+                return renderer::configure(enabled)
+                    .map(move |result| Message::Configured(enabled, result));
+            }
+            Message::Configured(enabled, Ok(())) => self.uses_software = enabled,
+            Message::Configured(_, Err(error)) => {
+                tracing::warn!("Failed to change the renderer: {error}");
+                self.renderer_failed = true;
+                return Task::none();
+            }
             Message::Code(message) => {
                 let is_done = self.code.update(message);
                 self.apply();
                 if !is_done {
-                    return;
+                    return Task::none();
                 }
             }
             Message::Gradient(is_on) => self.has_gradient = is_on,
@@ -231,15 +268,18 @@ impl State {
             custom: self.custom,
             names: self.names,
             is_compact: self.is_compact,
+            hides_timestamps: self.hides_timestamps,
+            uses_software: self.uses_software,
             has_gradient: self.has_gradient,
             code: self.code.saved.clone(),
             hides_previews: self.hides_previews,
         });
+        Task::none()
     }
 
     /// Change the custom theme of this mode and select it: for its mode if the
     /// theme follows the device, and as the fixed theme otherwise.
-    fn change(&mut self, mode: Mode, change: impl FnOnce(&mut Custom)) {
+    fn edit(&mut self, mode: Mode, change: impl FnOnce(&mut Custom)) {
         let mut custom = self.custom.get(mode);
         change(&mut custom);
         self.custom.put(custom);
@@ -293,6 +333,37 @@ mod tests {
 
     fn fixed(id: &str) -> Choice {
         Choice::Fixed(built_in(id))
+    }
+
+    #[test]
+    fn timestamps_are_shown_by_default_and_can_be_hidden_in_either_layout() {
+        let mut state = State::load();
+        assert!(!state.hides_timestamps);
+        state.update(Message::Timestamps(false));
+        assert!(State::load().hides_timestamps);
+        state.update(Message::Compact(true));
+        assert!(State::load().hides_timestamps);
+        state.update(Message::Timestamps(true));
+        assert!(!State::load().hides_timestamps);
+    }
+
+    #[test]
+    fn a_renderer_change_is_saved_only_after_the_switch_succeeds() {
+        let mut state = State::load();
+        assert!(!state.uses_software);
+        let _ = state.change(Message::Software(true));
+        assert!(!state.uses_software && !State::load().uses_software);
+        state.update(Message::Configured(true, Ok(())));
+        let mut restarted = State::load();
+        assert!(restarted.uses_software);
+        let _ = restarted.change(Message::Software(false));
+        let failed = renderer::Error::NoAvailablePixelFormat;
+        restarted.update(Message::Configured(false, Err(failed)));
+        assert!(restarted.renderer_failed && restarted.uses_software);
+        assert!(State::load().uses_software);
+        let _ = restarted.change(Message::Software(false));
+        restarted.update(Message::Configured(false, Ok(())));
+        assert!(!restarted.renderer_failed && !State::load().uses_software);
     }
 
     #[test]

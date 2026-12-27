@@ -112,7 +112,7 @@ fn zoned(unix: i64) -> Option<Zoned> {
 }
 
 /// The time of day, such as "3:04 PM".
-fn clock(unix: i64) -> String {
+pub(super) fn clock(unix: i64) -> String {
     let time = zoned(unix);
     time.map_or_else(String::new, |time| time.strftime("%-I:%M %p").to_string())
 }

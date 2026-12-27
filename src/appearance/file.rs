@@ -22,6 +22,8 @@ pub struct Saved {
     pub custom: custom::Themes,
     pub names: name::Style,
     pub is_compact: bool,
+    pub hides_timestamps: bool,
+    pub uses_software: bool,
     pub has_gradient: bool,
     pub code: code::Saved,
     pub hides_previews: bool,
@@ -35,6 +37,8 @@ impl Default for Saved {
             custom: custom::Themes::default(),
             names: name::Style::default(),
             is_compact: false,
+            hides_timestamps: false,
+            uses_software: false,
             has_gradient: true,
             code: code::Saved::default(),
             hides_previews: false,
@@ -64,6 +68,8 @@ struct File {
     custom: Option<Custom>,
     colorful_names: bool,
     compact_chat: bool,
+    hides_timestamps: bool,
+    software_rendering: bool,
     /// Whether built-in themes have a gradient. A missing value means yes.
     /// Another field, `classic_gradient`, is ignored: the first release always
     /// wrote it, so its value doesn't show what the user chose.
@@ -258,6 +264,8 @@ pub fn load() -> Saved {
             name::Style::Plain
         },
         is_compact: file.compact_chat,
+        hides_timestamps: file.hides_timestamps,
+        uses_software: file.software_rendering,
         has_gradient: file.gradient.unwrap_or(true),
         code: code::Saved {
             choice: match file.code.as_str() {
@@ -314,6 +322,8 @@ pub fn save(saved: &Saved) {
         custom: None,
         colorful_names: saved.names == name::Style::Colorful,
         compact_chat: saved.is_compact,
+        hides_timestamps: saved.hides_timestamps,
+        software_rendering: saved.uses_software,
         gradient: Some(saved.has_gradient),
         code: match &saved.code.choice {
             code::Choice::Match => String::new(),
@@ -516,6 +526,7 @@ mod tests {
         ));
         assert_eq!(saved.choice, Choice::Device);
         assert!(!saved.is_compact);
+        assert!(!saved.hides_timestamps && !saved.uses_software);
         assert_eq!(saved.pair.get(Mode::Light), &Pick::Custom(Mode::Light));
         let nord = Pick::BuiltIn("classic-nord".into());
         assert_eq!(saved.pair.get(Mode::Dark), &nord);

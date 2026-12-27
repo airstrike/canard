@@ -125,7 +125,7 @@ pub struct Canard {
 impl Canard {
     /// Start the app with the saved accounts, or with the login screen if there
     /// are none.
-    pub fn new() -> (Self, Task<Message>) {
+    pub fn new(saved: appearance::Saved) -> (Self, Task<Message>) {
         let session::Saved { accounts, error } = session::open();
         let error = error.map(|error| match error {
             session::Error::Damaged => "Your saved accounts were damaged. Sign in again.",
@@ -158,7 +158,7 @@ impl Canard {
             next_id: 0,
             now: panes::chat::time::now(),
             is_focused: false,
-            appearance: appearance::State::load(),
+            appearance: saved.into(),
             visits: visit::Visits::load(),
             placement: placement::State::load(),
             notification,
@@ -791,14 +791,14 @@ impl Canard {
                     }
                     org::Instruction::Update(msg) => self.update.update(msg).map(Message::Update),
                     org::Instruction::Appearance(change) => {
-                        self.appearance.update(change);
+                        let task = self.appearance.change(change);
                         if self.appearance.hides_previews {
                             let all_panes = self.orgs.iter_mut();
                             let all_panes = all_panes.filter_map(|org| org.panes.as_mut());
                             all_panes.for_each(|panes| panes.gallery.cancel());
                             embeds::Cache::shared().stop();
                         }
-                        Task::none()
+                        task.map(Message::Appearance)
                     }
                     org::Instruction::ForgetSites => {
                         let all_panes = self.orgs.iter_mut();
@@ -926,10 +926,7 @@ impl Canard {
             }
             // Only the login screen uses this address.
             Message::UrlReceived(url) => self.handle(Message::Auth(auth::Message::Returned(url))),
-            Message::Appearance(msg) => {
-                self.appearance.update(msg);
-                Task::none()
-            }
+            Message::Appearance(msg) => self.appearance.change(msg).map(Message::Appearance),
             Message::Menu(msg) => {
                 let action = menubar::update(msg);
                 // The organization can be removed between the click on a menu
@@ -941,7 +938,8 @@ impl Canard {
                 };
                 match (action.instruction, org) {
                     (Some(menubar::Instruction::Theme(choice)), _) => {
-                        self.appearance.update(appearance::Message::Choose(choice));
+                        return self
+                            .handle(Message::Appearance(appearance::Message::Choose(choice)));
                     }
                     (Some(menubar::Instruction::Shortcuts), _) => self.list(),
                     (Some(menubar::Instruction::Complete), _) => self.update_item.install(),
@@ -1077,6 +1075,7 @@ impl Canard {
             palette: self.appearance.palette(),
             names: self.appearance.names,
             is_compact: self.appearance.is_compact,
+            hides_timestamps: self.appearance.hides_timestamps,
             now: self.now,
             several: self.orgs.len() > 1,
             previews: !self.appearance.hides_previews,
@@ -1434,7 +1433,7 @@ mod tests {
 
     /// Start the app again with the saved files.
     fn restart() -> Canard {
-        Canard::new().0
+        Canard::new(appearance::load()).0
     }
 
     /// Save an organization and its account, as if the app had run before.

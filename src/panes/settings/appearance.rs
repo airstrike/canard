@@ -91,12 +91,21 @@ pub(super) fn rows<'a>(
         )),
     );
     let compact = row(
-        "compact chat layout messages hide avatars time sender irc",
+        "compact chat layout messages hide avatars sender irc",
         settings::setting("Compact Chat")
-            .description("Hide avatars and show the time and sender beside each message.")
+            .description("Hide avatars and put the sender beside each message.")
             .control(settings::switch(
                 state.is_compact,
                 appearance::Message::Compact,
+            )),
+    );
+    let timestamps = row(
+        "show timestamps time clock messages hide hover",
+        settings::setting("Show Timestamps")
+            .description("When off, hover over a message to see the time.")
+            .control(settings::switch(
+                !state.hides_timestamps,
+                appearance::Message::Timestamps,
             )),
     );
     let family = opened.family.unwrap_or_else(|| state.current().family());
@@ -109,7 +118,7 @@ pub(super) fn rows<'a>(
             appearance::Message::Gradient,
         )),
     );
-    let switches = [device, gradient, people, compact];
+    let switches = [device, gradient, people, compact, timestamps];
     let mut rows = Vec::from(switches.map(|row| row.map(super::Message::Appearance)));
     if query.is_empty() {
         let tab = |it: Family| (it.name(), it == family, super::Message::Themes(it));
@@ -132,6 +141,20 @@ pub(super) fn rows<'a>(
         "code theme syntax highlighting colors",
         code_theme(state, opened.picking, sample),
     ));
+    let software = row(
+        "use software rendering renderer cpu gpu graphics hardware acceleration",
+        settings::setting("Use Software Rendering")
+            .description(if state.renderer_failed {
+                "Couldn't switch renderers. Canard kept the previous setting."
+            } else {
+                "Use the CPU to draw the app if you have trouble with GPU graphics."
+            })
+            .control(settings::switch(
+                state.uses_software,
+                appearance::Message::Software,
+            )),
+    );
+    rows.push(software.map(super::Message::Appearance));
     rows
 }
 
@@ -406,6 +429,8 @@ mod tests {
             ("custom light", 1),
             // Only the switch, not every theme that has a gradient.
             ("gradient", 1),
+            ("timestamps", 1),
+            ("gpu", 1),
         ] {
             let (sample, opened) = (Sample::default(), Opened::default());
             let rows = rows(&state, &opened, &sample, words).into_iter();

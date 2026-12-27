@@ -1,5 +1,7 @@
 //! A row of icon buttons, each with a tooltip.
 
+use std::borrow::Cow;
+
 use iced::widget::Text;
 
 use super::emoji::{self, Symbol};
@@ -25,6 +27,15 @@ pub fn toolbar<'a, Message>() -> Toolbar<'a, Message> {
 }
 
 impl<'a, Message: Clone + 'static> Toolbar<'a, Message> {
+    /// Put a clock at the start of the toolbar, even if there are no buttons.
+    pub(super) fn time(mut self, time: Cow<'a, str>) -> Self {
+        let clock = container(super::message::clock(time))
+            .padding(padding::horizontal(8))
+            .center_y(ACTION);
+        self.actions.insert(0, clock.into());
+        self
+    }
+
     /// Add an icon button that publishes `message`, with `name` as its tooltip.
     pub fn action(mut self, icon: Text<'a, Theme>, name: &'a str, message: Message) -> Self {
         let icon = glyph(icon).size(16.0).tone(Tone::Muted);

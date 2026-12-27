@@ -33,7 +33,11 @@ fn main() -> runtime::Result {
         .with_env_filter("canard=debug")
         .init();
 
-    runtime::application(Canard::new, Canard::update, Canard::view)
+    let saved = appearance::load();
+    let backend = runtime::renderer::backend(saved.uses_software);
+    let start = move || Canard::new(saved.clone());
+    runtime::application(start, Canard::update, Canard::view)
+        .backend(backend)
         .subscription(Canard::subscription)
         .title(edition::NAME)
         .theme(Canard::theme)

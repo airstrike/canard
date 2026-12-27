@@ -3,6 +3,7 @@
 
 pub mod device;
 pub mod menu;
+pub mod renderer;
 pub mod window;
 
 pub use iced::{

@@ -12,7 +12,8 @@ pub use form::{Form, form};
 pub use list::{Card, FACE, List, card, heading, list};
 
 use super::{
-    Avatar, Glyph, Tone, View, button, column, connector, container, glyph, row, text, unread,
+    Avatar, Glyph, Tone, View, button, column, connector, container, glyph, message, row, text,
+    toolbar, unread,
 };
 use crate::{Alignment, Center, Element, Fill, Widget, icon, layout, padding, theme};
 
@@ -53,6 +54,7 @@ pub struct Start<'a, Message> {
     count: Cow<'a, str>,
     latest: (Person<'a>, Cow<'a, str>, String),
     is_compact: bool,
+    hides_timestamps: bool,
     is_open: bool,
     is_unread: bool,
     mentions: usize,
@@ -81,6 +83,7 @@ pub fn start<'a, Message>(
         count: count.into(),
         latest: (person, words.into(), ago),
         is_compact: false,
+        hides_timestamps: false,
         is_open: false,
         is_unread: false,
         mentions: 0,
@@ -93,6 +96,12 @@ impl<'a, Message> Start<'a, Message> {
     /// Use tighter spacing and omit the avatar of the latest author.
     pub fn compact(mut self, is_compact: bool) -> Self {
         self.is_compact = is_compact;
+        self
+    }
+
+    /// Show the start time and the latest activity only on hover.
+    pub fn hide_timestamps(mut self, hide: bool) -> Self {
+        self.hides_timestamps = hide;
         self
     }
 
@@ -134,7 +143,12 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
             text::phrase(words, theme::TEXT_BODY, Weight::Semibold, tone)
         };
         let all = text::role("threads", theme::TEXT_BODY, Weight::Semibold, Tone::Title);
-        let time = container(text::caption(self.time)).padding(padding::left(4).bottom(1.5));
+        let (person, words, ago) = self.latest;
+        let (time, ago, on_hover) = if self.hides_timestamps {
+            (None, None, Some((self.time, ago)))
+        } else {
+            (Some(self.time), Some(ago), None)
+        };
         // If the line doesn't fit, it wraps between these parts and not within
         // them.
         let parts = [
@@ -148,8 +162,12 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
                 button::bare(all).on_press(self.on_all),
                 plain("."),
             ],
-            row![time],
         ];
+        let time = time.map(|time| {
+            let time = container(text::caption(time)).padding(padding::left(4).bottom(1.5));
+            row![time]
+        });
+        let parts = parts.into_iter().chain(time);
         let line = row(parts.map(|part| part.align_y(Alignment::End).width(text::own())))
             .spacing(4)
             .align_y(Alignment::End)
@@ -186,12 +204,11 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
             .align_y(Center)
             .into(),
         );
-        let (person, words, ago) = self.latest;
         let (avatar, name) = person.avatar();
         let avatar = (!self.is_compact).then(|| View::from(avatar));
         let words = text::phrase(words, theme::TEXT_BASE, Weight::Normal, Tone::Body);
-        let parts = [name.into(), words, text::caption(ago).into()];
-        let foot = row(avatar.into_iter().chain(parts))
+        let ago = ago.map(|ago| View::from(text::caption(ago)));
+        let foot = row(avatar.into_iter().chain([name.into(), words]).chain(ago))
             .spacing(6)
             .align_y(Center)
             .width(text::own());
@@ -215,6 +232,13 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
         ]
         .align_y(Top)
         .width(Fill);
+        let (line, card) = match on_hover {
+            Some((time, ago)) => (
+                message::with_actions(line.into(), toolbar().time(time), true),
+                message::with_actions(card.into(), toolbar().time(ago.into()), true),
+            ),
+            None => (line.into(), card.into()),
+        };
         let gap = if self.is_compact {
             4.0
         } else {
@@ -240,8 +264,13 @@ mod tests {
         title: &'static str,
         is_compact: bool,
     ) -> testing::View<'static, &'static str> {
+        let start = example(title).compact(is_compact);
+        testing::view(start.into(), (width, 200.0))
+    }
+
+    fn example(title: &'static str) -> Start<'static, &'static str> {
         let ada = person(avatar(1, "Ada Novak"), "Ada Novak", Tone::Body);
-        let start = start(
+        start(
             title,
             ("Ada Novak", Tone::Body),
             "9:41 AM",
@@ -249,8 +278,28 @@ mod tests {
             (ada, "On the pier", "2m ago".into()),
             "open",
             "all",
-        );
-        testing::view(start.compact(is_compact).into(), (width, 200.0))
+        )
+    }
+
+    #[test]
+    fn hidden_thread_timestamps_appear_on_the_line_and_card_on_hover() {
+        for compact in [false, true] {
+            for (words, clock) in [("threads", "9:41 AM"), ("On the pier", "2m ago")] {
+                let start = example("timetable").compact(compact).hide_timestamps(true);
+                let below =
+                    crate::component::column![layout::space().height(80), start].width(Fill);
+                let mut ui = testing::view(below.into(), (600.0, 260.0));
+                assert!(ui.find("9:41 AM").is_err() && ui.find("2m ago").is_err());
+                let bounds = ui.find(words).unwrap().bounds();
+                testing::hover(&mut ui, bounds.center_x(), bounds.center_y());
+                testing::wait(&mut ui);
+                assert!(ui.find(clock).is_ok());
+                assert_eq!(ui.find(words).unwrap().bounds(), bounds);
+                ui.click(words).unwrap();
+                let expected = if words == "threads" { "all" } else { "open" };
+                assert_eq!(ui.into_messages().collect::<Vec<_>>(), [expected]);
+            }
+        }
     }
 
     #[test]

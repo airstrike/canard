@@ -1570,7 +1570,7 @@ fn transcript<'a>(
             Some(last) => time::day(last.timestamp) != time::day(message.timestamp),
             None => {
                 (is_thread && has_oldest)
-                    || (settings.is_compact
+                    || ((settings.is_compact || settings.hides_timestamps)
                         && time::day(message.timestamp) != time::day(settings.now))
             }
         };
@@ -1719,6 +1719,7 @@ fn card<'a>(
         Message::ShowThreads,
     )
     .compact(settings.is_compact)
+    .hide_timestamps(settings.hides_timestamps)
     .open(state.topic(Pane::Beside) == Some(name))
     .unread(tally.is_unread)
     .mentions(tally.mentions);
@@ -3062,10 +3063,14 @@ mod tests {
     }
 
     fn shown(org: &org::Org) -> testing::View<'_, Message> {
-        with_layout(org, false)
+        with_layout(org, false, false)
     }
 
-    fn with_layout(org: &org::Org, is_compact: bool) -> testing::View<'_, Message> {
+    fn with_layout(
+        org: &org::Org,
+        is_compact: bool,
+        hides_timestamps: bool,
+    ) -> testing::View<'_, Message> {
         let panes = org.panes.as_ref().unwrap();
         let channel = Open::Channel(open::Channel {
             stream: &org.streams[0],
@@ -3078,6 +3083,7 @@ mod tests {
             palette: &testing::palette(),
             names: name::Style::Plain,
             is_compact,
+            hides_timestamps,
             now: fixture::NOW,
             several: false,
             previews: true,
@@ -3152,7 +3158,7 @@ mod tests {
     #[test]
     fn compact_chat_repeats_the_sender_without_requesting_avatars() {
         let org = fixture::org();
-        let mut ui = with_layout(&org, true);
+        let mut ui = with_layout(&org, true, false);
         testing::redraw(&mut ui);
         let words = testing::words(&mut ui);
         let messages = fixture::messages();
@@ -3168,6 +3174,45 @@ mod tests {
             !ui.into_messages()
                 .any(|it| matches!(it, Message::RequestAvatar(_)))
         );
+    }
+
+    #[test]
+    fn hidden_timestamps_keep_the_date_and_reveal_each_messages_own_time() {
+        let mut org = fixture::org();
+        org.panes.as_mut().unwrap().chat = State::new("https://harbor.example");
+        let _ = org.arrange_channel();
+        let first = fixture::NOW - 2 * time::DAY;
+        let next = first + 120;
+        let history = Message::HistoryLoaded {
+            place: Place::topic(fixture::OPEN, ""),
+            page: Ok(Page {
+                messages: vec![
+                    fixture::message(1, 2, "", first, "First"),
+                    fixture::message(2, 2, "", next, "Next"),
+                ],
+                has_oldest: true,
+                has_newest: true,
+            }),
+        };
+        change(&mut org, history);
+
+        for compact in [false, true] {
+            let clock = if compact { time::compact } else { time::clock };
+            for (words, sent) in [("First", first), ("Next", next)] {
+                let mut ui = with_layout(&org, compact, true);
+                let visible = testing::words(&mut ui);
+                assert!(visible.contains(&time::date(first, fixture::NOW)));
+                for timestamp in [first, next] {
+                    assert!(!visible.contains(&clock(timestamp)));
+                    assert!(!visible.contains(&time::moment(timestamp, fixture::NOW)));
+                }
+                let bounds = ui.find(words).unwrap().bounds();
+                testing::hover(&mut ui, bounds.center_x(), bounds.center_y());
+                testing::wait(&mut ui);
+                assert!(testing::words(&mut ui).contains(&clock(sent)));
+                assert_eq!(ui.find(words).unwrap().bounds(), bounds);
+            }
+        }
     }
 
     #[test]

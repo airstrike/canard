@@ -108,17 +108,19 @@ impl<'a> Post<'a> {
             }
             None => text::body(&message.content).into(),
         };
-        let post = if continues && quoted.is_none() {
-            component::message::post(body)
-        } else {
-            let time = settings.time(message.timestamp);
+        let starts_group = !continues || quoted.is_some();
+        let mut post = component::message::post(body);
+        if starts_group || settings.hides_timestamps {
+            post = post.time(settings.time(message.timestamp), settings.hides_timestamps);
+        }
+        if starts_group {
             let author = if settings.is_compact {
-                component::message::compact(name, time)
+                component::message::compact(name)
             } else {
                 let avatar = avatar(message.sender_id, name)
                     .picture(panes::avatar::picture(&org.avatar_cache, message.sender_id));
                 let avatar = requested(message.sender_id, avatar.into());
-                component::message::author(name, avatar, time)
+                component::message::author(name, avatar)
             }
             .tone(settings.names.tone(message.sender_id, sender))
             .app(sender.is_some_and(|sender| sender.is_bot))
@@ -127,8 +129,8 @@ impl<'a> Post<'a> {
                 edges,
             })
             .on_menu(Message::Context(Target::Person(message.sender_id)));
-            component::message::post(body).author(author)
-        };
+            post = post.author(author);
+        }
         let post = match quoted {
             Some(reply) => {
                 let server = org.client.base_url();
@@ -320,8 +322,10 @@ pub struct Settings<'a> {
     /// The syntax colors of code.
     pub palette: &'a Palette,
     pub names: name::Style,
-    /// Show the time and sender beside each message, without avatars.
+    /// Show the sender beside each message, without avatars.
     pub is_compact: bool,
+    /// Show the time only when hovering over a message.
+    pub hides_timestamps: bool,
     /// The current time, in Unix seconds.
     pub now: i64,
     /// Whether there are several organizations, so that a direct conversation
@@ -332,10 +336,12 @@ pub struct Settings<'a> {
 }
 
 impl Settings<'_> {
-    /// Compact chat shows dates on dividers only.
+    /// Compact chat and the hover toolbar leave the date to the day divider.
     pub fn time(self, timestamp: i64) -> String {
         if self.is_compact {
             time::compact(timestamp)
+        } else if self.hides_timestamps {
+            time::clock(timestamp)
         } else {
             time::moment(timestamp, self.now)
         }
