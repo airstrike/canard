@@ -431,7 +431,8 @@ impl State {
                 let Some(selected) = selected else {
                     return Action::none();
                 };
-                Action::instruction(Instruction::Pictures(gallery::Message::Preview(selected)))
+                let preview = gallery::Message::Preview { selected, pane };
+                Action::instruction(Instruction::Pictures(preview))
             }
             Message::RemoveAttachment(id) => {
                 self.draft_mut(place).attachments.retain(|it| it.id != id);

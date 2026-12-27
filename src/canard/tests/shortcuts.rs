@@ -255,7 +255,7 @@ async fn type_key(canard: &mut Canard, key: ui::runtime::event::Event) {
 }
 
 #[tokio::test]
-async fn typing_goes_on_at_the_cursor_after_a_picture_is_pasted() {
+async fn typing_goes_on_at_the_cursor_after_pasting_and_previewing_pictures() {
     let (_server, mut canard) = session().await;
     let channel = named(&canard, "design");
     visit(&mut canard, channel).await;
@@ -277,13 +277,39 @@ async fn typing_goes_on_at_the_cursor_after_a_picture_is_pasted() {
         place: place.clone(),
         image: testing::bitmap(),
     };
-    finish(&mut canard, chat(chat::Message::Composer(pasted))).await;
+    let paste = chat(chat::Message::Composer(pasted));
+    finish(&mut canard, paste.clone()).await;
     let panes = canard.orgs[0].panes.as_ref().unwrap();
     assert_eq!(panes.chat.composer.draft(&place).attachments.len(), 1);
     for message in frames.send(canard.view(), [letter('x')]) {
         finish(&mut canard, message).await;
     }
     assert_eq!(written(&canard), "axb");
+
+    finish(&mut canard, paste).await;
+    let mut point = frames.find(canard.view(), "paste-1.png").unwrap().center();
+    point.y -= 80.0; // The thumbnail sits above its filename.
+    for message in frames.send_at(canard.view(), testing::left_click(), point) {
+        let task = canard.update(message);
+        frames.run(|| canard.view(), task).await;
+    }
+    let opened = |app: &Canard| app.orgs[0].panes.as_ref().unwrap().gallery.is_open();
+    assert!(opened(&canard));
+    assert!(!frames.is_focused(canard.view(), name));
+    for key in [Named::ArrowLeft, Named::Escape] {
+        let key = testing::press_named(Modifiers::empty(), key);
+        for message in frames.send(canard.view(), [key]) {
+            let task = canard.update(message);
+            frames.run(|| canard.view(), task).await;
+        }
+    }
+    assert!(!opened(&canard));
+    frames.send(canard.view(), []);
+    assert!(frames.is_focused(canard.view(), name));
+    for message in frames.send(canard.view(), [letter('y')]) {
+        finish(&mut canard, message).await;
+    }
+    assert_eq!(written(&canard), "axyb");
 }
 
 fn written(canard: &Canard) -> String {

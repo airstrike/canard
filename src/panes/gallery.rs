@@ -13,6 +13,7 @@ use canard_client::error::Error;
 use canard_client::preview::{self, Preview};
 use canard_client::site::{self, Page};
 use canard_client::{Client, api, upload};
+use ui::component::composer;
 use ui::component::embed::{self, embed};
 use ui::component::forum::Corners;
 use ui::component::lightbox::{self, lightbox};
@@ -26,9 +27,8 @@ use self::bitmap::{LARGE, SMALL};
 use self::links::Links;
 use self::pages::Pages;
 use crate::embeds;
-use crate::panes::chat::content;
 use crate::panes::chat::content::links::Link;
-use crate::panes::chat::time;
+use crate::panes::chat::{Pane, content, time};
 
 pub use bitmap::Bitmap;
 pub use selection::{Direction, Selection};
@@ -60,7 +60,10 @@ pub enum Message {
     /// Show an uploaded picture and its neighbours in the message.
     Open(Selection<upload::Path>),
     /// Show pictures already in the draft, even if uploading failed.
-    Preview(Selection<Local>),
+    Preview {
+        selected: Selection<Local>,
+        pane: Pane,
+    },
     Step(Direction),
     /// The original file of the enlarged picture has loaded, or failed to load.
     OriginalLoaded {
@@ -178,8 +181,8 @@ impl State {
                 self.load(client)
             }
             Message::Open(selected) => self.enlarge(selected, client),
-            Message::Preview(selected) => {
-                self.open = Some(Open::Draft(selected));
+            Message::Preview { selected, pane } => {
+                self.open = Some(Open::Draft { selected, pane });
                 Task::none()
             }
             Message::Step(direction) => {
@@ -189,7 +192,7 @@ impl State {
                             return self.enlarge(next, client);
                         }
                     }
-                    Some(Open::Draft(selected)) => {
+                    Some(Open::Draft { selected, .. }) => {
                         if let Some(next) = selected.neighbour(direction) {
                             *selected = next;
                         }
@@ -213,10 +216,10 @@ impl State {
                 }
                 Task::none()
             }
-            Message::Close => {
-                self.close();
-                Task::none()
-            }
+            Message::Close => match self.open.take() {
+                Some(Open::Draft { pane, .. }) => composer::focus(pane.text()),
+                _ => Task::none(),
+            },
             Message::Browse(selected) => {
                 browse(client, &selected.current().link());
                 Task::none()
@@ -583,7 +586,7 @@ impl State {
         };
         let picture = self.open.as_ref().map(|open| {
             let (picture, previous, next) = match open {
-                Open::Draft(selected) => {
+                Open::Draft { selected, .. } => {
                     let local = selected.current();
                     let picture = lightbox::Picture::Image {
                         handle: &local.handle,
@@ -746,7 +749,10 @@ pub struct Local {
 
 /// Drafts use their local image handles and never need a download.
 enum Open {
-    Draft(Selection<Local>),
+    Draft {
+        selected: Selection<Local>,
+        pane: Pane,
+    },
     Upload {
         selected: Selection<upload::Path>,
         original: Original,
@@ -1048,7 +1054,10 @@ mod tests {
             pixels: (width, 20),
         });
         let mut gallery = State::default();
-        let preview = Message::Preview(Selection::at(pictures.into(), 1).unwrap());
+        let preview = Message::Preview {
+            selected: Selection::at(pictures.into(), 1).unwrap(),
+            pane: Pane::Beside,
+        };
         let task = gallery.update(preview, &client);
         assert!(testing::finish(task).await.is_empty());
         assert!(viewer(&gallery).find("Open in Browser").is_err());
@@ -1056,10 +1065,11 @@ mod tests {
         let left = press(&gallery, Named::ArrowLeft).unwrap();
         let task = gallery.update(left, &client);
         assert!(testing::finish(task).await.is_empty());
-        let Some(Open::Draft(selected)) = &gallery.open else {
+        let Some(Open::Draft { selected, pane }) = &gallery.open else {
             panic!("a draft image should still be open");
         };
         assert_eq!(selected.current().pixels, (10, 20));
+        assert_eq!(*pane, Pane::Beside);
         gallery.leave();
         assert!(!gallery.is_open());
     }

@@ -2850,7 +2850,7 @@ mod tests {
                 chat.composer.restore(saved, Vec::new());
             }
             let id = chat.composer.draft(&place).attachments[1].id;
-            let Some(Instruction::Pictures(gallery::Message::Preview(selected))) =
+            let Some(Instruction::Pictures(gallery::Message::Preview { selected, .. })) =
                 open(&mut chat, id)
             else {
                 panic!("the picture should open locally");
