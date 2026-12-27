@@ -1,6 +1,8 @@
 //! The root of the app: its state, updates and view, with all organizations and
 //! the open screen.
 
+mod navigation;
+
 use std::time::Duration;
 
 use canard_client::Client;
@@ -55,6 +57,8 @@ pub enum Message {
     },
     SelectOrg(usize),
     Home(home::Message),
+    Back,
+    Forward,
     /// The user pressed a keyboard shortcut.
     Shortcut(shortcut::Action),
     Switcher(switcher::Message),
@@ -105,6 +109,7 @@ pub struct Canard {
     is_focused: bool,
     appearance: appearance::State,
     visits: visit::Visits,
+    history: navigation::History,
     /// The saved position and size of the window.
     placement: placement::State,
     notification: notification::State,
@@ -162,6 +167,7 @@ impl Canard {
             is_focused: false,
             appearance,
             visits: visit::Visits::load(),
+            history: navigation::History::default(),
             placement: placement::State::load(),
             notification,
             update,
@@ -414,13 +420,22 @@ impl Canard {
             }
             Some(place) => panes::Message::Visit(place),
         };
+        self.visit(position, visit)
+    }
+
+    /// Follow a conversation or activity in this organization.
+    fn visit(&mut self, position: usize, visit: panes::Message) -> Task<Message> {
         self.active_org = position;
         self.home.leave();
+        let id = self.orgs[position].id;
         let opened = self.handle(Message::Org {
             id,
             msg: org::Message::Panes(visit),
         });
         let panes = self.orgs[position].panes.as_ref();
+        if panes.is_some_and(|panes| panes.sidebar.activity.is_some()) {
+            return opened;
+        }
         let pane = panes.map_or(chat::Pane::Main, |panes| panes.chat.pane());
         Task::batch([opened, window::reveal_open(), write(pane)])
     }
@@ -524,6 +539,7 @@ impl Canard {
     /// Handle a message, and then update everything that depends on the open
     /// conversation: the read state, the notifications and the saved places.
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let origin = self.departure(&message);
         let before: Vec<_> = self
             .orgs
             .iter()
@@ -540,6 +556,7 @@ impl Canard {
         let went = self.follow(&before);
         let aligned = self.align();
         let arranged = self.arrange();
+        self.arrive(origin);
         let read = self.read();
         self.notification.refresh(&self.orgs);
         self.remember();
@@ -719,6 +736,8 @@ impl Canard {
 
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Back => self.navigate(navigation::Direction::Back),
+            Message::Forward => self.navigate(navigation::Direction::Forward),
             Message::Auth(msg) => {
                 let Screen::Auth(auth) = &mut self.screen else {
                     return Task::none();
@@ -1073,7 +1092,8 @@ impl Canard {
         let content = self.with_error(content.unwrap_or_else(connecting));
         // The dialogs are added last, so that they cover everything else.
         let content = self.with_dialogs(content);
-        let frame = window::frame(title, icon, content);
+        let (back, forward) = self.navigation();
+        let frame = window::navigable(title, icon, content, back, forward);
         // The dialog with the reactions shows the profile card itself, on top
         // of the dialog.
         let has_reactions = org.panes.as_ref().is_some_and(|it| it.reacted().is_some());
@@ -1347,6 +1367,7 @@ mod tests {
     mod integrations;
     mod mentions;
     mod menus;
+    mod navigation;
     mod newcomers;
     mod notices;
     mod profiles;
@@ -1395,6 +1416,7 @@ mod tests {
             is_focused: false,
             appearance: appearance::State::load(),
             visits: visit::Visits::load(),
+            history: Default::default(),
             placement: placement::State::load(),
             notification: notification::State::start().0,
             update: update::State::start().0,
