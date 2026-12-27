@@ -105,17 +105,20 @@ impl Catalog {
     /// Make a chosen family available to every window. Fount reads cached
     /// faces first and downloads only those that are missing.
     pub fn load(&self, name: &str) -> Task<Result<(), String>> {
-        if !self.fonts.has_family(name) {
-            return Task::done(Err(format!("{name} is unavailable.")));
-        }
-        if self.local().iter().any(|local| local == name) || registered(name) {
+        if self.local().iter().any(|local| local == name) {
             return Task::done(Ok(()));
         }
-        let fonts = self.fonts.clone();
+        let Some(family) = self.fonts.google_catalog().and_then(|it| it.get(name)) else {
+            return Task::done(Err(format!("{name} is unavailable.")));
+        };
+        if registered(name) {
+            return Task::done(Ok(()));
+        }
+        let variants = faces(&family.variants);
         let name = name.to_owned();
         Task::future(async move {
             let client = google::Client::new();
-            let download = google::load(&client, &name, fonts.google_catalog());
+            let download = google::load_variants(&client, &name, &variants);
             let files = tokio::time::timeout(Duration::from_secs(45), download)
                 .await
                 .ok()
@@ -142,6 +145,43 @@ impl Catalog {
     }
 }
 
+/// Fount caches the individual weights Google returns, even for a requested
+/// range. Ask for the exact keys so that reopening Canard works offline.
+fn faces(variants: &google::Variants) -> Vec<String> {
+    const WEIGHTS: [u16; 4] = [400, 500, 600, 700];
+    match variants {
+        google::Variants::Static { keys } => {
+            let mut selected: Vec<_> = keys
+                .iter()
+                .filter(|key| {
+                    let weight = key.trim_end_matches('i').parse();
+                    weight.is_ok_and(|weight| WEIGHTS.contains(&weight))
+                })
+                .cloned()
+                .collect();
+            // Some families only come in one lighter or heavier weight.
+            if selected.is_empty() {
+                selected.extend(keys.first().cloned());
+            }
+            selected
+        }
+        google::Variants::Variable { axes } => {
+            let weight = axes.iter().find(|axis| axis.tag == "wght");
+            let mut weights = WEIGHTS
+                .map(|wanted| {
+                    weight.map_or(400, |axis| wanted.clamp(axis.min as u16, axis.max as u16))
+                })
+                .to_vec();
+            weights.dedup();
+            let mut selected: Vec<_> = weights.iter().map(u16::to_string).collect();
+            if axes.iter().any(|axis| axis.tag == "ital") {
+                selected.extend(weights.iter().map(|weight| format!("{weight}i")));
+            }
+            selected
+        }
+    }
+}
+
 fn registered(name: &str) -> bool {
     font_system()
         .read()
@@ -154,6 +194,67 @@ fn registered(name: &str) -> bool {
 mod tests {
     use super::*;
     use crate::testing;
+
+    #[test]
+    fn requests_use_the_individual_keys_in_founts_cache() {
+        let catalog = google::snapshot().unwrap();
+        let keys = |name| faces(&catalog.get(name).unwrap().variants);
+        for name in ["Inter", "JetBrains Mono", "Fira Code"] {
+            assert_eq!(keys(name), ["400", "500", "600", "700"]);
+        }
+        assert_eq!(keys("Lato"), ["400", "400i", "700", "700i"]);
+        assert_eq!(keys("Buda"), ["300"]);
+        assert_eq!(keys("Molle"), ["400i"]);
+        assert_eq!(keys("League Gothic"), ["400"]);
+        for family in catalog.families() {
+            let keys = faces(&family.variants);
+            assert!(!keys.is_empty(), "{}", family.name);
+            for key in &keys {
+                assert!(key.trim_end_matches('i').parse::<u16>().is_ok(), "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn variable_faces_stay_within_the_supported_weights_and_styles() {
+        let axis = |tag: &str, min, max| google::Axis {
+            tag: tag.into(),
+            min,
+            max,
+            default: min,
+        };
+        let variants = google::Variants::Variable {
+            axes: vec![axis("wght", 500.0, 600.0), axis("ital", 0.0, 1.0)],
+        };
+        assert_eq!(faces(&variants), ["500", "600", "500i", "600i"]);
+    }
+
+    #[tokio::test]
+    #[ignore = "downloads Google fonts into Fount's cache"]
+    async fn google_faces_reopen_without_a_network_request() {
+        struct Offline;
+
+        impl google::Fetch for Offline {
+            async fn get(&self, url: &str) -> Result<Vec<u8>, fount::Error> {
+                panic!("missing cached font for {url}")
+            }
+        }
+
+        let catalog = google::snapshot().unwrap();
+        let client = google::Client::new();
+        for name in ["Inter", "JetBrains Mono"] {
+            let keys = faces(&catalog.get(name).unwrap().variants);
+            let files = google::load_variants(&client, name, &keys).await.unwrap();
+            assert_eq!(files.len(), keys.len());
+            let cached = google::load_variants(&Offline, name, &keys).await.unwrap();
+            assert_eq!(cached.len(), files.len());
+            for file in cached {
+                assert!(files.contains(&file));
+                assert_eq!(testing::first(iced::font::load(file)).await, Some(Ok(())));
+            }
+            assert!(registered(name));
+        }
+    }
 
     #[tokio::test]
     async fn installed_and_bundled_families_take_precedence_over_google() {
