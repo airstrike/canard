@@ -119,10 +119,29 @@ async fn muted_messages_are_not_notified_but_the_badge_counts_them() {
 
     let _ = canard.orgs[0].apply(alerts::Change::Mute(true));
     arrive(&mut canard, mention(LATER + 2)).await;
-    let hello = direct(&canard, LATER + 3, "hello");
-    arrive(&mut canard, hello).await;
-    assert_eq!(shown(&canard).len(), 1);
-    assert_eq!(count(&canard), before + 3);
+    assert_eq!(bodies(&canard), ["a"]);
+    assert_eq!(count(&canard), before + 2);
+}
+
+#[tokio::test]
+async fn direct_messages_follow_personal_settings_even_in_a_muted_organization() {
+    let (_server, mut canard) = session().await;
+    let before = count(&canard);
+    let _ = canard.orgs[0].apply(alerts::Change::Mute(true));
+    let mention = post(LATER, DESIGN, "colors", "you", &["mentioned"]);
+    arrive(&mut canard, mention).await;
+    assert!(shown(&canard).is_empty());
+
+    for (id, personal) in [(LATER + 1, true), (LATER + 3, false)] {
+        canard.orgs[0].receive_setting(Name::Personal, personal);
+        let hello = direct(&canard, id, "hello");
+        arrive(&mut canard, hello).await;
+        let mut group = direct(&canard, id + 1, "everyone");
+        group.people.push(11);
+        arrive(&mut canard, group).await;
+        assert_eq!(bodies(&canard), ["hello", "everyone"]);
+    }
+    assert_eq!(count(&canard), before + 5);
 }
 
 #[tokio::test]

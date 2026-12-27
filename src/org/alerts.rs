@@ -2,7 +2,7 @@
 //!
 //! Most of them are settings on the Zulip server, which other clients use too.
 //! Two choices don't exist there and are saved on this computer: to get no
-//! notifications at all, and to make a channel follow the organization again
+//! channel notifications, and to make a channel follow the organization again
 //! after it had its own setting. The server has no way to clear the setting of
 //! a channel.
 
@@ -47,7 +47,7 @@ impl From<bool> for Level {
 /// A change that the user makes to the notification settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
-    /// Mute or unmute the whole organization.
+    /// Mute or unmute all channels of the organization.
     Mute(bool),
     /// Set the level for all channels.
     Level(Level),
@@ -91,7 +91,7 @@ pub struct State {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Local {
-    /// Whether the whole organization is muted.
+    /// Whether all channels of the organization are muted.
     pub is_muted: bool,
     /// The local choice for all channels, if it replaces the setting on the
     /// server.
@@ -219,10 +219,9 @@ impl Org {
         let everyone = channel.and_then(|stream| stream.notifies_mentions_of_all);
         Rules {
             is_direct: topic.is_none(),
-            is_muted: self.alerts.local.is_muted
-                || topic
-                    .as_ref()
-                    .is_some_and(|(_, topic)| self.is_muted(topic)),
+            is_muted: topic
+                .as_ref()
+                .is_some_and(|(_, topic)| self.alerts.local.is_muted || self.is_muted(topic)),
             is_followed: topic
                 .is_some_and(|(_, topic)| self.chosen(&topic) == Visibility::Followed),
             level: level.or(self.alerts.level()).unwrap_or(Level::Mentions),

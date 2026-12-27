@@ -7,7 +7,7 @@ use crate::org::alerts::Level;
 pub struct Rules {
     /// Whether it is a direct conversation instead of a channel.
     pub is_direct: bool,
-    /// Whether the conversation or its whole organization is muted.
+    /// Whether this topic, channel or all the organization's channels are muted.
     pub is_muted: bool,
     /// Whether it is a topic that the user follows.
     pub is_followed: bool,
@@ -186,15 +186,6 @@ mod tests {
             ("muted, by name", MENTION, MUTED, Silence),
             ("muted, @all", EVERYONE, MUTED, Silence),
             ("muted, all", MENTION, at(Level::All, MUTED), Silence),
-            (
-                "direct, in a muted organization",
-                POST,
-                Rules {
-                    is_muted: true,
-                    ..DIRECT
-                },
-                Silence,
-            ),
             // The level of the channel or the organization.
             ("all", POST, at(Level::All, CHANNEL), Notice),
             (

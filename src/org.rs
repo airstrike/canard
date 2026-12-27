@@ -959,8 +959,8 @@ impl Org {
                 let place = message
                     .stream_id
                     .map(|id| panes::chat::Place::topic(id, &message.topic));
-                let is_muted = place.is_some_and(|place| self.is_muted(&place));
-                let is_muted = is_muted || self.alerts.local.is_muted;
+                let is_muted =
+                    place.is_some_and(|place| self.alerts.local.is_muted || self.is_muted(&place));
                 self.unread.receive(message, self.me(), is_muted);
                 if let Some(people) = message.conversation()
                     && self.direct.receive(people, message.id, message.timestamp)
