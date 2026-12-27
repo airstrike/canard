@@ -7,6 +7,7 @@ pub mod font;
 mod pair;
 
 use ui::Theme;
+use ui::font::typography::{self, Field};
 use ui::runtime::{Task, renderer};
 use ui::theme::code::Palette;
 use ui::theme::scheme::{self, Custom, Mode, Part, Scheme, Tint};
@@ -55,6 +56,8 @@ pub enum Message {
     /// A change to the colors of code.
     Code(code::Message),
     Font(font::Message),
+    /// Change one font metric, or restore all metrics to their defaults.
+    Typography(Option<(Field, f32)>),
     /// Turn previews of linked websites on or off.
     Previews(bool),
 }
@@ -75,6 +78,7 @@ pub struct State {
     pub has_gradient: bool,
     pub code: code::State,
     pub fonts: font::State,
+    pub typography: typography::Settings,
     /// Whether previews of linked websites are turned off, so that no website
     /// is visited for them.
     pub hides_previews: bool,
@@ -103,6 +107,7 @@ impl From<Saved> for State {
             has_gradient: saved.has_gradient,
             code: saved.code.into(),
             fonts: saved.fonts.into(),
+            typography: saved.typography,
             hides_previews: saved.hides_previews,
             typed: None,
             is_dragged: false,
@@ -201,6 +206,17 @@ impl State {
             self.code.forget_typed();
         }
         match message {
+            Message::Typography(change) => {
+                let before = self.typography;
+                match change {
+                    Some((field, value)) => self.typography.set(field, value),
+                    None => self.typography = typography::Settings::default(),
+                }
+                if before != self.typography {
+                    self.save();
+                }
+                return Task::none();
+            }
             Message::Font(message) => {
                 let before = self.fonts.saved();
                 let task = self.fonts.update(message);
@@ -298,6 +314,7 @@ impl State {
             has_gradient: self.has_gradient,
             code: self.code.saved.clone(),
             fonts: self.fonts.saved(),
+            typography: self.typography,
             hides_previews: self.hides_previews,
         });
     }
@@ -406,6 +423,25 @@ mod tests {
         let restored = State::load();
         assert!(!restored.is_compact);
         assert_eq!(restored.names, name::Style::Colorful);
+    }
+
+    #[test]
+    fn restoring_typography_preserves_the_families_theme_and_layout() {
+        let mut saved = Saved {
+            choice: fixed("blood"),
+            is_compact: true,
+            ..Saved::default()
+        };
+        saved.fonts.interface = Some("Avenir Next".into());
+        saved.fonts.code = Some("JetBrains Mono".into());
+        let mut state = State::from(saved.clone());
+        state.update(Message::Typography(Some((Field::MessageSize, 17.0))));
+        state.update(Message::Typography(Some((Field::CodeSpacing, 0.02))));
+        let mut restarted = State::load();
+        assert_eq!(restarted.typography.get(Field::MessageSize), 17.0);
+        assert_eq!(restarted.typography.get(Field::CodeSpacing), 0.02);
+        restarted.update(Message::Typography(None));
+        assert_eq!(file::load(), saved);
     }
 
     #[test]

@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ui::font::typography::{self, Field};
 use ui::theme;
 use ui::theme::scheme::{self, Mode, Part, Tint};
 
@@ -27,6 +29,7 @@ pub struct Saved {
     pub has_gradient: bool,
     pub code: code::Saved,
     pub fonts: font::Saved,
+    pub typography: typography::Settings,
     pub hides_previews: bool,
 }
 
@@ -43,6 +46,7 @@ impl Default for Saved {
             has_gradient: true,
             code: code::Saved::default(),
             fonts: font::Saved::default(),
+            typography: typography::Settings::default(),
             hides_previews: false,
         }
     }
@@ -84,7 +88,45 @@ struct File {
     interface_font: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     code_font: Option<String>,
+    /// Read each override separately so a malformed one doesn't discard the
+    /// rest of the user's settings.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    typography: Value,
     hides_previews: bool,
+}
+
+fn key(field: Field) -> &'static str {
+    match field {
+        Field::InterfaceSize => "interface_size",
+        Field::MessageSize => "message_size",
+        Field::MessageSpacing => "message_spacing",
+        Field::MessageHeight => "message_height",
+        Field::CodeSize => "code_size",
+        Field::CodeSpacing => "code_spacing",
+        Field::CodeHeight => "code_height",
+    }
+}
+
+fn typography(record: &Value) -> typography::Settings {
+    let mut settings = typography::Settings::default();
+    for field in Field::ALL {
+        if let Some(value) = record.get(key(field)).and_then(Value::as_f64) {
+            settings.set(field, value as f32);
+        }
+    }
+    settings
+}
+
+/// Keep the exact defaults of future versions for every untouched field.
+fn overrides(settings: typography::Settings) -> Value {
+    let defaults = typography::Settings::default();
+    let mut record = Value::Null;
+    for field in Field::ALL {
+        if settings.get(field) != defaults.get(field) {
+            record[key(field)] = settings.get(field).into();
+        }
+    }
+    record
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -286,6 +328,7 @@ pub fn load() -> Saved {
             interface: file.interface_font,
             code: file.code_font,
         },
+        typography: typography(&file.typography),
         hides_previews: file.hides_previews,
     }
 }
@@ -344,6 +387,7 @@ pub fn save(saved: &Saved) {
         custom_code,
         interface_font: saved.fonts.interface.clone(),
         code_font: saved.fonts.code.clone(),
+        typography: overrides(saved.typography),
         hides_previews: saved.hides_previews,
     };
     if let Err(error) = write(&file) {
@@ -373,6 +417,44 @@ mod tests {
         for text in ["", "{", "[]", "{}", r#"{"theme": 3}"#, "\u{0}\u{1}"] {
             assert_eq!(read(text), defaults, "{text}");
         }
+    }
+
+    #[test]
+    fn font_metrics_are_bounded_and_bad_values_do_not_affect_other_settings() {
+        let saved = read(
+            r#"{"compact_chat": true, "typography": {
+                "interface_size": "bad", "message_size": 1000, "message_spacing": -9,
+                "message_height": null, "code_height": 1.6, "unknown": true
+            }}"#,
+        );
+        assert!(saved.is_compact);
+        let mut expected = typography::Settings::default();
+        expected.set(Field::MessageSize, Field::MessageSize.max());
+        expected.set(Field::MessageSpacing, Field::MessageSpacing.min());
+        expected.set(Field::CodeHeight, 1.6);
+        assert_eq!(saved.typography, expected);
+        let saved = read(r#"{"code_font": "Georgia", "typography": []}"#);
+        assert_eq!(saved.fonts.code.as_deref(), Some("Georgia"));
+        assert_eq!(saved.typography, typography::Settings::default());
+    }
+
+    #[test]
+    fn only_overridden_metrics_are_written() {
+        let mut saved = Saved::default();
+        save(&saved);
+        let record = || serde_json::from_slice::<Value>(&std::fs::read(path()).unwrap()).unwrap();
+        assert!(record().get("typography").is_none());
+        saved.typography.set(Field::MessageSize, 17.0);
+        save(&saved);
+        assert_eq!(
+            record()["typography"],
+            serde_json::json!({"message_size": 17.0})
+        );
+        for field in Field::ALL {
+            saved.typography.set(field, field.max());
+        }
+        save(&saved);
+        assert_eq!(load().typography, saved.typography);
     }
 
     #[test]
