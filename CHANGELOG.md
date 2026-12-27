@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Unread DM avatars stay centered in the left sidebar and their badges stay visible as conversations appear and disappear. [`7e12861`](https://github.com/airstrike/canard/commit/7e1286107dc4dbdb815046c6b24a1b2dbdd46901)
+- Mouse Back and Forward now work even when the control under the pointer handles the press. Canard also recognizes browser keys and, on macOS, horizontal swipe gestures and **⌘[** and **⌘]**. [`d1178b8`](https://github.com/airstrike/canard/commit/d1178b87a15dbe631789d2dd16ba8960ec819dfd)
+- Unread DM avatars stay centered in the left sidebar and their badges stay visible as conversations appear and disappear. [`7a1f560`](https://github.com/airstrike/canard/commit/7a1f560632d815bd6a111ec4461ce178666d561c)
 - The account bar and composer now share a solid color from the current theme, so the sidebar boundary no longer shows through the account bar. [`f97276a`](https://github.com/airstrike/canard/commit/f97276a2c89fc9c2d08a06c178c1c5fde289c256) [`f2c74f4`](https://github.com/airstrike/canard/commit/f2c74f4ea6c01ecde523b397aceb54983af405fb)
 
 ## [0.1.4] - 2026-12-27
