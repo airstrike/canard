@@ -35,7 +35,8 @@ impl<T> Selection<T> {
         self.index + 1 < self.pictures.len()
     }
 
-    pub(super) fn neighbour(&self, direction: Direction) -> Option<Self> {
+    /// Move one place within the message or draft, stopping at its ends.
+    pub fn neighbour(&self, direction: Direction) -> Option<Self> {
         let index = match direction {
             Direction::Previous => self.index.checked_sub(1)?,
             Direction::Next => self.index + 1,

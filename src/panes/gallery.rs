@@ -60,10 +60,7 @@ pub enum Message {
     /// Show an uploaded picture and its neighbours in the message.
     Open(Selection<upload::Path>),
     /// Show pictures already in the draft, even if uploading failed.
-    Preview {
-        pictures: Vec<Local>,
-        index: usize,
-    },
+    Preview(Selection<Local>),
     Step(Direction),
     /// The original file of the enlarged picture has loaded, or failed to load.
     OriginalLoaded {
@@ -181,8 +178,8 @@ impl State {
                 self.load(client)
             }
             Message::Open(selected) => self.enlarge(selected, client),
-            Message::Preview { pictures, index } => {
-                self.open = Selection::at(pictures.into(), index).map(Open::Draft);
+            Message::Preview(selected) => {
+                self.open = Some(Open::Draft(selected));
                 Task::none()
             }
             Message::Step(direction) => {
@@ -1051,10 +1048,7 @@ mod tests {
             pixels: (width, 20),
         });
         let mut gallery = State::default();
-        let preview = Message::Preview {
-            pictures: pictures.into(),
-            index: 1,
-        };
+        let preview = Message::Preview(Selection::at(pictures.into(), 1).unwrap());
         let task = gallery.update(preview, &client);
         assert!(testing::finish(task).await.is_empty());
         assert!(viewer(&gallery).find("Open in Browser").is_err());
