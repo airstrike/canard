@@ -10,7 +10,7 @@ use icedcn::Weight;
 use super::tooltip::{Side, tooltip};
 use super::{
     Avatar, Glyph, Tone, View, button, column, container, divider, glyph, header, menu, row,
-    scroll_area, text, unread,
+    scroll_area, text, unread, window,
 };
 use crate::{Center, Element, Fill, Theme, icon, layout, padding, theme};
 
@@ -77,6 +77,14 @@ pub fn rail<'a, Message: 'a>(
     add: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let line = container(container(divider::sidebar()).width(32)).center_x(theme::RAIL);
+    // With a native title, Back and Forward sit above the scrolling tiles
+    // whenever there is an organization to navigate.
+    let mut tiles = tiles.into_iter().peekable();
+    let top = if !window::HAS_TITLE_BAR && tiles.peek().is_some() {
+        theme::TITLE_BAR
+    } else {
+        0.0
+    };
     let tiles = places
         .into_iter()
         .chain([line.into()])
@@ -84,6 +92,7 @@ pub fn rail<'a, Message: 'a>(
         .chain([add]);
     let tiles = column(tiles).spacing(theme::MARGIN);
     container(scroll_area(container(tiles).padding([4.0, 0.0])).height(Fill))
+        .padding(padding::top(top))
         .width(theme::RAIL)
         .height(Fill)
         .into()

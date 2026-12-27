@@ -121,12 +121,12 @@ pub fn quiet(theme: &Theme, status: Status) -> Style {
     )
 }
 
-/// A channel link in Recent or Feed.
-pub(crate) fn channel(theme: &Theme, status: Status) -> Style {
-    let color = if is_hovered(status) {
-        theme.sidebar.foreground
-    } else {
-        theme.muted.foreground
+/// Back, Forward and channel links in Recent and Feed.
+pub(crate) fn navigation(theme: &Theme, status: Status) -> Style {
+    let color = match status {
+        Status::Hovered | Status::Pressed => theme.sidebar.foreground,
+        Status::Active => theme.muted.foreground,
+        Status::Disabled => theme.muted.foreground.alpha(0.38),
     };
     Style {
         text_color: color.into(),

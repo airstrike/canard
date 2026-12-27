@@ -202,7 +202,7 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
         let channel = button::bare(label)
             .width(text::own())
             .padding(inset)
-            .style(theme::button::channel)
+            .style(theme::button::navigation)
             .on_press(open_channel);
         if topic.is_empty() {
             return channel.into();

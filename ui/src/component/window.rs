@@ -4,6 +4,7 @@
 use iced::widget::Id;
 use iced::widget::image;
 use iced::widget::image::Handle;
+use iced::{Event, mouse};
 
 use super::edge::Edge;
 pub use super::grip::Drag;
@@ -12,10 +13,14 @@ use super::layer::root;
 use super::listener::{Outcome, is_escape, listener};
 use super::pane::{Pane, cornered, ground, pane};
 use super::reveal;
-use super::{Tone, View, column, container, context, divider, footer, row, scroll_area, text};
+use super::tooltip::{Side, tooltip};
+use super::{
+    Tone, View, button, column, container, context, divider, footer, glyph, row, scroll_area, text,
+    toolbar,
+};
 use crate::interaction::{mouse_area, opaque};
 use crate::runtime::Task;
-use crate::{Center, Element, Fill, Widget, layout, padding, theme};
+use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
 
 /// Whether the app draws its own title bar, behind the window buttons.
 pub(crate) const HAS_TITLE_BAR: bool = cfg!(target_os = "macos");
@@ -27,20 +32,86 @@ pub fn frame<'a, Message: 'a>(
     picture: Option<&'a Handle>,
     content: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    window(title, picture, content, None)
+}
+
+/// The main window. The two mouse buttons retrace the same visits as the
+/// arrows next to the window controls.
+pub fn navigable<'a, Message: Clone + 'a>(
+    title: &'a str,
+    picture: Option<&'a Handle>,
+    content: Element<'a, Message>,
+    back: Option<Message>,
+    forward: Option<Message>,
+) -> Element<'a, Message> {
+    let action = |mark, name: &'static str, message: Option<Message>| {
+        let mark = glyph(mark).size(18.0).tone(Tone::Inherit);
+        let button = button::square(mark, toolbar::ACTION)
+            .style(theme::button::navigation)
+            .disabled(message.is_none())
+            .on_press_maybe(message);
+        tooltip(button, Side::Bottom, name)
+    };
+    let arrows = row![
+        action(icon::chevron_left(), "Back", back.clone()),
+        action(icon::chevron_right(), "Forward", forward.clone()),
+    ]
+    .spacing(GAP);
+    let controls = container(arrows)
+        .padding(padding::left(LEFT))
+        .center_y(theme::TITLE_BAR);
+    let window = window(title, picture, content, Some(controls.into()));
+    listener(window, move |event, _| match event {
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => back.clone(),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => forward.clone(),
+        _ => None,
+    })
+    .boxed()
+}
+
+const GAP: f32 = 4.0;
+const ARROWS: f32 = 2.0 * toolbar::ACTION + GAP;
+/// Leave room for the traffic lights on macOS. With a native title elsewhere,
+/// center both arrows over the rail.
+const LEFT: f32 = if HAS_TITLE_BAR {
+    83.0
+} else {
+    (theme::RAIL - ARROWS) / 2.0
+};
+
+fn window<'a, Message: 'a>(
+    title: &'a str,
+    picture: Option<&'a Handle>,
+    content: Element<'a, Message>,
+    mut controls: Option<View<'a, Message>>,
+) -> Element<'a, Message> {
     let mut parts: Vec<View<'a, Message>> = Vec::new();
     if HAS_TITLE_BAR {
         let picture = picture.map(|picture| {
             let picture = image(picture.clone()).width(16).height(16).border_radius(4);
             View::<'a, Message>::from(picture)
         });
-        let title = text::label(title).style(Tone::Body);
+        let title = text::snug(text::label(title).style(Tone::Body));
         let name = row(picture.into_iter().chain([title.into()]))
             .spacing(6)
-            .align_y(Center);
-        let name = layout::center_x(name).center_y(theme::TITLE_BAR);
-        parts.push(name.into());
+            .align_y(Center)
+            .width(text::own());
+        let inset = if controls.is_some() {
+            LEFT + ARROWS + theme::MARGIN
+        } else {
+            0.0
+        };
+        let name = layout::center_x(name)
+            .center_y(theme::TITLE_BAR)
+            .padding(padding::horizontal(inset));
+        parts.push(layout::stack![name].extend(controls.take()).into());
     }
-    parts.push(container(content).width(Fill).height(Fill).into());
+    let body = container(content).width(Fill).height(Fill);
+    parts.push(match controls {
+        // The top of the rail is left clear for these controls.
+        Some(arrows) => layout::stack![body].push_under(arrows).into(),
+        None => body.into(),
+    });
     let window = container(column(parts).width(Fill).height(Fill))
         .width(Fill)
         .height(Fill)
@@ -314,8 +385,80 @@ fn over<'a, Message: Clone + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::component::organization;
     use crate::testing;
     use iced::keyboard::key::Named;
+    use iced::mouse::Button;
+
+    const SIZE: (f32, f32) = (720.0, 480.0);
+
+    fn history(
+        back: Option<&'static str>,
+        forward: Option<&'static str>,
+    ) -> Element<'static, &'static str> {
+        let home = organization::tile("Home").on_press("home");
+        let org = organization::tile("Zoo").on_press("org");
+        let rail = organization::rail([home.into()], [org.into()], organization::add("add"));
+        let body = plain(rail, text::body("Chat").into());
+        navigable("Tidepool", None, body, back, forward)
+    }
+
+    #[test]
+    fn navigation_clears_the_window_controls_title_and_first_tile() {
+        let mut ui = testing::view(history(Some("back"), Some("forward")), SIZE);
+        let back = ui.click(testing::symbol("chevron_left")).unwrap().bounds();
+        let forward = ui.click(testing::symbol("chevron_right")).unwrap().bounds();
+        let home = ui.click("H").unwrap().bounds();
+        assert_eq!(back.center_x(), if HAS_TITLE_BAR { 97.0 } else { 20.0 });
+        assert_eq!(forward.center_x() - back.center_x(), 32.0);
+        assert_eq!(back.center_y(), 16.0);
+        assert_eq!(forward.center_y(), back.center_y());
+        assert!(home.y >= theme::TITLE_BAR);
+        if HAS_TITLE_BAR {
+            let title = ui.find("Tidepool").unwrap().bounds();
+            assert!((title.center_x() - SIZE.0 / 2.0).abs() <= 0.5, "{title:?}");
+            testing::click(&mut ui, 60.0, 16.0);
+            testing::click(&mut ui, 180.0, 16.0);
+        } else {
+            assert!(ui.find("Tidepool").is_err());
+            assert!(ui.find("Chat").unwrap().bounds().y < theme::TITLE_BAR);
+        }
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            ["back", "forward", "home"]
+        );
+    }
+
+    #[test]
+    fn mouse_history_buttons_navigate_once_on_press_and_leave_focus_alone() {
+        let mut ui = testing::view(history(Some("back"), Some("forward")), SIZE);
+        ui.click("H").unwrap();
+        for button in [Button::Back, Button::Forward, Button::Middle, Button::Right] {
+            let _ = ui.simulate([
+                iced::Event::Mouse(mouse::Event::ButtonPressed(button)),
+                iced::Event::Mouse(mouse::Event::ButtonReleased(button)),
+            ]);
+        }
+        ui.tap_key(Named::Enter);
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            ["home", "back", "forward", "home"]
+        );
+    }
+
+    #[test]
+    fn disabled_navigation_ignores_clicks_mouse_buttons_and_tab() {
+        let mut ui = testing::view(history(None, None), SIZE);
+        ui.click(testing::symbol("chevron_left")).unwrap();
+        ui.click(testing::symbol("chevron_right")).unwrap();
+        let _ = ui.simulate([
+            iced::Event::Mouse(mouse::Event::ButtonPressed(Button::Back)),
+            iced::Event::Mouse(mouse::Event::ButtonPressed(Button::Forward)),
+        ]);
+        testing::focus_next(&mut ui);
+        ui.tap_key(Named::Enter);
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["home"]);
+    }
 
     #[test]
     fn the_compact_footer_joins_both_dividers_and_stops_at_the_rail() {
