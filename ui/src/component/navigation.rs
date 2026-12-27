@@ -5,16 +5,18 @@ use std::borrow::Cow;
 use icedcn::Weight;
 
 use super::conversation::Channel;
-use super::{Tone, View, button, connector, container, row, text, unread};
-use crate::{Center, Element, Fill, Widget, layout, padding, theme};
+use super::{Tone, View, button, connector, container, context, glyph, row, text, unread};
+use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    Recent,
+    Feed,
     Channel(Channel),
     Topic(Place),
 }
 
-/// A channel or a topic in the sidebar.
+/// A destination in the channel sidebar.
 pub struct Row<'a, Message> {
     kind: Kind,
     name: Cow<'a, str>,
@@ -24,6 +26,17 @@ pub struct Row<'a, Message> {
     is_unread: bool,
     mentions: usize,
     on_press: Option<Message>,
+    on_context: Option<Message>,
+}
+
+/// The organization's most recent conversations.
+pub fn recent<'a, Message>() -> Row<'a, Message> {
+    Row::new(Kind::Recent, "Recent".into())
+}
+
+/// The organization's message feed.
+pub fn feed<'a, Message>() -> Row<'a, Message> {
+    Row::new(Kind::Feed, "Feed".into())
 }
 
 /// The row of a channel, with the icon for its kind.
@@ -66,6 +79,7 @@ impl<'a, Message> Row<'a, Message> {
             is_unread: false,
             mentions: 0,
             on_press: None,
+            on_context: None,
         }
     }
 
@@ -106,6 +120,12 @@ impl<'a, Message> Row<'a, Message> {
         self
     }
 
+    /// Open this row's menu within the button, leaving its margins to the sidebar.
+    pub fn on_context(mut self, message: Message) -> Self {
+        self.on_context = Some(message);
+        self
+    }
+
     fn tone(&self) -> Tone {
         if self.active || self.is_unread {
             Tone::Title
@@ -125,6 +145,8 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
 
         let tone = self.tone();
         let mark = match self.kind {
+            Kind::Recent => Some(glyph(icon::history())),
+            Kind::Feed => Some(glyph(icon::rss())),
             Kind::Channel(channel) => Some(channel.glyph()),
             Kind::Topic { .. } => None,
         };
@@ -160,10 +182,15 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
                 .into(),
             None => name,
         };
-        let button = button::row(content)
+        let button: Element<'a, Message> = button::row(content)
             .style(theme::button::row(self.active))
             .disabled(self.on_press.is_none())
-            .on_press_maybe(self.on_press);
+            .on_press_maybe(self.on_press)
+            .into();
+        let button = match self.on_context {
+            Some(message) => context::target(button, message).into(),
+            None => button,
+        };
 
         let row: View<'a, Message> = match self.kind {
             Kind::Topic(place) => {

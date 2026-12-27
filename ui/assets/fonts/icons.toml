@@ -2,6 +2,8 @@ module = "icon"
 
 [icons]
 hash            = "hash"
+history         = "history"
+rss             = "rss"
 message_square  = "message-square"
 settings        = "settings"
 spool           = "spool"

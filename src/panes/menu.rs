@@ -35,14 +35,18 @@ pub fn view<'a>(panes: &Panes, org: &'a org::Org) -> Element<'a, Message> {
     organization::heading(&org.info.name, org.alerts.local.is_muted, groups)
 }
 
-/// The items of the organization menu.
-pub fn groups<'a>(panes: &Panes, org: &org::Org) -> Vec<Vec<menu::Item<'a, Message>>> {
-    let hides_muted = panes.sidebar.hides_muted;
-    let muted = menu::item(
+/// Shared by the organization menu and the background of the sidebar.
+pub fn muted<'a>(hides_muted: bool) -> menu::Item<'a, Message> {
+    menu::item(
         icon::eye_off,
         "Hide Muted Channels",
         Message::HideMuted(!hides_muted),
-    );
+    )
+    .checked(hides_muted)
+}
+
+/// The items of the organization menu.
+pub fn groups<'a>(panes: &Panes, org: &org::Org) -> Vec<Vec<menu::Item<'a, Message>>> {
     let collapse = menu::item(
         icon::chevrons_down_up,
         "Collapse All Groups",
@@ -72,7 +76,7 @@ pub fn groups<'a>(panes: &Panes, org: &org::Org) -> Vec<Vec<menu::Item<'a, Messa
         alerts::organization(org)
             .into_iter()
             .map(|item| item.map(Message::Notify))
-            .chain([muted.checked(hides_muted)])
+            .chain([muted(panes.sidebar.hides_muted)])
             .collect(),
         vec![view, collapse],
         vec![

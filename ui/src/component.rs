@@ -6,6 +6,7 @@
 //! so builders go into them without a conversion.
 
 pub mod about;
+pub mod activity;
 pub mod anchor;
 pub mod attachment;
 pub mod avatar;

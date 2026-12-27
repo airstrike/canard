@@ -219,6 +219,11 @@ impl State {
         self.mentions.iter().filter(is_here).count()
     }
 
+    /// The number of unread messages in a conversation or channel.
+    pub fn count_in(&self, place: &Place) -> usize {
+        self.within(place).map(BTreeSet::len).sum()
+    }
+
     /// The number of unread messages in a direct conversation.
     pub fn count(&self, people: &People) -> usize {
         let direct = unread::Place::Direct(people.clone());

@@ -18,7 +18,7 @@ use super::chat::{self, Base, Pane, Place, composer, reactions};
 use super::relocation::{Relocation, Topic};
 use super::sidebar::group;
 use super::sidebar::layouts::{Layout, View};
-use super::{Panes, alerts, forum, gallery, sidebar};
+use super::{Panes, activity, alerts, forum, gallery, sidebar};
 use crate::org::Org;
 use crate::org::alerts::Change;
 
@@ -81,6 +81,10 @@ pub enum Instruction {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
     Organization,
+    /// Empty space in the channel list.
+    Sidebar,
+    /// One of the organization-wide views.
+    Activity(activity::View),
     /// A group of channels.
     Group(group::Key),
     Channel(i64),
@@ -255,6 +259,11 @@ pub fn groups<'a>(panes: &'a Panes, org: &'a Org, now: i64) -> Option<Groups<'a>
                 items.map(|item| item.map(Message::Organization)).collect()
             })
             .collect(),
+        Target::Sidebar => visibility(&panes.sidebar),
+        Target::Activity(view) => {
+            let hide = Message::Sidebar(sidebar::Message::Hide(*view, true));
+            vec![vec![menu::item(icon::eye_off, hide_label(*view), hide)]]
+        }
         Target::Group(key) => group(panes, *key),
         Target::Channel(id) => channel(panes, org, org.streams.iter().find(|it| it.id == *id)?),
         Target::Topic(place) => topic(panes, org, place, now)?,
@@ -277,6 +286,29 @@ pub fn groups<'a>(panes: &'a Panes, org: &'a Org, now: i64) -> Option<Groups<'a>
         .iter()
         .any(|group| !group.is_empty())
         .then_some(groups)
+}
+
+fn hide_label(view: activity::View) -> &'static str {
+    match view {
+        activity::View::Recent => "Hide Recent",
+        activity::View::Feed => "Hide Feed",
+    }
+}
+
+fn visibility<'a>(state: &sidebar::State) -> Groups<'a> {
+    let muted = super::menu::muted(state.hides_muted).map(Message::Organization);
+    let toggle = |view| {
+        let hidden = state.hides(view);
+        let hide = Message::Sidebar(sidebar::Message::Hide(view, !hidden));
+        let icon = match view {
+            activity::View::Recent => icon::history,
+            activity::View::Feed => icon::rss,
+        };
+        menu::item(icon, hide_label(view), hide).checked(hidden)
+    };
+    let recent = toggle(activity::View::Recent);
+    let feed = toggle(activity::View::Feed);
+    vec![vec![muted, recent, feed]]
 }
 
 fn group<'a>(panes: &Panes, key: group::Key) -> Groups<'a> {

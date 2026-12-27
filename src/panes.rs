@@ -1,6 +1,7 @@
 //! The main screen of one organization: the sidebar, the open conversation or
 //! list of posts, and the panels, menus and dialogs around them.
 
+pub mod activity;
 mod alerts;
 pub mod avatar;
 pub mod chat;
@@ -53,6 +54,8 @@ pub use saved::Saved;
 pub enum Message {
     /// The sidebar with the channels and their topics.
     Sidebar(sidebar::Message),
+    /// Recent conversations and the feed of the organization.
+    Activity(activity::Message),
     /// The conversation in the main pane.
     Chat(chat::Message),
     /// A chat message from the pane beside the channel, where a topic is open.
@@ -143,6 +146,8 @@ pub enum Instruction {
 pub struct Panes {
     /// The sidebar, and which place is open.
     pub sidebar: sidebar::State,
+    /// Messages shared by Recent and Feed.
+    pub activity: activity::State,
     /// The conversations, in the main pane and in the pane beside it.
     pub chat: chat::State,
     /// The cards, drafts and search text of the lists of posts.
@@ -168,8 +173,10 @@ pub struct Panes {
     pub card: Option<profile::State>,
     /// The open dialog with the reactions to a message, if any.
     reacted: Option<reacted::State>,
-    /// The channel to return to when the open direct conversation is closed.
+    /// The channel covered by a direct conversation, Recent or Feed.
     previous: Option<chat::Spot>,
+    /// The organization view to return to when leaving Direct Messages.
+    previous_activity: Option<activity::View>,
     /// The width of the pane beside a channel, if the user dragged its divider.
     beside: Option<f32>,
     /// The place that was opened again after a restart.
@@ -185,6 +192,7 @@ impl Panes {
     pub fn new(server: &str) -> Self {
         Self {
             sidebar: sidebar::State::new(),
+            activity: activity::State::default(),
             chat: chat::State::new(server),
             forum: forum::State::new(),
             threads: thread::State::default(),
@@ -198,6 +206,7 @@ impl Panes {
             card: None,
             reacted: None,
             previous: None,
+            previous_activity: None,
             beside: None,
             restored: None,
             is_unsure: false,
@@ -210,6 +219,8 @@ impl Panes {
         panes.sidebar.joined = saved.joined;
         panes.sidebar.collapsed = saved.collapsed;
         panes.sidebar.hides_muted = saved.hides_muted;
+        panes.sidebar.hides_recent = saved.hides_recent;
+        panes.sidebar.hides_feed = saved.hides_feed;
         panes.members = members::State::new(saved.hides_members);
         panes.beside = saved.beside;
         panes.chat.reactions.favorites = saved.favorites;
@@ -223,6 +234,8 @@ impl Panes {
             joined: self.sidebar.joined.clone(),
             collapsed: self.sidebar.collapsed.clone(),
             hides_muted: self.sidebar.hides_muted,
+            hides_recent: self.sidebar.hides_recent,
+            hides_feed: self.sidebar.hides_feed,
             hides_members: self.members.is_hidden,
             beside: self.beside,
             favorites: self.chat.reactions.favorites.clone(),
@@ -251,6 +264,7 @@ impl Panes {
     /// method that can open or close a place goes through this.
     fn navigate<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
         let (place, main) = (self.place(), self.main_place());
+        let activity = self.sidebar.activity;
         let result = change(self);
         // Pictures that load for one place are not needed at another. Opening a
         // topic beside the channel does not change the main place, so its
@@ -258,7 +272,7 @@ impl Panes {
         if self.main_place() != main {
             self.gallery.leave();
         }
-        if self.place() != place {
+        if self.place() != place || self.sidebar.activity != activity {
             self.close_panels();
             self.card = None;
             self.reacted = None;
@@ -387,6 +401,7 @@ impl Panes {
                     })
             }
             Message::Sidebar(msg) => self.sidebar(msg, client),
+            Message::Activity(msg) => self.activity(msg, client),
             Message::Forum(msg) => self.forum(msg, client),
             Message::Threads(msg) => self.threads(msg, client),
             Message::Chat(msg) => self.chat(msg, chat::Pane::Main, client),
@@ -411,6 +426,29 @@ impl Panes {
         };
         match instruction {
             sidebar::Instruction::Open(place) => Action::task(self.enter(place, client)),
+            sidebar::Instruction::Activity(view) => {
+                if self.sidebar.activity.is_none() {
+                    self.previous = self.channel_spot();
+                    self.leave();
+                    self.search.close();
+                    self.forum.enter();
+                }
+                self.sidebar.activity = Some(view);
+                Action::task(self.activity.enter(view, client).map(Message::Activity))
+            }
+            sidebar::Instruction::Hide(view, hidden) => {
+                let save = Action::instruction(Instruction::Persist);
+                if hidden && self.previous_activity == Some(view) {
+                    self.previous_activity = None;
+                }
+                if hidden && self.sidebar.activity == Some(view) {
+                    self.sidebar.activity = None;
+                    if let Some(spot) = self.previous.take() {
+                        return save.batch(self.enter(spot, client));
+                    }
+                }
+                save
+            }
             sidebar::Instruction::Learn(messages) => {
                 self.forum.record(&messages);
                 Action::instruction(Instruction::Persist)
@@ -422,6 +460,28 @@ impl Panes {
             sidebar::Instruction::Persist => Action::instruction(Instruction::Persist),
             sidebar::Instruction::Context(target) => self.open_menu(target),
         }
+    }
+
+    /// Keep loading pages in the background, but only navigate from an open
+    /// activity view.
+    fn activity(
+        &mut self,
+        message: activity::Message,
+        client: &Client,
+    ) -> Action<Instruction, Message> {
+        let action = self.activity.update(message, client);
+        let task = action.task.map(Message::Activity);
+        let (Some(_), Some(instruction)) = (self.sidebar.activity, action.instruction) else {
+            return Action::task(task);
+        };
+        let followed = match instruction {
+            activity::Instruction::Open { place, id } => match id {
+                Some(id) => Action::task(self.go_to(place, id, client)),
+                None => Action::task(self.enter(place.into(), client)),
+            },
+            activity::Instruction::Follow(link) => Action::instruction(Instruction::Follow(link)),
+        };
+        followed.batch(task)
     }
 
     /// Handle a message of the list of posts, or of the cards of threads.
@@ -539,6 +599,9 @@ impl Panes {
         client: &Client,
     ) -> Action<Instruction, Message> {
         if matches!(message, search::Message::Open(_)) {
+            if self.sidebar.activity.is_some() {
+                return Action::task(component::search::focus());
+            }
             // The search panel takes the place of a topic beside the
             // channel and of the member list.
             self.close_beside();
@@ -887,13 +950,18 @@ impl Panes {
         self.place().map(|place| chat::Spot { place, pane })
     }
 
-    /// The open channel or topic and its pane. While a direct conversation is
-    /// open, that is the channel to return to.
+    /// The open channel or topic and its pane, even while looking at Recent,
+    /// Feed or Direct Messages.
     pub fn channel_spot(&self) -> Option<chat::Spot> {
-        match self.sidebar.people() {
-            Some(_) => self.previous.clone(),
-            None => self.spot(),
+        if self.covers_channel() {
+            self.previous.clone()
+        } else {
+            self.spot()
         }
+    }
+
+    fn covers_channel(&self) -> bool {
+        self.sidebar.people().is_some() || self.sidebar.activity.is_some()
     }
 
     /// The open place. With a topic beside the channel, that is the topic.
@@ -936,12 +1004,12 @@ impl Panes {
         self.restored.is_some() && self.restored == place
     }
 
-    /// Open the place that was open before the restart. An open direct
-    /// conversation stays on top of it.
+    /// Open the place that was open before the restart, keeping any covering
+    /// view or direct conversation on top.
     pub fn restore(&mut self, spot: chat::Spot, client: &Client) -> Task<Message> {
         self.restored = Some(spot.place.clone());
         self.is_unsure = true;
-        if self.sidebar.people().is_some() {
+        if self.covers_channel() {
             self.previous = Some(spot);
             return Task::none();
         }
@@ -951,14 +1019,17 @@ impl Panes {
     /// Close the open channel, because the sidebar has none.
     pub fn close_channel(&mut self) {
         self.previous = None;
-        if self.sidebar.people().is_none() {
-            self.close();
+        if !self.covers_channel() {
+            self.navigate(Self::leave);
         }
     }
 
-    /// Close the open channel or direct conversation.
-    pub fn close(&mut self) {
-        self.navigate(Self::leave);
+    /// Close the direct conversation, returning to Recent or Feed if open.
+    pub fn close_direct(&mut self) {
+        self.navigate(|panes| {
+            panes.leave();
+            panes.sidebar.activity = panes.previous_activity.take();
+        });
     }
 
     fn leave(&mut self) {
@@ -1009,6 +1080,9 @@ impl Panes {
         self.threads.close();
         let base = place.base();
         self.previous = base.people().and_then(|_| self.channel_spot());
+        self.previous_activity = base
+            .people()
+            .and_then(|_| self.sidebar.activity.or(self.previous_activity));
         self.search.enter(match &base {
             chat::Base::Channel(_) => Scope::Channels,
             chat::Base::Direct(people) => Scope::Direct(people.clone()),
@@ -1357,7 +1431,8 @@ impl Panes {
             .resume(client, self.sidebar.selected.as_ref(), channels)
             .map(Message::Chat);
         let found = self.search.resume(client).map(Message::Search);
-        Task::batch([topics, messages, found])
+        let activity = self.activity.resume(client).map(Message::Activity);
+        Task::batch([topics, messages, found, activity])
     }
 }
 
@@ -1381,7 +1456,8 @@ pub fn sidebar<'a>(panes: &'a Panes, org: &'a org::Org, now: i64) -> Element<'a,
     let heading = menu::view(panes, org).map(Message::Menu).boxed();
     let open = context::Message::Open(context::Target::Organization);
     let heading = component::context::target(heading, Message::Context(open));
-    window::sidebar(heading.into(), rows)
+    let menu = context::Message::Open(context::Target::Sidebar);
+    window::sidebar(heading.into(), rows, Message::Context(menu))
 }
 
 /// The bar with the signed-in user and the settings button. `None` if the
@@ -1398,13 +1474,18 @@ pub fn user_bar<'a>(
     Some(bar.map(Message::Settings).boxed())
 }
 
-/// The open conversation, or the list of posts of a channel. On its right is a
-/// topic, the search results, the member list or the user profile.
+/// The current organization view, conversation or list of posts, with any
+/// panels beside it.
 pub fn conversation<'a>(
     panes: &'a Panes,
     org: &'a org::Org,
     settings: chat::Settings<'a>,
 ) -> Element<'a, Message> {
+    if let Some(view) = panes.sidebar.activity {
+        return activity::view(&panes.activity, view, org, settings)
+            .map(Message::Activity)
+            .boxed();
+    }
     let open = panes.opened(org);
     let channel = open.and_then(chat::Open::channel);
     let listed = channel.filter(|open| panes.lists(org, open.stream));

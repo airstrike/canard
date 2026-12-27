@@ -14,6 +14,9 @@ pub struct Saved {
     pub collapsed: sidebar::group::Collapsed,
     /// Whether muted channels are left out of the sidebar.
     pub hides_muted: bool,
+    /// Whether the organization-wide rows are hidden.
+    pub hides_recent: bool,
+    pub hides_feed: bool,
     /// Whether the list of members is hidden.
     pub hides_members: bool,
     /// The width of the pane beside a channel, if the user dragged its divider.

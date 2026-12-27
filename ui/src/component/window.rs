@@ -12,7 +12,7 @@ use super::layer::root;
 use super::listener::{Outcome, is_escape, listener};
 use super::pane::{Pane, cornered, ground, pane};
 use super::reveal;
-use super::{Tone, View, column, container, divider, footer, row, scroll_area, text};
+use super::{Tone, View, column, container, context, divider, footer, row, scroll_area, text};
 use crate::interaction::{mouse_area, opaque};
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Widget, layout, padding, theme};
@@ -134,15 +134,17 @@ pub fn plain<'a, Message: 'a>(
     row![rail, panel(content)].width(Fill).height(Fill).into()
 }
 
-/// The channel sidebar: the `heading` with the organization, above `rows` that
-/// scroll.
-pub fn sidebar<'a, Message: 'a>(
+/// The channel sidebar. Right clicks anywhere in the scrolling area outside
+/// the rows open the sidebar menu, even when every row is hidden.
+pub fn sidebar<'a, Message: Clone + 'a>(
     heading: Element<'a, Message>,
     rows: Vec<Element<'a, Message>>,
+    on_context: Message,
 ) -> Element<'a, Message> {
     let list = column(rows).width(Fill).padding(padding::bottom(16));
     let list = scroll_area(list).id(SIDEBAR).width(Fill).height(Fill);
-    directory(heading, container(list).width(Fill).height(Fill).into())
+    let area = context::target(container(list).width(Fill).height(Fill), on_context);
+    directory(heading, area.into())
 }
 
 const SIDEBAR: Id = Id::new("sidebar");
@@ -428,7 +430,7 @@ mod tests {
                 row.into()
             }
         });
-        sidebar(layout::space().height(48).boxed(), rows.collect())
+        sidebar(layout::space().height(48).boxed(), rows.collect(), ())
     }
 
     #[test]

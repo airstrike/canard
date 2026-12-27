@@ -422,13 +422,13 @@ impl Org {
     fn emojify(&mut self) {
         if let Some(panes) = &mut self.panes {
             panes.chat.emojify(&self.emoji.catalog.standard);
+            panes.activity.emojify(&self.emoji.catalog.standard);
         }
     }
 
-    /// Open what was open before the restart, or the first channel in the
-    /// sidebar. If the user already opened something else, that stays open. An
-    /// open direct conversation stays open too, and only the channel below it
-    /// changes.
+    /// Restore the last channel or the first one in the sidebar. A place the
+    /// user already opened stays open, including Direct Messages, Recent or
+    /// Feed above the channel.
     pub fn revisit(&mut self) -> Task<Message> {
         let Some(panes) = &mut self.panes else {
             return Task::none();
@@ -809,6 +809,9 @@ impl Org {
     /// Handle a real-time event. Realm-scoped mutations (presence, streams)
     /// land here; everything else is forwarded to the inner `Panes`.
     pub fn handle_event(&mut self, event: event_queue::Event) -> Task<Message> {
+        if let Some(panes) = &mut self.panes {
+            panes.activity.follow(&event);
+        }
         match event {
             event_queue::Event::Presence(info) => {
                 self.presence.insert(info.user_id, info.status);

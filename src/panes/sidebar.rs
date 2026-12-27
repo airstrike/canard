@@ -17,9 +17,10 @@ use canard_model::stream::Stream;
 use canard_model::topic;
 use ui::Element;
 use ui::component::switcher::Step;
-use ui::component::{context, navigation, section, window};
+use ui::component::{navigation, section, window};
 use ui::runtime::Task;
 
+use super::activity;
 use crate::org;
 use crate::panes::chat::{self, Base, Pane, Place, Spot, time};
 use crate::panes::context::Target;
@@ -32,6 +33,10 @@ pub use shape::Shape;
 /// What happens in the sidebar.
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// Open an organization-wide view.
+    Activity(activity::View),
+    /// Set whether a view is hidden in this organization.
+    Hide(activity::View, bool),
     Select(i64),
     /// Open the direct conversation between these people.
     Direct(People),
@@ -60,6 +65,10 @@ pub enum Message {
 
 /// What the parent has to do.
 pub enum Instruction {
+    /// Open an organization-wide view instead of a conversation.
+    Activity(activity::View),
+    /// Change the visibility of a view, leaving it if necessary.
+    Hide(activity::View, bool),
     /// Go to a channel, to one of its topics or to a direct conversation.
     Open(Spot),
     /// Messages that loaded for the sidebar. Other panes use them too, for
@@ -75,6 +84,8 @@ pub enum Instruction {
 
 /// The state of the sidebar.
 pub struct State {
+    /// The open organization-wide view, if any.
+    pub activity: Option<activity::View>,
     /// The channel or the direct conversation that is open.
     pub selected: Option<Base>,
     pub topics: HashMap<i64, Vec<topic::Topic>>,
@@ -92,6 +103,9 @@ pub struct State {
     pub collapsed: group::Collapsed,
     /// Whether muted channels are left out, except for the open one.
     pub hides_muted: bool,
+    /// The organization-wide views omitted from the sidebar.
+    pub hides_recent: bool,
+    pub hides_feed: bool,
     /// How the posts of each forum are laid out.
     pub layouts: layouts::Layouts,
 }
@@ -105,6 +119,14 @@ impl State {
     /// The people of the direct conversation that is open, if one is.
     pub fn people(&self) -> Option<&People> {
         self.selected.as_ref().and_then(Base::people)
+    }
+
+    /// Whether this organization omits the view from its sidebar.
+    pub fn hides(&self, view: activity::View) -> bool {
+        match view {
+            activity::View::Recent => self.hides_recent,
+            activity::View::Feed => self.hides_feed,
+        }
     }
 
     /// Whether the sidebar has a row for this channel.
@@ -130,6 +152,7 @@ impl State {
     /// Start with nothing open.
     pub fn new() -> Self {
         Self {
+            activity: None,
             selected: None,
             topics: HashMap::new(),
             counts: HashMap::new(),
@@ -139,6 +162,8 @@ impl State {
             joined: joined::Topics::default(),
             collapsed: group::Collapsed::default(),
             hides_muted: false,
+            hides_recent: false,
+            hides_feed: false,
             layouts: layouts::Layouts::default(),
         }
     }
@@ -299,6 +324,7 @@ impl State {
 
     /// Open a channel or a direct conversation.
     pub fn select(&mut self, base: Base, client: &Client) -> Task<Message> {
+        self.activity = None;
         let is_open = self.selected.as_ref() == Some(&base);
         let channel = base.channel();
         self.selected = Some(base);
@@ -321,6 +347,14 @@ impl State {
     /// React to a message.
     pub fn update(&mut self, message: Message) -> Option<Instruction> {
         match message {
+            Message::Activity(view) => (!self.hides(view)).then_some(Instruction::Activity(view)),
+            Message::Hide(view, hidden) => {
+                match view {
+                    activity::View::Recent => self.hides_recent = hidden,
+                    activity::View::Feed => self.hides_feed = hidden,
+                }
+                Some(Instruction::Hide(view, hidden))
+            }
             Message::Select(id) => Some(Instruction::Open(Place::channel(id).into())),
             Message::SelectTopic { stream_id, topic } => {
                 Some(Instruction::Open(Place::topic(stream_id, topic).into()))
@@ -454,7 +488,7 @@ fn mark(
     }
 }
 
-/// The rows of the sidebar: channels, each with the topics below it that the
+/// The organization views and channels, each with the topics below it that the
 /// signed-in user takes part in, at the time `now`. The `open` topic and topics
 /// with a draft in the `chat` always have a row. The row of the open topic is
 /// selected only if the topic is in the main pane.
@@ -466,13 +500,23 @@ pub fn rows<'a>(
     now: i64,
 ) -> Vec<Element<'a, Message>> {
     let mut rows: Vec<Element<'a, Message>> = Vec::new();
+    for view in [activity::View::Recent, activity::View::Feed] {
+        if !state.hides(view) {
+            if rows.is_empty() {
+                rows.push(section::top());
+            }
+            rows.push(activity_row(state, view));
+        }
+    }
     for group in groups(state, org) {
         let is_open = group.title.is_none() || !state.collapsed.contains(group.key);
         rows.push(match group.title {
-            Some(title) => {
-                let heading = section::group(title, is_open, Message::Toggle(group.key));
-                context::target(heading, Message::Context(Target::Group(group.key))).into()
-            }
+            Some(title) => section::group(
+                title,
+                is_open,
+                Message::Toggle(group.key),
+                Message::Context(Target::Group(group.key)),
+            ),
             None => section::top(),
         });
         for stream in group.streams {
@@ -492,9 +536,9 @@ pub fn rows<'a>(
                 .muted(stream.is_muted)
                 .unread(tally.is_unread)
                 .mentions(tally.mentions)
+                .on_context(Message::Context(Target::Channel(stream.id)))
                 .on_press(Message::Select(stream.id));
-            let target = Target::Channel(stream.id);
-            let row = context::target(row, Message::Context(target)).into();
+            let row = row.into();
             rows.push(if is_selected {
                 window::open_row(row)
             } else {
@@ -504,6 +548,20 @@ pub fn rows<'a>(
         }
     }
     rows
+}
+
+fn activity_row<'a>(state: &State, view: activity::View) -> Element<'a, Message> {
+    let active = state.activity == Some(view);
+    let row = match view {
+        activity::View::Recent => navigation::recent(),
+        activity::View::Feed => navigation::feed(),
+    };
+    let row = row
+        .active(active)
+        .on_press(Message::Activity(view))
+        .on_context(Message::Context(Target::Activity(view)))
+        .into();
+    if active { window::open_row(row) } else { row }
 }
 
 /// The topics to list below a channel, without its own chat: the recent ones
@@ -556,18 +614,19 @@ fn topics<'a>(
     let count = topics.len();
     topics.into_iter().enumerate().map(move |(index, topic)| {
         let tally = tally(topic);
-        let row = navigation::topic(topic_name(topic), navigation::Place::new(index, count))
+        let target = Target::Topic(Place::topic(stream_id, topic));
+        navigation::topic(topic_name(topic), navigation::Place::new(index, count))
             .active(open == Some((topic, Pane::Main)))
             .open(open == Some((topic, Pane::Beside)))
             .muted(org.muting.is_topic_muted(stream_id, topic, stream.is_muted))
             .unread(tally.is_unread)
             .mentions(tally.mentions)
+            .on_context(Message::Context(target))
             .on_press(Message::SelectTopic {
                 stream_id,
                 topic: topic.clone(),
-            });
-        let target = Target::Topic(Place::topic(stream_id, topic));
-        context::target(row, Message::Context(target)).into()
+            })
+            .into()
     })
 }
 
@@ -670,7 +729,11 @@ mod tests {
         let panes = org.panes.as_ref().unwrap();
         let open = open.map(|topic| (topic, Pane::Main));
         let rows = rows(&panes.sidebar, &panes.chat, org, open, fixture::NOW);
-        testing::view(window::sidebar(section::top(), rows), (264.0, 800.0))
+        let background = Message::Context(Target::Sidebar);
+        testing::view(
+            window::sidebar(section::top(), rows, background),
+            (264.0, 800.0),
+        )
     }
 
     #[test]

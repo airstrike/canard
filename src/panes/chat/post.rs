@@ -133,14 +133,8 @@ impl<'a> Post<'a> {
         }
         let post = match quoted {
             Some(reply) => {
-                let server = org.client.base_url();
-                let link = reply.link.clone();
-                let link = link.filter(|link| link::Target::parse(server, link).is_some());
-                let link = link.or_else(|| org.address_of(answered?));
-                post.reply(
-                    quote(reply, answered, org, settings),
-                    link.map(Message::Link),
-                )
+                let (quote, link) = quote(&reply, answered, org, settings);
+                post.reply(quote, link.map(Message::Link))
             }
             None => post,
         };
@@ -293,26 +287,33 @@ fn author<'a>(
     named.next().filter(|_| named.next().is_none())
 }
 
-/// The quote above a reply.
-fn quote<'a>(
-    reply: content::Reply,
+/// The quote above a reply and its verified message link.
+pub(crate) fn quote<'a>(
+    reply: &content::Reply,
     answered: Option<&message::Message>,
     org: &'a org::Org,
     settings: Settings<'_>,
-) -> reply::Quote<'a> {
-    let user = author(&reply, answered, org);
-    let sender = user.map_or(reply.sender, |user| user.full_name.clone());
-    let quote = reply::quote(sender, reply.preview, settings.theme);
+) -> (reply::Quote<'a>, Option<markdown::Uri>) {
+    let server = org.client.base_url();
+    let link = reply
+        .link
+        .as_ref()
+        .filter(|link| link::Target::parse(server, link).is_some());
+    let link = link.cloned().or_else(|| org.address_of(answered?));
+    let user = author(reply, answered, org);
+    let sender = user.map_or_else(|| reply.sender.clone(), |user| user.full_name.clone());
+    let quote = reply::quote(sender, reply.preview.iter().cloned(), settings.theme);
     let Some(user) = user else {
-        return quote;
+        return (quote, link);
     };
     let tone = settings.names.tone(user.id, Some(user));
-    if settings.is_compact {
+    let quote = if settings.is_compact {
         quote.tone(tone)
     } else {
         let picture = panes::avatar::picture(&org.avatar_cache, user.id);
         quote.person(user.id, tone, picture)
-    }
+    };
+    (quote, link)
 }
 
 /// The settings and the time that all messages are drawn with.

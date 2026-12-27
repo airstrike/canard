@@ -61,6 +61,7 @@ pub use open::Open;
 pub use passage::Part;
 pub use place::{Base, Pane, Place, Spot};
 pub use post::Settings;
+pub(super) use post::quote;
 
 /// The messages of an open conversation.
 #[derive(Debug, Clone)]
@@ -1466,7 +1467,7 @@ fn row(key: u64) -> (Option<Row>, i64) {
 }
 
 /// Messages by the same sender within this many seconds share a heading.
-const GROUP_SECONDS: i64 = 300;
+pub(super) const GROUP_SECONDS: i64 = 300;
 
 fn transcript<'a>(
     state: &'a State,

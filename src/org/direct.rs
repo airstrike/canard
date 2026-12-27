@@ -165,7 +165,8 @@ impl Org {
         }
     }
 
-    /// Close the direct conversation, and return to the channel below it.
+    /// Close the direct conversation and return to the organization view or
+    /// channel below it.
     pub fn leave_direct(&mut self) -> Task<super::Message> {
         let Some(panes) = self
             .panes
@@ -175,7 +176,10 @@ impl Org {
             return Task::none();
         };
         let below = panes.channel_spot();
-        panes.close();
+        panes.close_direct();
+        if panes.sidebar.activity.is_some() {
+            return Task::none();
+        }
         let is_there = |spot: &Spot| {
             let id = spot.place.stream_id();
             self.streams.iter().any(|stream| Some(stream.id) == id)

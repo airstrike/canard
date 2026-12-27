@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use super::{Tone, button, container, glyph, row, text};
+use super::{Tone, button, container, context, glyph, row, text};
 use crate::{Center, Element, Fill, icon, padding, theme};
 
 /// The heading of a group of rows, with an optional count.
@@ -19,7 +19,7 @@ pub fn label<'a>(name: impl Into<Cow<'a, str>>) -> Label<'a> {
     }
 }
 
-/// The space above the first group if it has no heading.
+/// The space above rows that have no heading.
 pub fn top<'a, Message: 'a>() -> Element<'a, Message> {
     container(crate::layout::space().height(theme::MARGIN)).into()
 }
@@ -29,6 +29,7 @@ pub fn group<'a, Message: Clone + 'static>(
     name: impl Into<Cow<'a, str>>,
     is_open: bool,
     on_toggle: Message,
+    on_context: Message,
 ) -> Element<'a, Message> {
     let name: Cow<'a, str> = name.into();
     let mark = if is_open {
@@ -43,15 +44,15 @@ pub fn group<'a, Message: Clone + 'static>(
     .spacing(4)
     .align_y(Center)
     .width(Fill);
-    container(
-        button::row(heading)
-            .height(26)
-            .style(theme::button::heading)
-            .on_press(on_toggle),
-    )
-    .padding(padding::horizontal(theme::MARGIN).top(12.0))
-    .width(Fill)
-    .into()
+    let button = button::row(heading)
+        .height(26)
+        .style(theme::button::heading)
+        .on_press(on_toggle);
+    let heading = context::target(button, on_context);
+    container(Element::from(heading))
+        .padding(padding::horizontal(theme::MARGIN).top(12.0))
+        .width(Fill)
+        .into()
 }
 
 impl<'a> Label<'a> {
@@ -92,7 +93,7 @@ mod tests {
     #[test]
     fn a_heading_toggles_its_group() {
         for is_open in [false, true] {
-            let mut ui = simulator(group("Boats", is_open, ()));
+            let mut ui = simulator(group("Boats", is_open, (), ()));
             ui.click("Boats").unwrap();
             assert_eq!(ui.into_messages().count(), 1);
         }
