@@ -497,6 +497,9 @@ pub async fn first<Message: 'static>(task: Task<Message>) -> Option<Message> {
 
 /// A drawn view, as rows of pixels with red, green, blue and alpha.
 pub struct Picture {
+    /// Whether this picture was rasterized by Vello CPU.
+    #[cfg(test)]
+    pub(crate) software: bool,
     pub pixels: Vec<u8>,
     pub width: u32,
     pub height: u32,
@@ -769,6 +772,8 @@ impl<'a, Message: 'a> Stage<'a, Message> {
         std::thread::sleep(Duration::from_millis(50));
         interface.draw(renderer, theme, &style, *cursor);
         Picture {
+            #[cfg(test)]
+            software: renderer.name() == "vello_cpu",
             pixels: renderer.screenshot(physical, scale, base.background_color),
             width: physical.width,
             height: physical.height,

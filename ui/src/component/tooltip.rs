@@ -72,19 +72,36 @@ mod tests {
 
     #[test]
     fn the_arrow_has_the_background_of_its_bubble() {
-        let spot = layout::space().width(100).height(40);
-        let named = immediate(Element::from(spot.boxed()), Side::Bottom, "Name");
-        let theme = testing::theme();
-        let shown = testing::picture::<()>(named, (100.0, 100.0), Some((50.0, 20.0)), &theme, 1.0);
-        let color = |x: usize, y: usize| {
-            let start = (y * shown.width as usize + x) * 4;
-            shown.pixels[start..start + 3].to_vec()
-        };
-        // Compare pixels in the arrow, on the border it interrupts, and inside
-        // the tooltip.
-        assert_eq!(color(50, 44), color(50, 49));
-        assert_eq!(color(50, 46), color(50, 49));
-        assert_ne!(color(40, 46), color(50, 49), "the line goes on beside it");
+        for scale in [1, 2] {
+            let spot = layout::space().width(100).height(40);
+            let named = immediate(Element::from(spot.boxed()), Side::Bottom, "Name");
+            let theme = testing::theme();
+            let shown = testing::picture::<()>(
+                named,
+                (100.0, 100.0),
+                Some((50.0, 20.0)),
+                &theme,
+                scale as f32,
+            );
+            let color = |x: usize, y: usize| {
+                let start = (y * scale * shown.width as usize + x * scale) * 4;
+                shown.pixels[start..start + 3].to_vec()
+            };
+            // icedcn paints the arrow on a 2x grid in headless views.
+            // Downsampling its half-pixel strips in Vello can darken the
+            // arrow by three levels. At 2x both renderers match exactly.
+            let arrow = color(50, 44);
+            let inside = color(50, 49);
+            let tolerance = if scale == 1 && shown.software { 3 } else { 0 };
+            assert!(
+                arrow
+                    .iter()
+                    .zip(&inside)
+                    .all(|(a, b)| a.abs_diff(*b) <= tolerance)
+            );
+            assert_eq!(color(50, 46), arrow, "the arrow interrupts the border");
+            assert_ne!(color(40, 46), inside, "the line goes on beside it");
+        }
     }
 
     #[test]

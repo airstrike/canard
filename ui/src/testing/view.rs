@@ -131,6 +131,8 @@ impl<'a, Message: 'a> View<'a, Message> {
         );
         let background = theme.base().background_color;
         Picture {
+            #[cfg(test)]
+            software: self.renderer.name() == "vello_cpu",
             pixels: self.renderer.draw().screenshot(size, scale, background),
             width: size.width,
             height: size.height,

@@ -68,24 +68,24 @@ pub(crate) fn window(theme: &Theme) -> Background {
     under(theme, Color::TRANSPARENT)
 }
 
-/// The background of a conversation.
-pub(crate) fn page(theme: &Theme) -> Background {
-    under(theme, theme.info.ring)
+/// The tint over the window in a conversation.
+pub(crate) fn page_overlay(theme: &Theme) -> Color {
+    theme.info.ring
 }
 
 /// The first and the last color of the background of a conversation.
 pub(super) fn page_ends(theme: &Theme) -> [Color; 2] {
-    [theme.info.base, theme.info.border].map(|end| theme.info.ring.over(end))
+    [theme.info.base, theme.info.border].map(|end| page_overlay(theme).over(end))
 }
 
-/// The background of the sidebar.
-pub(crate) fn sidebar(theme: &Theme) -> Background {
-    under(theme, theme.info.tint_text)
+/// The tint over the window behind the sidebar.
+pub(crate) fn sidebar_overlay(theme: &Theme) -> Color {
+    theme.info.tint_text
 }
 
 /// The window's background with `overlay` over it, as one opaque background that
 /// spans the window.
-fn under(theme: &Theme, overlay: Color) -> Background {
+pub(crate) fn under(theme: &Theme, overlay: Color) -> Background {
     let role = &theme.info;
     let colors = [role.base, role.foreground, role.border].map(|color| overlay.over(color));
     if colors.iter().all(|color| *color == colors[0]) {

@@ -540,7 +540,7 @@ mod tests {
                 |_| "",
             );
             let post = post(body).stage(stage);
-            crate::testing::picture(post.into(), (300.0, 160.0), None, &theme, 1.0).pixels
+            crate::testing::picture(post.into(), (300.0, 160.0), None, &theme, 1.0)
         };
         // The brightness of each pixel.
         let light = |pixels: &[u8]| -> Vec<u32> {
@@ -549,11 +549,18 @@ mod tests {
                 .map(|it| it[..3].iter().map(|it| u32::from(*it)).sum())
                 .collect()
         };
-        let sending = light(&draw(Stage::Sending { is_late: false }));
-        let arrived = light(&draw(Stage::Arrived));
+        let sent = draw(Stage::Arrived);
+        let sending = light(&draw(Stage::Sending { is_late: false }).pixels);
+        let arrived = light(&sent.pixels);
         assert_ne!(sending, arrived);
-        let is_dimmer = |(sending, arrived): (&u32, &u32)| sending <= arrived;
-        assert!(sending.iter().zip(&arrived).all(is_dimmer));
+        // Vello rounds one antialiased pixel up by one channel level.
+        // Bound the total increase across the whole picture.
+        let brighter: u32 = sending
+            .iter()
+            .zip(&arrived)
+            .map(|(a, b)| a.saturating_sub(*b))
+            .sum();
+        assert!(brighter <= u32::from(sent.software), "increase {brighter}");
         // Even its brightest pixel is dimmer than normal text.
         let most = |light: &[u32]| light.iter().copied().max().unwrap();
         assert!(most(&sending) * 4 < most(&arrived) * 3);
@@ -784,9 +791,16 @@ mod tests {
         // The pointer is in the middle of the view, over the message.
         let mut frames = crate::testing::Frames::new((600.0, 190.0));
         frames.point_at_middle::<&str>(view(0.0));
+        let text = frames.show::<&str>(view(0.0), 0.0, "Hello").unwrap();
         let mut place = |height| frames.show::<&str>(view(height), 0.0, reply);
         let before = place(0.0).expect("the actions show under the pointer");
-        assert!((60.0..90.0).contains(&before), "{before}");
+        // A continuation has no heading. Its 16 px icon sits just above the
+        // first line, within one button height of it.
+        let gap = text - before;
+        assert!(
+            (16.0..=crate::component::toolbar::ACTION).contains(&gap),
+            "{gap}"
+        );
         for height in [300.0, 300.0, 0.0] {
             assert_eq!(place(height), Some(before));
         }

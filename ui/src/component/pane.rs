@@ -76,10 +76,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Ground {
         let Some(visible) = bounds.intersection(viewport) else {
             return;
         };
-        let background = match self.pane {
-            Pane::Sidebar => backdrop::sidebar(theme),
-            Pane::Page => backdrop::page(theme),
+        let overlay = match self.pane {
+            Pane::Sidebar => backdrop::sidebar_overlay(theme),
+            Pane::Page => backdrop::page_overlay(theme),
         };
+        let background = backdrop::under(theme, overlay);
         let radius = self.radius;
         if let Background::Color(_) = background {
             let quad = renderer::Quad {
@@ -100,16 +101,18 @@ impl<Message> Widget<Message, Theme, Renderer> for Ground {
             renderer.with_layer(visible, |renderer| renderer.fill_quad(window, background));
             return;
         }
-        // Only clip the corner to its rounded shape, since clipping needs a
-        // surface of its own.
+        // The software renderer clips to rectangles. In the corner alone,
+        // paint the pane's tint directly over the window with a rounded quad.
+        // Keep the opaque gradient everywhere else to avoid color banding.
         let corner = Rectangle::new(bounds.position(), Size::new(radius * 2.0, radius * 2.0));
         if let Some(corner) = corner.intersection(&visible) {
-            renderer.start_content_clip(corner, bounds, [radius, 0.0, 0.0, 0.0]);
-            renderer.fill_quad(window, background.clone());
-            renderer.end_content_clip();
+            let quad = renderer::Quad {
+                bounds: corner,
+                border: border::rounded(border::top_left(radius)),
+                ..renderer::Quad::default()
+            };
+            renderer.fill_quad(quad, Background::Color(overlay));
         }
-        // Clipping also blurs straight edges. So draw everything except the
-        // curve again, without clipping.
         let right = Rectangle {
             x: bounds.x + radius,
             width: (bounds.width - radius).max(0.0),
@@ -189,7 +192,7 @@ mod tests {
 
     fn veil_alone(theme: &Theme) -> Style {
         Style {
-            background: Some(theme.info.ring.into()),
+            background: Some(backdrop::page_overlay(theme).into()),
             ..Style::default()
         }
     }
