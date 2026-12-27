@@ -24,6 +24,7 @@ pub struct Attachment<'a, Message> {
     picture: &'a Handle,
     name: Cow<'a, str>,
     state: State<'a>,
+    on_open: Option<Message>,
     on_remove: Message,
 }
 
@@ -38,11 +39,18 @@ pub fn attachment<'a, Message>(
         picture,
         name: name.into(),
         state,
+        on_open: None,
         on_remove,
     }
 }
 
 impl<'a, Message: Clone + 'static> Attachment<'a, Message> {
+    /// Open the full picture when its thumbnail is pressed.
+    pub fn on_open(mut self, message: Message) -> Self {
+        self.on_open = Some(message);
+        self
+    }
+
     fn element(self) -> Element<'a, Message> {
         const SIZE: f32 = 144.0;
 
@@ -56,6 +64,7 @@ impl<'a, Message: Clone + 'static> Attachment<'a, Message> {
                 State::Uploading => 0.7_f32,
                 State::Ready => 1.0,
             });
+        let picture = button::bare(picture).on_press_maybe(self.on_open);
         let remove = layout::right(
             container(button::icon(icon::x()).height(28).on_press(self.on_remove))
                 .style(theme::container::panel),
@@ -86,25 +95,22 @@ super::element!(Attachment);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced_test::simulator;
+    use crate::testing;
 
     #[test]
-    fn an_attachment_says_how_its_upload_is_going() {
+    fn an_attachment_can_be_opened_or_removed_at_each_stage_of_upload() {
         let picture = Handle::from_rgba(2, 2, vec![255; 16]);
         for (state, words) in [
             (State::Uploading, "Uploading\u{2026}"),
             (State::Ready, "paste-0.png"),
             (State::Failed("offline".into()), "Failed: offline"),
         ] {
-            let mut ui = simulator(Element::from(attachment(
-                &picture,
-                "paste-0.png",
-                state,
-                (),
-            )));
+            let preview = attachment(&picture, "paste-0.png", state, "remove").on_open("open");
+            let mut ui = testing::view(preview.into(), (360.0, 240.0));
             assert!(ui.find(words).is_ok());
-            ui.click(crate::testing::symbol("x")).unwrap();
-            assert_eq!(ui.into_messages().count(), 1);
+            testing::click(&mut ui, 80.0, 80.0);
+            ui.click(testing::symbol("x")).unwrap();
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["open", "remove"]);
         }
     }
 }
