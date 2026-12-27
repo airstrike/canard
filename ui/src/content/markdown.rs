@@ -18,6 +18,7 @@ use icedcn::widget;
 use named::Named;
 
 use crate::component::emoji::{self, Run};
+use crate::font::typography;
 use crate::theme::code::Palette;
 use crate::{Element, Fill, Renderer, Shrink, Theme, Widget, padding, theme};
 
@@ -156,8 +157,6 @@ pub fn view<'a, Message: 'static>(
 /// its own. Headings, lists and the like become plain text. The colors come
 /// from `theme`, as in [`view`].
 pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
-    const CODE: f32 = 12.0;
-
     let viewer = Viewer {
         theme: theme::markdown(theme),
         is_large: false,
@@ -168,8 +167,8 @@ pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
     };
     let settings = markdown::Settings {
         font: theme.font_sans.regular,
-        inline_code_size: CODE.into(),
-        text_size: theme::TEXT_BASE.into(),
+        inline_code_size: theme::interface(12.0).into(),
+        text_size: theme::interface(theme::TEXT_BASE).into(),
         ..settings(theme)
     };
     let content = markdown::Content::parse(source);
@@ -179,21 +178,22 @@ pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
 }
 
 fn settings(theme: &Theme) -> markdown::Settings {
-    const CODE: f32 = 13.0;
-
-    let size = theme::TEXT_BODY;
+    let typography = typography::current();
+    let message = typography.message();
+    let code = typography.code();
+    let scale = message.size / theme::TEXT_BODY;
     markdown::Settings {
         font: theme.font_sans.medium,
         inline_code_font: theme.font_mono,
         code_block_font: theme.font_mono,
-        inline_code_size: CODE.into(),
-        code_block_size: CODE.into(),
-        h1_size: 22.0.into(),
-        h2_size: 19.0.into(),
-        h3_size: 17.0.into(),
+        inline_code_size: code.size.into(),
+        code_block_size: code.size.into(),
+        h1_size: (22.0 * scale).into(),
+        h2_size: (19.0 * scale).into(),
+        h3_size: (17.0 * scale).into(),
         spacing: 6.0.into(),
-        ..markdown::Settings::with_text_size(size)
-            .line_height(LineHeight::Relative(theme::LINE / size))
+        ..markdown::Settings::with_text_size(message.size)
+            .line_height(LineHeight::Relative(message.height))
     }
 }
 
@@ -261,10 +261,11 @@ impl Viewer<'_> {
         line: LineHeight,
     ) -> Element<'a, Uri> {
         let (spans, names) = self.spans(settings, text, line);
+        let spacing = typography::current().message().spacing;
         let text = |spans| {
             rich_text(spans)
                 .on_link_click(|url| url)
-                .letter_spacing(theme::TRACKING)
+                .letter_spacing(spacing)
                 .size(size)
                 .line_height(line)
                 .selectable(true)
@@ -280,6 +281,7 @@ impl Viewer<'_> {
             names,
             size,
             line,
+            spacing,
         };
         named.boxed()
     }
@@ -324,20 +326,16 @@ impl Viewer<'_> {
     }
 
     /// The spans of a text, with emoji in the emoji font and at their own size.
-    /// They don't change the line height. Emoji and code don't have the tighter
-    /// letter spacing of the text. Also returns the ranges of spans that are
-    /// mentions.
+    /// Emoji keep their own spacing. Inline code uses the code spacing and
+    /// shares the paragraph baseline. Also returns the ranges of mentions.
     fn spans(
         &self,
         settings: markdown::Settings,
         text: &markdown::Text,
         line: LineHeight,
     ) -> (Vec<Span<'static, Uri>>, Vec<Range<usize>>) {
-        let size = if self.is_large {
-            emoji::Size::Large
-        } else {
-            emoji::Size::Text
-        };
+        let size = self.emoji_size();
+        let code = typography::current().code();
         let spans = text.spans(settings, &self.theme, &common::mark);
         let mut parts = Vec::with_capacity(spans.len());
         let mut names = Vec::new();
@@ -347,11 +345,19 @@ impl Viewer<'_> {
             // Inline code has a background before we decorate mentions.
             // The code and interface families can be the same.
             let is_code = span.highlight.is_some();
-            let span = self.named(span);
+            let mut span = self.named(span);
             let is_link = is_code && span.link.is_some();
             let color = is_link.then(|| theme::code_link(&self.theme).into());
+            // A very large inline code font may need more room than the
+            // surrounding paragraph, even at its tightest line height.
+            if is_code {
+                span.letter_spacing = Some(code.spacing);
+                let minimum = settings.inline_code_size * 1.2;
+                if minimum > line.to_absolute(settings.text_size) {
+                    span.line_height = Some(LineHeight::Absolute(minimum));
+                }
+            }
             let span = self.shaded(Span {
-                letter_spacing: is_code.then_some(Em::ZERO),
                 color: color.or(span.color),
                 ..span
             });
@@ -364,7 +370,7 @@ impl Viewer<'_> {
                 Run::Emoji(emoji, face) => Span {
                     text: emoji.to_owned().into(),
                     font: Some(face),
-                    size: Some(size.pixels().into()),
+                    size: Some(size.into()),
                     line_height: Some(line),
                     letter_spacing: Some(Em::ZERO),
                     ..span.clone()
@@ -384,7 +390,7 @@ impl Viewer<'_> {
         items: &[markdown::Item],
         parts: &mut Vec<Span<'static, Uri>>,
     ) {
-        let line = LineHeight::Absolute((theme::TEXT_BASE * theme::LEADING).into());
+        let line = LineHeight::Absolute(settings.text_size * theme::LEADING);
         for item in items {
             space(parts);
             match item {
@@ -419,11 +425,24 @@ impl Viewer<'_> {
         }
     }
 
-    fn line(&self) -> LineHeight {
-        LineHeight::Absolute(if self.is_large {
-            (emoji::Size::Large.pixels() + 8.0).into()
+    fn emoji_size(&self) -> f32 {
+        if self.palette.is_none() {
+            return theme::interface(emoji::Size::Text.pixels());
+        }
+        let size = if self.is_large {
+            emoji::Size::Large
         } else {
-            theme::LINE.into()
+            emoji::Size::Text
+        };
+        size.pixels() * (typography::current().message().size / theme::TEXT_BODY)
+    }
+
+    fn line(&self) -> LineHeight {
+        let line = typography::current().message().line();
+        LineHeight::Absolute(if self.is_large {
+            (self.emoji_size() + 8.0).max(line).into()
+        } else {
+            line.into()
         })
     }
 }
@@ -497,13 +516,15 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
                 .map(|it| it.iter().map(|it| Span::new(it.text.clone())).collect())
                 .collect(),
         };
+        let style = typography::current().code();
         let lines = column(lines.into_iter().map(|line| {
             let spans: Vec<_> = line.into_iter().map(|it| self.shaded(it)).collect();
             rich_text(spans)
                 .on_link_click(Self::on_link_click)
                 .font(settings.code_block_font)
                 .size(settings.code_block_size)
-                .line_height(LineHeight::Relative(1.4))
+                .letter_spacing(style.spacing)
+                .line_height(LineHeight::Relative(style.height))
                 .wrapping(Wrapping::WordOrGlyph)
                 .width(Fill)
                 .selectable(true)
@@ -541,7 +562,7 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
         rich_text([self.shaded(link)])
             .on_link_click(Self::on_link_click)
             .font(settings.font)
-            .letter_spacing(theme::TRACKING)
+            .letter_spacing(typography::current().message().spacing)
             .size(settings.text_size)
             .line_height(settings.line_height)
     }
@@ -580,6 +601,7 @@ fn space(parts: &mut Vec<Span<'static, Uri>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::font::typography::Field;
     use crate::{font, testing};
 
     /// The text of a message as it is drawn.
@@ -623,6 +645,70 @@ mod tests {
             assert_eq!(settings.code_block_font, iced::Font::new(code));
             assert_eq!(spans.last().unwrap().font, Some(font::EMOJI));
         }
+    }
+
+    #[test]
+    fn cached_messages_and_code_blocks_use_independent_typography() {
+        let content = parse("A message\n\n```rust\nlet x = 1;\nlet y = 2;\n```");
+        let (theme, palette) = (testing::theme(), testing::palette());
+        let bounds = |metrics: typography::Settings| {
+            let text = metrics.with(|| view(&content, &theme, &palette, Vec::new(), false, |_| ()));
+            let mut ui = testing::view(text, (500.0, 300.0));
+            ["A message", "let x = 1;", "let y = 2;"].map(|words| ui.find(words).unwrap().bounds())
+        };
+        let mut metrics = typography::Settings::default();
+        let [before, code, next] = bounds(metrics);
+        metrics.set(Field::MessageSize, 18.0);
+        metrics.set(Field::MessageHeight, 1.6);
+        metrics.set(Field::MessageSpacing, 0.1);
+        let [larger, same_code, same_next] = bounds(metrics);
+        assert!(larger.width > before.width && larger.height > before.height);
+        assert_eq!(code.height, same_code.height);
+        assert!(((same_next.y - same_code.y) - (next.y - code.y)).abs() < 1.0);
+        metrics.set(Field::CodeSize, 16.0);
+        metrics.set(Field::CodeHeight, 1.8);
+        metrics.set(Field::CodeSpacing, 0.02);
+        let [same_message, taller, following] = bounds(metrics);
+        assert_eq!(larger, same_message);
+        assert!((following.y - taller.y - metrics.code().line()).abs() < 1.0);
+        assert_eq!(
+            bounds(typography::Settings::default()),
+            [before, code, next]
+        );
+    }
+
+    #[test]
+    fn inline_code_and_emoji_do_not_inherit_message_letter_spacing() {
+        let content = parse("Read `gauge` 🦆");
+        let [markdown::Item::Paragraph(text)] = content.parsed.items() else {
+            panic!("one paragraph");
+        };
+        let viewer = Viewer {
+            theme: theme::markdown(&testing::theme()),
+            is_large: false,
+            mentions: Vec::new(),
+            palette: Some(testing::palette()),
+            rust: None,
+            is_dim: false,
+        };
+        let mut metrics = typography::Settings::default();
+        metrics.set(Field::MessageSpacing, 0.1);
+        metrics.set(Field::CodeSpacing, 0.03);
+        metrics.set(Field::CodeSize, Field::CodeSize.max());
+        metrics.set(Field::MessageSize, Field::MessageSize.min());
+        let spans = metrics.with(|| viewer.spans(settings(&viewer.theme), text, viewer.line()).0);
+        let code = spans.iter().find(|it| it.text == "gauge").unwrap();
+        assert_eq!(code.size, Some(metrics.code().size.into()));
+        assert_eq!(code.letter_spacing, Some(metrics.code().spacing));
+        let height = code.line_height.unwrap().to_absolute(code.size.unwrap());
+        assert!(height.0 >= metrics.code().size);
+        let duck = spans.last().unwrap();
+        assert_eq!(duck.font, Some(font::EMOJI));
+        assert_eq!(duck.letter_spacing, Some(Em::ZERO));
+        assert_eq!(
+            duck.line_height,
+            Some(LineHeight::Absolute(metrics.message().line().into()))
+        );
     }
 
     #[test]
@@ -689,6 +775,33 @@ mod tests {
             testing::click(&mut ui, 45.0, y);
         }
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["there"]);
+    }
+
+    #[test]
+    fn the_hover_target_of_a_mention_follows_custom_spacing_and_line_height() {
+        let content = parse(&format!("Hi\nPlease check with {}", mention(0)));
+        let (theme, palette) = (testing::theme(), testing::palette());
+        let mut metrics = typography::Settings::default();
+        metrics.set(Field::MessageSize, 17.0);
+        metrics.set(Field::MessageHeight, 1.8);
+        metrics.set(Field::MessageSpacing, 0.2);
+        let element = || {
+            let who = Mention::Known {
+                words: "@Noa".into(),
+                link: None,
+                is_quiet: true,
+            };
+            metrics.with(|| view(&content, &theme, &palette, vec![who], false, |uri| uri))
+        };
+        let size = (540.0, 140.0);
+        let mut ui = testing::view(element(), size);
+        let bounds = ui.find("Hi\nPlease check with @Noa").unwrap().bounds();
+        let point = (
+            bounds.x + bounds.width - 12.0,
+            bounds.y + bounds.height - 8.0,
+        );
+        let interaction = testing::interaction(element(), size, point);
+        assert_eq!(interaction, iced::mouse::Interaction::Pointer);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use iced::advanced::widget::{Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, renderer};
 use iced::mouse::{self, Interaction};
 use iced::widget::markdown::Uri;
-use iced::{Event, Length, Rectangle, Size, Vector, alignment, border, window};
+use iced::{Em, Event, Length, Rectangle, Size, Vector, alignment, border, window};
 
 use crate::{Element, Renderer, Theme, theme};
 
@@ -25,6 +25,7 @@ pub(super) struct Named<'a> {
     pub(super) names: Vec<Range<usize>>,
     pub(super) size: f32,
     pub(super) line: LineHeight,
+    pub(super) spacing: Em,
 }
 
 #[derive(Default)]
@@ -59,7 +60,7 @@ impl Named<'_> {
             shaping: Shaping::Advanced,
             wrapping: Wrapping::default(),
             ellipsis: Ellipsis::default(),
-            letter_spacing: theme::TRACKING,
+            letter_spacing: self.spacing,
             font_features: Vec::new(),
             font_variations: Vec::new(),
             weight: None,

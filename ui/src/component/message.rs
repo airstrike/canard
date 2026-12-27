@@ -7,11 +7,12 @@ use std::borrow::Cow;
 use std::iter;
 use std::rc::Rc;
 
+use iced::widget::text::{IntoFragment, LineHeight};
 use iced::{Length, mouse};
 use icedcn::theme::container::Style;
 use icedcn::widget::popover::{Align, Side};
+use icedcn::widget::reveal;
 use icedcn::widget::text::Wrapping;
-use icedcn::widget::{popover, reveal};
 use icedcn::{Right, Top, Weight};
 
 use super::anchor::{self, Edges};
@@ -25,6 +26,14 @@ use crate::interaction::mouse_area;
 use crate::{Alignment, Center, Element, Fill, Theme, Widget, font, layout, padding, theme};
 
 pub use stage::{Failure, Stage};
+
+/// Plain message text and the sender beside it in a compact row.
+pub fn body<'a>(content: impl IntoFragment<'a>) -> text::Text<'a> {
+    let style = font::typography::current().message();
+    text::fixed(content, style.size, Weight::Medium, Tone::Body)
+        .letter_spacing(style.spacing)
+        .line_height(LineHeight::Absolute(style.line().into()))
+}
 
 /// The author of a message or group of messages.
 pub struct Author<'a, Message> {
@@ -102,8 +111,14 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
         };
         let Some(avatar) = self.avatar else {
             let width = compact_gutter(time.is_some());
-            let time = time.map(|time| View::from(clock(time)));
-            let name = text::body(self.name.clone())
+            let time = time.map(|time| {
+                // A very short message line can be shorter than the normal
+                // clock line. Center both glyphs on the same line in that case.
+                let line = font::typography::current().message().line();
+                let height = line.min(theme::TEXT_SMALL * theme::LEADING);
+                View::from(clock(time).line_height(LineHeight::Absolute(height.into())))
+            });
+            let name = body(self.name.clone())
                 .weight(Weight::Semibold)
                 .style(self.tone);
             let name = with_menu(text::snug(name).into());
@@ -148,7 +163,7 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
 
 /// A short, fixed-width clock for a compact row or a hover toolbar.
 pub(super) fn clock(time: Cow<'_, str>) -> text::Text<'_> {
-    text::caption(time)
+    text::fixed(time, theme::TEXT_SMALL, Weight::Normal, Tone::Muted)
         .font(font::MONO)
         .letter_spacing(0)
         .wrapping(Wrapping::None)
@@ -158,10 +173,14 @@ pub(super) fn clock(time: Cow<'_, str>) -> text::Text<'_> {
 /// or two thirds if the clock is hidden.
 /// On wider panes, only the text column grows after the gutter reaches its cap.
 fn compact_gutter(has_time: bool) -> Length {
+    // The name has 132 px between the insets at the default size. Let just
+    // that part grow with the text, keeping the clock and its gap fixed.
+    let scale = font::typography::current().message().size / theme::TEXT_BODY;
+    let extra = 132.0 * (scale - 1.0).max(0.0);
     if has_time {
-        Length::FillPortion(4).max(204)
+        Length::FillPortion(4).max(204.0 + extra)
     } else {
-        Length::FillPortion(3).max(160)
+        Length::FillPortion(3).max(160.0 + extra)
     }
 }
 
@@ -431,7 +450,7 @@ fn floating<'a, Message: Clone + 'static>(
     on_close: Message,
 ) -> Element<'a, Message> {
     let on_leave = on_close.clone();
-    let popover = top(popover(
+    let popover = top(layout::popover(
         |_| layout::space().width(1).height(1),
         move |_| {
             let on_close = on_leave.clone();
@@ -607,6 +626,79 @@ mod tests {
             assert!((short.0 - long.0).abs() < 1.0, "{short:?} {long:?}");
             assert_eq!(short.1, long.1);
             assert!(short.1 < width / 2.0);
+        }
+    }
+
+    #[test]
+    fn larger_compact_names_use_extra_space_only_when_the_pane_has_room() {
+        use font::typography::{Field, Settings};
+
+        let positions = |width, size, hide| {
+            let mut metrics = Settings::default();
+            metrics.set(Field::MessageSize, size);
+            metrics.set(Field::MessageHeight, Field::MessageHeight.min());
+            let item = metrics.with(|| {
+                let message = post::<()>(super::body("Hi").into()).author(compact("Bo"));
+                message.time("09:41", hide).into()
+            });
+            let mut ui = crate::testing::view(item, (width, 100.0));
+            let body = ui.find("Hi").unwrap().bounds();
+            let sender = ui.find("Bo").unwrap().bounds();
+            assert!((sender.center_y() - body.center_y()).abs() < 1.0);
+            if !hide {
+                let clock = ui.find("09:41").unwrap().bounds();
+                assert!((clock.center_y() - body.center_y()).abs() < 1.0);
+            }
+            body.x
+        };
+        for (hide, normal) in [(false, 204.0), (true, 160.0)] {
+            for size in [Field::MessageSize.min(), theme::TEXT_BODY] {
+                assert_eq!(positions(1000.0, size, hide), normal);
+            }
+            let largest = Field::MessageSize.max();
+            assert!((positions(1000.0, 17.0, hide) - normal - 18.0).abs() < 1.0);
+            assert!((positions(1000.0, largest, hide) - normal - 97.0).abs() < 1.0);
+            let narrow = theme::CONVERSATION_MIN;
+            let max_gutter = if hide { narrow / 3.0 } else { narrow * 0.4 };
+            assert!(positions(narrow, largest, hide) <= max_gutter);
+        }
+    }
+
+    #[test]
+    fn message_typography_applies_in_both_layouts_and_keeps_compact_names_aligned() {
+        use font::typography::{Field, Settings};
+
+        let layout = |compact_row, metrics: Settings| {
+            let item = metrics.with(|| {
+                let author = if compact_row {
+                    compact("Ada")
+                } else {
+                    author("Ada", avatar())
+                };
+                let body = super::body("Hello");
+                post(body.into()).author(author).time("09:41", false).into()
+            });
+            let mut ui = crate::testing::view(item, (theme::CONVERSATION_MIN, 200.0));
+            ["Ada", "09:41", "Hello"].map(|words| ui.find(words).unwrap().bounds())
+        };
+        let mut metrics = Settings::default();
+        metrics.set(Field::MessageSize, 18.0);
+        metrics.set(Field::MessageSpacing, 0.04);
+        metrics.set(Field::MessageHeight, 1.75);
+        for compact in [false, true] {
+            let [_, clock, before] = layout(compact, Settings::default());
+            let [sender, time, body] = layout(compact, metrics);
+            assert_eq!(before.height, theme::LINE);
+            assert!((body.height - metrics.message().line()).abs() < 1.0);
+            assert_eq!(clock.width, time.width);
+            assert_eq!(before.x, body.x);
+            if compact {
+                assert_eq!(sender.y, body.y);
+                assert_eq!(sender.height, body.height);
+                assert!((time.center_y() - body.center_y()).abs() < 1.0);
+            } else {
+                assert!(sender.y < body.y);
+            }
         }
     }
 

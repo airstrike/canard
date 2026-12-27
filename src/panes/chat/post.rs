@@ -5,7 +5,7 @@ use canard_model::message;
 use canard_model::user::User;
 use ui::component::anchor::Edges;
 use ui::component::message::{Failure, Stage};
-use ui::component::{self, avatar, context, embed, reply, text};
+use ui::component::{self, avatar, context, embed, reply};
 use ui::content::markdown;
 use ui::interaction::sensor;
 use ui::theme::code::Palette;
@@ -106,7 +106,7 @@ impl<'a> Post<'a> {
             Some(parsed) => {
                 parsed.view(org, settings.theme, settings.palette, is_dim, Message::Link)
             }
-            None => text::body(&message.content).into(),
+            None => component::message::body(&message.content).into(),
         };
         let starts_group = !continues || quoted.is_some();
         let mut post = component::message::post(body);

@@ -12,6 +12,7 @@ pub use text_editor::{Action, Binding, Content, KeyPress};
 
 use super::listener::{Outcome, is_held_enter, listener};
 use super::{Destination, View, column, container, divider, notice, reply, row};
+use crate::font::typography;
 use crate::runtime::Task;
 use crate::{Element, Fill, Shrink, Theme, Widget, padding, theme};
 
@@ -56,9 +57,6 @@ pub fn focus<Message: Send + 'static>(name: &'static str) -> Task<Message> {
 
 /// How many lines fit before the text scrolls.
 const MAX_LINES: f32 = 10.0;
-/// The space above and below the text. With one line of text, the composer is
-/// [`theme::DOCK`] high.
-const PADDING: f32 = (theme::DOCK - theme::LINE) / 2.0 - 1.0;
 
 /// Whether these modifiers make a letter a shortcut instead of typed text.
 /// macOS reports such a letter as if it was typed. With Alt it doesn't count,
@@ -71,10 +69,11 @@ pub(super) fn is_shortcut(modifiers: Modifiers) -> bool {
 pub(super) fn editor<'a, Message: Clone>(
     content: &'a Content,
 ) -> text_editor::TextEditor<'a, PlainText, Message, Theme> {
+    let style = typography::current().message();
     text_editor(content)
-        .letter_spacing(theme::TRACKING)
-        .size(theme::TEXT_BODY)
-        .line_height(LineHeight::Absolute(theme::LINE.into()))
+        .letter_spacing(style.spacing)
+        .size(style.size)
+        .line_height(LineHeight::Absolute(style.line().into()))
         .style(theme::text_editor::message)
 }
 
@@ -137,11 +136,15 @@ impl<'a, Message> Composer<'a, Message> {
 
 impl<'a, Message: Clone + 'static> Composer<'a, Message> {
     fn element(self) -> Element<'a, Message> {
+        // Keep a one-line composer level with the user bar. Allow for the
+        // card's border on both sides and let a very tall line grow the dock.
+        let line = typography::current().message().line();
+        let inset = ((theme::DOCK - line) / 2.0 - 1.0).max(0.0);
         let mut editor = editor(self.content)
             .id(self.name)
             .placeholder(self.placeholder)
-            .padding(padding::vertical(PADDING).horizontal(16))
-            .height(Shrink.max(MAX_LINES * theme::LINE + 2.0 * PADDING));
+            .padding(padding::vertical(inset).horizontal(16))
+            .height(Shrink.max(MAX_LINES * line + 2.0 * inset));
         if let Some(on_action) = self.on_action {
             editor = editor.on_action(on_action);
         }
@@ -437,12 +440,33 @@ mod tests {
     }
 
     #[test]
+    fn changing_message_typography_keeps_the_dock_aligned_and_caps_the_editor_at_ten_lines() {
+        use typography::{Field, Settings};
+
+        let height = |lines: usize, metrics: Settings| {
+            let content = Content::with_text(&vec!["line"; lines].join("\n"));
+            let editor = metrics.with(|| view(&content));
+            let below = crate::component::column![editor, crate::component::text::body("below")];
+            let mut ui = crate::testing::plain(below, WINDOW);
+            ui.find("below").unwrap().bounds().y
+        };
+        let default = Settings::default();
+        let mut metrics = default;
+        metrics.set(Field::MessageSize, 20.0);
+        metrics.set(Field::MessageHeight, 1.8);
+        let line = metrics.message().line();
+        assert_eq!(height(1, metrics), height(1, default));
+        assert_eq!(height(2, metrics) - height(1, metrics), line);
+        assert_eq!(height(50, metrics) - height(1, metrics), line * 9.0);
+        metrics.set(Field::MessageSize, Field::MessageSize.max());
+        metrics.set(Field::MessageHeight, Field::MessageHeight.max());
+        assert!(height(1, metrics) >= metrics.message().line());
+    }
+
+    #[test]
     fn the_selection_and_the_cursor_end_where_the_letters_do() {
         const SIZE: (f32, f32) = (1100.0, 56.0);
 
-        // Letters without the tracking would be 12 pixels wider in all.
-        let mut content = Content::with_text(&"m".repeat(80));
-        content.perform(Action::Move(text_editor::Motion::DocumentEnd));
         let theme = crate::testing::theme();
         // The rightmost column of pixels that differs between two pictures.
         let end = |before: &crate::testing::Picture, after: &crate::testing::Picture| {
@@ -456,12 +480,23 @@ mod tests {
         let focused = |content: &Content| {
             crate::testing::picture_focused(view(content), SIZE, (40.0, 28.0), &theme)
         };
-        let empty = Content::with_text(" ");
-        let letters = resting(&content);
-        let last = end(&resting(&empty), &letters);
-        let cursor = end(&letters, &focused(&content));
-        content.perform(Action::SelectAll);
-        let selection = end(&letters, &focused(&content));
-        assert!(cursor.abs_diff(last) <= 3 && selection.abs_diff(last) <= 3);
+        let check = |count| {
+            let mut content = Content::with_text(&"m".repeat(count));
+            content.perform(Action::Move(text_editor::Motion::DocumentEnd));
+            let empty = Content::with_text(" ");
+            let letters = resting(&content);
+            let last = end(&resting(&empty), &letters);
+            let cursor = end(&letters, &focused(&content));
+            content.perform(Action::SelectAll);
+            let selection = end(&letters, &focused(&content));
+            assert!(cursor.abs_diff(last) <= 3 && selection.abs_diff(last) <= 3);
+        };
+        // Letters without the tracking would be 12 pixels wider in all.
+        check(80);
+        let mut metrics = typography::Settings::default();
+        metrics.set(typography::Field::MessageSize, 17.0);
+        metrics.set(typography::Field::MessageSpacing, 0.06);
+        metrics.set(typography::Field::MessageHeight, 1.6);
+        metrics.with(|| check(50));
     }
 }
