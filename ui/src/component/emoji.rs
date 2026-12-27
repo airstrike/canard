@@ -144,7 +144,7 @@ impl Size {
 /// An emoji in the color emoji font. Other fonts have some emoji too, such as
 /// the heart, as symbols in the color of the text.
 pub(super) fn glyph(emoji: &str, size: Size) -> text::Text<'static> {
-    text::role(emoji.to_owned(), size.pixels(), Weight::Normal, Tone::Body)
+    text::fixed(emoji.to_owned(), size.pixels(), Weight::Normal, Tone::Body)
         .font(face(emoji))
         .letter_spacing(0)
 }

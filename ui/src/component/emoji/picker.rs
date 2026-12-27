@@ -125,12 +125,13 @@ impl<'a, Message: Clone + 'static> Picker<'a, Message> {
         };
         let field = field
             .width(Fill)
-            .text_size(theme::TEXT_BASE)
+            .text_size(theme::interface(theme::TEXT_BASE))
             .padding([7, 10]);
         let list: View<'a, Message> = if first.is_none() {
             layout::center(text::small("No emoji found")).into()
         } else {
             let grid = Grid {
+                title_size: theme::interface(theme::TEXT_SMALL),
                 sections: Rc::clone(&self.sections),
                 hovered: self.hovered,
                 on_hover: Rc::clone(&self.on_hover),

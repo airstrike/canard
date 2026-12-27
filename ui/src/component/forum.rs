@@ -134,7 +134,7 @@ pub fn finder<'a, Message: Clone + 'static>(
     };
     let field = field
         .width(Fill)
-        .text_size(theme::TEXT_LARGE)
+        .text_size(theme::interface(theme::TEXT_LARGE))
         .padding([8, 4]);
     Finder {
         title: field,

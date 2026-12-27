@@ -5,7 +5,7 @@ mod field;
 
 use iced::widget::Id;
 use icedcn::Right;
-use icedcn::widget::popover::{self, Align, popover};
+use icedcn::widget::popover::{self, Align};
 use icedcn::widget::slider::slider;
 
 use super::layer::top;
@@ -60,7 +60,7 @@ pub fn chip<'a>(color: Color<'a>) -> Element<'a, Event> {
             .style(theme::container::sample(color.tint));
         handle.trigger(round(sample, color.name, color.is_open))
     };
-    let panel = popover(trigger, move |_| {
+    let panel = layout::popover(trigger, move |_| {
         // Without this, Escape in the field would only remove the focus from
         // it.
         listener(panel(color), |event, _| {
@@ -171,7 +171,7 @@ fn panel(color: Color<'_>) -> Element<'_, Event> {
         .value(hex)
         .on_input(Event::Typed)
         .width(Fill)
-        .text_size(theme::TEXT_BASE)
+        .text_size(theme::interface(theme::TEXT_BASE))
         .padding([8, 10]);
     column![heading, field::field(tint).boxed(), hue, hex]
         .spacing(10)

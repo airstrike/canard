@@ -239,7 +239,7 @@ impl<'a, Message: Clone + 'static> Switcher<'a, Message> {
             .on_input(self.on_query)
             .on_submit(self.on_enter)
             .width(Fill)
-            .text_size(theme::TEXT_TITLE)
+            .text_size(theme::interface(theme::TEXT_TITLE))
             .padding([12, 14]);
         let on_step = self.on_step;
         let field = listener(Element::from(field), move |event, _| {
@@ -319,7 +319,7 @@ pub fn over<'a, Message: Clone + 'static>(
         Some(switcher) => View::from(switcher()),
         None => layout::space().into(),
     };
-    let dialog = dialog::dialog(|_| container(layout::space()), content)
+    let dialog = layout::dialog(|_| container(layout::space()), content)
         .open(is_open)
         .on_open_change(move |_| on_close.clone())
         .show_close_button(false)

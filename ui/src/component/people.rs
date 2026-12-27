@@ -53,7 +53,7 @@ pub fn page<'a, Message: Clone + 'static>(
         .value(query)
         .on_input(on_query)
         .width(Fill)
-        .text_size(theme::TEXT_BODY)
+        .text_size(theme::interface(theme::TEXT_BODY))
         .padding(padding::vertical(9).left(38).right(12));
     let mark = container(glyph(icon::search()).size(16.0).tone(Tone::Muted))
         .padding(padding::left(12))

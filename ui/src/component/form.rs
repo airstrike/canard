@@ -38,7 +38,7 @@ pub fn text_field<'a, Message: Clone + 'static>(
             .value(value)
             .on_input(on_input)
             .width(Fill)
-            .text_size(theme::TEXT_BODY)
+            .text_size(theme::interface(theme::TEXT_BODY))
             .padding([10, 12]),
     }
 }

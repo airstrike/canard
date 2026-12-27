@@ -80,7 +80,7 @@ impl<'a, Message: Clone + 'static> Picker<'a, Message> {
             .on_input(self.on_query)
             .on_submit(self.on_enter)
             .width(Fill)
-            .text_size(theme::TEXT_BODY)
+            .text_size(theme::interface(theme::TEXT_BODY))
             .padding([10, 12]);
         let chosen = (!self.chosen.is_empty()).then(|| {
             let chips = self.chosen.into_iter().map(|chosen| {

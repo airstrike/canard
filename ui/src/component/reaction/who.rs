@@ -78,7 +78,7 @@ impl<'a, Message: Clone + 'static> Who<'a, Message> {
         let words = rich_text(words)
             .on_link_click(move |_| self.on_details.clone())
             .letter_spacing(theme::TRACKING)
-            .size(theme::TEXT_LABEL)
+            .size(theme::interface(theme::TEXT_LABEL))
             .line_height(LineHeight::Relative(theme::LEADING))
             .wrapping(Wrapping::WordOrGlyph)
             .boxed();

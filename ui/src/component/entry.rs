@@ -1,7 +1,7 @@
 //! Single-line text fields, before their size and messages are set.
 
 use iced::widget::Id;
-use iced::widget::text::IntoFragment;
+use iced::widget::text::{IntoFragment, LineHeight};
 use icedcn::theme::text_input::StyleFn;
 use icedcn::widget::input;
 
@@ -10,6 +10,12 @@ use crate::{Element, Fill, Theme, icon, layout, padding, theme};
 
 /// The height of a search field.
 pub(super) const SEARCH: f32 = 32.0;
+
+/// Leave the search box at its usual height even when text gets larger.
+pub(super) fn search_padding() -> f32 {
+    let line = LineHeight::default().to_absolute(theme::interface(theme::TEXT_BASE));
+    ((SEARCH - line.0) / 2.0).min(6.0)
+}
 
 /// A text field with its own background.
 pub(super) fn field<'a, Message: Clone + 'a>(
@@ -44,8 +50,8 @@ pub(super) fn search<'a, Message: Clone + 'static>(
     };
     let field = field
         .width(Fill)
-        .text_size(theme::TEXT_BASE)
-        .padding(padding::vertical(6).left(SEARCH).right(10));
+        .text_size(theme::interface(theme::TEXT_BASE))
+        .padding(padding::vertical(search_padding()).left(SEARCH).right(10));
     let sign = container(glyph(icon::search()).size(16.0).tone(Tone::Muted)).center(SEARCH);
     layout::stack![container(field).width(Fill).height(SEARCH), sign]
         .width(Fill)

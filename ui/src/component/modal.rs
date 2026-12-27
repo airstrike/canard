@@ -2,8 +2,6 @@
 
 use std::borrow::Cow;
 
-use icedcn::widget::dialog;
-
 use super::layer::top;
 use super::{Container, View, column, container, notice, row, text};
 use crate::{Element, Fill, Widget, layout, padding, theme};
@@ -35,7 +33,7 @@ pub fn modal<'a, Message: Clone + 'static, T: Into<View<'a, Message>>>(
         Size::Medium => (480.0, 0, 16.0),
         Size::Large => (1080.0, 0, 40.0),
     };
-    let dialog = dialog::dialog(
+    let dialog = layout::dialog(
         move |handle| handle.trigger(trigger().into()),
         move |_| content(),
     )

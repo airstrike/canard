@@ -93,7 +93,7 @@ super::element!(Choice);
 /// The initials of a name on a tile, for a community without a logo.
 pub(super) fn monogram<'a, Message: 'a>(name: &str, size: f32, letters: f32) -> View<'a, Message> {
     let initials = text::initials(name, 2);
-    let initials = text::role(initials, letters, icedcn::Weight::Medium, Tone::Inherit);
+    let initials = text::fixed(initials, letters, icedcn::Weight::Medium, Tone::Inherit);
     container(initials)
         .center(size)
         .style(theme::container::monogram)

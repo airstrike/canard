@@ -7,7 +7,7 @@ use iced::advanced::text::Span;
 use iced::widget::text::LineHeight;
 use iced::widget::{Text, rich_text};
 use icedcn::Weight;
-use icedcn::widget::popover::{self, Align, popover};
+use icedcn::widget::popover::{self, Align};
 
 use super::button::Button;
 use super::conversation::Channel;
@@ -224,7 +224,7 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
             let button = tooltip(button, Side::Bottom, "Threads");
             handle.trigger(View::from(button))
         };
-        let list = popover(trigger, move |_| list())
+        let list = layout::popover(trigger, move |_| list())
             .open(is_open)
             .on_open_change(on_change)
             .align(Align::End)
@@ -391,7 +391,7 @@ impl<'a, Message: 'static> Description<'a, Message> {
             let words = rich_text(self.parts.clone())
                 .on_link_click(move |link| on_link(link))
                 .letter_spacing(theme::TRACKING)
-                .size(theme::TEXT_BASE)
+                .size(theme::interface(theme::TEXT_BASE))
                 .line_height(LineHeight::Relative(1.45))
                 .width(Fill);
             View::from(words.boxed())
@@ -399,7 +399,7 @@ impl<'a, Message: 'static> Description<'a, Message> {
         let (line, whole) = (Rc::new(line), Rc::new(whole));
         transient(move || {
             let (line, whole) = (Rc::clone(&line), Rc::clone(&whole));
-            popover(move |handle| handle.trigger(line()), move |_| whole())
+            layout::popover(move |handle| handle.trigger(line()), move |_| whole())
                 .align(Align::Start)
                 .width(WIDTH)
                 .into()

@@ -176,7 +176,7 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
         let icon = container(mark().size(ICON))
             .padding(padding::left(MIDDLE - ICON / 2.0))
             .width(theme::GUTTER)
-            .center_y(theme::TEXT_BODY * theme::LEADING);
+            .center_y(theme::interface(theme::TEXT_BODY) * theme::LEADING);
         let line = row![icon, line].align_y(Top).width(Fill);
 
         let tone = if self.is_unread {

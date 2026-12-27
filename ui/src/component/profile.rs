@@ -200,7 +200,7 @@ impl<'a, Message: Clone + 'static> Profile<'a, Message> {
                 .on_input(field.on_input)
                 .on_submit(field.on_submit)
                 .width(Fill)
-                .text_size(theme::TEXT_BASE)
+                .text_size(theme::interface(theme::TEXT_BASE))
                 .padding(padding::vertical(10).horizontal(12))
                 .into()
         });

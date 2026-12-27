@@ -34,7 +34,7 @@ pub fn name<'a>(content: impl IntoFragment<'a>) -> Text<'a> {
 /// A paragraph.
 pub fn body<'a>(content: impl IntoFragment<'a>) -> Text<'a> {
     role(content, theme::TEXT_BODY, Weight::Medium, Tone::Body)
-        .line_height(LineHeight::Absolute(theme::LINE.into()))
+        .line_height(LineHeight::Absolute(theme::interface(theme::LINE).into()))
 }
 
 /// Secondary text beside or below something.
@@ -87,6 +87,16 @@ pub(super) fn initials(name: &str, most: usize) -> String {
 
 /// Text with this size, weight and tone.
 pub(crate) fn role<'a>(
+    content: impl IntoFragment<'a>,
+    size: f32,
+    weight: Weight,
+    tone: Tone,
+) -> Text<'a> {
+    fixed(content, theme::interface(size), weight, tone)
+}
+
+/// Text fitted to a fixed graphic, such as initials in an avatar or an emoji.
+pub(super) fn fixed<'a>(
     content: impl IntoFragment<'a>,
     size: f32,
     weight: Weight,

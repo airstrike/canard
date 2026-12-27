@@ -69,7 +69,7 @@ pub fn lightbox<'a, Message: Clone + 'static>(
         });
         container(view).width(Fill).height(TALLEST).into()
     };
-    let dialog = dialog::dialog(|_| container(layout::space()), content)
+    let dialog = layout::dialog(|_| container(layout::space()), content)
         .open(is_open)
         .on_open_change(move |_| dismissed.clone())
         .max_width(f32::INFINITY)

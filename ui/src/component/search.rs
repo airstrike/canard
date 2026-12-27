@@ -77,8 +77,12 @@ impl<'a, Message: Clone + 'static> Field<'a, Message> {
             .on_input(self.on_input)
             .on_submit(self.on_submit)
             .width(Fill)
-            .text_size(theme::TEXT_BASE)
-            .padding(padding::vertical(6).left(10).right(HEIGHT));
+            .text_size(theme::interface(theme::TEXT_BASE))
+            .padding(
+                padding::vertical(entry::search_padding())
+                    .left(10)
+                    .right(HEIGHT),
+            );
         let end: View<'a, Message> = match self.on_close {
             Some(on_close) => {
                 let close = button::square(glyph(icon::x()).size(16.0).tone(Tone::Muted), 24.0);
@@ -243,7 +247,7 @@ impl<'a, Message: Clone + 'static> Found<'a, Message> {
         .width(Fill);
         let words = rich_text(self.text)
             .letter_spacing(theme::TRACKING)
-            .size(theme::TEXT_BASE)
+            .size(theme::interface(theme::TEXT_BASE))
             .line_height(LineHeight::Relative(theme::LEADING))
             .width(Fill);
         let parts = [View::from(author), View::from(words.boxed())];

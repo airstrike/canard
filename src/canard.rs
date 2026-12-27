@@ -984,13 +984,13 @@ impl Canard {
 
     /// Draw the window.
     pub fn view(&self) -> Element<'_, Message> {
-        match &self.screen {
+        self.appearance.typography.with(|| match &self.screen {
             Screen::Auth(auth) => {
                 let auth = auth.view().map(Message::Auth).boxed();
                 window::frame(edition::NAME, None, self.with_update(self.with_error(auth)))
             }
             Screen::Main => self.main(),
-        }
+        })
     }
 
     fn main(&self) -> Element<'_, Message> {

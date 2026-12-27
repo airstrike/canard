@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use iced::widget::Id;
 use icedcn::Weight;
-use icedcn::widget::popover::{self, Align, Side, popover};
+use icedcn::widget::popover::{self, Align, Side};
 
 use super::layer::top;
 use super::listener::{is_escape, listener};
@@ -122,7 +122,7 @@ impl<'a, Message: Clone + 'static> Destination<'a, Message> {
             }
             None => row![].into(),
         };
-        let list = popover(trigger, content)
+        let list = layout::popover(trigger, content)
             .open(is_open)
             .on_open_change(move |opens| if opens { &on_open } else { &on_close }.clone())
             .side(Side::Top)

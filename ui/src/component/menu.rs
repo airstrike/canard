@@ -7,7 +7,7 @@ use iced::widget::Text;
 use iced::{Event, mouse};
 use icedcn::Weight;
 use icedcn::widget::button::widget::{self, Status, StyleFn};
-use icedcn::widget::dropdown_menu::{Align, dropdown_menu};
+use icedcn::widget::dropdown_menu::Align;
 use icedcn::widget::popover::Signal;
 use icedcn::widget::signal::{self, Press};
 
@@ -354,7 +354,7 @@ fn below<'a, Message: Clone + 'static>(
     let groups: Rc<[Vec<Item<'a, Message>>]> = groups.into();
     transient(move || {
         let (trigger, groups) = (Rc::clone(&trigger), Rc::clone(&groups));
-        dropdown_menu(
+        layout::dropdown_menu(
             move |handle| handle.trigger(trigger(handle.is_open())),
             move |_| items(&groups),
         )
@@ -371,7 +371,7 @@ pub(super) fn floating<'a, Message: Clone + 'static>(
     on_close: Message,
 ) -> Element<'a, Message> {
     let on_leave = on_close.clone();
-    dropdown_menu(
+    layout::dropdown_menu(
         |_| layout::space().width(1).height(1),
         move |_| {
             let on_leave = on_leave.clone();

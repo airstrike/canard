@@ -180,7 +180,7 @@ impl<'a, Message: Clone + 'static> Tile<'a, Message> {
             Mark::Avatar(avatar) => (avatar.size(theme::TILE).into(), true),
             Mark::Initials => {
                 let initials = text::initials(&self.name, 3);
-                let text = text::role(initials, theme::TEXT_BODY, Weight::Medium, Tone::Inherit);
+                let text = text::fixed(initials, theme::TEXT_BODY, Weight::Medium, Tone::Inherit);
                 // The badge covers the lower corner. The initials move up just
                 // enough to keep the last letter readable.
                 let room = if self.mentions > 0 { ROOM } else { 0.0 };

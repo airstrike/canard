@@ -108,7 +108,7 @@ impl<'a> Avatar<'a> {
                 // A small avatar only has room for one letter beside the
                 // presence dot.
                 let most = if size < theme::AVATAR { 1 } else { 2 };
-                let initials = text::role(
+                let initials = text::fixed(
                     text::initials(&self.name, most),
                     (size * 0.38).round(),
                     Weight::Semibold,

@@ -78,7 +78,7 @@ impl<'a, Message: Clone + 'static> Form<'a, Message> {
         };
         let name = name
             .width(Fill)
-            .text_size(theme::TEXT_BODY)
+            .text_size(theme::interface(theme::TEXT_BODY))
             .padding([10, 12]);
         let error = self.error.map(|error| notice::error(error).into());
         let parts: [View<'a, Message>; 3] = [

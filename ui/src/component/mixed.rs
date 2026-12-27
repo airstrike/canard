@@ -63,7 +63,7 @@ fn words<'a, Message>(content: &str, size: f32, weight: Weight, tone: Tone) -> M
 
 /// The spans of a text at this size, with the emoji in their own font.
 pub(super) fn spans(content: &str, size: f32) -> Vec<Span<'static, Uri>> {
-    let line = LineHeight::Absolute(Pixels(size * theme::LEADING));
+    let line = LineHeight::Absolute(Pixels(theme::interface(size) * theme::LEADING));
     emoji::runs(content)
         .into_iter()
         .map(|run| match run {
@@ -92,7 +92,7 @@ impl<'a, Message> Mixed<'a, Message> {
         }
         Self {
             parts,
-            size,
+            size: theme::interface(size),
             font: Font {
                 weight: weight.into(),
                 ..font::UI

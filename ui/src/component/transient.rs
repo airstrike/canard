@@ -5,7 +5,7 @@ use iced::advanced::{Layout, Shell, Widget, layout, overlay, renderer};
 use iced::{Event, Length, Rectangle, Size, Vector, mouse};
 
 use super::listener::is_focus_change;
-use crate::{Element, Renderer, Theme};
+use crate::{Element, Renderer, Theme, font};
 
 /// Content that keeps its open state in the widget tree, such as a menu.
 pub(super) struct Transient<'a, Message> {
@@ -17,9 +17,10 @@ pub(super) struct Transient<'a, Message> {
 pub(super) fn transient<'a, Message>(
     build: impl Fn() -> Element<'a, Message> + 'a,
 ) -> Transient<'a, Message> {
+    let typography = font::typography::current();
     Transient {
         content: build(),
-        build: Box::new(build),
+        build: Box::new(move || typography.with(&build)),
     }
 }
 
