@@ -787,6 +787,7 @@ enum Known<'a> {
 mod tests {
     use super::*;
     use crate::fixture;
+    use ui::runtime::keyboard::key::Named;
     use ui::testing;
 
     fn path(client: &Client, name: &str) -> upload::Path {
@@ -968,6 +969,107 @@ mod tests {
         assert!(gallery.uploaded(&last).is_some());
     }
 
+    fn viewer(gallery: &State) -> testing::View<'_, Message> {
+        let base = ui::component::text::body("behind").into();
+        let mut ui = testing::view(gallery.over(base, |message| message), (900.0, 700.0));
+        testing::wait(&mut ui);
+        ui
+    }
+
+    fn press(gallery: &State, key: Named) -> Option<Message> {
+        let mut ui = viewer(gallery);
+        let _ = ui.tap_key(key);
+        ui.into_messages().next()
+    }
+
+    #[tokio::test]
+    async fn arrows_start_at_the_clicked_picture_and_stop_at_the_ends_of_the_message() {
+        let (_server, client) = fixture::server().await;
+        let pictures = ["dot.png", "harbour.png"].map(|name| picture(&client, name));
+        let mut gallery = State::default();
+        for picture in &pictures {
+            gallery.keep(&picture.path, bitmap(120, 80));
+        }
+        gallery.keep(&path(&client, "ladder.png"), bitmap(120, 80));
+        let mut ui = testing::view(gallery.view(&pictures).unwrap(), (800.0, 600.0));
+        testing::click(&mut ui, 180.0, 45.0);
+        let open = ui.into_messages().find(|it| matches!(it, Message::Open(_)));
+        finish(&mut gallery, &client, open.unwrap()).await;
+
+        let shown = |gallery: &State| {
+            let mut ui = viewer(gallery);
+            ui.click("Open in Browser").unwrap();
+            let Some(Message::Browse(selected)) = ui.into_messages().next() else {
+                panic!("the browser button should open the image on screen");
+            };
+            selected.current().clone()
+        };
+        assert_eq!(shown(&gallery), pictures[1].path);
+        assert!(press(&gallery, Named::ArrowRight).is_none());
+        let left = press(&gallery, Named::ArrowLeft).unwrap();
+        finish(&mut gallery, &client, left).await;
+        assert_eq!(shown(&gallery), pictures[0].path);
+        assert!(press(&gallery, Named::ArrowLeft).is_none());
+        let right = press(&gallery, Named::ArrowRight).unwrap();
+        finish(&mut gallery, &client, right).await;
+        assert_eq!(shown(&gallery), pictures[1].path);
+    }
+
+    #[tokio::test]
+    async fn a_missing_picture_can_be_left_while_loading_and_after_failure() {
+        let (_server, client) = fixture::server().await;
+        let paths = ["dot.png", "gone.png"].map(|name| path(&client, name));
+        let selected = Selection::at(paths.into(), 0).unwrap();
+        let mut gallery = State::default();
+        let first = gallery.update(Message::Open(selected), &client);
+        let stale = testing::first(first).await.unwrap();
+        let right = press(&gallery, Named::ArrowRight).unwrap();
+        let second = gallery.update(right, &client);
+        assert!(press(&gallery, Named::ArrowLeft).is_some());
+        let second_reply = testing::first(second).await.unwrap();
+        let _ = gallery.update(second_reply, &client);
+        assert!(viewer(&gallery).find("Couldn't load image").is_ok());
+        let left = press(&gallery, Named::ArrowLeft).unwrap();
+        let newest = gallery.update(left, &client);
+        let _ = gallery.update(stale, &client);
+        assert!(matches!(
+            gallery.open,
+            Some(Open::Upload {
+                original: Original::Loading { .. },
+                ..
+            })
+        ));
+        let _ = gallery.update(Message::Close, &client);
+        assert!(testing::finish(newest).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn drafts_navigate_locally_without_a_browser_action_or_a_download() {
+        let client = fixture::nowhere();
+        let pictures = [10, 20].map(|width| Local {
+            handle: bitmap(width, 20).handle,
+            pixels: (width, 20),
+        });
+        let mut gallery = State::default();
+        let preview = Message::Preview {
+            pictures: pictures.into(),
+            index: 1,
+        };
+        let task = gallery.update(preview, &client);
+        assert!(testing::finish(task).await.is_empty());
+        assert!(viewer(&gallery).find("Open in Browser").is_err());
+        assert!(press(&gallery, Named::ArrowRight).is_none());
+        let left = press(&gallery, Named::ArrowLeft).unwrap();
+        let task = gallery.update(left, &client);
+        assert!(testing::finish(task).await.is_empty());
+        let Some(Open::Draft(selected)) = &gallery.open else {
+            panic!("a draft image should still be open");
+        };
+        assert_eq!(selected.current().pixels, (10, 20));
+        gallery.leave();
+        assert!(!gallery.is_open());
+    }
+
     #[tokio::test]
     async fn a_picture_opens_large_and_closes_again() {
         const WINDOW: (f32, f32) = (900.0, 700.0);
@@ -991,15 +1093,12 @@ mod tests {
         assert_eq!(bitmap.pixels, (1200, 750));
 
         let closes = |act: fn(&mut testing::View<'_, Message>)| {
-            let base = ui::component::text::body("behind").into();
-            let mut ui = testing::view(gallery.over(base, |message| message), WINDOW);
-            testing::wait(&mut ui);
+            let mut ui = viewer(&gallery);
             act(&mut ui);
             ui.into_messages().any(|it| matches!(it, Message::Close))
         };
         assert!(!closes(|_| {}));
         assert!(closes(|ui| {
-            use ui::runtime::keyboard::key::Named;
             let _ = ui.tap_key(Named::Escape);
         }));
         assert!(closes(|ui| testing::click(ui, 10.0, 650.0)));

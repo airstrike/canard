@@ -257,6 +257,24 @@ fn links_pictures_and_reactions_have_items_of_their_own() {
 }
 
 #[test]
+fn open_image_keeps_the_neighbours_of_the_right_clicked_picture() {
+    let mut canard = harbor();
+    let paths = ["one.png", "two.png"].map(|name| {
+        let link = format!("/user_uploads/2/ab/{name}");
+        canard_client::upload::Path::parse("https://harbor.example", &link).unwrap()
+    });
+    let selected = gallery::Selection::at(paths.into(), 1).unwrap();
+    open(&mut canard, post(2, Part::Picture(selected)));
+    choose_last(&mut canard, "Open Image");
+    let gallery = &canard.orgs[0].panes.as_ref().unwrap().gallery;
+    let base = ui::component::text::body("behind").into();
+    let mut ui = testing::view(gallery.over(base, |message| message), WINDOW);
+    testing::wait(&mut ui);
+    assert!(ui.find(testing::symbol("chevron_left")).is_ok());
+    assert!(ui.find(testing::symbol("chevron_right")).is_err());
+}
+
+#[test]
 fn a_message_is_edited_in_place_of_what_is_written() {
     let mut canard = harbor();
     let typed = |text: &str| {
