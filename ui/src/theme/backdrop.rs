@@ -24,6 +24,14 @@ pub(crate) enum Direction {
 }
 
 impl Direction {
+    fn of(theme: &Theme) -> Self {
+        if theme.info.is_dark {
+            Self::Diagonal
+        } else {
+            Self::Down
+        }
+    }
+
     /// The angle to draw a gradient in this direction, in radians.
     pub(crate) fn angle(self) -> f32 {
         match self {
@@ -78,19 +86,18 @@ pub(super) fn page_ends(theme: &Theme) -> [Color; 2] {
     [theme.info.base, theme.info.border].map(|end| page_overlay(theme).over(end))
 }
 
+/// The surface just behind the composer. A vertical gradient ends here.
+/// For a diagonal gradient, use the page's representative color.
+pub(crate) fn page_bottom(theme: &Theme) -> Color {
+    match Direction::of(theme) {
+        Direction::Down => page_overlay(theme).over(theme.info.border),
+        Direction::Diagonal => theme.neutral.base,
+    }
+}
+
 /// The tint over the window behind the sidebar.
 pub(crate) fn sidebar_overlay(theme: &Theme) -> Color {
     theme.info.tint_text
-}
-
-/// The sidebar behind the account bar. A vertical gradient ends here.
-/// A diagonal one passes near its middle at the lower left.
-pub(super) fn sidebar_bottom(theme: &Theme) -> Color {
-    if theme.info.is_dark {
-        theme.sidebar.background
-    } else {
-        sidebar_overlay(theme).over(theme.info.border)
-    }
 }
 
 /// The window's background with `overlay` over it, as one opaque background that
@@ -101,12 +108,7 @@ pub(crate) fn under(theme: &Theme, overlay: Color) -> Background {
     if colors.iter().all(|color| *color == colors[0]) {
         return colors[0].into();
     }
-    let direction = if role.is_dark {
-        Direction::Diagonal
-    } else {
-        Direction::Down
-    };
-    paint(&colors, direction.angle())
+    paint(&colors, Direction::of(theme).angle())
 }
 
 /// A gradient of evenly spaced `colors`.

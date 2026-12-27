@@ -46,7 +46,7 @@ pub fn bar<'a, Message: 'a>(
     .padding(padding::horizontal(theme::MARGIN))
     .width(Fill)
     .center_y(theme::DOCK)
-    .style(theme::container::account);
+    .style(theme::container::dock);
     // Keep the open settings dialog in the same slot as in the compact
     // footer, so switching layouts preserves its focus and scroll position.
     super::footer::card(bar)
@@ -187,25 +187,33 @@ mod tests {
     }
 
     #[test]
-    fn the_rail_does_not_show_through_the_account_bar() {
+    fn the_account_bar_matches_the_composer_across_the_rail() {
         use crate::Widget;
-        use crate::component::window;
+        use crate::component::{composer, window};
 
         let theme = crate::Theme::from(&theme::scheme::CANARD);
-        let blank = || crate::layout::space().width(Fill).height(Fill).boxed();
-        let account = bar::<()>(7, "Ada", None, Presence::Active, Vec::new());
-        let panes = window::panes(blank(), blank(), account, blank(), false);
-        let view = container(panes).style(theme::container::window);
         let size = (720.0, 180.0);
-        let picture = testing::picture(view.into(), size, None, &theme, 2.0);
-        // Sample the empty strip above the name, across the rail boundary.
-        let y = (2.0 * (size.1 - theme::MARGIN - theme::DOCK + 4.0)) as u32;
-        let at = |x: u32| {
-            let index = ((y * picture.width + x) * 4) as usize;
-            &picture.pixels[index..index + 4]
-        };
-        let seam = (theme::RAIL * 2.0) as u32;
-        assert!((seam - 16..=seam + 16).all(|x| at(x) == at(seam)));
+        let text = composer::Content::new();
+        for scale in [1.0, 2.0] {
+            let blank = || crate::layout::space().width(Fill).height(Fill).boxed();
+            let account = bar::<()>(7, "Ada", None, Presence::Active, Vec::new());
+            let draft = composer("message", &text).on_action(|_| ());
+            let chat = crate::component::column![blank(), draft]
+                .width(Fill)
+                .height(Fill);
+            let panes = window::panes(blank(), blank(), account, window::page(chat.into()), false);
+            let view = container(panes).style(theme::container::window);
+            let picture = testing::picture(view.into(), size, None, &theme, scale);
+            // Sample the empty strip above the name, across the rail boundary.
+            let y = (scale * (size.1 - theme::MARGIN - theme::DOCK + 4.0)) as u32;
+            let at = |x: u32| {
+                let index = ((y * picture.width + x) * 4) as usize;
+                &picture.pixels[index..index + 4]
+            };
+            let seam = (theme::RAIL * scale) as u32;
+            let input = at(picture.width - 40);
+            assert!((seam - 8..=seam + 8).all(|x| at(x) == input), "{scale}×");
+        }
     }
 
     #[test]

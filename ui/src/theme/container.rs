@@ -24,19 +24,18 @@ pub fn bar(theme: &Theme) -> Style {
     fill(theme::bar(theme), 0.0)
 }
 
-/// A card on the page or the sidebar, such as the composer.
+/// A card on the page, such as a post in a forum.
 pub fn card(theme: &Theme) -> Style {
     outlined(theme.card.base, &theme.card)
 }
 
-/// The account card straddles the rail and sidebar. Blend its tint once so
-/// neither the seam nor the gradient shows through it.
-pub(crate) fn account(theme: &Theme) -> Style {
-    outlined(account_fill(theme), &theme.card)
+/// The account and composer cards share one opaque tint, even across panes.
+pub(crate) fn dock(theme: &Theme) -> Style {
+    outlined(dock_fill(theme), &theme.card)
 }
 
-fn account_fill(theme: &Theme) -> Color {
-    theme.card.base.over(backdrop::sidebar_bottom(theme))
+fn dock_fill(theme: &Theme) -> Color {
+    theme.card.base.over(backdrop::page_bottom(theme))
 }
 
 /// A continuous surface under the account, rail and composer.
@@ -463,7 +462,7 @@ pub fn cutout(ground: Ground) -> impl Fn(&Theme) -> Style {
         let behind = match ground {
             Ground::Page => theme.neutral.base,
             Ground::Card => theme.card.base.over(theme.neutral.base),
-            Ground::Account => account_fill(theme),
+            Ground::Account => dock_fill(theme),
             Ground::Sidebar => theme.sidebar.background,
             Ground::Row => theme.sidebar.accent.base.over(theme.sidebar.background),
         };
@@ -499,19 +498,20 @@ mod tests {
     use crate::theme::scheme::Family;
 
     #[test]
-    fn the_account_card_and_presence_ring_use_the_same_opaque_sidebar_tint() {
+    fn the_dock_and_presence_ring_use_the_opaque_composer_color() {
         for source in Family::ALL.into_iter().flat_map(Family::schemes) {
             for gradient in [false, true] {
                 let scheme = source.clone().with_gradient(gradient);
                 let theme = Theme::from(&scheme);
-                let sidebar = scheme.grounds().sidebar;
+                let page = scheme.grounds().page;
                 let behind = if scheme.angle() == backdrop::Direction::Down.angle() {
-                    *sidebar.last().unwrap()
+                    *page.last().unwrap()
                 } else {
-                    sidebar[sidebar.len() / 2]
+                    page[page.len() / 2]
                 };
+                assert_eq!(backdrop::page_bottom(&theme), behind);
                 let color = theme.card.base.over(behind);
-                let bar = account(&theme);
+                let bar = dock(&theme);
                 assert_eq!(color.a, 1.0);
                 assert_eq!(bar.background, Some(color.into()), "{}", scheme.id);
                 assert_eq!(bar.border, card(&theme).border);

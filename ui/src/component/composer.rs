@@ -257,7 +257,7 @@ impl<'a, Message: Clone + 'static> Composer<'a, Message> {
         if is_compact {
             super::footer::footer(card)
         } else {
-            super::footer::card(card.padding(BORDER).style(theme::container::card))
+            super::footer::card(card.padding(BORDER).style(theme::container::dock))
         }
     }
 }
