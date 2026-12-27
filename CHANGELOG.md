@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Feed** brings unmuted conversations together in chronological order. Click a message to open it in its original topic or DM. Browsing Recent or Feed leaves your unread counts alone. [`674e675`](https://github.com/airstrike/canard/commit/674e675879c69abb8dfdd7e518d197c825b2b785)
 - Right-click empty space in the channel list to toggle **Hide Muted Channels**, **Hide Recent** or **Hide Feed** for that organization. You can also right-click Recent or Feed to hide it, then uncheck it in the channel list menu to bring it back. [`674e675`](https://github.com/airstrike/canard/commit/674e675879c69abb8dfdd7e518d197c825b2b785)
 
+### Changed
+
+- When you select text in messages, drafts or text fields, the highlight picks up the background hue and adjusts its contrast to keep the text readable. [`09b733d`](https://github.com/airstrike/canard/commit/09b733de2f68292c0d16b3101e20266fb90a0714)
+
 ## [0.1.4] - 2026-12-27
 
 ### Added
