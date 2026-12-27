@@ -3,6 +3,7 @@
 //! [`COLORFUL`], and one with colors from elsewhere is a [`Colors`]. All of them
 //! can be shown with a gradient or without.
 
+mod blood;
 mod classic;
 mod colors;
 mod family;
@@ -849,10 +850,13 @@ impl Scheme {
         self
     }
 
-    /// The code colors that come with a theme copied from elsewhere.
+    /// The published syntax palette that comes with this theme, if any.
     #[cfg(test)]
-    pub(in crate::theme) fn swatches(&self) -> Option<Swatches> {
-        self.colors.map(|colors| colors.swatches)
+    pub(crate) fn published(&self) -> Option<&'static code::Published> {
+        match self.colors?.swatches {
+            Swatches::Published(theme) => Some(theme),
+            Swatches::Plain { .. } => None,
+        }
     }
 
     /// The same theme with other colors for code.
@@ -1083,7 +1087,9 @@ impl Scheme {
         design.sidebar.background = sidebar;
         design.sidebar.foreground = title;
         // The selected row of the sidebar.
-        design.sidebar.accent.base = on(overlay(opacity.selected), sidebar);
+        let preferred = self.colors.and_then(|colors| colors.selection);
+        let selected = preferred.unwrap_or_else(|| overlay(opacity.selected));
+        design.sidebar.accent.base = on(selected, sidebar);
         design.sidebar.accent.foreground = title;
         design.sidebar.border = on(overlay(opacity.line), sidebar);
         design.input = on(overlay(opacity.input), page);
@@ -1099,8 +1105,11 @@ impl Scheme {
             .palette(&design, &roles.swatches, &grounds.page, self.mode);
 
         // A light accent behind light text needs a low opacity.
-        let selection = (0..=9_u8)
-            .map(|step| accent.alpha(if is_dark { 0.45 } else { 0.25 } - 0.03 * f32::from(step)))
+        let washes = (0..=9_u8)
+            .map(|step| accent.alpha(if is_dark { 0.45 } else { 0.25 } - 0.03 * f32::from(step)));
+        let selection = preferred
+            .into_iter()
+            .chain(washes)
             .find(|wash| contrast::ratio(body, wash.over(page)) >= contrast::TEXT)
             .unwrap_or(Color::TRANSPARENT);
         design.radii = Some(Radii {

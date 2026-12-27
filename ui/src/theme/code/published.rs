@@ -62,6 +62,7 @@ impl Published {
 /// such as a function from a library, have the color of the project's own
 /// items.
 ///
+/// - Blood: Hemoglobin 0.4.2 for VS Code
 /// - Catppuccin: `catppuccin/vscode` 3.19.0
 /// - Dracula: `dracula/visual-studio-code` 2.25.1
 /// - Gruvbox: `morhetz/gruvbox` at `ef8864b`, in Vim with its own `rust.vim`
@@ -73,7 +74,23 @@ impl Published {
 /// - Tokyo Night: `tokyo-night/tokyo-night-vscode-theme` 1.1.2, which has no
 ///   semantic colors
 /// - Tokyo Night Ultra: `huanamigo/tokyo-night-ultra` 0.0.2
-pub static PUBLISHED: [Published; 16] = [
+pub static PUBLISHED: [Published; 17] = [
+    Published {
+        id: "blood",
+        name: "Blood",
+        mode: Mode::Dark,
+        background: 0x0A0A0A,
+        text: 0xE3E1DD,
+        colors: [0xDC1F3A, 0xFFFFFF, 0xA8A195, 0xD1BC8C, 0xD1BC8C, 0x8A8A8A],
+        finer: &[
+            (Kind::Namespace, 0xE3E1DD),
+            (Kind::Tick, 0x686868),
+            (Kind::Boolean, 0xDC1F3A),
+            (Kind::Constant, 0xA8A195),
+            (Kind::Operator, 0x686868),
+            (Kind::Punctuation, 0x686868),
+        ],
+    },
     Published {
         id: "catppuccin-mocha",
         name: "Catppuccin Mocha",

@@ -21,6 +21,9 @@ Under the Mozilla Public License 2.0:
 
 Under the MIT license, whose text follows the list:
 
+  Blood
+    Hemoglobin 0.4.2 for VS Code, based on Blood Dark by r5n
+    Copyright (c) 2022 Damian Sznajder
   Catppuccin Latte, Frappe, Macchiato, Mocha
     https://github.com/catppuccin/catppuccin
     https://github.com/catppuccin/palette

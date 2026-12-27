@@ -431,10 +431,7 @@ mod tests {
     fn code_can_be_read_in_every_mix_of_themes() {
         for scheme in schemes() {
             let page = scheme.grounds().page;
-            let makers = match scheme.swatches() {
-                Some(Swatches::Published(theme)) => Some(theme),
-                _ => None,
-            };
+            let makers = scheme.published();
             check(&scheme.build(), &page, makers);
             for published in &PUBLISHED {
                 check(&build(&scheme, published), &page, Some(published));
@@ -489,16 +486,16 @@ mod tests {
     }
 
     #[test]
-    fn a_classic_theme_has_the_colors_of_its_makers() {
+    fn a_theme_with_published_code_has_the_colors_of_its_makers() {
         let mut count = 0;
         for scheme in schemes() {
-            if let Some(Swatches::Published(published)) = scheme.swatches() {
+            if let Some(published) = scheme.published() {
                 let (theme, palette) = scheme.build();
                 assert_exact(published, &theme, &palette);
                 count += 1;
             }
         }
-        assert_eq!(count, 2 * 22);
+        assert_eq!(count, 2 * 23);
     }
 
     #[test]
@@ -581,7 +578,7 @@ mod tests {
             "icedcn-darker",
         ];
         for scheme in schemes() {
-            if let Some(Swatches::Published(_)) = scheme.swatches() {
+            if scheme.published().is_some() {
                 continue;
             }
             let has_one = Palette::from(&scheme).get(Kind::Receiver).is_some();
@@ -593,7 +590,7 @@ mod tests {
     fn macros_have_the_color_of_functions_unless_a_theme_says_otherwise() {
         let is_same = |palette: &Palette| palette.get(Kind::Macro) == palette.get(Kind::Function);
         for scheme in schemes() {
-            if let Some(Swatches::Published(_)) = scheme.swatches() {
+            if scheme.published().is_some() {
                 continue;
             }
             assert_eq!(is_same(&(&scheme).into()), scheme.id != "paper-light");

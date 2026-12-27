@@ -114,6 +114,17 @@ fn picking(canard: &Canard) -> Vec<Part> {
 }
 
 #[test]
+fn searching_for_blood_finds_it_on_either_tab() {
+    let mut canard = wearing("classic-nord");
+    open_appearance(&mut canard);
+    assert!(!offers(&canard, "Blood"));
+    let _ = canard.update(settings(settings::Message::Search("blood".into())));
+    assert!(offers(&canard, "Blood"));
+    click(&mut canard, "Blood");
+    assert_eq!(canard.theme().design().name, "blood");
+}
+
+#[test]
 fn a_theme_chosen_in_the_settings_applies_to_the_whole_app() {
     let mut canard = canard(vec![fixture::org()]);
     open_appearance(&mut canard);

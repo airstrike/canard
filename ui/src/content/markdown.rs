@@ -823,16 +823,15 @@ mod tests {
             assert_ne!(is_there, is_elsewhere, "{kind:?}");
         }
         let canard = theme::scheme::find("canard").unwrap();
-        let classic = theme::scheme::Family::Classic.schemes();
-        let classic = classic.into_iter().filter_map(|scheme| {
-            let id = scheme.id.strip_prefix("classic-")?;
-            Some((theme::code::known(id)?, scheme.clone()))
-        });
+        let built_in = theme::scheme::Family::ALL
+            .into_iter()
+            .flat_map(theme::scheme::Family::schemes)
+            .filter_map(|scheme| Some((scheme.published()?, scheme.clone())));
         let separate = theme::code::PUBLISHED
             .iter()
             .map(|it| (it, canard.clone().with_code(it.into())));
         let mut count = 0;
-        for (published, scheme) in classic.chain(separate) {
+        for (published, scheme) in built_in.chain(separate) {
             count += 1;
             let palette = Palette::from(&scheme);
             let drawn = colored(EVERY_KIND, &palette);
@@ -843,7 +842,7 @@ mod tests {
                 assert_eq!(color, expected.into_rgba8(), "{word} in {}", scheme.id);
             }
         }
-        assert_eq!(count, 22 + 16);
+        assert_eq!(count, 23 + theme::code::PUBLISHED.len());
     }
 
     /// Published themes are checked against their source. The colors of
@@ -1101,7 +1100,7 @@ mod tests {
         for scheme in theme::scheme::Family::ALL
             .into_iter()
             .flat_map(theme::scheme::Family::schemes)
-            .filter(|it| !it.id.starts_with("classic-"))
+            .filter(|it| it.published().is_none() && !it.id.starts_with("classic-"))
         {
             let times = seen.iter().filter(|it| **it == scheme.id).count();
             assert_eq!(times, 2, "{}", scheme.id);

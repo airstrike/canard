@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use std::{iter, slice};
 
 use super::colors::Colors;
-use super::{CANARD, COLORFUL, DEFAULTS, Mode, Scheme, classic, neutral, paper};
+use super::{CANARD, COLORFUL, DEFAULTS, Mode, Scheme, blood, classic, neutral, paper};
 
 /// A group of themes by origin. Each family has its own tab in the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +39,7 @@ struct Borrowed {
     colors: fn() -> Colors,
 }
 
-static BORROWED: [Borrowed; 5] = [
+static BORROWED: [Borrowed; 6] = [
     Borrowed {
         id: "paper-light",
         name: "Paper Light",
@@ -69,6 +69,12 @@ static BORROWED: [Borrowed; 5] = [
         name: "icedcn Darker",
         mode: Mode::Dark,
         colors: neutral::darker,
+    },
+    Borrowed {
+        id: "blood",
+        name: "Blood",
+        mode: Mode::Dark,
+        colors: blood::dark,
     },
 ];
 

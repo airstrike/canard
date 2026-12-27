@@ -236,8 +236,7 @@ mod tests {
             }
             let code = behind(theme.code.base, &grounds.page);
             // The authors of a published theme chose the contrast of its code.
-            let is_theirs = matches!(scheme.swatches(), Some(code::Swatches::Published(_)));
-            if !is_theirs {
+            if scheme.published().is_none() {
                 check("code", theme.code.foreground, &code);
             }
             for role in [&theme.primary, &theme.destructive] {
@@ -274,6 +273,35 @@ mod tests {
     fn hex(color: Color) -> String {
         let [red, green, blue, _] = iced::Color::from(color).into_rgba8();
         format!("#{red:02x}{green:02x}{blue:02x}")
+    }
+
+    #[test]
+    fn blood_keeps_hemoglobins_surfaces_selection_and_syntax() {
+        let scheme = scheme::find("blood").unwrap();
+        let (theme, palette) = scheme.build();
+        assert_eq!(hex(theme.sidebar.background), "#0f0f0f");
+        assert_eq!(hex(theme.neutral.base), "#0a0a0a");
+        assert_eq!(hex(theme.neutral.foreground), "#e3e1dd");
+        assert_eq!(hex(theme.card.base), "#161616");
+        assert_eq!(hex(theme.primary.base), "#dc1f3a");
+        let wash = selection(&theme);
+        assert_eq!(
+            iced::Color::from(wash).into_rgba8(),
+            [0xdc, 0x1f, 0x3a, 0x59]
+        );
+        assert_eq!(
+            theme.sidebar.accent.base,
+            wash.over(theme.sidebar.background)
+        );
+        for (kind, expected) in [
+            (code::Kind::Keyword, "#dc1f3a"),
+            (code::Kind::Function, "#ffffff"),
+            (code::Kind::Type, "#a8a195"),
+            (code::Kind::String, "#d1bc8c"),
+            (code::Kind::Punctuation, "#686868"),
+        ] {
+            assert_eq!(hex(palette.get(kind).unwrap()), expected);
+        }
     }
 
     #[test]

@@ -202,6 +202,7 @@ fn colors(palette: Palette) -> Colors {
         text,
         muted,
         accent,
+        selection: None,
         link,
         focus: link,
         success,
