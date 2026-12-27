@@ -85,13 +85,6 @@ pub fn rail<'a, Message: 'a>(
     } else {
         0.0
     };
-    // Keep the divider in its own slot. A new unread conversation would
-    // otherwise inherit the horizontal offset of its centered line.
-    let mut places = places.into_iter().peekable();
-    let places = places
-        .peek()
-        .is_some()
-        .then(|| column(places).spacing(theme::MARGIN).into());
     let tiles = places
         .into_iter()
         .chain([line.into()])
