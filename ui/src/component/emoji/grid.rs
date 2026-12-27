@@ -6,9 +6,8 @@ use std::rc::Rc;
 use iced::advanced::text::{self, Text};
 use iced::advanced::widget::{Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Renderer as _, Shell, Widget, image, layout, renderer};
+use iced::alignment;
 use iced::{Color, Event, Font, Length, Pixels, Point, Rectangle, Vector, border, mouse, window};
-use iced::{alignment, font};
-use icedcn::Weight;
 
 use super::picker::{Choice, Section};
 use super::{Size, Symbol};
@@ -223,7 +222,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Grid<'_, Message> {
                 let tone = Tone::Muted.color(theme).map_or(Color::WHITE, Color::from);
                 let title = Text {
                     align_x: text::Alignment::Left,
-                    ..words(part.title, theme::TEXT_SMALL, title_font())
+                    ..words(part.title, theme::TEXT_SMALL, theme.font_sans.semibold)
                 };
                 text::Renderer::fill_text(renderer, title, middle + offset, tone, *viewport);
             }
@@ -294,13 +293,6 @@ fn draw(renderer: &mut Renderer, symbol: &Symbol<'_>, cell: Rectangle, viewport:
             let place = Rectangle::new(corner, shown);
             image::Renderer::draw_image(renderer, picture, place, *viewport);
         }
-    }
-}
-
-fn title_font() -> Font {
-    Font {
-        weight: font::Weight::from(Weight::Semibold),
-        ..crate::font::UI
     }
 }
 

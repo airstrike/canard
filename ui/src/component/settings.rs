@@ -1,5 +1,9 @@
 //! The settings dialog: a list of sections beside the rows of the open one.
 
+mod family;
+
+pub use family::family;
+
 use std::borrow::Cow;
 
 use iced::widget::Text;

@@ -13,7 +13,7 @@ pub use text_editor::{Action, Binding, Content, KeyPress};
 use super::listener::{Outcome, is_held_enter, listener};
 use super::{Destination, View, column, container, divider, notice, reply, row};
 use crate::runtime::Task;
-use crate::{Element, Fill, Shrink, Theme, Widget, font, padding, theme};
+use crate::{Element, Fill, Shrink, Theme, Widget, padding, theme};
 
 type Keys<'a, Message> = Box<dyn Fn(KeyPress) -> Option<Binding<Message>> + 'a>;
 
@@ -72,7 +72,6 @@ pub(super) fn editor<'a, Message: Clone>(
     content: &'a Content,
 ) -> text_editor::TextEditor<'a, PlainText, Message, Theme> {
     text_editor(content)
-        .font(font::BODY)
         .letter_spacing(theme::TRACKING)
         .size(theme::TEXT_BODY)
         .line_height(LineHeight::Absolute(theme::LINE.into()))

@@ -9,6 +9,7 @@ license.workspace = true
 testing = ["dep:iced_test"]
 
 [dependencies]
+fount = { git = "https://github.com/airstrike/fount", branch = "dev" }
 iced = { version = "0.15.0-dev", features = [
     "canvas",
     "tokio",

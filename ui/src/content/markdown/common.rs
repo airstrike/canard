@@ -164,7 +164,7 @@ mod tests {
         let theme = crate::testing::theme();
         let mut found = Vec::new();
         for line in lines {
-            let line = line.spans(super::super::settings(), &theme, &mark);
+            let line = line.spans(super::super::settings(&theme), &theme, &mark);
             for (place, span) in line.iter().enumerate() {
                 let next = line.get(place + 1).map(|it| (marked(it), it.text.as_ref()));
                 let kind = kind(marked(span), &span.text, next);

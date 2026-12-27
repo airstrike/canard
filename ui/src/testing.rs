@@ -13,8 +13,8 @@ use iced::advanced::widget::operation::{self, Operation, Outcome};
 use iced::theme::Base as _;
 use iced::{Event, Font, Point, Rectangle, Size, Task, edit, keyboard, mouse, window};
 use iced_test::futures::futures::{StreamExt, executor};
-use iced_test::runtime::task;
 use iced_test::runtime::user_interface::{Cache, State, UserInterface};
+use iced_test::runtime::{Action, task};
 use iced_test::{Selector, core};
 
 use crate::component::window::HAS_TITLE_BAR;
@@ -360,15 +360,13 @@ impl Frames {
             return messages;
         };
         while let Some(action) = actions.next().await {
-            match action {
-                iced_test::runtime::Action::Output(message) => messages.push(message),
-                // The task waits for the result of each operation.
-                iced_test::runtime::Action::Widget(operation) => {
-                    self.update(view(), [], Point::ORIGIN, |ui, renderer| {
-                        chain(operation, |operation| ui.operate(renderer, operation));
-                    });
-                }
-                _ => {}
+            // The task waits for the result of each operation.
+            if let Action::Widget(operation) = action {
+                self.update(view(), [], Point::ORIGIN, |ui, renderer| {
+                    chain(operation, |operation| ui.operate(renderer, operation));
+                });
+            } else if let Some(message) = output(action) {
+                messages.push(message);
             }
         }
         messages
@@ -454,6 +452,23 @@ fn chain(first: Box<dyn Operation>, mut operate: impl FnMut(&mut dyn Operation))
     }
 }
 
+/// Handle registrations as a window would, so a downloaded font can also be
+/// used in headless views and the load task can finish.
+fn output<Message>(action: Action<Message>) -> Option<Message> {
+    match action {
+        Action::Output(message) => Some(message),
+        Action::Font(iced::font::Action::Load { bytes, channel }) => {
+            font_system()
+                .write()
+                .expect("the fonts are not poisoned")
+                .load_font(bytes);
+            let _ = channel.send(Ok(()));
+            None
+        }
+        _ => None,
+    }
+}
+
 /// Run a task to its end and collect the messages it publishes. Its operations
 /// on widgets and on the window are ignored.
 pub async fn finish<Message: 'static>(task: Task<Message>) -> Vec<Message> {
@@ -462,7 +477,7 @@ pub async fn finish<Message: 'static>(task: Task<Message>) -> Vec<Message> {
     };
     let mut messages = Vec::new();
     while let Some(action) = actions.next().await {
-        if let iced_test::runtime::Action::Output(message) = action {
+        if let Some(message) = output(action) {
             messages.push(message);
         }
     }
@@ -473,7 +488,7 @@ pub async fn finish<Message: 'static>(task: Task<Message>) -> Vec<Message> {
 pub async fn first<Message: 'static>(task: Task<Message>) -> Option<Message> {
     let mut actions = task::into_stream(task)?;
     while let Some(action) = actions.next().await {
-        if let iced_test::runtime::Action::Output(message) = action {
+        if let Some(message) = output(action) {
             return Some(message);
         }
     }
@@ -533,7 +548,7 @@ pub fn picture<'a, Message: 'a>(
     theme: &Theme,
     scale: f32,
 ) -> Picture {
-    let stage = Stage::new(element, size, pointer, WAIT);
+    let stage = Stage::new(element, size, pointer, WAIT, theme.font_sans.medium);
     stage.draw(size, theme, scale)
 }
 
@@ -546,7 +561,7 @@ pub fn picture_rested<'a, Message: 'a>(
     theme: &Theme,
     scale: f32,
 ) -> Picture {
-    let mut stage = Stage::new(element, size, Some(pointer), WAIT);
+    let mut stage = Stage::new(element, size, Some(pointer), WAIT, theme.font_sans.medium);
     std::thread::sleep(REST);
     for after in [Duration::ZERO, WAIT] {
         let time = Instant::now() + after;
@@ -589,9 +604,15 @@ fn after_press<'a, Message: 'a>(
     theme: &Theme,
     scale: f32,
 ) -> Picture {
-    let before = Stage::new(before, size, Some(point), Duration::ZERO);
+    let before = Stage::new(
+        before,
+        size,
+        Some(point),
+        Duration::ZERO,
+        theme.font_sans.medium,
+    );
     let pressed = before.after(&[press]);
-    let stage = Stage::with_cache(after, size, None, WAIT, pressed);
+    let stage = Stage::with_cache(after, size, None, WAIT, theme.font_sans.medium, pressed);
     stage.draw(size, theme, scale)
 }
 
@@ -603,7 +624,7 @@ pub fn picture_clicked<'a, Message: 'a>(
     points: &[(f32, f32)],
     theme: &Theme,
 ) -> Picture {
-    let mut stage = Stage::new(element, size, None, WAIT);
+    let mut stage = Stage::new(element, size, None, WAIT, theme.font_sans.medium);
     let start = Instant::now();
     for (after, point) in (1..).zip(points) {
         let position = Point::from(*point);
@@ -629,9 +650,16 @@ pub fn picture_in_turn<'a, Message: 'a, const N: usize>(
 ) -> Picture {
     let mut views = views.into_iter();
     let (first, pointer) = views.next().expect("there is a view");
-    let mut stage = Stage::new(first, size, pointer, WAIT);
+    let mut stage = Stage::new(first, size, pointer, WAIT, theme.font_sans.medium);
     for (view, pointer) in views {
-        stage = Stage::with_cache(view, size, pointer, WAIT, stage.after(&[]));
+        stage = Stage::with_cache(
+            view,
+            size,
+            pointer,
+            WAIT,
+            theme.font_sans.medium,
+            stage.after(&[]),
+        );
         for _ in 0..2 {
             // Fade-out animations take real time.
             std::thread::sleep(Duration::from_millis(200));
@@ -657,7 +685,7 @@ pub fn picture_focused<'a, Message: 'a>(
         button(mouse::Event::ButtonPressed),
         button(mouse::Event::ButtonReleased),
     ];
-    let mut stage = Stage::new(element, size, Some(point), WAIT);
+    let mut stage = Stage::new(element, size, Some(point), WAIT, theme.font_sans.medium);
     stage.update(&click);
     let now = Event::Window(window::Event::RedrawRequested(Instant::now()));
     stage.update(&[now]);
@@ -673,7 +701,7 @@ pub fn snapshot<'a, Message: 'a>(
     theme: &Theme,
     after: Duration,
 ) -> Picture {
-    Stage::new(element, size, pointer, after).draw(size, theme, 1.0)
+    Stage::new(element, size, pointer, after, theme.font_sans.medium).draw(size, theme, 1.0)
 }
 
 /// Long enough for all fade-in animations to finish.
@@ -685,7 +713,7 @@ pub fn interaction<'a, Message: 'a>(
     size: (f32, f32),
     pointer: (f32, f32),
 ) -> mouse::Interaction {
-    match Stage::new(element, size, Some(pointer), WAIT).state {
+    match Stage::new(element, size, Some(pointer), WAIT, font::BODY).state {
         State::Updated {
             mouse_interaction, ..
         } => mouse_interaction,
@@ -700,7 +728,7 @@ pub fn redraws<'a, Message: 'a>(
     from: (f32, f32),
     to: (f32, f32),
 ) -> bool {
-    let mut stage = Stage::new(element, size, Some(from), WAIT);
+    let mut stage = Stage::new(element, size, Some(from), WAIT, font::BODY);
     let position = Point::from(to);
     stage.cursor = mouse::Cursor::Available(position);
     match stage.update(&[Event::Mouse(mouse::Event::CursorMoved { position })]) {
@@ -752,8 +780,9 @@ impl<'a, Message: 'a> Stage<'a, Message> {
         size: (f32, f32),
         pointer: Option<(f32, f32)>,
         time: Duration,
+        font: Font,
     ) -> Self {
-        Self::with_cache(element, size, pointer, time, Cache::default())
+        Self::with_cache(element, size, pointer, time, font, Cache::default())
     }
 
     /// The state of the widgets after these events.
@@ -780,10 +809,11 @@ impl<'a, Message: 'a> Stage<'a, Message> {
         size: (f32, f32),
         pointer: Option<(f32, f32)>,
         time: Duration,
+        font: Font,
         cache: Cache,
     ) -> Self {
         load_fonts();
-        let mut renderer = Shared::new(font::BODY);
+        let mut renderer = Shared::new(font);
         let mut interface = UserInterface::build(element, Size::from(size), cache, &mut renderer);
         let position = pointer.map(Point::from);
         let cursor = position.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available);

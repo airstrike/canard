@@ -19,7 +19,7 @@ use named::Named;
 
 use crate::component::emoji::{self, Run};
 use crate::theme::code::Palette;
-use crate::{Element, Fill, Renderer, Shrink, Theme, Widget, font, padding, theme};
+use crate::{Element, Fill, Renderer, Shrink, Theme, Widget, padding, theme};
 
 pub use markdown::Uri;
 
@@ -138,16 +138,17 @@ pub fn view<'a, Message: 'static>(
     is_dim: bool,
     on_link: impl Fn(Uri) -> Message + 'a,
 ) -> Element<'a, Message> {
+    let settings = settings(theme);
     let viewer = Viewer {
         theme: theme::markdown(theme),
-        is_large: is_only_emoji(&content.parsed),
+        is_large: is_only_emoji(&content.parsed, settings),
         mentions,
         palette: Some(palette.clone()),
         rust: content.rust(),
         is_dim,
     };
     let items = content.parsed.items();
-    let items: Element<'a, Uri> = markdown::view_with(items, settings(), &viewer).boxed();
+    let items: Element<'a, Uri> = markdown::view_with(items, settings, &viewer).boxed();
     items.map(on_link).boxed()
 }
 
@@ -166,10 +167,10 @@ pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
         is_dim: false,
     };
     let settings = markdown::Settings {
-        font: font::UI,
+        font: theme.font_sans.regular,
         inline_code_size: CODE.into(),
         text_size: theme::TEXT_BASE.into(),
-        ..settings()
+        ..settings(theme)
     };
     let content = markdown::Content::parse(source);
     let mut parts = Vec::new();
@@ -177,14 +178,14 @@ pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
     parts
 }
 
-fn settings() -> markdown::Settings {
+fn settings(theme: &Theme) -> markdown::Settings {
     const CODE: f32 = 13.0;
 
     let size = theme::TEXT_BODY;
     markdown::Settings {
-        font: font::BODY,
-        inline_code_font: font::MONO,
-        code_block_font: font::MONO,
+        font: theme.font_sans.medium,
+        inline_code_font: theme.font_mono,
+        code_block_font: theme.font_mono,
         inline_code_size: CODE.into(),
         code_block_size: CODE.into(),
         h1_size: 22.0.into(),
@@ -210,7 +211,7 @@ struct Viewer<'a> {
 }
 
 /// Whether a message is a few emoji and nothing else.
-fn is_only_emoji(content: &markdown::Content) -> bool {
+fn is_only_emoji(content: &markdown::Content, settings: markdown::Settings) -> bool {
     const MAX: usize = 30;
 
     let [markdown::Item::Paragraph(text)] = content.items() else {
@@ -218,7 +219,7 @@ fn is_only_emoji(content: &markdown::Content) -> bool {
     };
     let theme = iced::Theme::Dark;
     let plain = |_: Code, _: &iced::Theme| highlighter::Style::default();
-    let spans = text.spans(settings(), &theme, &plain);
+    let spans = text.spans(settings, &theme, &plain);
     let mut found = 0;
     for span in spans.iter() {
         for run in emoji::runs(&span.text) {
@@ -343,8 +344,10 @@ impl Viewer<'_> {
         for span in spans.iter() {
             let start = parts.len();
             let is_name = matches!(self.mention(span), Some(Mention::Known { .. }));
+            // Inline code has a background before we decorate mentions.
+            // The code and interface families can be the same.
+            let is_code = span.highlight.is_some();
             let span = self.named(span);
-            let is_code = span.font.is_some_and(|it| it.family == font::MONO.family);
             let is_link = is_code && span.link.is_some();
             let color = is_link.then(|| theme::code_link(&self.theme).into());
             let span = self.shaded(Span {
@@ -577,7 +580,7 @@ fn space(parts: &mut Vec<Span<'static, Uri>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing;
+    use crate::{font, testing};
 
     /// The text of a message as it is drawn.
     fn words(source: &str) -> Vec<String> {
@@ -588,6 +591,38 @@ mod tests {
             (600.0, 800.0),
         );
         testing::words(&mut ui)
+    }
+
+    #[test]
+    fn cached_text_uses_the_selected_families_even_when_both_are_the_same() {
+        let content = parse("text `code` 🦆");
+        let [markdown::Item::Paragraph(text)] = content.parsed.items() else {
+            panic!("one paragraph");
+        };
+        let mut theme = testing::theme();
+        for (interface, code) in [
+            (font::UI_FAMILY, font::MONO_FAMILY),
+            (font::MONO_FAMILY, font::UI_FAMILY),
+            (font::MONO_FAMILY, font::MONO_FAMILY),
+        ] {
+            font::apply(&mut theme, Some(interface), Some(code));
+            let viewer = Viewer {
+                theme: theme::markdown(&theme),
+                is_large: false,
+                mentions: Vec::new(),
+                palette: None,
+                rust: None,
+                is_dim: false,
+            };
+            let settings = settings(&theme);
+            let spans = viewer.spans(settings, text, viewer.line()).0;
+            assert_eq!(spans[0].font, Some(theme.font_sans.medium));
+            assert_eq!(spans[0].letter_spacing, None);
+            assert_eq!(spans[1].font.unwrap().family, iced::Font::new(code).family);
+            assert_eq!(spans[1].letter_spacing, Some(Em::ZERO));
+            assert_eq!(settings.code_block_font, iced::Font::new(code));
+            assert_eq!(spans.last().unwrap().font, Some(font::EMOJI));
+        }
     }
 
     #[test]
@@ -706,7 +741,7 @@ mod tests {
                 let [markdown::Item::Paragraph(text), _] = content.parsed.items() else {
                     panic!("a paragraph above a block");
                 };
-                let (spans, _) = viewer.spans(settings(), text, viewer.line());
+                let (spans, _) = viewer.spans(settings(&theme), text, viewer.line());
                 let color = |words: &str| spans.iter().find(|it| it.text == words)?.color;
                 let block = theme::container::code(is_dim)(&theme).text_color;
                 [
@@ -747,7 +782,13 @@ mod tests {
                 .collect(),
             None => lines
                 .iter()
-                .map(|line| line.spans(settings(), &testing::theme(), &common::mark))
+                .map(|line| {
+                    line.spans(
+                        settings(&testing::theme()),
+                        &testing::theme(),
+                        &common::mark,
+                    )
+                })
                 .map(|line| common::spans(&line, palette, font::MONO))
                 .collect(),
         };
@@ -1144,7 +1185,7 @@ mod tests {
                 rust,
                 is_dim: false,
             };
-            markdown::view_with(content.parsed.items(), settings(), &viewer).boxed()
+            markdown::view_with(content.parsed.items(), settings(&viewer.theme), &viewer).boxed()
         }
 
         let content = parse(&format!("```rust\nfn a() {{\n\n{LONG}\n}}\n```"));

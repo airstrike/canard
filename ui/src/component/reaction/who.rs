@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use iced::Color;
-use iced::Font;
 use iced::advanced::text::Span;
 use iced::widget::Anchored;
 use iced::widget::anchored::Side;
@@ -16,7 +15,7 @@ use crate::component::layer::hover;
 use crate::component::mixed::spans;
 use crate::component::{Tone, View, button, column, container, glyph, row, text};
 use crate::content::markdown::Uri;
-use crate::{Center, Element, Fill, Shrink, Theme, Widget, font, icon, padding, theme};
+use crate::{Center, Element, Fill, Shrink, Theme, Widget, icon, padding, theme};
 
 /// The maximum width of the card.
 const WIDTH: f32 = 320.0;
@@ -78,10 +77,6 @@ impl<'a, Message: Clone + 'static> Who<'a, Message> {
         words.extend(others);
         let words = rich_text(words)
             .on_link_click(move |_| self.on_details.clone())
-            .font(Font {
-                weight: Weight::Medium.into(),
-                ..font::UI
-            })
             .letter_spacing(theme::TRACKING)
             .size(theme::TEXT_LABEL)
             .line_height(LineHeight::Relative(theme::LEADING))

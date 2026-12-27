@@ -1,14 +1,19 @@
-//! The font families Canard uses, which come with it.
+//! Fonts supplied with Canard and the families a user can choose.
 
-use iced::Font;
+mod catalog;
+
+pub(crate) use catalog::Item;
+pub use catalog::{Catalog, catalog};
+
 use iced::font::Weight;
+use iced::{Font, Task};
 
-use crate::icon;
+use crate::{Theme, icon};
 
 /// The family of the interface and of messages.
-pub(crate) const UI_FAMILY: &str = "Hanken Grotesk";
+pub const UI_FAMILY: &str = "Hanken Grotesk";
 /// The family of code.
-pub(crate) const MONO_FAMILY: &str = "IBM Plex Mono";
+pub const MONO_FAMILY: &str = "IBM Plex Mono";
 
 /// The font of the interface and of messages.
 pub const UI: Font = Font::new(UI_FAMILY);
@@ -20,6 +25,26 @@ pub const BODY: Font = UI.weight(Weight::Medium);
 
 /// The font of code.
 pub const MONO: Font = Font::new(MONO_FAMILY);
+
+/// Set the families used by themed controls, messages and code. Each
+/// selection is independent, with `None` for the corresponding bundled face.
+pub fn apply(theme: &mut Theme, interface: Option<&str>, code: Option<&str>) {
+    let design = theme
+        .design()
+        .clone()
+        .with_font_sans(interface.map_or(UI, Font::with_family))
+        .with_font_mono(code.map_or(MONO, Font::with_family));
+    *theme = Theme::new(design);
+}
+
+/// Update the renderer too, for controls whose font is inherited at layout
+/// time (including the composer). This asks iced to lay out every window again.
+pub fn defaults<Message>(interface: Option<&str>) -> Task<Message> {
+    let body = interface
+        .map_or(UI, Font::with_family)
+        .weight(Weight::Medium);
+    iced::font::set_defaults(body, iced::Settings::default().text_size)
+}
 
 /// Canard's color emoji.
 pub(crate) const EMOJI: Font = Font::new("Canard Emoji");

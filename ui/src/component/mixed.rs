@@ -308,6 +308,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Mixed<'_, Message> {
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
+        self.font.family = text::Renderer::font(renderer).family;
         let line = &mut tree.state.downcast_mut::<State>().line;
         let height = self.height();
         let width = if self.is_snug { own() } else { Fill };
