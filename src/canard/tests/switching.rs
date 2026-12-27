@@ -151,12 +151,8 @@ async fn what_is_typed_never_reaches_the_message_below() {
     let name = chat::Pane::Main.text();
     let none = Modifiers::empty();
     let mut frames = testing::Frames::new(TALL);
-    // Give the composer the focus.
-    let fields = (0..60).find(|at| {
-        frames.focus(canard.view(), *at);
-        frames.is_focused(canard.view(), name)
-    });
-    assert!(fields.is_some());
+    frames.run(|| canard.view(), composer::focus(name)).await;
+    assert!(frames.is_focused(canard.view(), name));
     send(&mut canard, &mut frames, [testing::press(none, 'h')]).await;
     assert_eq!(draft(&canard, 0), "h");
 

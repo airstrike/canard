@@ -243,11 +243,8 @@ fn the_section_stays_while_the_settings_are_closed_or_covered() {
 async fn type_key(canard: &mut Canard, key: ui::runtime::event::Event) {
     let name = chat::Pane::Main.text();
     let mut frames = testing::Frames::new((1300.0, 900.0));
-    let found = (0..80).any(|at| {
-        frames.focus(canard.view(), at);
-        frames.is_focused(canard.view(), name)
-    });
-    assert!(found);
+    frames.run(|| canard.view(), composer::focus(name)).await;
+    assert!(frames.is_focused(canard.view(), name));
     for message in frames.send(canard.view(), [key]) {
         finish(canard, message).await;
     }
@@ -263,11 +260,8 @@ async fn typing_goes_on_at_the_cursor_after_a_picture_is_pasted() {
     draw(&mut canard, WINDOW).await;
     let mut frames = testing::Frames::new(WINDOW);
     let name = chat::Pane::Main.text();
-    let found = (0..80).any(|at| {
-        frames.focus(canard.view(), at);
-        frames.is_focused(canard.view(), name)
-    });
-    assert!(found);
+    frames.run(|| canard.view(), composer::focus(name)).await;
+    assert!(frames.is_focused(canard.view(), name));
     let letter = |letter| testing::press(Modifiers::empty(), letter);
     let left = testing::press_named(Modifiers::empty(), Named::ArrowLeft);
     for key in [letter('a'), letter('b'), left] {
