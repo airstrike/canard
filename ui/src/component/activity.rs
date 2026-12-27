@@ -152,9 +152,12 @@ pub fn recent<'a, Message: Clone + 'a>(
 impl<'a, Message: Clone + 'a> Source<'a, Message> {
     /// Give a long channel and topic room to truncate independently.
     fn title(self, size: f32, tone: Tone) -> View<'a, Message> {
+        const ARROW: f32 = 14.0;
+        const GAP: f32 = 1.0;
+
         let inset = padding::horizontal(4).vertical(2);
-        let marked = |icon, name: View<'a, Message>| {
-            row![glyph(icon).size(16.0).tone(Tone::Muted), name]
+        let marked = |icon, ink, name: View<'a, Message>| {
+            row![glyph(icon).size(16.0).tone(ink), name]
                 .spacing(4)
                 .align_y(Center)
                 .width(text::own())
@@ -167,7 +170,9 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
             } => (channel, topic, open_channel),
             Self::Direct(name) => {
                 let name = text::phrase(name.into(), size, Weight::Semibold, tone);
-                return marked(icon::message_circle(), name).padding(inset).into();
+                return marked(icon::message_circle(), Tone::Muted, name)
+                    .padding(inset)
+                    .into();
             }
         };
         let channel = if topic.is_empty() {
@@ -177,13 +182,27 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
                 channel.into(),
                 theme::TEXT_BASE,
                 Weight::Medium,
-                Tone::Muted,
+                Tone::Inherit,
             )
         };
-        let channel = button::bare(marked(icon::hash(), channel))
+        let label = marked(icon::hash(), Tone::Inherit, channel);
+        let label = if topic.is_empty() {
+            label
+        } else {
+            // Paint the arrow with the button's animated ink, but reserve its
+            // slot outside the button so that clicking it opens the topic.
+            let arrow = glyph(icon::chevron_right()).size(ARROW).tone(Tone::Inherit);
+            let gap = inset.right + GAP;
+            row![label, arrow]
+                .spacing(gap)
+                .padding(padding::right(-(gap + ARROW)))
+                .align_y(Center)
+                .width(text::own())
+        };
+        let channel = button::bare(label)
             .width(text::own())
             .padding(inset)
-            .style(theme::button::quiet)
+            .style(theme::button::channel)
             .on_press(open_channel);
         if topic.is_empty() {
             return channel.into();
@@ -191,15 +210,14 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
 
         // The enclosing button already opens the topic. Give its name a
         // separate hover cue without adding a duplicate keyboard stop.
-        let arrow = glyph(icon::chevron_right()).size(14.0).tone(Tone::Faint);
         let topic = text::phrase(topic.into(), size, Weight::Semibold, tone);
         let topic = container(topic).padding(inset).width(text::own());
         let highlight = container(layout::space())
             .width(Fill)
             .height(Fill)
             .style(theme::container::chip);
-        row![channel, arrow, layout::hover(topic, highlight)]
-            .spacing(1)
+        row![channel, layout::hover(topic, highlight)]
+            .spacing(ARROW + 2.0 * GAP)
             .align_y(Center)
             .width(text::own())
             .into()
@@ -344,14 +362,62 @@ mod tests {
             let mut ui = testing::view(entry, (383.0, 96.0));
             let left = ui.find(channel).unwrap().visible_bounds().unwrap();
             let right = ui.find(topic).unwrap().visible_bounds().unwrap();
+            let chevron = testing::symbol("chevron_right");
+            let arrow = ui.find(chevron).unwrap().bounds();
             assert!(
                 left.width >= 80.0 && right.width >= 80.0,
                 "{left:?} {right:?}"
             );
-            assert!(left.x + left.width < right.x);
+            assert!(left.x + left.width < arrow.x);
+            assert!(arrow.x + arrow.width < right.x);
             ui.click(channel).unwrap();
+            ui.click(chevron).unwrap();
             ui.click(topic).unwrap();
-            assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["channel", "topic"]);
+            assert_eq!(
+                ui.into_messages().collect::<Vec<_>>(),
+                ["channel", "topic", "topic"]
+            );
+        }
+    }
+
+    #[test]
+    fn only_hovering_the_channel_lights_up_its_hash_name_and_arrow() {
+        const SIZE: (f32, f32) = (383.0, 80.0);
+
+        let entry = || {
+            let source = Source::Topic {
+                channel: "travel",
+                topic: "By the river",
+                open_channel: (),
+            };
+            origin(source, ())
+        };
+        let theme = testing::theme();
+        let mut ui = testing::view(entry(), SIZE);
+        let [hash, channel, arrow, topic] = [
+            testing::symbol("hash"),
+            "travel",
+            testing::symbol("chevron_right"),
+            "By the river",
+        ]
+        .map(|label| ui.find(label).unwrap().bounds());
+        let inks = |point| {
+            let picture = testing::picture(entry(), SIZE, Some(point), &theme, 2.0);
+            [hash, channel, arrow].map(|bounds| {
+                let mut peak = 0;
+                for y in (bounds.y * 2.0) as u32..((bounds.y + bounds.height) * 2.0) as u32 {
+                    for x in (bounds.x * 2.0) as u32..((bounds.x + bounds.width) * 2.0) as u32 {
+                        peak = peak.max(picture.pixels[((y * picture.width + x) * 4) as usize]);
+                    }
+                }
+                peak
+            })
+        };
+        let muted = inks((topic.center_x(), topic.center_y()));
+        let bright = inks((channel.center_x(), channel.center_y()));
+        assert_eq!(bright, inks((hash.center_x(), hash.center_y())));
+        for (on, off) in bright.into_iter().zip(muted) {
+            assert!(on > off.saturating_add(30), "{bright:?} beside {muted:?}");
         }
     }
 

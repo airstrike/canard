@@ -121,6 +121,19 @@ pub fn quiet(theme: &Theme, status: Status) -> Style {
     )
 }
 
+/// A channel link in Recent or Feed.
+pub(crate) fn channel(theme: &Theme, status: Status) -> Style {
+    let color = if is_hovered(status) {
+        theme.sidebar.foreground
+    } else {
+        theme.muted.foreground
+    };
+    Style {
+        text_color: color.into(),
+        ..quiet(theme, status)
+    }
+}
+
 /// A round button that only has a background on hover and press.
 pub fn disc(theme: &Theme, status: Status) -> Style {
     let style = quiet(theme, status);
