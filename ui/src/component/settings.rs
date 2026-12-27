@@ -72,12 +72,25 @@ impl<'a, Message: Clone + 'static> Section<'a, Message> {
         self
     }
 
-    fn button(self) -> super::button::Button<'a, Message> {
-        let tone = if self.is_open {
+    fn tone(&self) -> Tone {
+        if self.is_open {
             Tone::Title
         } else {
             Tone::Muted
-        };
+        }
+    }
+
+    fn tab(self) -> super::button::Button<'a, Message> {
+        let label = text::role(self.name, theme::TEXT_BASE, Weight::Medium, self.tone());
+        button::chip(label)
+            .height(34)
+            .padding(padding::horizontal(10))
+            .style(theme::button::section(self.is_open))
+            .on_press(self.on_press)
+    }
+
+    fn button(self) -> super::button::Button<'a, Message> {
+        let tone = self.tone();
         let content = row![
             glyph((self.icon)()).size(18.0).tone(tone),
             text::name(self.name).style(tone),
@@ -130,14 +143,13 @@ pub fn window<'a, Message: Clone + 'static>(
             divider::panel(),
         );
         if size.width < NARROW {
-            let sections = sections.clone().into_iter().map(|section| {
-                let section = container(section.button());
-                View::from(section.width(Fill.max(160)))
-            });
+            // Let longer section names take the space they need. If the
+            // chosen font is wide, move the whole button to the next line.
+            let sections = sections.iter().cloned().map(Section::tab);
             let top = column![
                 // Leave room for the button that closes the dialog.
                 container(search).padding(padding::right(40)).width(Fill),
-                row(sections).spacing(theme::MARGIN).width(Fill),
+                row(sections).spacing(4).width(Fill).wrap(),
             ]
             .spacing(theme::MARGIN)
             .width(Fill);
@@ -384,6 +396,57 @@ mod tests {
             ui.click("Looks").unwrap();
             let messages: Vec<_> = ui.into_messages().collect();
             assert_eq!(messages, ["looks"]);
+        }
+    }
+
+    #[test]
+    fn narrow_settings_keep_every_section_readable_and_clickable_at_large_type() {
+        use crate::font::typography::{Field, Settings};
+
+        let names = [
+            "Account",
+            "Appearance",
+            "Notifications",
+            "Link Previews",
+            "About",
+        ];
+        let person = Person {
+            id: 7,
+            name: "Ada Novak",
+            picture: None,
+        };
+        let dialog = || {
+            modal::floating(modal::Size::Large, true, "close", move || {
+                let sections =
+                    names.map(|name| section(icon::info, name, name == "Appearance", name));
+                window(
+                    person,
+                    "",
+                    |_| "search",
+                    sections.into(),
+                    "Settings",
+                    Vec::new,
+                )
+            })
+        };
+        let mut settings = Settings::default();
+        settings.set(Field::InterfaceSize, 18.0);
+        for width in [720.0, 775.0, 420.0] {
+            let mut ui = testing::view(settings.with(dialog), (width, 700.0));
+            let labels = names.map(|name| ui.find(name).unwrap().bounds());
+            assert_eq!(labels[0].y == labels[4].y, width >= 720.0);
+            for bounds in labels {
+                assert!(bounds.x > 40.0 && bounds.x + bounds.width < width - 40.0);
+                assert!(bounds.height < 34.0);
+            }
+            for pair in labels.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                assert!(a.x + a.width < b.x || a.y + a.height < b.y);
+            }
+            for name in names {
+                ui.click(name).unwrap();
+            }
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), names);
         }
     }
 
