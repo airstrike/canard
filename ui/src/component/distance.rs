@@ -1,11 +1,13 @@
 //! Reports whether a list is scrolled far from its end.
 
+use std::ops::Range;
 use std::slice;
 
 use iced::advanced::widget::{Id, Meta, Operation, Tree, operation, tree};
 use iced::advanced::{Layout, Shell, Widget, layout, overlay, renderer};
 use iced::{Event, Length, Rectangle, Size, Vector, mouse, window};
 
+use super::{conversation::Viewport, typing};
 use crate::{Element, Renderer, Theme};
 
 /// Scrolling content that reports when its end gets far away or near.
@@ -13,6 +15,7 @@ pub(super) struct Distance<'a, Message> {
     content: Element<'a, Message>,
     opening: Option<u64>,
     on_change: Box<dyn Fn(bool) -> Message + 'a>,
+    reader: Option<Reader<'a, Message>>,
 }
 
 /// Publish `on_change` with whether the end of the list in `content` is further
@@ -31,6 +34,92 @@ pub(super) fn distance<'a, Message>(
         content,
         opening,
         on_change: Box::new(on_change),
+        reader: None,
+    }
+}
+
+/// The scroller's reader counts rows right up to its edge. Over a composer
+/// that would mark messages read while still hidden by the typing strip.
+struct Reader<'a, Message> {
+    list: Id,
+    keys: Vec<u64>,
+    margin: f32,
+    on_scroll: Box<dyn Fn(Viewport) -> Message + 'a>,
+}
+
+impl<'a, Message> Distance<'a, Message> {
+    pub fn above_composer(
+        mut self,
+        list: Id,
+        keys: Vec<u64>,
+        margin: f32,
+        on_scroll: impl Fn(Viewport) -> Message + 'a,
+    ) -> Self {
+        self.reader = Some(Reader {
+            list,
+            keys,
+            margin,
+            on_scroll: Box::new(on_scroll),
+        });
+        self
+    }
+}
+
+/// Identifies a list covered by a typing strip to scroll operations.
+pub(super) struct Strip;
+
+pub(super) const ROW: Id = Id::new("transcript row");
+
+/// Measure the outer rows once during layout, skipping their contents.
+/// While scrolling, two binary searches give the range of readable keys.
+#[derive(Default)]
+struct Rows {
+    bounds: Vec<Range<f32>>,
+    skip: bool,
+}
+
+impl Operation for Rows {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        if !std::mem::take(&mut self.skip) {
+            operate(self);
+        }
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle, _viewport: &Rectangle) {
+        if id == Some(&ROW) {
+            self.bounds.push(bounds.y..bounds.y + bounds.height);
+            self.skip = true;
+        }
+    }
+}
+
+impl<Message> Reader<'_, Message> {
+    fn report(&self, state: &mut State, scroll: &Scroll, shell: &mut Shell<'_, Message>) {
+        // Same tolerance at either end as the scroller's native reader.
+        const EDGE: f32 = 8.0;
+        let rows = &state.rows.bounds;
+        let bottom = scroll.top + scroll.height - typing::HEIGHT;
+        let is_at_end = rows.last().is_none_or(|row| bottom >= row.end - EDGE);
+        let first = if scroll.top <= EDGE {
+            0
+        } else {
+            rows.partition_point(|row| row.end <= scroll.top + self.margin)
+        };
+        let end = rows.partition_point(|row| row.start < bottom);
+        let keys = &self.keys[first.min(end)..end];
+        if state
+            .viewport
+            .as_ref()
+            .is_some_and(|it| it.is_at_end == is_at_end && it.rows == keys)
+        {
+            return;
+        }
+        let viewport = Viewport {
+            is_at_end,
+            rows: keys.to_vec(),
+        };
+        state.viewport = Some(viewport.clone());
+        shell.publish((self.on_scroll)(viewport));
     }
 }
 
@@ -39,17 +128,23 @@ struct State {
     /// The value that was published last.
     is_far: Option<bool>,
     opening: Option<u64>,
+    rows: Rows,
+    viewport: Option<Viewport>,
 }
 
 /// Measures whether the end of the outermost list is far away.
 #[derive(Default)]
-struct Measure {
-    is_far: Option<bool>,
+struct Measure(Option<Scroll>);
+
+struct Scroll {
+    top: f32,
+    height: f32,
+    below: f32,
 }
 
 impl Operation for Measure {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        if self.is_far.is_none() {
+        if self.0.is_none() {
             operate(self);
         }
     }
@@ -62,8 +157,11 @@ impl Operation for Measure {
         translation: Vector,
         _state: &mut dyn operation::Scrollable,
     ) {
-        let below = content.height - bounds.height - translation.y;
-        self.is_far.get_or_insert(below > bounds.height);
+        self.0.get_or_insert(Scroll {
+            top: translation.y,
+            height: bounds.height,
+            below: content.height - bounds.height - translation.y,
+        });
     }
 }
 
@@ -91,6 +189,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Distance<'_, Message> {
         let old = std::mem::replace(&mut state.opening, self.opening);
         if self.opening.is_some() && self.opening != old {
             tree.children.clear();
+            state.viewport = None;
         }
         tree.diff_children(slice::from_mut(&mut self.content));
     }
@@ -99,6 +198,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Distance<'_, Message> {
         let content = &mut tree.children[0];
         self.content.layout(content, renderer, limits);
         tree.size = content.size;
+        if let Some(reader) = &self.reader {
+            let layout = Layout::new(content.size);
+            let rows = &mut tree.state.downcast_mut::<State>().rows;
+            rows.bounds.clear();
+            self.content
+                .operate(content, layout, &layout.bounds(), renderer, rows);
+            debug_assert_eq!(rows.bounds.len(), reader.keys.len());
+            if let Some(last) = rows.bounds.last_mut() {
+                last.end -= typing::HEIGHT;
+            }
+        }
     }
 
     fn draw(
@@ -125,6 +235,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Distance<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        if let Some(reader) = &self.reader {
+            operation.custom(Some(&reader.list), layout.bounds(), &mut Strip);
+        }
         for (layout, tree) in layout.iter_mut(&mut tree.children) {
             self.content
                 .operate(tree, layout, viewport, renderer, operation);
@@ -151,10 +264,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Distance<'_, Message> {
             let mut measure = Measure::default();
             self.content
                 .operate(tree, layout, viewport, renderer, &mut measure);
-            if let Some(is_far) = measure.is_far
-                && state.is_far != measure.is_far
-            {
-                state.is_far = measure.is_far;
+            let Some(scroll) = measure.0 else {
+                continue;
+            };
+            let mut height = scroll.height;
+            if let Some(reader) = &self.reader {
+                reader.report(state, &scroll, shell);
+                height -= typing::HEIGHT;
+            }
+            let is_far = scroll.below > height;
+            if state.is_far != Some(is_far) {
+                state.is_far = Some(is_far);
                 shell.publish((self.on_change)(is_far));
             }
         }

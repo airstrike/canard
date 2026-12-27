@@ -13,8 +13,8 @@ use icedcn::{Top, Weight};
 
 use super::anchor::{self, Edges};
 use super::{
-    Tone, View, button, column, container, distance::distance, divider, footer, glyph, message,
-    notice, row, skeleton, text, thread, toolbar, tooltip, typing,
+    Tone, View, button, column, container, distance, divider, footer, glyph, message, notice, row,
+    skeleton, text, thread, toolbar, tooltip, typing,
 };
 use crate::interaction::opaque;
 use crate::{Center, Element, Fill, Widget, icon, layout, padding, theme};
@@ -64,6 +64,8 @@ pub struct End {
     /// Whether to show the "You're Viewing Older Messages" bar, with a button
     /// that jumps to the end.
     pub has_button: bool,
+    /// The last row rests just above the typing strip.
+    pub has_composer: bool,
 }
 
 /// Which part of a list is visible.
@@ -107,28 +109,32 @@ pub fn list<'a, Message: Clone + 'static>(
     };
     let items: Vec<_> = items.into_iter().collect();
     let keys: Vec<u64> = items.iter().map(|item| item.key).collect();
-    let on_reader = move |reader: scroller::Reader| {
-        // At the start of the list the rows at the top count too, since they
-        // can't be scrolled any further into view.
-        let rows = match (reader.can_scroll_up, reader.visible.last()) {
-            (false, _) if !reader.can_scroll_down => keys.clone(),
-            (false, Some(last)) => {
-                let end = keys.iter().position(|key| key == last);
-                keys[..end.map_or(0, |end| end + 1)].to_vec()
-            }
-            _ => reader.visible,
-        };
-        on_scroll(Viewport {
-            is_at_end: !reader.can_scroll_down,
-            rows,
-        })
+    let id = id.into();
+    let bottom = if end.has_composer {
+        typing::HEIGHT
+    } else {
+        0.0
     };
+    let last = keys.last().copied();
     let list = scroller::scroller(items.into_iter().map(|item| {
         let is_opening = opening == Opening::Row(item.key);
         let content = container(item.content).id(jump::row(item.key)).width(Fill);
-        scroller::item(item.key, View::from(content)).anchor(is_opening)
+        // Pad outside the row's jump target. A separate permanent spacer
+        // key would make unrelated conversations look like the same list.
+        let content = if end.has_composer {
+            let pad = if Some(item.key) == last { bottom } else { 0.0 };
+            View::from(
+                container(content)
+                    .id(distance::ROW)
+                    .padding(padding::bottom(pad))
+                    .width(Fill),
+            )
+        } else {
+            View::from(content)
+        };
+        scroller::item(item.key, content).anchor(is_opening)
     }))
-    .id(id)
+    .id(id.clone())
     .height(iced::Shrink)
     .spacing(0.0)
     .padding(0.0)
@@ -137,12 +143,38 @@ pub fn list<'a, Message: Clone + 'static>(
     .scroll_margin(jump::MARGIN)
     .auto_scroll(end.is_followed)
     .preserve_scroll_on_prepend(true)
-    .on_reader_change(on_reader)
-    .end_control(end.has_button, older(on_end));
+    .end_control(
+        end.has_button,
+        container(older(on_end)).padding(padding::bottom(bottom)),
+    );
+    let list = if end.has_composer {
+        distance::distance(list.into(), start, on_far).above_composer(
+            id,
+            keys,
+            jump::MARGIN,
+            on_scroll,
+        )
+    } else {
+        let list = list.on_reader_change(move |reader| {
+            // At the start of the list the rows at the top count too, since they
+            // can't be scrolled any further into view.
+            let rows = match (reader.can_scroll_up, reader.visible.last()) {
+                (false, _) if !reader.can_scroll_down => keys.clone(),
+                (false, Some(last)) => {
+                    let end = keys.iter().position(|key| key == last);
+                    keys[..end.map_or(0, |end| end + 1)].to_vec()
+                }
+                _ => reader.visible,
+            };
+            on_scroll(Viewport {
+                is_at_end: !reader.can_scroll_down,
+                rows,
+            })
+        });
+        distance::distance(list.into(), start, on_far)
+    };
     // Put a list with few rows at the bottom, next to the composer.
-    layout::bottom(distance(list.into(), start, on_far).boxed())
-        .width(Fill)
-        .into()
+    layout::bottom(list.boxed()).width(Fill).into()
 }
 
 /// The bar that says that the visible messages are older ones, with a button
@@ -183,15 +215,12 @@ pub fn with_composer<'a, Message: Clone + 'static>(
     typing: Option<Element<'a, Message>>,
     composer: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let typing = typing.unwrap_or_else(|| layout::space().boxed());
-    column![
-        container(messages).width(Fill).height(Fill),
-        container(typing).width(Fill).height(typing::HEIGHT),
-        composer.into()
-    ]
-    .width(Fill)
-    .height(Fill)
-    .into()
+    let strip = layout::bottom(typing::strip(typing)).width(Fill);
+    let messages = layout::stack![container(messages).width(Fill).height(Fill), strip];
+    column![messages, composer.into()]
+        .width(Fill)
+        .height(Fill)
+        .into()
 }
 
 /// Put a bar with the `reason` why the user can't write here in the place of
@@ -207,7 +236,7 @@ pub fn read_only<'a, Message: Clone + 'static>(
         // A long reason can wrap in a narrow thread.
         footer::footer(bar.center_y(iced::Shrink.min(theme::compact_dock())))
     } else {
-        footer::card(bar.center_y(theme::DOCK).style(theme::container::card))
+        footer::card(bar.center_y(theme::DOCK).style(theme::container::dock))
     };
     column![
         container(messages)
@@ -509,13 +538,96 @@ mod tests {
     const LATEST: End = End {
         is_followed: true,
         has_button: false,
+        has_composer: false,
     };
+
+    /// Ten fully readable 30px lines, the strip and a single-line composer.
+    const WINDOW: (f32, f32) = (600.0, 300.0 + typing::HEIGHT + 36.0);
+
+    fn composing(
+        count: u64,
+        opening: Opening,
+        active: bool,
+        button: bool,
+    ) -> Element<'static, Option<Viewport>> {
+        let rows = (0..count).map(|key| {
+            let line = container(text::body(format!("line {key}"))).height(30);
+            item(key, Element::from(line))
+        });
+        let end = End {
+            is_followed: true,
+            has_button: button,
+            has_composer: true,
+        };
+        let list = list("list", rows, opening, end, Some, |_| None, None);
+        let note = active.then(|| typing::typing("Ada", "is typing"));
+        with_composer(list, note, container(text::body("composer")).height(36))
+    }
+
+    #[test]
+    fn typing_never_moves_a_short_or_scrolled_conversation() {
+        for count in [3, 60] {
+            let mut frames = crate::testing::Frames::new(WINDOW);
+            let last = format!("line {}", count - 1);
+            let mut show = |active, scroll, words: &str| {
+                frames.show(composing(count, Opening::End, active, false), scroll, words)
+            };
+            for active in [false, true, false] {
+                assert_eq!(show(active, 0.0, &last), Some(270.0));
+                assert_eq!(show(active, 0.0, "composer"), Some(300.0 + typing::HEIGHT));
+            }
+            if count > 10 {
+                show(false, 5.0, "line 52");
+                for active in [false, true, false] {
+                    assert_eq!(show(active, 0.0, "line 52"), Some(210.0));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scrolling_rows_reach_the_strip_before_they_count_as_read() {
+        use crate::testing;
+
+        for active in [false, true] {
+            let view = composing(100, Opening::Row(50), active, false);
+            let mut ui = testing::view(view, WINDOW);
+            testing::wait(&mut ui);
+            // A row beginning at y=306 is drawn in the 22px strip, below
+            // the 300px of fully readable space.
+            assert!(ui.find("line 57").unwrap().visible_bounds().is_some());
+            testing::hover(&mut ui, 300.0, 310.0);
+            testing::scroll(&mut ui, -1.0);
+            testing::wait(&mut ui);
+            let mut reports = ui.into_messages().flatten();
+            let before = reports.next().unwrap();
+            assert_eq!(before.rows, (50..=56).collect::<Vec<_>>());
+            assert!(!before.is_at_end);
+            let after = reports.last().expect("the wheel scrolls through the strip");
+            assert!(after.rows.contains(&57));
+        }
+    }
+
+    #[test]
+    fn jump_to_present_stays_above_the_typing_strip() {
+        use crate::testing;
+
+        let view = composing(100, Opening::Row(50), true, true);
+        let mut ui = testing::view(view, WINDOW);
+        testing::wait(&mut ui);
+        let button = ui.find("Jump to Present").unwrap().bounds();
+        assert!(button.y + button.height <= 300.0);
+        ui.click("Jump to Present").unwrap();
+        // The initial distance report is followed by the click.
+        assert_eq!(ui.into_messages().filter(Option::is_none).count(), 2);
+    }
 
     #[test]
     fn later_messages_move_nothing_where_the_end_is_not_followed() {
         let end = |is_followed| End {
             is_followed,
             has_button: false,
+            has_composer: false,
         };
         let place = |is_followed: bool| {
             let mut frames = crate::testing::Frames::new((400.0, 300.0));
@@ -554,6 +666,7 @@ mod tests {
             let end = End {
                 is_followed: false,
                 has_button: false,
+                has_composer: false,
             };
             let list = list("list", items, Opening::Row(50), end, |_| (), |_| (), ());
             frames.show(list, 0.0, words).unwrap()
@@ -623,6 +736,7 @@ mod tests {
             let end = End {
                 is_followed: false,
                 has_button: true,
+                has_composer: false,
             };
             let list = list("list", lines(60), Opening::End, end, |_| None, Some, None);
             let mut ui = crate::testing::view(list, (width, 300.0));
@@ -643,6 +757,7 @@ mod tests {
             let end = End {
                 is_followed: false,
                 has_button: true,
+                has_composer: false,
             };
             let rows = (0..60).map(|key| {
                 let row = button::row(text::body(format!("line {key}")))

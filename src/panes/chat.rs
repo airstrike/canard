@@ -1662,6 +1662,7 @@ fn transcript<'a>(
         conversation::End {
             is_followed: passage.is_none(),
             has_button: apart.is_some() || state.reading.is_far(pane),
+            has_composer: can_write || state.composer.is_editing(&written),
         },
         move |viewport| Message::Scrolled {
             viewport,

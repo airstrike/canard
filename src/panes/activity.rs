@@ -389,6 +389,7 @@ fn feed<'a>(state: &'a State, org: &'a Org, settings: Settings<'_>) -> Element<'
         conversation::End {
             is_followed: !state.away,
             has_button: state.far,
+            has_composer: false,
         },
         |viewport| Message::AtEnd(viewport.is_at_end),
         Message::Far,
