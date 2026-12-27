@@ -154,15 +154,19 @@ impl<Message, W: Widget<Message, Theme, Renderer>> Widget<Message, Theme, Render
             } else {
                 theme
             };
-            notice.draw(
-                &tree.children[0],
-                renderer,
-                theme,
-                style,
-                layout,
-                cursor,
-                viewport,
-            );
+            // Use a sibling layer so the renderer cannot batch this text
+            // into the parent below the clipped page gradient.
+            renderer.with_layer(bounds, |renderer| {
+                notice.draw(
+                    &tree.children[0],
+                    renderer,
+                    theme,
+                    style,
+                    layout,
+                    cursor,
+                    viewport,
+                );
+            });
         }
     }
 }
