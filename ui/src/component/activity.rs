@@ -138,9 +138,9 @@ pub fn recent<'a, Message: Clone + 'a>(
         .align_y(Center)
         .width(Fill);
     let details = container(details).width(Fill).padding(padding::left(24));
-    let content = column![head, details].spacing(4).width(Fill);
+    let content = column![head, details].spacing(2).width(Fill);
     let entry = button::block(content, Shrink)
-        .padding(padding::horizontal(theme::MARGIN).vertical(10))
+        .padding(padding::horizontal(theme::MARGIN).top(8).bottom(10))
         .style(theme::button::quiet)
         .on_press(open);
     let line = container(divider::page())
@@ -152,9 +152,10 @@ pub fn recent<'a, Message: Clone + 'a>(
 impl<'a, Message: Clone + 'a> Source<'a, Message> {
     /// Give a long channel and topic room to truncate independently.
     fn title(self, size: f32, tone: Tone) -> View<'a, Message> {
+        let inset = padding::horizontal(4).vertical(2);
         let marked = |icon, name: View<'a, Message>| {
             row![glyph(icon).size(16.0).tone(Tone::Muted), name]
-                .spacing(theme::MARGIN)
+                .spacing(4)
                 .align_y(Center)
                 .width(text::own())
         };
@@ -166,7 +167,7 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
             } => (channel, topic, open_channel),
             Self::Direct(name) => {
                 let name = text::phrase(name.into(), size, Weight::Semibold, tone);
-                return marked(icon::message_circle(), name).into();
+                return marked(icon::message_circle(), name).padding(inset).into();
             }
         };
         let channel = if topic.is_empty() {
@@ -181,7 +182,7 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
         };
         let channel = button::bare(marked(icon::hash(), channel))
             .width(text::own())
-            .padding(padding::right(4))
+            .padding(inset)
             .style(theme::button::quiet)
             .on_press(open_channel);
         if topic.is_empty() {
@@ -192,9 +193,7 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
         // separate hover cue without adding a duplicate keyboard stop.
         let arrow = glyph(icon::chevron_right()).size(14.0).tone(Tone::Faint);
         let topic = text::phrase(topic.into(), size, Weight::Semibold, tone);
-        let topic = container(topic)
-            .padding(padding::horizontal(4))
-            .width(text::own());
+        let topic = container(topic).padding(inset).width(text::own());
         let highlight = container(layout::space())
             .width(Fill)
             .height(Fill)
