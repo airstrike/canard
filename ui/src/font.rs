@@ -1,6 +1,7 @@
 //! Fonts supplied with Canard and the families a user can choose.
 
 mod catalog;
+pub mod typography;
 
 pub(crate) use catalog::Item;
 pub use catalog::{Catalog, catalog};

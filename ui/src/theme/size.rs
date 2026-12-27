@@ -2,6 +2,11 @@
 
 use iced::Em;
 
+/// The current size of an interface role, without scaling icons or layout.
+pub(crate) fn interface(size: f32) -> f32 {
+    crate::font::typography::current().interface(size)
+}
+
 // Type scale
 /// Unread counts, the "NEW" tag and the shortcuts in a menu.
 pub const TEXT_TINY: f32 = 11.0;
