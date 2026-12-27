@@ -71,6 +71,7 @@ impl State {
 pub fn view<'a, Message: Clone + 'static>(
     org: &'a org::Org,
     names: name::Style,
+    is_compact: bool,
     on_press: impl Fn(i64, Edges) -> Message + Clone + 'a,
     on_menu: impl Fn(i64) -> Message,
 ) -> Element<'a, Message> {
@@ -90,7 +91,7 @@ pub fn view<'a, Message: Clone + 'static>(
                 .map_or(&mut online, |(_, group)| group),
         };
         let member = pressable(
-            member(org, user, presence, names),
+            member(org, user, presence, names, is_compact),
             user.id,
             on_press.clone(),
         );
@@ -115,6 +116,7 @@ pub fn group<'a, Message: Clone + 'static>(
     org: &'a org::Org,
     people: &People,
     names: name::Style,
+    is_compact: bool,
     on_press: impl Fn(i64, Edges) -> Message + Clone + 'a,
     on_menu: impl Fn(i64) -> Message,
 ) -> Element<'a, Message> {
@@ -125,7 +127,7 @@ pub fn group<'a, Message: Clone + 'static>(
     let members = known.into_iter().map(|user| {
         let presence = presence(org, user.id);
         let member = pressable(
-            member(org, user, presence, names),
+            member(org, user, presence, names, is_compact),
             user.id,
             on_press.clone(),
         );
@@ -149,12 +151,17 @@ fn member<'a>(
     user: &'a User,
     presence: Presence,
     names: name::Style,
+    is_compact: bool,
 ) -> person::Member<'a> {
-    let picture = avatar::picture(&org.avatar_cache, user.id);
-    person::member(user.id, &user.full_name, picture, presence)
+    let member = person::member(&user.full_name, presence)
         .tone(names.tone(user.id, Some(user)))
         .rank(name::rank(user))
-        .app(user.is_bot)
+        .app(user.is_bot);
+    if is_compact {
+        member
+    } else {
+        member.avatar(user.id, avatar::picture(&org.avatar_cache, user.id))
+    }
 }
 
 /// The presence of a user, as far as the server has sent it.
@@ -190,7 +197,10 @@ mod tests {
 
     /// The text of the list from top to bottom.
     fn words(org: &org::Org) -> Vec<String> {
-        let mut ui = testing::view(view(org, name::Style::Plain, |_, _| (), |_| ()), SIZE);
+        let mut ui = testing::view(
+            view(org, name::Style::Plain, false, |_, _| (), |_| ()),
+            SIZE,
+        );
         testing::words(&mut ui)
             .into_iter()
             .filter(|word| word.chars().count() > 2)

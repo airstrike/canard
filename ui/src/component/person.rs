@@ -1,6 +1,5 @@
 //! The bar with the signed-in user, and the member list.
 
-use std::borrow::Cow;
 use std::iter;
 
 use iced::widget::image::Handle;
@@ -75,28 +74,19 @@ pub fn compact<'a, Message: 'a>(
 
 /// A person in the member list.
 pub struct Member<'a> {
-    name: Cow<'a, str>,
-    avatar: Avatar<'a>,
+    name: &'a str,
+    avatar: Option<Avatar<'a>>,
     presence: Presence,
     tone: Tone,
     rank: Option<Rank>,
     is_app: bool,
 }
 
-/// The row of the person with this id. It is dimmed while the person is
-/// offline.
-pub fn member<'a>(
-    id: i64,
-    name: &'a str,
-    picture: Option<&'a Handle>,
-    presence: Presence,
-) -> Member<'a> {
+/// A compact row with just a presence indicator beside the name.
+pub fn member(name: &str, presence: Presence) -> Member<'_> {
     Member {
-        name: name.into(),
-        avatar: avatar(id, name)
-            .size(theme::AVATAR_ROW)
-            .picture(picture)
-            .presence(presence),
+        name,
+        avatar: None,
         presence,
         tone: Tone::Body,
         rank: None,
@@ -105,6 +95,17 @@ pub fn member<'a>(
 }
 
 impl<'a> Member<'a> {
+    /// Use the standard row with the presence indicator on the picture or initials.
+    pub fn avatar(mut self, id: i64, picture: Option<&'a Handle>) -> Self {
+        self.avatar = Some(
+            avatar(id, self.name)
+                .size(theme::AVATAR_ROW)
+                .picture(picture)
+                .presence(self.presence),
+        );
+        self
+    }
+
     /// Set the color of the name. [`Tone::Body`] becomes [`Tone::Soft`] in this
     /// list, so that ordinary names stay in the background.
     pub fn tone(mut self, tone: Tone) -> Self {
@@ -138,16 +139,19 @@ impl<'a> Member<'a> {
             .spacing(6)
             .align_y(Center)
             .width(Fill);
-        container(
-            row![self.avatar, name]
-                .spacing(12)
-                .align_y(Center)
-                .width(Fill),
-        )
-        .padding(padding::horizontal(2.0 * theme::MARGIN))
-        .width(Fill)
-        .center_y(42)
-        .into()
+        let (leading, gap, height) = match self.avatar {
+            Some(avatar) => (View::from(avatar), 12.0, 42.0),
+            None => {
+                let status = self.presence.mark(Ground::Page, theme::AVATAR_ROW);
+                let line = theme::interface(theme::TEXT_BODY) * theme::LEADING;
+                (status, theme::MARGIN, (line.ceil() + 8.0).max(28.0))
+            }
+        };
+        container(row![leading, name].spacing(gap).align_y(Center).width(Fill))
+            .padding(padding::horizontal(2.0 * theme::MARGIN))
+            .width(Fill)
+            .center_y(height)
+            .into()
     }
 }
 
@@ -264,11 +268,89 @@ mod tests {
     }
 
     #[test]
+    fn compact_members_align_their_names_and_make_room_for_larger_type() {
+        let mut large = Settings::default();
+        large.set(Field::InterfaceSize, Field::InterfaceSize.max());
+        for settings in [Settings::default(), large] {
+            let content: Element<'_, ()> = settings.with(|| {
+                crate::component::column![
+                    super::super::section::label("Members"),
+                    member("Ada", Presence::Active),
+                    member("Imke", Presence::Idle),
+                    member("Noor", Presence::Offline),
+                    member("Teo", Presence::Active).avatar(3, None),
+                    member("Finn", Presence::Offline).avatar(4, None),
+                ]
+                .width(Fill)
+                .into()
+            });
+            let mut ui = testing::view(content, (theme::MEMBERS, 300.0));
+            let [title, ada, imke, noor, teo, finn] =
+                ["Members", "Ada", "Imke", "Noor", "Teo", "Finn"]
+                    .map(|words| ui.find(words).unwrap().bounds());
+            assert_eq!(ada.x, title.x + 15.0 + theme::MARGIN);
+            assert_eq!(ada.x, imke.x);
+            assert_eq!(ada.x, noor.x);
+            assert_eq!(teo.x, title.x + theme::AVATAR_ROW + 12.0);
+            let height = imke.center_y() - ada.center_y();
+            assert!((noor.center_y() - imke.center_y() - height).abs() < 0.5);
+            assert!(height > ada.height && height < 42.0);
+            if settings == Settings::default() {
+                assert!((height - 28.0).abs() < 0.5);
+            } else {
+                assert!(height > 28.0);
+            }
+            assert!((finn.center_y() - teo.center_y() - 42.0).abs() < 0.5);
+        }
+    }
+
+    #[test]
+    fn compact_members_show_the_active_idle_and_offline_marks_without_initials() {
+        let theme = testing::theme();
+        let content: Element<'_, ()> = crate::component::column![
+            member("Ada", Presence::Active),
+            member("Imke", Presence::Idle),
+            member("Noor", Presence::Offline),
+        ]
+        .width(Fill)
+        .into();
+        let mut ui = testing::view(content, (theme::MEMBERS, 84.0));
+        assert_eq!(testing::words(&mut ui), ["Ada", "Imke", "Noor"]);
+        let image = ui.snapshot(&theme);
+        let colors = [
+            theme.success.base,
+            theme.warning.base,
+            theme.muted.foreground,
+        ];
+        for (index, color) in colors.into_iter().enumerate() {
+            let [r, g, b, _] = iced::Color::from(color).into_rgba8();
+            // At 2x the 15 px status indicator spans pixels 32..62.
+            let rows = image.pixels.chunks_exact(image.width as usize * 4);
+            let pixels = rows
+                .skip(index * 56)
+                .take(56)
+                .flat_map(|row| row[32 * 4..62 * 4].as_chunks::<4>().0.iter());
+            let count = pixels
+                .filter(|[red, green, blue, _]| {
+                    red.abs_diff(r) <= 2 && green.abs_diff(g) <= 2 && blue.abs_diff(b) <= 2
+                })
+                .count();
+            assert!(count > 50, "row {index}, {count} pixels of {color:?}");
+        }
+    }
+
+    #[test]
     fn a_member_shows_what_sets_them_apart() {
-        let ada = || member(7, "Ada", None, Presence::Active);
-        let mut plain = simulator(Element::<()>::from(ada()));
-        assert!(plain.find("APP").is_err());
-        let mut app = simulator(Element::<()>::from(ada().app(true)));
-        assert!(app.find("APP").is_ok());
+        for compact in [false, true] {
+            let ada = || {
+                let row = member("Ada", Presence::Active);
+                if compact { row } else { row.avatar(7, None) }
+            };
+            let mut plain = simulator(Element::<()>::from(ada()));
+            assert!(plain.find("APP").is_err());
+            let app = ada().app(true).rank(Some(Rank::Administrator));
+            let mut app = simulator(Element::<()>::from(app));
+            assert!(app.find("APP").is_ok());
+        }
     }
 }

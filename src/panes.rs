@@ -1489,9 +1489,16 @@ pub fn conversation<'a>(
             is_shown.then(|| match panes.sidebar.people() {
                 Some(people) => match org.partner(people) {
                     Some(id) => profile::view(org, id, settings.now),
-                    None => members::group(org, people, settings.names, on_press, on_menu),
+                    None => members::group(
+                        org,
+                        people,
+                        settings.names,
+                        settings.is_compact,
+                        on_press,
+                        on_menu,
+                    ),
                 },
-                None => members::view(org, settings.names, on_press, on_menu),
+                None => members::view(org, settings.names, settings.is_compact, on_press, on_menu),
             })
         },
         Message::LeaveMembers,
@@ -1643,6 +1650,55 @@ mod tests {
             Some(&"night shift".into())
         );
         assert_eq!(panes.chat.topic(chat::Pane::Beside), None);
+    }
+
+    #[test]
+    fn compact_member_lists_keep_profile_and_menu_clicks_beside_or_over_the_chat() {
+        let mut org = fixture::org();
+        let mut panes = org.panes.take().unwrap();
+        let mut settings = chat::Settings {
+            theme: &testing::theme(),
+            palette: &testing::palette(),
+            names: name::Style::Colorful,
+            is_compact: false,
+            hides_timestamps: false,
+            now: fixture::NOW,
+            several: false,
+            previews: true,
+        };
+        for group in [false, true] {
+            if group {
+                let place = chat::Place::Direct(People::new([1, 2, 5]));
+                let _ = panes.open(place.into(), &fixture::nowhere());
+            }
+            panes.members.show(window::Room::Over);
+            panes.profile.show(window::Room::Over);
+            for width in [1000.0, 700.0] {
+                for compact in [false, true] {
+                    settings.is_compact = compact;
+                    let mut ui =
+                        testing::view(conversation(&panes, &org, settings), (width, 800.0));
+                    assert_eq!(ui.find("N").is_err(), compact);
+                    ui.click("Noor Haddad").unwrap();
+                    assert!(ui.drain().any(|event| matches!(
+                        event,
+                        Message::Profile(profile::Message::Open { id: 5, .. })
+                    )));
+                    testing::click_right(&mut ui, "Noor Haddad");
+                    assert!(ui.into_messages().any(|event| matches!(
+                        event,
+                        Message::Context(context::Message::Open(context::Target::Person(5)))
+                    )));
+                }
+            }
+        }
+
+        // A one-to-one conversation still shows the other person's full profile.
+        let place = chat::Place::Direct(People::new([1, 5]));
+        let _ = panes.open(place.into(), &fixture::nowhere());
+        settings.is_compact = true;
+        let mut ui = testing::view(conversation(&panes, &org, settings), (1000.0, 800.0));
+        assert!(ui.find("NH").is_ok() && ui.find("Role").is_ok());
     }
 
     #[test]
