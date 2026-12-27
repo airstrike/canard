@@ -98,10 +98,13 @@ struct File {
 fn key(field: Field) -> &'static str {
     match field {
         Field::InterfaceSize => "interface_size",
+        Field::InterfaceWeight => "interface_weight",
         Field::MessageSize => "message_size",
+        Field::MessageWeight => "message_weight",
         Field::MessageSpacing => "message_spacing",
         Field::MessageHeight => "message_height",
         Field::CodeSize => "code_size",
+        Field::CodeWeight => "code_weight",
         Field::CodeSpacing => "code_spacing",
         Field::CodeHeight => "code_height",
     }
@@ -111,6 +114,10 @@ fn typography(record: &Value) -> typography::Settings {
     let mut settings = typography::Settings::default();
     for field in Field::ALL {
         if let Some(value) = record.get(key(field)).and_then(Value::as_f64) {
+            // A fractional weight could round to an allowed choice as f32.
+            if field.is_weight() && value.fract() != 0.0 {
+                continue;
+            }
             settings.set(field, value as f32);
         }
     }
@@ -436,6 +443,46 @@ mod tests {
         let saved = read(r#"{"code_font": "Georgia", "typography": []}"#);
         assert_eq!(saved.fonts.code.as_deref(), Some("Georgia"));
         assert_eq!(saved.typography, typography::Settings::default());
+    }
+
+    #[test]
+    fn unsupported_weights_leave_their_defaults_without_losing_other_settings() {
+        let saved = read(
+            r#"{"typography": {
+                "interface_weight": 300, "message_weight": 550, "code_weight": 500.000001,
+                "message_size": 17
+            }}"#,
+        );
+        let mut expected = typography::Settings::default();
+        expected.set(Field::MessageSize, 17.0);
+        assert_eq!(saved.typography, expected);
+    }
+
+    #[test]
+    fn all_font_weights_round_trip_independently() {
+        let mut saved = read(
+            r#"{"typography": {"interface_weight": 700, "message_weight": 400, "code_weight": 600}}"#,
+        );
+        assert_eq!(
+            saved.typography.interface_weight(),
+            typography::Weight::Bold
+        );
+        assert_eq!(
+            saved.typography.message().weight,
+            typography::Weight::Regular
+        );
+        assert_eq!(saved.typography.code().weight, typography::Weight::Semibold);
+        for field in [
+            Field::InterfaceWeight,
+            Field::MessageWeight,
+            Field::CodeWeight,
+        ] {
+            for value in [400.0, 500.0, 600.0, 700.0] {
+                saved.typography.set(field, value);
+                save(&saved);
+                assert_eq!(load().typography, saved.typography);
+            }
+        }
     }
 
     #[test]

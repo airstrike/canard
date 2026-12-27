@@ -281,6 +281,14 @@ pub fn choice<'a, Message: Clone + 'static>(
     chosen: &'a str,
     groups: Vec<Vec<menu::Item<'a, Message>>>,
 ) -> Element<'a, Message> {
+    choice_at_width(chosen, groups, None)
+}
+
+fn choice_at_width<'a, Message: Clone + 'static>(
+    chosen: &'a str,
+    groups: Vec<Vec<menu::Item<'a, Message>>>,
+    width: Option<f32>,
+) -> Element<'a, Message> {
     let trigger = move |is_open| {
         let arrow = if is_open {
             icon::chevron_up()
@@ -288,13 +296,27 @@ pub fn choice<'a, Message: Clone + 'static>(
             icon::chevron_down()
         };
         let label = text::role(chosen, theme::TEXT_BASE, Weight::Medium, Tone::Inherit);
+        let label = if width.is_some() {
+            label.width(Fill)
+        } else {
+            label
+        };
         let content = row![label, glyph(arrow).size(16.0).tone(Tone::Inherit)]
             .spacing(theme::MARGIN)
             .align_y(Center);
-        button::chip(content)
+        let content = if width.is_some() {
+            content.width(Fill)
+        } else {
+            content
+        };
+        let button = button::chip(content)
             .height(34)
             .padding(padding::left(14).right(10))
-            .style(theme::button::secondary)
+            .style(theme::button::secondary);
+        match width {
+            Some(width) => button.width(width),
+            None => button,
+        }
     };
     menu::menu(trigger, groups)
 }

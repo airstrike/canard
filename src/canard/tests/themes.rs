@@ -169,6 +169,39 @@ fn searching_and_resetting_typography_preserves_the_disclosure_choice() {
 }
 
 #[test]
+fn searching_for_weights_can_change_and_restore_just_the_code_font_weight() {
+    use ui::font::typography::{Settings, Weight};
+
+    let mut canard = wearing("blood");
+    open_appearance(&mut canard);
+    let _ = canard.update(settings(settings::Message::Search("weight".into())));
+    for name in [
+        "Interface Font Weight",
+        "Message Font Weight",
+        "Code Font Weight",
+    ] {
+        assert!(shows(&canard, name));
+    }
+    assert!(!shows(&canard, "Message Font Size"));
+    let _ = canard.update(settings(settings::Message::Search("code weight".into())));
+    assert!(!shows(&canard, "Message Font Weight"));
+    let mut ui = testing::view(canard.view(), WINDOW);
+    ui.click("Regular").unwrap();
+    testing::wait(&mut ui);
+    ui.click("Bold").unwrap();
+    let messages = ui.into_messages().collect();
+    take(&mut canard, messages);
+    let saved = appearance::load().typography;
+    assert_eq!(saved.interface_weight(), Weight::Medium);
+    assert_eq!(saved.message().weight, Weight::Medium);
+    assert_eq!(saved.code().weight, Weight::Bold);
+    assert_eq!(saved, canard.appearance.typography);
+    press(&mut canard, "Restore defaults");
+    assert_eq!(appearance::load().typography, Settings::default());
+    assert!(shows(&canard, "Regular"));
+}
+
+#[test]
 fn a_theme_chosen_in_the_settings_applies_to_the_whole_app() {
     let mut canard = canard(vec![fixture::org()]);
     open_appearance(&mut canard);

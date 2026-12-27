@@ -1,10 +1,8 @@
-//! The disclosure and numeric fields for Advanced typography.
+//! The disclosure and controls for Advanced typography.
 
-use icedcn::Weight;
-
-use super::{action, restore};
-use crate::component::{Tone, View, button, column, container, entry, glyph, row, text};
-use crate::font::typography::{Field, Settings};
+use super::{action, choice_at_width, restore};
+use crate::component::{Tone, View, button, column, container, entry, glyph, menu, row, text};
+use crate::font::typography::{Field, Settings, Weight};
 use crate::{Center, Element, Fill, icon, padding, theme};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,7 +36,12 @@ pub fn heading<'a, Message: Clone + 'static>(
     } else {
         icon::chevron_right()
     };
-    let label = text::role("Advanced", theme::TEXT_BODY, Weight::Semibold, Tone::Title);
+    let label = text::role(
+        "Advanced",
+        theme::TEXT_BODY,
+        icedcn::Weight::Semibold,
+        Tone::Title,
+    );
     let title = row![label, glyph(arrow).size(15.0).tone(Tone::Muted)]
         .spacing(5)
         .align_y(Center);
@@ -51,7 +54,12 @@ pub fn heading<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// The field, steppers and unit keep their positions as values change.
+const STEP: f32 = 28.0;
+const NUMBER: f32 = 76.0;
+const UNIT: f32 = 26.0;
+const GAP: f32 = 4.0;
+
+/// Weight menus take the same space as the field, steppers and unit.
 pub fn field(
     label: &'static str,
     field: Field,
@@ -60,11 +68,39 @@ pub fn field(
 ) -> Element<'static, Event> {
     let value = settings.get(field);
     let default = Settings::default().get(field);
-    let unit = match field {
-        Field::InterfaceSize | Field::MessageSize | Field::CodeSize => "px",
-        Field::MessageSpacing | Field::CodeSpacing => "em",
-        Field::MessageHeight | Field::CodeHeight => "×",
+    let number = |unit| number(label, field, value, draft, unit);
+    let control = match field {
+        Field::InterfaceWeight => weights(field, settings.interface_weight()),
+        Field::MessageWeight => weights(field, settings.message().weight),
+        Field::CodeWeight => weights(field, settings.code().weight),
+        Field::InterfaceSize | Field::MessageSize | Field::CodeSize => number("px"),
+        Field::MessageSpacing | Field::CodeSpacing => number("em"),
+        Field::MessageHeight | Field::CodeHeight => number("×"),
     };
+    let reset = restore((value != default).then_some(Event::Set(field, default)));
+    let controls = row![reset, control].spacing(GAP).align_y(Center);
+    row![text::name(label).width(Fill), controls]
+        .width(Fill)
+        .align_y(Center)
+        .spacing(8)
+        .into()
+}
+
+fn weights(field: Field, chosen: Weight) -> Element<'static, Event> {
+    let items = Weight::ALL.map(|weight| {
+        menu::plain(weight.label(), Event::Set(field, weight.value())).chosen(weight == chosen)
+    });
+    let width = 2.0 * STEP + NUMBER + UNIT + 3.0 * GAP;
+    choice_at_width(chosen.label(), vec![Vec::from(items)], Some(width))
+}
+
+fn number(
+    label: &'static str,
+    field: Field,
+    value: f32,
+    draft: Option<&str>,
+    unit: &'static str,
+) -> Element<'static, Event> {
     let input = entry::field("")
         .id(iced::widget::Id::new(label))
         .value(
@@ -77,28 +113,23 @@ pub fn field(
         .on_blur(Event::Done(field))
         .text_size(theme::interface(theme::TEXT_BASE))
         .align_x(Center)
-        .width(76)
+        .width(NUMBER)
         .padding([5, 6]);
     let step = |label, delta, disabled| {
-        let sign = text::role(label, 18.0, Weight::Medium, Tone::Muted);
-        button::square(sign, 28.0)
+        let sign = text::role(label, 18.0, icedcn::Weight::Medium, Tone::Muted);
+        button::square(sign, STEP)
             .on_press(Event::Set(field, rounded(value + delta)))
             .disabled(disabled)
     };
-    let controls = row![
-        restore((value != default).then_some(Event::Set(field, default))),
+    row![
         step("−", -field.step(), value <= field.min()),
         input,
         step("+", field.step(), value >= field.max()),
-        text::label(unit).width(26).align_x(Center),
+        text::label(unit).width(UNIT).align_x(Center),
     ]
-    .spacing(4)
-    .align_y(Center);
-    row![text::name(label).width(Fill), controls]
-        .width(Fill)
-        .align_y(Center)
-        .spacing(8)
-        .into()
+    .spacing(GAP)
+    .align_y(Center)
+    .into()
 }
 
 /// Use the same precision on screen and after a step, including a step back
@@ -156,12 +187,77 @@ mod tests {
     }
 
     #[test]
+    fn each_weight_menu_offers_named_choices_and_restores_its_own_default() {
+        for (metric, initial) in [
+            (Field::InterfaceWeight, Weight::Medium),
+            (Field::MessageWeight, Weight::Medium),
+            (Field::CodeWeight, Weight::Regular),
+        ] {
+            let mut settings = Settings::default();
+            let row = field("Weight", metric, settings, None);
+            let mut ui = testing::view(row, (430.0, 300.0));
+            let cross = testing::symbol("x");
+            assert!(ui.find(cross).is_err());
+            ui.click(initial.label()).unwrap();
+            testing::wait(&mut ui);
+            for name in ["Regular", "Medium", "Semibold", "Bold"] {
+                assert!(ui.find(name).is_ok());
+            }
+            ui.click("Bold").unwrap();
+            assert_eq!(
+                ui.into_messages().collect::<Vec<_>>(),
+                [Event::Set(metric, 700.0)]
+            );
+            settings.set(metric, 700.0);
+            let row = field("Weight", metric, settings, None);
+            let mut ui = testing::view(row, (430.0, 300.0));
+            ui.click(cross).unwrap();
+            assert_eq!(
+                ui.into_messages().collect::<Vec<_>>(),
+                [Event::Set(metric, initial.value())]
+            );
+        }
+    }
+
+    #[test]
+    fn the_weight_menu_arrow_stays_at_the_right_for_every_choice() {
+        let mut settings = Settings::default();
+        let mut positions = Vec::new();
+        for weight in Weight::ALL {
+            settings.set(Field::MessageWeight, weight.value());
+            let row = field("Weight", Field::MessageWeight, settings, None);
+            let mut ui = testing::view(row, (430.0, 80.0));
+            let arrow = ui.find(testing::symbol("chevron_down")).unwrap().bounds();
+            assert!(arrow.x > 400.0 && arrow.x + arrow.width <= 430.0);
+            positions.push(arrow.x);
+        }
+        assert!(positions.windows(2).all(|pair| pair[0] == pair[1]));
+    }
+
+    #[test]
+    fn a_weight_can_be_chosen_from_the_keyboard() {
+        let metric = Field::MessageWeight;
+        let row = field("Weight", metric, Settings::default(), None);
+        let mut ui = testing::view(row, (430.0, 300.0));
+        testing::focus_next(&mut ui);
+        ui.tap_key(Named::ArrowDown);
+        testing::wait(&mut ui);
+        assert!(ui.find("Regular").is_ok());
+        ui.tap_key(Named::Enter);
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            [Event::Set(metric, 400.0)]
+        );
+    }
+
+    #[test]
     fn narrow_controls_stay_separate_at_the_largest_interface_size() {
         let label = "Message Letter Spacing";
         let metric = Field::MessageSpacing;
         let mut settings = Settings::default();
         settings.set(Field::InterfaceSize, Field::InterfaceSize.max());
         settings.set(metric, metric.max());
+        settings.set(Field::MessageWeight, 600.0);
         for width in [340.0, 480.0, 592.0] {
             let row = settings.with(|| field(label, metric, settings, None));
             let mut ui = testing::view(row, (width, 110.0));
@@ -178,6 +274,12 @@ mod tests {
                 events,
                 [Event::Set(metric, Settings::default().get(metric))]
             );
+            let row = settings
+                .with(|| field("Message Font Weight", Field::MessageWeight, settings, None));
+            let mut ui = testing::view(row, (width, 110.0));
+            let weight = ui.find("Semibold").unwrap().bounds();
+            assert_eq!(ui.find(cross).unwrap().bounds().x, reset.x);
+            assert!(weight.x > reset.x + reset.width && weight.x + weight.width <= width);
         }
     }
 }

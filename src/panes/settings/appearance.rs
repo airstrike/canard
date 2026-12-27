@@ -233,9 +233,14 @@ fn advanced<'a>(
     let matches = Field::ALL.into_iter().filter_map(|field| {
         let (label, aliases) = match field {
             Field::InterfaceSize => ("Interface Font Size", "ui font size interface size"),
+            Field::InterfaceWeight => ("Interface Font Weight", "ui font weight interface weight"),
             Field::MessageSize => (
                 "Message Font Size",
                 "content font size message size chat size",
+            ),
+            Field::MessageWeight => (
+                "Message Font Weight",
+                "content font weight message weight chat weight",
             ),
             Field::MessageSpacing => (
                 "Message Letter Spacing",
@@ -243,6 +248,7 @@ fn advanced<'a>(
             ),
             Field::MessageHeight => ("Message Line Height", "message height line spacing leading"),
             Field::CodeSize => ("Code Font Size", "code size monospace"),
+            Field::CodeWeight => ("Code Font Weight", "code weight monospace"),
             Field::CodeSpacing => ("Code Letter Spacing", "code spacing font spacing tracking"),
             Field::CodeHeight => ("Code Line Height", "code height line spacing leading"),
         };
