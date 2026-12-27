@@ -19,9 +19,7 @@ pub const MONO_FAMILY: &str = "IBM Plex Mono";
 /// The font of the interface and of messages.
 pub const UI: Font = Font::new(UI_FAMILY);
 
-/// The font of messages and other paragraphs, a little heavier than the rest.
-/// It is also the app's default font, because the numbers of a list in a
-/// message are drawn without a font of their own.
+/// The initial renderer font, before saved appearance settings take effect.
 pub const BODY: Font = UI.weight(Weight::Medium);
 
 /// The font of code.
@@ -29,22 +27,26 @@ pub const MONO: Font = Font::new(MONO_FAMILY);
 
 /// Set the families used by themed controls, messages and code. Each
 /// selection is independent, with `None` for the corresponding bundled face.
-pub fn apply(theme: &mut Theme, interface: Option<&str>, code: Option<&str>) {
-    let design = theme
+pub fn apply(
+    theme: &mut Theme,
+    interface: Option<&str>,
+    code: Option<&str>,
+    weight: typography::Weight,
+) {
+    let mut design = theme
         .design()
         .clone()
         .with_font_sans(interface.map_or(UI, Font::with_family))
         .with_font_mono(code.map_or(MONO, Font::with_family));
+    // Themed controls and the renderer share the base interface weight.
+    design.font_sans.medium = design.font_sans.regular.weight(weight.iced());
     *theme = Theme::new(design);
 }
 
 /// Update the renderer too, for controls whose font is inherited at layout
-/// time (including the composer). This asks iced to lay out every window again.
-pub fn defaults<Message>(interface: Option<&str>) -> Task<Message> {
-    let body = interface
-        .map_or(UI, Font::with_family)
-        .weight(Weight::Medium);
-    iced::font::set_defaults(body, iced::Settings::default().text_size)
+/// time (including search inputs). This asks iced to lay out every window again.
+pub fn defaults<Message>(theme: &Theme) -> Task<Message> {
+    iced::font::set_defaults(theme.font_sans.medium, iced::Settings::default().text_size)
 }
 
 /// Canard's color emoji.

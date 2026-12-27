@@ -11,13 +11,14 @@ use std::sync::OnceLock;
 use iced::advanced::text::{Highlight, Span};
 use iced::font::Weight;
 use iced::widget::text::{Highlighter, LineHeight, Wrapping, highlighter};
-use iced::widget::{column, container, markdown, rich_text, row, rule, span};
-use iced::{Code, Em, Task};
+use iced::widget::{checkbox, column, container, markdown, rich_text, row, rule, span};
+use iced::{Code, Em, Right, Task};
 use icedcn::widget;
 
 use named::Named;
 
 use crate::component::emoji::{self, Run};
+use crate::component::text;
 use crate::font::typography;
 use crate::theme::code::Palette;
 use crate::{Element, Fill, Renderer, Shrink, Theme, Widget, padding, theme};
@@ -166,7 +167,10 @@ pub(crate) fn parts(source: &str, theme: &Theme) -> Vec<Span<'static, Uri>> {
         is_dim: false,
     };
     let settings = markdown::Settings {
-        font: theme.font_sans.regular,
+        font: theme
+            .font_sans
+            .regular
+            .weight(text::weight(icedcn::Weight::Normal).into()),
         inline_code_size: theme::interface(12.0).into(),
         text_size: theme::interface(theme::TEXT_BASE).into(),
         ..settings(theme)
@@ -181,11 +185,12 @@ fn settings(theme: &Theme) -> markdown::Settings {
     let typography = typography::current();
     let message = typography.message();
     let code = typography.code();
+    let mono = theme.font_mono.weight(code.weight.iced());
     let scale = message.size / theme::TEXT_BODY;
     markdown::Settings {
-        font: theme.font_sans.medium,
-        inline_code_font: theme.font_mono,
-        code_block_font: theme.font_mono,
+        font: theme.font_sans.regular.weight(message.weight.iced()),
+        inline_code_font: mono,
+        code_block_font: mono,
         inline_code_size: code.size.into(),
         code_block_size: code.size.into(),
         h1_size: (22.0 * scale).into(),
@@ -287,14 +292,14 @@ impl Viewer<'_> {
     }
 
     /// The span to draw: the text and the style of a mention, or `span` itself.
-    fn named(&self, span: &Span<'static, Uri>) -> Span<'static, Uri> {
-        match self.mention(span) {
-            None => span.clone(),
+    fn named(&self, span: Span<'static, Uri>) -> Span<'static, Uri> {
+        match self.mention(&span) {
+            None => span,
             Some(Mention::Unknown(words)) => Span {
                 text: words.clone().into(),
                 link: None,
                 color: None,
-                ..span.clone()
+                ..span
             },
             Some(Mention::Known {
                 words,
@@ -308,18 +313,19 @@ impl Viewer<'_> {
                     color: color.map(Into::into),
                     // A quiet mention has the same weight as the text around
                     // it.
-                    font: span.font.map(|font| match font.weight {
-                        Weight::Normal | Weight::Medium if !is_quiet => {
-                            font.weight(Weight::Semibold)
+                    font: span.font.map(|font| {
+                        if *is_quiet || font.weight == Weight::Bold {
+                            font
+                        } else {
+                            font.weight(typography::current().message().weight.stronger().iced())
                         }
-                        _ => font,
                     }),
                     highlight: Some(Highlight {
                         background: iced::Color::from(ground).into(),
                         border: iced::border::rounded(ROUND),
                     }),
                     padding: padding::horizontal(2),
-                    ..span.clone()
+                    ..span
                 }
             }
         }
@@ -336,7 +342,14 @@ impl Viewer<'_> {
     ) -> (Vec<Span<'static, Uri>>, Vec<Range<usize>>) {
         let size = self.emoji_size();
         let code = typography::current().code();
-        let spans = text.spans(settings, &self.theme, &common::mark);
+        // iced applies the paragraph weight even to inline code. Read with
+        // a neutral weight so explicit bold stays distinguishable when the
+        // message itself is bold but the code is lighter.
+        let plain = markdown::Settings {
+            font: settings.font.weight(Weight::Normal),
+            ..settings
+        };
+        let spans = text.spans(plain, &self.theme, &common::mark);
         let mut parts = Vec::with_capacity(spans.len());
         let mut names = Vec::new();
         for span in spans.iter() {
@@ -345,6 +358,16 @@ impl Viewer<'_> {
             // Inline code has a background before we decorate mentions.
             // The code and interface families can be the same.
             let is_code = span.highlight.is_some();
+            let mut span = span.clone();
+            if let Some(font) = &mut span.font
+                && font.weight != Weight::Bold
+            {
+                font.weight = if is_code {
+                    settings.inline_code_font.weight
+                } else {
+                    settings.font.weight
+                };
+            }
             let mut span = self.named(span);
             let is_link = is_code && span.link.is_some();
             let color = is_link.then(|| theme::code_link(&self.theme).into());
@@ -447,6 +470,49 @@ impl Viewer<'_> {
     }
 }
 
+/// The default Markdown lists inherit the renderer's interface font. Keep
+/// their markers on the same face and baseline as the message instead.
+fn list<'a>(
+    viewer: &Viewer<'a>,
+    mut settings: markdown::Settings,
+    start: Option<u64>,
+    bullets: &'a [markdown::Bullet],
+) -> Element<'a, Uri> {
+    use markdown::Bullet;
+
+    let size = settings.text_size;
+    settings.spacing = settings.spacing / 2.0;
+    let numbered = start.map(|start| {
+        let digits = (start + bullets.len() as u64).max(1).ilog10() + 1;
+        (start, size * ((digits as f32 / 2.0).ceil() + 1.0))
+    });
+    let rows = bullets.iter().enumerate().map(|(index, bullet)| {
+        let marker = |label: String| {
+            iced::widget::text(label)
+                .font(settings.font)
+                .size(size)
+                .line_height(settings.line_height)
+        };
+        let marker: Element<'a, Uri> = match (numbered, bullet) {
+            (Some((first, width)), _) => marker(format!("{}.", first + index as u64))
+                .align_x(Right)
+                .width(width)
+                .boxed(),
+            (None, Bullet::Point { .. }) => marker("•".to_owned()).boxed(),
+            (None, Bullet::Task { done, .. }) => container(checkbox(*done).size(size))
+                .center_y(settings.line_height.to_absolute(size))
+                .boxed(),
+        };
+        let (Bullet::Point { items } | Bullet::Task { items, .. }) = bullet;
+        row![marker, markdown::items(viewer, settings, items)].spacing(size / 2.0)
+    });
+    let left = if start.is_some() { 0.0 } else { size.0 };
+    column(rows)
+        .spacing(settings.spacing)
+        .padding(padding::left(left))
+        .boxed()
+}
+
 impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
     fn theme(&self) -> &Theme {
         &self.theme
@@ -466,6 +532,23 @@ impl<'a> markdown::Viewer<'a, Uri, Theme, Renderer> for Viewer<'a> {
         text: &markdown::Text,
     ) -> impl Widget<Uri, Theme, Renderer> + 'a {
         self.text(settings, text, settings.text_size.0, self.line())
+    }
+
+    fn unordered_list(
+        &self,
+        settings: markdown::Settings,
+        bullets: &'a [markdown::Bullet],
+    ) -> impl Widget<Uri, Theme, Renderer> + 'a {
+        list(self, settings, None, bullets)
+    }
+
+    fn ordered_list(
+        &self,
+        settings: markdown::Settings,
+        start: u64,
+        bullets: &'a [markdown::Bullet],
+    ) -> impl Widget<Uri, Theme, Renderer> + 'a {
+        list(self, settings, Some(start), bullets)
     }
 
     fn heading(
@@ -627,7 +710,12 @@ mod tests {
             (font::MONO_FAMILY, font::UI_FAMILY),
             (font::MONO_FAMILY, font::MONO_FAMILY),
         ] {
-            font::apply(&mut theme, Some(interface), Some(code));
+            font::apply(
+                &mut theme,
+                Some(interface),
+                Some(code),
+                typography::Weight::Medium,
+            );
             let viewer = Viewer {
                 theme: theme::markdown(&theme),
                 is_large: false,
@@ -641,10 +729,59 @@ mod tests {
             assert_eq!(spans[0].font, Some(theme.font_sans.medium));
             assert_eq!(spans[0].letter_spacing, None);
             assert_eq!(spans[1].font.unwrap().family, iced::Font::new(code).family);
+            assert_eq!(spans[1].font.unwrap().weight, Weight::Normal);
             assert_eq!(spans[1].letter_spacing, Some(Em::ZERO));
             assert_eq!(settings.code_block_font, iced::Font::new(code));
             assert_eq!(spans.last().unwrap().font, Some(font::EMOJI));
         }
+    }
+
+    #[test]
+    fn message_and_code_weights_are_independent_and_preserve_explicit_bold() {
+        let content = parse("text **strong** `code` **`marked`** 🦆");
+        let [markdown::Item::Paragraph(text)] = content.parsed.items() else {
+            panic!("one paragraph");
+        };
+        let mut theme = testing::theme();
+        let family = Some(font::MONO_FAMILY);
+        font::apply(&mut theme, family, family, typography::Weight::Regular);
+        let viewer = Viewer {
+            theme: theme::markdown(&theme),
+            is_large: false,
+            mentions: Vec::new(),
+            palette: Some(testing::palette()),
+            rust: None,
+            is_dim: false,
+        };
+        for (message, code) in [
+            (typography::Weight::Bold, typography::Weight::Regular),
+            (typography::Weight::Medium, typography::Weight::Semibold),
+            (typography::Weight::Regular, typography::Weight::Bold),
+        ] {
+            let mut metrics = typography::Settings::default();
+            metrics.set(Field::MessageWeight, message.value());
+            metrics.set(Field::CodeWeight, code.value());
+            metrics.with(|| {
+                let settings = settings(&theme);
+                let spans = viewer.spans(settings, text, viewer.line()).0;
+                let face = |word| {
+                    let span = spans.iter().find(|span| span.text.trim() == word).unwrap();
+                    span.font.unwrap()
+                };
+                assert_eq!(face("text"), font::MONO.weight(message.iced()));
+                assert_eq!(face("code"), font::MONO.weight(code.iced()));
+                assert_eq!(settings.code_block_font, face("code"));
+                assert_eq!(face("strong"), font::MONO.weight(Weight::Bold));
+                assert_eq!(face("marked"), face("strong"));
+                assert_eq!(face("🦆"), font::EMOJI);
+            });
+        }
+    }
+
+    #[test]
+    fn ordered_unordered_and_task_lists_keep_their_markers() {
+        let list = words("9. One\n10. Two\n\n- Three\n- [x] Done");
+        assert_eq!(list, ["9.", "One", "10.", "Two", "•", "Three", "Done"]);
     }
 
     #[test]

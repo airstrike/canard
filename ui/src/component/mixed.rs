@@ -94,7 +94,7 @@ impl<'a, Message> Mixed<'a, Message> {
             parts,
             size: theme::interface(size),
             font: Font {
-                weight: weight.into(),
+                weight: super::text::weight(weight).into(),
                 ..font::UI
             },
             tone,
@@ -481,6 +481,19 @@ mod tests {
         let lines: Vec<&str> = runs.map(|run| run.text).collect();
         assert_eq!(lines.len(), 1, "a line does not wrap");
         lines[0].to_owned()
+    }
+
+    #[test]
+    fn changing_the_interface_weight_leaves_emoji_in_their_own_font() {
+        use crate::font::typography::{Field, Settings};
+
+        let mut settings = Settings::default();
+        settings.set(Field::InterfaceWeight, 700.0);
+        let label =
+            settings.with(|| words::<()>("Hello 🦆", theme::TEXT_BODY, Weight::Medium, Tone::Body));
+        assert_eq!(label.font.weight, iced::font::Weight::Bold);
+        assert_eq!(label.parts[0].font, None);
+        assert_eq!(label.parts[1].font, Some(font::EMOJI));
     }
 
     #[test]

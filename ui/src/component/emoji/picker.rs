@@ -132,6 +132,7 @@ impl<'a, Message: Clone + 'static> Picker<'a, Message> {
         } else {
             let grid = Grid {
                 title_size: theme::interface(theme::TEXT_SMALL),
+                title_weight: text::weight(Weight::Semibold).into(),
                 sections: Rc::clone(&self.sections),
                 hovered: self.hovered,
                 on_hover: Rc::clone(&self.on_hover),

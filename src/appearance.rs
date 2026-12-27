@@ -123,7 +123,12 @@ impl From<Saved> for State {
 impl State {
     /// Restore saved font choices once the renderer is ready.
     pub fn start(&mut self) -> Task<Message> {
-        self.fonts.start().map(Message::Font)
+        let load = self.fonts.start().map(Message::Font);
+        if self.theme.font_sans.medium == ui::font::BODY {
+            load
+        } else {
+            Task::batch([ui::font::defaults(&self.theme), load])
+        }
     }
 
     #[cfg(test)]
@@ -215,16 +220,24 @@ impl State {
                 if before != self.typography {
                     self.save();
                 }
+                if before.interface_weight() != self.typography.interface_weight() {
+                    self.apply_fonts();
+                    return ui::font::defaults(&self.theme);
+                }
                 return Task::none();
             }
             Message::Font(message) => {
                 let before = self.fonts.saved();
-                let task = self.fonts.update(message);
-                self.fonts.apply(&mut self.theme);
+                let base = self.theme.font_sans.medium;
+                let task = self.fonts.update(message).map(Message::Font);
+                self.apply_fonts();
                 if before != self.fonts.saved() {
                     self.save();
                 }
-                return task.map(Message::Font);
+                if base != self.theme.font_sans.medium {
+                    return Task::batch([task, ui::font::defaults(&self.theme)]);
+                }
+                return task;
             }
             Message::FollowDevice(true) | Message::Choose(Choice::Device) => {
                 // The current theme becomes the one for its own mode.
@@ -343,7 +356,12 @@ impl State {
         });
         let scheme = scheme.with_code(self.code.colors());
         (self.theme, self.palette) = scheme.build();
-        self.fonts.apply(&mut self.theme);
+        self.apply_fonts();
+    }
+
+    fn apply_fonts(&mut self) {
+        self.fonts
+            .apply(&mut self.theme, self.typography.interface_weight());
     }
 }
 
@@ -423,6 +441,29 @@ mod tests {
         let restored = State::load();
         assert!(!restored.is_compact);
         assert_eq!(restored.names, name::Style::Colorful);
+    }
+
+    #[test]
+    fn only_the_interface_weight_changes_the_renderer_default() {
+        let mut state = State::load();
+        let adjust = |field| Message::Typography(Some((field, 700.0)));
+        assert_eq!(state.start().units(), 0);
+        assert_eq!(state.change(adjust(Field::MessageWeight)).units(), 0);
+        assert_eq!(state.change(adjust(Field::CodeWeight)).units(), 0);
+        assert_eq!(state.theme().font_sans.medium, ui::font::BODY);
+        assert_eq!(state.change(adjust(Field::InterfaceWeight)).units(), 1);
+        assert_eq!(state.theme().font_sans.medium, state.theme().font_sans.bold);
+        assert_eq!(state.change(adjust(Field::InterfaceWeight)).units(), 0);
+
+        let mut restarted = State::load();
+        assert_eq!(restarted.start().units(), 1);
+        assert_eq!(
+            restarted.theme().font_sans.medium,
+            state.theme().font_sans.bold
+        );
+        assert_eq!(restarted.change(Message::Typography(None)).units(), 1);
+        assert_eq!(restarted.theme().font_sans.medium, ui::font::BODY);
+        assert_eq!(State::load().start().units(), 0);
     }
 
     #[test]

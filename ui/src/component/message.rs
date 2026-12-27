@@ -29,8 +29,11 @@ pub use stage::{Failure, Stage};
 
 /// Plain message text and the sender beside it in a compact row.
 pub fn body<'a>(content: impl IntoFragment<'a>) -> text::Text<'a> {
-    let style = font::typography::current().message();
-    text::fixed(content, style.size, Weight::Medium, Tone::Body)
+    let typography = font::typography::current();
+    let style = typography.message();
+    text::fixed(content, style.size, style.weight.ui(), Tone::Body)
+        // The paragraph cache compares the font, not its weight override.
+        .font(typography.message_font())
         .letter_spacing(style.spacing)
         .line_height(LineHeight::Absolute(style.line().into()))
 }
@@ -138,7 +141,7 @@ impl<'a, Message: Clone + 'static> Author<'a, Message> {
             .padding(padding::left(theme::GUTTER_INSET).top(2));
         let name = text::snug(
             text::name(self.name)
-                .weight(Weight::Semibold)
+                .weight(text::weight(Weight::Semibold))
                 .style(self.tone),
         );
         let tag = self
@@ -184,7 +187,8 @@ fn compact_gutter(has_time: bool) -> Length {
 pub(super) const BODY: Length = Length::FillPortion(6);
 
 fn sender<'a>(name: impl IntoFragment<'a>, tone: Tone) -> text::Text<'a> {
-    text::snug(body(name).weight(Weight::Semibold).style(tone))
+    let weight = font::typography::current().message().weight.stronger();
+    text::snug(body(name).weight(weight.ui()).style(tone))
 }
 
 fn gutter_padding() -> iced::Padding {
@@ -646,6 +650,33 @@ mod tests {
             assert_eq!(short.1, long.1);
             assert!(short.1 < width / 2.0);
         }
+    }
+
+    #[test]
+    fn a_live_weight_change_reshapes_the_sender_and_message_but_keeps_the_clock() {
+        use font::typography::{Field, Settings, Weight};
+
+        let mut frames = crate::testing::Frames::new((900.0, 100.0));
+        let mut show = |weight: Weight| {
+            let mut metrics = Settings::default();
+            metrics.set(Field::MessageWeight, weight.value());
+            ["Ada Lovelace", "Hello there", "09:41"].map(|words| {
+                let view = metrics.with(|| {
+                    post::<()>(super::body("Hello there").into())
+                        .author(compact("Ada Lovelace"))
+                        .time("09:41", false)
+                        .into()
+                });
+                frames.find(view, words).unwrap()
+            })
+        };
+        let normal = show(Weight::Regular);
+        let bold = show(Weight::Bold);
+        assert_ne!(normal[0].width, bold[0].width);
+        assert_ne!(normal[1].width, bold[1].width);
+        assert_eq!(normal[1].x, bold[1].x);
+        assert_eq!(normal[2], bold[2]);
+        assert_eq!(show(Weight::Regular), normal);
     }
 
     #[test]

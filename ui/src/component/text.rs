@@ -9,7 +9,7 @@ use icedcn::widget::text::{Ellipsis, Wrapping};
 
 use super::Tone;
 pub(super) use super::mixed::{mixed, phrase};
-use crate::{Fill, theme};
+use crate::{Fill, font::typography, theme};
 
 /// The title of a welcome or of the sign-in screen.
 pub fn display<'a>(content: impl IntoFragment<'a>) -> Text<'a> {
@@ -89,10 +89,22 @@ pub(super) fn initials(name: &str, most: usize) -> String {
 pub(crate) fn role<'a>(
     content: impl IntoFragment<'a>,
     size: f32,
-    weight: Weight,
+    emphasis: Weight,
     tone: Tone,
 ) -> Text<'a> {
-    fixed(content, theme::interface(size), weight, tone)
+    fixed(content, theme::interface(size), weight(emphasis), tone)
+}
+
+/// Keep titles and secondary labels offset from the chosen interface weight.
+pub(crate) fn weight(role: Weight) -> Weight {
+    let base = typography::current().interface_weight();
+    match role {
+        Weight::Normal => base.weaker().ui(),
+        Weight::Medium => base.ui(),
+        Weight::Semibold => base.stronger().ui(),
+        Weight::Bold => base.stronger().stronger().ui(),
+        other => other,
+    }
 }
 
 /// Text fitted to a fixed graphic, such as initials in an avatar or an emoji.
@@ -109,4 +121,31 @@ pub(super) fn fixed<'a>(
         .letter_spacing(theme::TRACKING)
         .selectable(false)
         .style(tone)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::font::typography::Field;
+
+    #[test]
+    fn interface_roles_keep_their_hierarchy_within_the_available_weights() {
+        use Weight::{Bold, Medium, Normal, Semibold};
+
+        let mut settings = typography::Settings::default();
+        let roles = [Normal, Medium, Semibold, Bold];
+        let weights = || roles.map(weight);
+        assert_eq!(settings.with(weights), roles);
+        settings.set(Field::MessageWeight, 700.0);
+        settings.set(Field::CodeWeight, 600.0);
+        assert_eq!(settings.with(weights), roles);
+        for (value, expected) in [
+            (400.0, [Normal, Normal, Medium, Semibold]),
+            (600.0, [Medium, Semibold, Bold, Bold]),
+            (700.0, [Semibold, Bold, Bold, Bold]),
+        ] {
+            settings.set(Field::InterfaceWeight, value);
+            assert_eq!(settings.with(weights), expected);
+        }
+    }
 }

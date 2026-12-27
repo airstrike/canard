@@ -984,7 +984,11 @@ impl Canard {
 
     /// Draw the window.
     pub fn view(&self) -> Element<'_, Message> {
-        self.appearance.typography.with(|| match &self.screen {
+        let typography = self
+            .appearance
+            .typography
+            .for_theme(self.appearance.theme());
+        typography.with(|| match &self.screen {
             Screen::Auth(auth) => {
                 let auth = auth.view().map(Message::Auth).boxed();
                 window::frame(edition::NAME, None, self.with_update(self.with_error(auth)))

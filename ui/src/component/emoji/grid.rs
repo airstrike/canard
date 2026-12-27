@@ -27,6 +27,7 @@ pub(super) const WIDTH: f32 = COLUMNS as f32 * CELL + BAR;
 pub(super) struct Grid<'a, Message> {
     pub sections: Rc<[Section<'a>]>,
     pub title_size: f32,
+    pub title_weight: iced::font::Weight,
     pub hovered: Option<usize>,
     pub on_hover: Rc<dyn Fn(Option<usize>) -> Message + 'a>,
     pub on_select: Rc<dyn Fn(usize) -> Message + 'a>,
@@ -223,7 +224,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Grid<'_, Message> {
                 let tone = Tone::Muted.color(theme).map_or(Color::WHITE, Color::from);
                 let title = Text {
                     align_x: text::Alignment::Left,
-                    ..words(part.title, self.title_size, theme.font_sans.semibold)
+                    ..words(
+                        part.title,
+                        self.title_size,
+                        theme.font_sans.regular.weight(self.title_weight),
+                    )
                 };
                 text::Renderer::fill_text(renderer, title, middle + offset, tone, *viewport);
             }
@@ -342,6 +347,7 @@ mod tests {
         Grid {
             sections: sections.into(),
             title_size: theme::TEXT_SMALL,
+            title_weight: iced::font::Weight::Semibold,
             hovered: None,
             on_hover: Rc::new(|index| index.map(|index| index + 1000)),
             on_select: Rc::new(Some),

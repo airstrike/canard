@@ -67,12 +67,11 @@ impl State {
         }
     }
 
-    pub(super) fn apply(&self, theme: &mut ui::Theme) {
-        font::apply(theme, self.interface.active(), self.code.active());
+    pub(super) fn apply(&self, theme: &mut ui::Theme, weight: font::typography::Weight) {
+        font::apply(theme, self.interface.active(), self.code.active(), weight);
     }
 
     pub(super) fn update(&mut self, message: Message) -> Task<Message> {
-        let before = self.interface.active().map(str::to_owned);
         match message {
             Message::Dismiss => return Task::none(),
             Message::Shown => {
@@ -102,11 +101,7 @@ impl State {
                 }
             }
         }
-        if before.as_deref() != self.interface.active() {
-            font::defaults(self.interface.active())
-        } else {
-            Task::none()
-        }
+        Task::none()
     }
 
     fn choice_mut(&mut self, role: Role) -> &mut Choice {
@@ -310,6 +305,10 @@ mod tests {
         assert!(state.fonts.catalog().is_none());
         let listed = testing::first(state.change(appearance::Message::Font(Message::Shown))).await;
         state.update(listed.unwrap());
+        state.update(appearance::Message::Typography(Some((
+            font::typography::Field::InterfaceWeight,
+            600.0,
+        ))));
         let set = |role, name| appearance::Message::Font(pick(role, name));
         for (role, name) in [
             (Role::Interface, font::MONO_FAMILY),
@@ -323,6 +322,10 @@ mod tests {
         }
         state.update(appearance::Message::Gradient(false));
         assert_eq!(state.theme().font_sans.regular, font::MONO);
+        assert_eq!(
+            state.theme().font_sans.medium,
+            state.theme().font_sans.semibold
+        );
         assert_eq!(state.theme().font_mono, font::UI);
         let mut restored = appearance::State::load();
         assert_eq!(restored.theme().font_sans.regular, font::UI);
@@ -331,6 +334,10 @@ mod tests {
             restored.update(message);
         }
         assert_eq!(restored.theme().font_sans.regular, font::MONO);
+        assert_eq!(
+            restored.theme().font_sans.medium,
+            state.theme().font_sans.semibold
+        );
         assert_eq!(restored.theme().font_mono, font::UI);
         let reset = |role| appearance::Message::Font(Message::Choose(role, None));
         restored.update(reset(Role::Code));
@@ -338,6 +345,10 @@ mod tests {
         assert_eq!(restored.theme().font_sans.regular, font::MONO);
         restored.update(reset(Role::Interface));
         assert_eq!(restored.theme().font_sans.regular, font::UI);
+        assert_eq!(
+            restored.theme().font_sans.medium,
+            restored.theme().font_sans.semibold
+        );
         assert_eq!(appearance::load().fonts, Saved::default());
     }
 }

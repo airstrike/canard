@@ -568,11 +568,12 @@ impl<'a, T: Clone> Iterator for Duck<'a, T> {
         let code = "// a\nlet b;\n";
         let lines = read(code, &mut Highlighter::new()).unwrap();
         let palette = crate::testing::palette();
-        let [comment, other] =
-            [0, 1].map(|at| spans(code, &lines[at], &palette, crate::font::MONO)[0].font);
+        let base = crate::font::MONO.weight(iced::font::Weight::Bold);
+        let [comment, other] = [0, 1].map(|at| spans(code, &lines[at], &palette, base)[0].font);
         let font = comment.unwrap();
         assert_eq!(font.style, iced::font::Style::Italic);
-        assert_eq!(font.family, crate::font::MONO.family);
+        assert_eq!(font.weight, base.weight);
+        assert_eq!(font.family, base.family);
         assert_eq!(other, None);
     }
 

@@ -305,7 +305,7 @@ pub fn divider<'a, Message: 'a>(date: Option<String>) -> Element<'a, Message> {
     let line = || container(divider::unread()).width(Fill);
     let date = date.map(|date| {
         text::caption(date)
-            .weight(Weight::Semibold)
+            .weight(text::weight(Weight::Semibold))
             .style(Tone::Danger)
     });
     let tag = text::role("NEW", theme::TEXT_TINY, Weight::Bold, Tone::Inherit);
@@ -399,7 +399,7 @@ pub fn day<'a, Message: 'a>(date: impl Into<Cow<'a, str>>) -> Element<'a, Messag
     let date: Cow<'a, str> = date.into();
     container(divider::labeled(
         divider::page,
-        text::caption(date).weight(Weight::Semibold),
+        text::caption(date).weight(text::weight(Weight::Semibold)),
     ))
     .padding(padding::horizontal(theme::GUTTER_INSET).top(20).bottom(4))
     .width(Fill)

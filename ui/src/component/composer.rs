@@ -80,8 +80,10 @@ pub(super) fn is_shortcut(modifiers: Modifiers) -> bool {
 pub(super) fn editor<'a, Message: Clone>(
     content: &'a Content,
 ) -> text_editor::TextEditor<'a, PlainText, Message, Theme> {
-    let style = typography::current().message();
+    let typography = typography::current();
+    let style = typography.message();
     text_editor(content)
+        .font(typography.message_font())
         .letter_spacing(style.spacing)
         .size(style.size)
         .line_height(LineHeight::Absolute(style.line().into()))
@@ -497,6 +499,7 @@ mod tests {
         let mut large = Settings::default();
         large.set(Field::MessageSize, 22.0);
         large.set(Field::MessageHeight, 2.0);
+        large.set(Field::MessageWeight, typography::Weight::Semibold.value());
         for metrics in [Settings::default(), large] {
             for (width, lines) in [(900.0, 1), (theme::CONVERSATION_MIN, 3), (455.0, 12)] {
                 for has_time in [false, true] {
@@ -581,6 +584,7 @@ mod tests {
         let mut large = Settings::default();
         large.set(Field::MessageSize, 20.0);
         large.set(Field::MessageHeight, 1.8);
+        large.set(Field::MessageWeight, typography::Weight::Bold.value());
         let theme = testing::theme();
         for scale in [1.0, 2.0] {
             for (metrics, draft) in [(Settings::default(), "HH"), (large, "HH\nmore")] {

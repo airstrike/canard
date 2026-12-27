@@ -100,7 +100,7 @@ impl<'a, Message: Clone + 'static> Embed<'a, Message> {
     fn element(self) -> Element<'a, Message> {
         let is_card = self.is_card;
         let width = if is_card { CARD } else { WIDTH };
-        let title = text::body(self.title).weight(Weight::Semibold);
+        let title = text::body(self.title).weight(text::weight(Weight::Semibold));
         let title: View<'a, Message> = match self.on_press {
             Some(message) => button::bare(title.style(Tone::Accent))
                 .on_press(message)
