@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Turn on **Compact Chat** in Appearance to see more messages at once in channels, threads and direct messages. Each message starts with a 24-hour timestamp and a clickable name, with no avatar. [`5f3e43d`](https://github.com/airstrike/canard/commit/5f3e43d06ded492c9a3ddd76dd7a56f9369a8dfb) [`0cc0f83`](https://github.com/airstrike/canard/commit/0cc0f835ebfe0d6121f8defc94da0b71603e4c41)
+
+### Changed
+
+- You can now find **Colorful Names** near the top of Appearance, just above Compact Chat. [`0cc0f83`](https://github.com/airstrike/canard/commit/0cc0f835ebfe0d6121f8defc94da0b71603e4c41)
+- Long names in quoted replies stay on one line so you can still see the quoted text. [`5f3e43d`](https://github.com/airstrike/canard/commit/5f3e43d06ded492c9a3ddd76dd7a56f9369a8dfb)
+
 ## [0.1.3] - 2026-12-26
 
 ### Changed
