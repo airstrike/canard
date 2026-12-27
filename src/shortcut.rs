@@ -61,6 +61,8 @@ enum Key {
     Digits(usize, usize),
     Up,
     Down,
+    Left,
+    Right,
     PageUp,
     PageDown,
     Tab,
@@ -168,6 +170,13 @@ const ALL: &[(&str, &[Shortcut])] = &[
                 keys: &[Keys::listed_only(NONE, Key::Up)],
             },
             Shortcut {
+                words: "Previous or next image in viewer",
+                keys: &[
+                    Keys::listed_only(NONE, Key::Left),
+                    Keys::listed_only(NONE, Key::Right),
+                ],
+            },
+            Shortcut {
                 words: "Mark as read",
                 keys: &[Keys::new(NONE, Key::Escape, Action::Read)],
             },
@@ -251,6 +260,8 @@ fn names(keys: &'static Keys) -> Vec<String> {
         Key::Digits(first, last) => format!("{first}\u{2013}{last}"),
         Key::Up => "\u{2191}".to_owned(),
         Key::Down => "\u{2193}".to_owned(),
+        Key::Left => "\u{2190}".to_owned(),
+        Key::Right => "\u{2192}".to_owned(),
         Key::PageUp => "Page Up".to_owned(),
         Key::PageDown => "Page Down".to_owned(),
         Key::Tab => "Tab".to_owned(),
@@ -304,8 +315,8 @@ fn handle(event: Event, status: Status, _window: window::Id) -> Option<Action> {
         Key::Escape => {
             status == Status::Ignored && modifiers == keys.modifiers && is_named(Named::Escape)
         }
-        // Enter is handled by the focused field.
-        Key::Enter => false,
+        // The focused field or image viewer handles these keys.
+        Key::Enter | Key::Left | Key::Right => false,
     };
     let keys = all().find(is_pressed)?;
     let action = match (keys.action?, keys.key, digit) {
@@ -393,6 +404,8 @@ mod tests {
         let down = arrow(ALT_SHIFT, Named::ArrowDown);
         assert_eq!(down, Some(Action::GoUnread(Step::Down)));
         assert_eq!(arrow(NONE, Named::ArrowUp), None);
+        assert_eq!(arrow(NONE, Named::ArrowLeft), None);
+        assert_eq!(arrow(NONE, Named::ArrowRight), None);
         let digit = |digit| handled(press(Modifiers::COMMAND, digit));
         assert_eq!(digit('1'), Some(Action::Direct));
         assert_eq!(digit('2'), Some(Action::Organization(1)));
