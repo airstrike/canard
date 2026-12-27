@@ -222,16 +222,13 @@ mod tests {
     #[test]
     fn the_weight_menu_arrow_stays_at_the_right_for_every_choice() {
         let mut settings = Settings::default();
-        let mut positions = Vec::new();
         for weight in Weight::ALL {
             settings.set(Field::MessageWeight, weight.value());
             let row = field("Weight", Field::MessageWeight, settings, None);
             let mut ui = testing::view(row, (430.0, 80.0));
             let arrow = ui.find(testing::symbol("chevron_down")).unwrap().bounds();
-            assert!(arrow.x > 400.0 && arrow.x + arrow.width <= 430.0);
-            positions.push(arrow.x);
+            assert_eq!(arrow.x + arrow.width, 430.0 - 10.0);
         }
-        assert!(positions.windows(2).all(|pair| pair[0] == pair[1]));
     }
 
     #[test]
