@@ -435,7 +435,7 @@ pub fn topic<'a, Message: Clone + 'static>(
     let line: Element<'a, Message> = match on_write {
         Some(on_write) => {
             let write = toolbar().action(icon::reply(), "Reply in Thread", on_write);
-            message::with_actions(line.into(), write)
+            message::with_actions(line.into(), write, false)
         }
         None => line.into(),
     };

@@ -53,6 +53,12 @@ pub fn quote<'a>(
 }
 
 impl<'a> Quote<'a> {
+    /// Set the color of the name without adding an avatar.
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
     /// Show the `picture` of the sender, and their name in this `tone`.
     pub fn person(
         mut self,
@@ -71,6 +77,7 @@ impl<'a> Quote<'a> {
 
     fn element<Message: 'a>(self) -> Element<'a, Message> {
         let sender = text::role(self.sender, theme::TEXT_LABEL, Weight::Medium, self.tone);
+        let sender = text::snug(sender);
         let preview = Mixed::new(self.preview, theme::TEXT_LABEL, Weight::Normal, Tone::Muted);
         let avatar = self.avatar.map(View::from);
         row(avatar.into_iter().chain([sender.into(), preview.into()]))
@@ -99,6 +106,18 @@ mod tests {
         )));
         assert!(ui.find("Ada").is_ok());
         assert!(ui.find("Hello").is_ok());
+    }
+
+    #[test]
+    fn a_long_name_leaves_room_for_the_words_in_a_narrow_quote() {
+        let sender = "An author whose long name would otherwise take multiple lines";
+        let words = Piece::Words("Hello".into());
+        let quote = quote(sender, [words], &testing::theme()).tone(Tone::Body);
+        let mut ui = testing::view::<()>(quote.into(), (200.0, 80.0));
+        let author = ui.find(sender).unwrap().bounds();
+        let preview = ui.find("Hello").unwrap().bounds();
+        assert_eq!(author.y, preview.y);
+        assert!(author.width > 0.0 && author.width <= preview.width);
     }
 
     #[test]

@@ -52,6 +52,7 @@ pub struct Start<'a, Message> {
     time: Cow<'a, str>,
     count: Cow<'a, str>,
     latest: (Person<'a>, Cow<'a, str>, String),
+    is_compact: bool,
     is_open: bool,
     is_unread: bool,
     mentions: usize,
@@ -79,6 +80,7 @@ pub fn start<'a, Message>(
         time: time.into(),
         count: count.into(),
         latest: (person, words.into(), ago),
+        is_compact: false,
         is_open: false,
         is_unread: false,
         mentions: 0,
@@ -88,6 +90,12 @@ pub fn start<'a, Message>(
 }
 
 impl<'a, Message> Start<'a, Message> {
+    /// Use tighter spacing and omit the avatar of the latest author.
+    pub fn compact(mut self, is_compact: bool) -> Self {
+        self.is_compact = is_compact;
+        self
+    }
+
     /// Whether this thread is open, which highlights its card.
     pub fn open(mut self, is_open: bool) -> Self {
         self.is_open = is_open;
@@ -180,8 +188,10 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
         );
         let (person, words, ago) = self.latest;
         let (avatar, name) = person.avatar();
+        let avatar = (!self.is_compact).then(|| View::from(avatar));
         let words = text::phrase(words, theme::TEXT_BASE, Weight::Normal, Tone::Body);
-        let foot = row![avatar, name, words, text::caption(ago)]
+        let parts = [name.into(), words, text::caption(ago).into()];
+        let foot = row(avatar.into_iter().chain(parts))
             .spacing(6)
             .align_y(Center)
             .width(text::own());
@@ -205,8 +215,13 @@ impl<'a, Message: Clone + 'static> Start<'a, Message> {
         ]
         .align_y(Top)
         .width(Fill);
+        let gap = if self.is_compact {
+            4.0
+        } else {
+            theme::GROUP_GAP
+        };
         container(column![line, card].spacing(4).width(Fill))
-            .padding(padding::top(theme::GROUP_GAP).right(48).bottom(4))
+            .padding(padding::top(gap).right(48).bottom(4))
             .width(Fill)
             .into()
     }
@@ -220,7 +235,11 @@ mod tests {
     use crate::component::avatar;
     use crate::testing;
 
-    fn view(width: f32, title: &'static str) -> testing::View<'static, &'static str> {
+    fn view(
+        width: f32,
+        title: &'static str,
+        is_compact: bool,
+    ) -> testing::View<'static, &'static str> {
         let ada = person(avatar(1, "Ada Novak"), "Ada Novak", Tone::Body);
         let start = start(
             title,
@@ -231,7 +250,7 @@ mod tests {
             "open",
             "all",
         );
-        testing::view(start.into(), (width, 200.0))
+        testing::view(start.compact(is_compact).into(), (width, 200.0))
     }
 
     #[test]
@@ -241,7 +260,7 @@ mod tests {
             ("On the pier", "open"),
             ("threads", "all"),
         ] {
-            let mut ui = view(900.0, "timetable");
+            let mut ui = view(900.0, "timetable", false);
             ui.click(words).unwrap();
             assert_eq!(ui.into_messages().collect::<Vec<_>>(), [message]);
         }
@@ -250,11 +269,21 @@ mod tests {
     #[test]
     fn a_long_title_leaves_room_for_the_rest() {
         let title = "a very long title that goes on and on and does not fit anywhere at all";
-        let mut ui = view(520.0, title);
+        let mut ui = view(520.0, title, false);
         let time = ui.find("9:41 AM").unwrap().bounds();
         assert!(time.x + time.width <= 520.0, "{time:?}");
         let count = ui.find("3 Messages").unwrap().bounds();
         assert!(count.x + count.width <= 520.0, "{count:?}");
         assert!(count.y > time.y);
+    }
+
+    #[test]
+    fn a_compact_card_omits_the_avatar_but_still_opens_the_thread() {
+        for is_compact in [false, true] {
+            let mut ui = view(theme::CONVERSATION_MIN, "timetable", is_compact);
+            assert_eq!(ui.find("A").is_err(), is_compact);
+            ui.click("On the pier").unwrap();
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["open"]);
+        }
     }
 }
