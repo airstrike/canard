@@ -4,7 +4,7 @@ use canard_model::message;
 use canard_model::people::People;
 use serde::Deserialize;
 
-use crate::{error, preview, response, zulip};
+use crate::{api, error, preview, response, zulip};
 
 /// A page of search results, newest first.
 #[derive(Debug, Clone, Default)]
@@ -79,19 +79,9 @@ pub async fn search(
 ) -> error::Result<Page> {
     /// How many messages are requested for a page.
     const COUNT: &str = "25";
-    /// The first feature level with the `dm` operator.
-    const DIRECT: u64 = 177;
-
-    let is_new = client.has(DIRECT);
     let scope = match scope {
-        Scope::Channels => {
-            let direct = if is_new { "dm" } else { "private" };
-            serde_json::json!({"operator": "is", "operand": direct, "negated": true})
-        }
-        Scope::Direct(people) => {
-            let with = if is_new { "dm" } else { "pm-with" };
-            serde_json::json!({"operator": with, "operand": people})
-        }
+        Scope::Channels => api::message::channels_filter(client),
+        Scope::Direct(people) => api::message::direct_filter(client, people),
     };
     let narrow = serde_json::json!([{"operator": "search", "operand": words}, scope]);
     let anchor = before.map_or_else(|| "newest".to_owned(), |id| id.to_string());

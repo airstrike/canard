@@ -625,6 +625,43 @@ async fn messages_are_changed_starred_and_read_by_those_who_may() {
 }
 
 #[tokio::test]
+async fn marking_channels_read_preserves_one_to_one_and_group_direct_messages() {
+    let server = server().await;
+    let current = sign_in(&server, "wren").await;
+    let mut signals = connect(current.clone()).pin();
+    connected(&mut signals).await;
+    // A client that hasn't registered uses feature level zero. The fake
+    // server's "old" setting still supports changing flags by narrow.
+    let legacy = sign_in(&server, "wren").await;
+    assert!(api::flag::can_unread(&current));
+    assert!(!api::flag::can_unread(&legacy));
+    let unread = async || {
+        let narrow = r#"[{"operator":"is","operand":"unread"}]"#;
+        let range = api::message::Range::newest(narrow, 5000);
+        api::message::get(&current, range).await.unwrap().messages
+    };
+    for client in [&legacy, &current] {
+        // More than one page of channel history on older servers.
+        api::flag::unread_from(&current, BUOY_LOG, "", 1)
+            .await
+            .unwrap();
+        let before = unread().await;
+        assert!(before.iter().filter(|it| it.stream_id.is_some()).count() > 300);
+        assert!(before.iter().any(|it| it.people.len() == 2));
+        assert!(before.iter().any(|it| it.people.len() > 2));
+        let direct: Vec<_> = before
+            .iter()
+            .filter(|it| it.stream_id.is_none())
+            .map(|it| it.id)
+            .collect();
+
+        api::flag::read_channels(client).await.unwrap();
+        let remaining: Vec<_> = unread().await.iter().map(|it| it.id).collect();
+        assert_eq!(remaining, direct);
+    }
+}
+
+#[tokio::test]
 async fn a_channel_is_pinned_and_left() {
     let server = server().await;
     let client = sign_in(&server, "wren").await;

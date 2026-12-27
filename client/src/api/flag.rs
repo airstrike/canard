@@ -61,13 +61,49 @@ pub async fn read(
     response::done(client.post(path).form(&form)).await
 }
 
+/// Mark all channels as read, leaving direct conversations alone.
+pub async fn read_channels(client: &zulip::Client) -> error::Result<()> {
+    let narrow = json!([message::channels_filter(client), {"operator": "is", "operand": "unread"}]);
+    if client.has(NARROWS) {
+        return change(client, &narrow, None, "add").await;
+    }
+
+    // Older servers return whole messages, so request smaller pages. Walk
+    // backwards to keep new arrivals out of this operation.
+    const PAGE: u32 = 200;
+    let narrow = narrow.to_string();
+    let mut range = message::Range::newest(&narrow, PAGE);
+    loop {
+        let page = message::get(client, range).await?;
+        let Some(first) = page.messages.first() else {
+            return Ok(());
+        };
+        if let message::Anchor::Message(before) = range.anchor
+            && first.id >= before
+        {
+            return Err(error::Error::Missing("older messages"));
+        }
+        // Never send the id of a DM, even if the server ignored the filter.
+        let ids: Vec<_> = page
+            .messages
+            .iter()
+            .filter(|message| message.stream_id.is_some())
+            .map(|message| message.id)
+            .collect();
+        if !ids.is_empty() {
+            read_messages(client, &ids).await?;
+        }
+        if page.has_oldest {
+            return Ok(());
+        }
+        range.anchor = message::Anchor::Message(first.id);
+    }
+}
+
 /// Mark a direct conversation as read.
 pub async fn read_direct(client: &zulip::Client, people: &People) -> error::Result<()> {
-    let direct = message::direct_narrow(client, people);
-    let mut narrow: Value = serde_json::from_str(&direct)?;
-    if let Value::Array(parts) = &mut narrow {
-        parts.push(json!({"operator": "is", "operand": "unread"}));
-    }
+    let narrow =
+        json!([message::direct_filter(client, people), {"operator": "is", "operand": "unread"}]);
     if client.has(NARROWS) {
         return change(client, &narrow, None, "add").await;
     }
@@ -89,7 +125,7 @@ pub async fn unread_direct_from(
     people: &People,
     id: i64,
 ) -> error::Result<()> {
-    let narrow = serde_json::from_str(&message::direct_narrow(client, people))?;
+    let narrow = json!([message::direct_filter(client, people)]);
     change(client, &narrow, Some(id), "remove").await
 }
 

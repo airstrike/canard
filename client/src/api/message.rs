@@ -113,12 +113,23 @@ pub fn topic_narrow(client: &zulip::Client, stream_id: i64, topic: &str) -> Stri
 
 /// The narrow for a direct conversation, in the form that this server accepts.
 pub fn direct_narrow(client: &zulip::Client, people: &People) -> String {
-    /// The first feature level with the `dm` operator, which replaces
-    /// `pm-with`.
-    const DIRECT: u64 = 177;
+    serde_json::json!([direct_filter(client, people)]).to_string()
+}
 
+/// The first feature level with `dm` and `is:dm` in place of `pm-with` and
+/// `is:private`.
+const DIRECT: u64 = 177;
+
+/// A narrow term that selects one direct conversation.
+pub(super) fn direct_filter(client: &zulip::Client, people: &People) -> serde_json::Value {
     let operator = if client.has(DIRECT) { "dm" } else { "pm-with" };
-    serde_json::json!([{"operator": operator, "operand": people}]).to_string()
+    serde_json::json!({"operator": operator, "operand": people})
+}
+
+/// A narrow term that excludes all direct messages, including group messages.
+pub fn channels_filter(client: &zulip::Client) -> serde_json::Value {
+    let direct = if client.has(DIRECT) { "dm" } else { "private" };
+    serde_json::json!({"operator": "is", "operand": direct, "negated": true})
 }
 
 /// The value of a `type` parameter that means a direct message on this server.
@@ -434,10 +445,11 @@ mod tests {
     #[test]
     fn direct_messages_have_the_name_that_the_server_knows() {
         let client = zulip::Client::new("http://127.0.0.1:1", "a@b.example", "none");
-        for (level, kind, operator) in [
-            (173, "private", "pm-with"),
-            (174, "direct", "pm-with"),
-            (177, "direct", "dm"),
+        for (level, kind, operator, direct) in [
+            (173, "private", "pm-with", "private"),
+            (174, "direct", "pm-with", "private"),
+            (176, "direct", "pm-with", "private"),
+            (177, "direct", "dm", "dm"),
         ] {
             client.set_feature_level(level);
             assert_eq!(direct_type(&client), kind);
@@ -445,6 +457,10 @@ mod tests {
             let narrow: serde_json::Value = serde_json::from_str(&narrow).unwrap();
             assert_eq!(narrow[0]["operator"], operator);
             assert_eq!(narrow[0]["operand"], serde_json::json!([2, 7]));
+            assert_eq!(
+                channels_filter(&client),
+                serde_json::json!({"operator": "is", "operand": direct, "negated": true})
+            );
         }
     }
 }
