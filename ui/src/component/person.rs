@@ -67,7 +67,7 @@ pub fn compact<'a, Message: 'a>(
         .width(Fill);
     super::footer::footer(
         container(content)
-            .padding(padding::horizontal(theme::MARGIN))
+            .padding(padding::left(theme::GUTTER_INSET).right(theme::MARGIN))
             .width(Fill)
             .center_y(theme::compact_dock()),
     )
@@ -189,6 +189,8 @@ mod tests {
             let mut ui = testing::view(bar, (theme::SIDEBAR, 60.0));
             assert_eq!(testing::words(&mut ui), [presence.label()]);
             let label = ui.find(presence.label()).unwrap().bounds();
+            // The presence mark occupies 15 px under the channel icons.
+            assert_eq!(label.x, theme::GUTTER_INSET + 15.0 + theme::MARGIN);
             assert!((label.center_y() - 19.0).abs() < 1.0);
         }
     }

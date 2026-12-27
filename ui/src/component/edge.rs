@@ -13,7 +13,10 @@ use crate::{Renderer, Theme, theme};
 /// Draw this on top of the panel. The panel's own backgrounds end at the
 /// rounded corner, so that the window shows through there.
 #[derive(Debug, Clone, Copy)]
-pub struct Edge;
+pub enum Edge {
+    Panel,
+    Compact,
+}
 
 impl Meta for Edge {}
 
@@ -37,9 +40,30 @@ impl<Message> Widget<Message, Theme, Renderer> for Edge {
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        let Some(visible) = bounds.intersection(viewport) else {
+        let Some(mut visible) = bounds.intersection(viewport) else {
             return;
         };
+        // Preserve the panel's rounded corner, then use the same opaque line
+        // as the two compact dividers that meet at the footer.
+        if matches!(self, Self::Compact) {
+            let start = bounds.y + theme::RADIUS_PANEL;
+            let side = Rectangle {
+                x: bounds.x,
+                y: start,
+                width: 1.0,
+                height: (bounds.height - theme::RADIUS_PANEL).max(0.0),
+            };
+            if let Some(side) = side.intersection(&visible) {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: side,
+                        ..renderer::Quad::default()
+                    },
+                    Background::Color(theme::rule::compact(theme).color),
+                );
+            }
+            visible.height = (start - visible.y).clamp(0.0, visible.height);
+        }
         // Move the right and bottom borders out of the visible area.
         let whole = Rectangle {
             width: bounds.width + theme::RADIUS_PANEL,

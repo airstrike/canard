@@ -20,6 +20,12 @@ pub fn sidebar(theme: &Theme) -> Style {
     line(theme.sidebar.border)
 }
 
+/// Resolve the compact dividers against one surface so the window gradient
+/// and the footer cannot change their color along the stroke.
+pub fn compact(theme: &Theme) -> Style {
+    line(theme.sidebar.border.over(theme.sidebar.background))
+}
+
 /// The top edge of the panel that holds the panes, and a line between two parts
 /// of a dialog.
 pub fn panel(theme: &Theme) -> Style {

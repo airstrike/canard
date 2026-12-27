@@ -53,8 +53,8 @@ pub fn page<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Messa
     pane(Pane::Page, content)
 }
 
-/// The layout for an organization: the rail and the sidebar with the user bar
-/// below both, then the conversation.
+/// The rail, sidebar and conversation of an organization. The compact footer
+/// starts under the sidebar, leaving the full height of the window to the rail.
 pub fn panes<'a, Message: 'a>(
     rail: Element<'a, Message>,
     sidebar: Element<'a, Message>,
@@ -67,13 +67,33 @@ pub fn panes<'a, Message: 'a>(
         layout::space().width(theme::RAIL),
         ground(Pane::Sidebar, theme::RADIUS_PANEL)
     ];
-    let content = column![
-        row![rail, panel(sidebar)].width(Fill).height(Fill),
-        user_bar
-    ];
+    // Only the insets change between layouts. Keep the sidebar and the
+    // account controls in their slots to preserve scroll position and focus.
+    let (edge, rail_bottom, bar_left) = if is_compact {
+        (Edge::Compact, 0.0, theme::RAIL + 1.0)
+    } else {
+        (Edge::Panel, theme::DOCK + theme::MARGIN, 0.0)
+    };
+    let rail = container(rail)
+        .padding(padding::bottom(rail_bottom))
+        .width(theme::RAIL)
+        .height(Fill);
+    let sidebar = container(sidebar)
+        .padding(padding::left(theme::RAIL + 1.0).top(1))
+        .width(Fill)
+        .height(Fill);
+    let user_bar = container(user_bar)
+        .padding(padding::left(bar_left))
+        .width(Fill);
+    let edge = container(edge.boxed())
+        .padding(padding::left(theme::RAIL).bottom(rail_bottom))
+        .width(Fill)
+        .height(Fill);
     let left = layout::stack![
         ground.width(Fill).height(Fill),
-        content.width(Fill).height(Fill),
+        rail,
+        column![sidebar, user_bar].width(Fill).height(Fill),
+        edge,
     ]
     .width(theme::RAIL + theme::SIDEBAR)
     .height(Fill);
@@ -97,7 +117,7 @@ pub fn panes<'a, Message: 'a>(
 /// Put the content on the panel, inside its border.
 fn panel<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     let content = container(content).padding(padding::left(1).top(1));
-    layout::stack![content.width(Fill).height(Fill), Edge.boxed()]
+    layout::stack![content.width(Fill).height(Fill), Edge::Panel.boxed()]
         .width(Fill)
         .height(Fill)
         .into()
@@ -296,10 +316,11 @@ mod tests {
     use iced::keyboard::key::Named;
 
     #[test]
-    fn the_pane_divider_continues_through_the_compact_footer() {
+    fn the_compact_footer_joins_both_dividers_and_stops_at_the_rail() {
         let dock = theme::compact_dock();
         for id in ["blood", "light"] {
-            let theme = crate::Theme::from(&theme::scheme::find(id).unwrap());
+            let scheme = theme::scheme::find(id).unwrap().with_gradient(true);
+            let theme = crate::Theme::from(&scheme);
             for scale in [1, 2] {
                 let bar = || footer::footer(layout::space().width(Fill).height(dock));
                 let blank = || layout::space().width(Fill).height(Fill).boxed();
@@ -311,24 +332,64 @@ mod tests {
                 let window = frame("Chat", None, content);
                 let size = (760.0, 140.0);
                 let picture = testing::picture(window, size, None, &theme, scale as f32);
+                let bare = frame("Chat", None, blank());
+                let bare = testing::picture(bare, size, None, &theme, scale as f32);
                 let stride = 4 * picture.width as usize;
+                let title = testing::TITLE_BAR as usize * scale;
+                let corner = title + theme::RADIUS_PANEL as usize * scale;
                 let top = picture.height as usize - (dock as usize + 1) * scale;
+                let rail = theme::RAIL as usize * scale;
                 let divider = (theme::RAIL + theme::SIDEBAR) as usize * scale;
-                // Sample the stroke over the footer, since the same translucent
-                // rule can look different over the window gradient.
-                let pixel = |y| &picture.pixels[y * stride..y * stride + 4];
+                let pixel = |y| {
+                    let at = y * stride + (rail + scale) * 4;
+                    &picture.pixels[at..at + 4]
+                };
                 let line = pixel(top);
                 let fill = pixel(top + scale);
                 assert_ne!(line, fill);
-                let rows = picture.pixels[top * stride..].chunks_exact(stride);
-                for (y, row) in rows.enumerate() {
-                    for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
-                        let on_line = y < scale || (divider..divider + scale).contains(&x);
-                        let expected = if on_line { line } else { fill };
-                        assert_eq!(pixel, expected, "{id} {scale}× at {x},{}", top + y);
+                let rows = picture.pixels.chunks_exact(stride);
+                for (y, row) in rows.enumerate().skip(title) {
+                    let start = y * stride;
+                    assert_eq!(&row[..rail * 4], &bare.pixels[start..start + rail * 4]);
+                    let pixels = row.as_chunks::<4>().0;
+                    for (x, pixel) in pixels.iter().enumerate().skip(rail) {
+                        let side = y >= corner && x < rail + scale;
+                        let middle = (divider..divider + scale).contains(&x);
+                        if side || middle || (top..top + scale).contains(&y) {
+                            assert_eq!(pixel, line, "{id} {scale}× at {x},{y}");
+                        } else if y >= top {
+                            assert_eq!(pixel, fill, "{id} {scale}× at {x},{y}");
+                        }
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_last_rail_button_can_be_clicked_beside_the_compact_footer() {
+        use crate::component::{Presence, button, person};
+
+        let size = (760.0, 300.0);
+        for compact in [false, true] {
+            let add = button::small("Add").on_press("add");
+            let rail = layout::bottom(add).width(theme::RAIL);
+            let bar = if compact {
+                person::compact(Presence::Active, vec![])
+            } else {
+                person::bar(7, "Ada", None, Presence::Active, vec![])
+            };
+            let blank = || layout::space().width(Fill).height(Fill).boxed();
+            let window = panes(rail.into(), blank(), bar, blank(), compact);
+            let mut ui = testing::view(window, size);
+            let button = ui.click("Add").unwrap().bounds();
+            let bottom = if compact {
+                size.1
+            } else {
+                size.1 - theme::DOCK - theme::MARGIN
+            };
+            assert!((button.center_y() - (bottom - 17.0)).abs() < 1.0);
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["add"]);
         }
     }
 
