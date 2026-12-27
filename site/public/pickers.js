@@ -49,6 +49,12 @@ const themes = picker("theme", document.querySelector(".top"));
 const views = picker("view", document.querySelector(".views"));
 themes.show("high");
 
+// Keep the previews near the foot of the page lazy until a visitor switches.
+const activity = document.querySelector(".activity");
+activity.dataset.activity = activity.querySelector(":checked").value;
+activity.querySelector(`.shot-${activity.dataset.activity}`).classList.add("ready");
+picker("activity", activity);
+
 // The others follow, one by one, when the page has all it needs.
 async function prepareAll() {
   if (navigator.connection?.saveData) return;
