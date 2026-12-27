@@ -2850,18 +2850,18 @@ mod tests {
                 chat.composer.restore(saved, Vec::new());
             }
             let id = chat.composer.draft(&place).attachments[1].id;
-            let Some(Instruction::Pictures(gallery::Message::Preview { pictures, index })) =
+            let Some(Instruction::Pictures(gallery::Message::Preview(selected))) =
                 open(&mut chat, id)
             else {
                 panic!("the picture should open locally");
             };
-            assert_eq!(index, 1);
-            assert_eq!(pictures.len(), 2);
-            assert_eq!(pictures[0].pixels, (3, 2));
-            assert_eq!(pictures[1].pixels, (5, 9));
+            let first = selected.neighbour(gallery::Direction::Previous).unwrap();
+            assert!(selected.neighbour(gallery::Direction::Next).is_none());
+            assert_eq!(first.current().pixels, (3, 2));
+            assert_eq!(selected.current().pixels, (5, 9));
             let draft = chat.composer.draft(&place);
             assert_eq!(draft.attachments.len(), 2);
-            assert_eq!(draft.attachments[1].handle, pictures[1].handle);
+            assert_eq!(draft.attachments[1].handle, selected.current().handle);
             assert_eq!(text(&chat), "Still writing");
         }
         let id = chat.composer.draft(&place).attachments[1].id;

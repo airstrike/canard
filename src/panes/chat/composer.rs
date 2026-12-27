@@ -426,13 +426,12 @@ impl State {
                     }
                     pictures.push(picture);
                 }
-                let Some(index) = index else {
+                let selected =
+                    index.and_then(|index| gallery::Selection::at(pictures.into(), index));
+                let Some(selected) = selected else {
                     return Action::none();
                 };
-                Action::instruction(Instruction::Pictures(gallery::Message::Preview {
-                    pictures,
-                    index,
-                }))
+                Action::instruction(Instruction::Pictures(gallery::Message::Preview(selected)))
             }
             Message::RemoveAttachment(id) => {
                 self.draft_mut(place).attachments.retain(|it| it.id != id);
