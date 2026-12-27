@@ -3,15 +3,24 @@
 use super::{View, column, container, divider};
 use crate::{Element, Fill, layout, padding, theme};
 
-/// Both halves of the compact footer have the same opaque surface and top
-/// edge, including where the rail and sidebar meet the conversation.
+/// Both halves of the compact footer use the same opaque surface and the
+/// same line as the sidebar divider.
 pub(super) fn footer<'a, Message: 'a>(
     content: impl Into<View<'a, Message>>,
 ) -> Element<'a, Message> {
-    container(column![divider::panel(), content].width(Fill))
+    container(column![divider::sidebar(), content].width(Fill))
         .width(Fill)
         .style(theme::container::footer)
         .into()
+}
+
+/// The pane divider is translucent. Continue it over the same opaque surface
+/// as the footer's top rule, including their one-pixel intersection.
+pub(super) fn divider<'a, Message: 'a>() -> Element<'a, Message> {
+    let foot = container(divider::panes())
+        .height(theme::compact_dock() + 1.0)
+        .style(theme::container::footer);
+    column![divider::panes(), foot].width(1).height(Fill).into()
 }
 
 /// The standard layout has separate, inset cards. Keep the same child index

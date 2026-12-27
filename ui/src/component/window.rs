@@ -12,7 +12,7 @@ use super::layer::root;
 use super::listener::{Outcome, is_escape, listener};
 use super::pane::{Pane, cornered, ground, pane};
 use super::reveal;
-use super::{Tone, View, column, container, divider, row, scroll_area, text};
+use super::{Tone, View, column, container, divider, footer, row, scroll_area, text};
 use crate::interaction::{mouse_area, opaque};
 use crate::runtime::Task;
 use crate::{Center, Element, Fill, Widget, layout, padding, theme};
@@ -62,33 +62,29 @@ pub fn panes<'a, Message: 'a>(
     conversation: Element<'a, Message>,
     is_compact: bool,
 ) -> Element<'a, Message> {
-    // In compact chat the divider ends at the footer. Keep the conversation
-    // at the same x position and in the same slot of the widget tree.
-    let width = theme::RAIL + theme::SIDEBAR;
-    let space: Element<'a, Message> = layout::space().width(0).boxed();
-    let (above, beside, left_width) = if is_compact {
-        (divider::panes(), space, width + 1.0)
-    } else {
-        (space, divider::panes(), width)
-    };
     // The background of the sidebar continues behind the user bar.
     let ground = row![
         layout::space().width(theme::RAIL),
         ground(Pane::Sidebar, theme::RADIUS_PANEL)
     ];
     let content = column![
-        row![rail, panel(sidebar), above].width(Fill).height(Fill),
+        row![rail, panel(sidebar)].width(Fill).height(Fill),
         user_bar
     ];
     let left = layout::stack![
         ground.width(Fill).height(Fill),
         content.width(Fill).height(Fill),
     ]
-    .width(left_width)
+    .width(theme::RAIL + theme::SIDEBAR)
     .height(Fill);
+    let divider = if is_compact {
+        footer::divider()
+    } else {
+        divider::panes()
+    };
     row![
         left,
-        beside,
+        divider,
         column![divider::panel(), conversation]
             .width(Fill)
             .height(Fill)
@@ -296,34 +292,43 @@ fn over<'a, Message: Clone + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::component::footer;
     use crate::testing;
     use iced::keyboard::key::Named;
 
     #[test]
-    fn the_compact_footer_and_its_top_edge_continue_across_the_pane_divider() {
+    fn the_pane_divider_continues_through_the_compact_footer() {
         let dock = theme::compact_dock();
-        for scale in [1, 2] {
-            let bar = || footer::footer(layout::space().width(Fill).height(dock));
-            let blank = || layout::space().width(Fill).height(Fill).boxed();
-            let page = crate::component::column![blank(), bar()]
-                .width(Fill)
-                .height(Fill);
-            let rail = layout::space().width(theme::RAIL).height(Fill).boxed();
-            let content = panes::<()>(rail, blank(), bar(), self::page(page.into()), true);
-            let window = frame("Chat", None, content);
-            let size = (760.0, 140.0);
-            let picture = testing::picture(window, size, None, &testing::theme(), scale as f32);
-            let stride = 4 * picture.width as usize;
-            let top = picture.height as usize - (dock as usize + 1) * scale;
-            let rows = picture.pixels[top * stride..].chunks_exact(stride);
-            for (y, row) in rows.enumerate() {
-                for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
-                    assert_eq!(pixel, &row[..4], "{scale}× at {x},{}", top + y);
+        for id in ["blood", "light"] {
+            let theme = crate::Theme::from(&theme::scheme::find(id).unwrap());
+            for scale in [1, 2] {
+                let bar = || footer::footer(layout::space().width(Fill).height(dock));
+                let blank = || layout::space().width(Fill).height(Fill).boxed();
+                let chat = crate::component::column![blank(), bar()]
+                    .width(Fill)
+                    .height(Fill);
+                let rail = layout::space().width(theme::RAIL).height(Fill).boxed();
+                let content = panes::<()>(rail, blank(), bar(), page(chat.into()), true);
+                let window = frame("Chat", None, content);
+                let size = (760.0, 140.0);
+                let picture = testing::picture(window, size, None, &theme, scale as f32);
+                let stride = 4 * picture.width as usize;
+                let top = picture.height as usize - (dock as usize + 1) * scale;
+                let divider = (theme::RAIL + theme::SIDEBAR) as usize * scale;
+                // Sample the stroke over the footer, since the same translucent
+                // rule can look different over the window gradient.
+                let pixel = |y| &picture.pixels[y * stride..y * stride + 4];
+                let line = pixel(top);
+                let fill = pixel(top + scale);
+                assert_ne!(line, fill);
+                let rows = picture.pixels[top * stride..].chunks_exact(stride);
+                for (y, row) in rows.enumerate() {
+                    for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
+                        let on_line = y < scale || (divider..divider + scale).contains(&x);
+                        let expected = if on_line { line } else { fill };
+                        assert_eq!(pixel, expected, "{id} {scale}× at {x},{}", top + y);
+                    }
                 }
             }
-            let pixel = |y| &picture.pixels[y * stride..y * stride + 4];
-            assert_ne!(pixel(top), pixel(top + scale));
         }
     }
 
