@@ -9,8 +9,12 @@ use super::{
 use crate::{Center, Element, Fill, Shrink, Theme, icon, layout, padding, theme};
 
 /// Where to read and reply to an entry in Recent or Feed.
-pub enum Source<'a> {
-    Topic { channel: &'a str, topic: &'a str },
+pub enum Source<'a, Message> {
+    Topic {
+        channel: &'a str,
+        topic: &'a str,
+        open_channel: Message,
+    },
     Direct(String),
 }
 
@@ -104,9 +108,10 @@ pub fn empty<'a, Message: 'a>(title: &'static str) -> Element<'a, Message> {
         .into()
 }
 
-/// A conversation and its latest message. The whole row opens it.
+/// A conversation and its latest message. The row opens it, except for the
+/// channel link in the title.
 pub fn recent<'a, Message: Clone + 'a>(
-    source: Source<'a>,
+    source: Source<'a, Message>,
     summary: String,
     time: String,
     unread: usize,
@@ -144,33 +149,58 @@ pub fn recent<'a, Message: Clone + 'a>(
     column![entry, line].width(Fill).into()
 }
 
-impl<'a> Source<'a> {
+impl<'a, Message: Clone + 'a> Source<'a, Message> {
     /// Give a long channel and topic room to truncate independently.
-    fn title<Message: 'a>(self, size: f32, tone: Tone) -> View<'a, Message> {
-        let (mark, name, topic) = match self {
-            Self::Topic { channel, topic } => (
-                icon::hash(),
-                channel.into(),
-                (!topic.is_empty()).then_some(topic),
-            ),
-            Self::Direct(name) => (icon::message_circle(), name.into(), None),
+    fn title(self, size: f32, tone: Tone) -> View<'a, Message> {
+        let marked = |icon, name: View<'a, Message>| {
+            row![glyph(icon).size(16.0).tone(Tone::Muted), name]
+                .spacing(theme::MARGIN)
+                .align_y(Center)
+                .width(text::own())
         };
-        let mark = glyph(mark).size(16.0).tone(Tone::Muted);
-        let label = match topic {
-            Some(topic) => {
-                let channel = text::phrase(name, theme::TEXT_BASE, Weight::Medium, Tone::Muted);
-                let arrow = glyph(icon::chevron_right()).size(14.0).tone(Tone::Faint);
-                let topic = text::phrase(topic.into(), size, Weight::Semibold, tone);
-                row![channel, arrow, topic]
-                    .spacing(5)
-                    .align_y(Center)
-                    .width(text::own())
-                    .into()
+        let (channel, topic, open_channel) = match self {
+            Self::Topic {
+                channel,
+                topic,
+                open_channel,
+            } => (channel, topic, open_channel),
+            Self::Direct(name) => {
+                let name = text::phrase(name.into(), size, Weight::Semibold, tone);
+                return marked(icon::message_circle(), name).into();
             }
-            None => text::phrase(name, size, Weight::Semibold, tone),
         };
-        row![mark, label]
-            .spacing(theme::MARGIN)
+        let channel = if topic.is_empty() {
+            text::phrase(channel.into(), size, Weight::Semibold, tone)
+        } else {
+            text::phrase(
+                channel.into(),
+                theme::TEXT_BASE,
+                Weight::Medium,
+                Tone::Muted,
+            )
+        };
+        let channel = button::bare(marked(icon::hash(), channel))
+            .width(text::own())
+            .padding(padding::right(4))
+            .style(theme::button::quiet)
+            .on_press(open_channel);
+        if topic.is_empty() {
+            return channel.into();
+        }
+
+        // The enclosing button already opens the topic. Give its name a
+        // separate hover cue without adding a duplicate keyboard stop.
+        let arrow = glyph(icon::chevron_right()).size(14.0).tone(Tone::Faint);
+        let topic = text::phrase(topic.into(), size, Weight::Semibold, tone);
+        let topic = container(topic)
+            .padding(padding::horizontal(4))
+            .width(text::own());
+        let highlight = container(layout::space())
+            .width(Fill)
+            .height(Fill)
+            .style(theme::container::chip);
+        row![channel, arrow, layout::hover(topic, highlight)]
+            .spacing(1)
             .align_y(Center)
             .width(text::own())
             .into()
@@ -178,7 +208,10 @@ impl<'a> Source<'a> {
 }
 
 /// Open the conversation above a run of messages in Feed.
-pub fn origin<'a, Message: Clone + 'a>(source: Source<'a>, open: Message) -> Element<'a, Message> {
+pub fn origin<'a, Message: Clone + 'a>(
+    source: Source<'a, Message>,
+    open: Message,
+) -> Element<'a, Message> {
     let path = source.title(theme::TEXT_BASE, Tone::Title);
     // Measure the source first so a long title can use more than half the row.
     let link = button::chip(path).width(Shrink).on_press(open);
@@ -217,6 +250,8 @@ pub fn jump<'a, Message: Clone + 'a>(
 
 #[cfg(test)]
 mod tests {
+    use iced::keyboard::key::Named;
+
     use super::*;
     use crate::component::{avatar, message, search, window};
     use crate::font::typography::{Field, Settings};
@@ -234,6 +269,7 @@ mod tests {
             let topic = Source::Topic {
                 channel: "travel",
                 topic: "By the river",
+                open_channel: "channel",
             };
             let entry = recent(
                 topic,
@@ -261,15 +297,109 @@ mod tests {
         for label in [
             "Unread",
             "Include DMs",
+            testing::symbol("hash"),
+            "travel",
             "By the river",
             "Mina: Shall we get the canoe?",
+            "M",
+            "4",
+            "10:15",
             "Load older messages",
         ] {
             ui.click(label).unwrap();
         }
         assert_eq!(
             ui.into_messages().collect::<Vec<_>>(),
-            ["unread", "direct", "open", "open", "more"]
+            [
+                "unread", "direct", "channel", "channel", "open", "open", "open", "open", "open",
+                "more"
+            ]
+        );
+    }
+
+    #[test]
+    fn long_names_keep_two_separate_click_targets_in_recent_and_feed() {
+        let mut settings = Settings::default();
+        settings.set(Field::InterfaceSize, 18.0);
+        let channel = "travel and expeditions along the northern shore";
+        let topic = "🦆 Planning a very long trip to the duck pond";
+        let source = || Source::Topic {
+            channel,
+            topic,
+            open_channel: "channel",
+        };
+        let entries = settings.with(|| {
+            [
+                recent(
+                    source(),
+                    "Summary".into(),
+                    String::new(),
+                    0,
+                    vec![],
+                    "topic",
+                ),
+                origin(source(), "topic"),
+            ]
+        });
+        for entry in entries {
+            let mut ui = testing::view(entry, (383.0, 96.0));
+            let left = ui.find(channel).unwrap().visible_bounds().unwrap();
+            let right = ui.find(topic).unwrap().visible_bounds().unwrap();
+            assert!(
+                left.width >= 80.0 && right.width >= 80.0,
+                "{left:?} {right:?}"
+            );
+            assert!(left.x + left.width < right.x);
+            ui.click(channel).unwrap();
+            ui.click(topic).unwrap();
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), ["channel", "topic"]);
+        }
+    }
+
+    #[test]
+    fn the_row_still_opens_an_unnamed_topic_beside_its_channel_link() {
+        let source = Source::Topic {
+            channel: "travel",
+            topic: "",
+            open_channel: "channel",
+        };
+        let entry = recent(source, "Summary".into(), String::new(), 0, vec![], "topic");
+        let mut ui = testing::view(entry, (383.0, 96.0));
+        let name = ui.find("travel").unwrap().bounds();
+        assert!(ui.find(testing::symbol("chevron_right")).is_err());
+        ui.click("travel").unwrap();
+        testing::click(&mut ui, 300.0, name.center_y());
+        ui.click("Summary").unwrap();
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            ["channel", "topic", "topic"]
+        );
+    }
+
+    #[test]
+    fn a_topic_and_its_channel_each_have_one_keyboard_stop() {
+        let source = Source::Topic {
+            channel: "travel",
+            topic: "By the river",
+            open_channel: "channel",
+        };
+        let entry = recent(source, "Summary".into(), String::new(), 0, vec![], "topic");
+        let direct = recent(
+            Source::Direct("Mina".into()),
+            "Hello".into(),
+            String::new(),
+            0,
+            vec![],
+            "direct",
+        );
+        let mut ui = testing::view(stack([entry, direct, more("more")]), (383.0, 300.0));
+        for _ in 0..4 {
+            testing::focus_next(&mut ui);
+            ui.tap_key(Named::Enter);
+        }
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            ["topic", "channel", "direct", "more"]
         );
     }
 

@@ -396,7 +396,7 @@ fn feed<'a>(state: &'a State, org: &'a Org, settings: Settings<'_>) -> Element<'
     )
 }
 
-fn source<'a>(org: &'a Org, place: &'a Place) -> Option<activity::Source<'a>> {
+fn source<'a>(org: &'a Org, place: &'a Place) -> Option<activity::Source<'a, Message>> {
     if org.is_muted(place) {
         return None;
     }
@@ -406,6 +406,10 @@ fn source<'a>(org: &'a Org, place: &'a Place) -> Option<activity::Source<'a>> {
             Some(activity::Source::Topic {
                 channel: &stream.name,
                 topic: org.spelled(topic.stream_id, &topic.name).as_str(),
+                open_channel: Message::Open {
+                    place: Place::channel(topic.stream_id),
+                    id: None,
+                },
             })
         }
         Place::Direct(people) if org.is_in(people) => {
@@ -416,9 +420,9 @@ fn source<'a>(org: &'a Org, place: &'a Place) -> Option<activity::Source<'a>> {
 }
 
 impl Filter {
-    fn matches_source(&self, source: &activity::Source<'_>) -> bool {
+    fn matches_source(&self, source: &activity::Source<'_, Message>) -> bool {
         match source {
-            activity::Source::Topic { channel, topic } => {
+            activity::Source::Topic { channel, topic, .. } => {
                 self.matches(channel) || self.matches(topic)
             }
             activity::Source::Direct(name) => self.matches(name),

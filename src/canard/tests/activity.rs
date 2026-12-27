@@ -31,6 +31,18 @@ fn click_result(app: &Canard, content: &str) -> Message {
     let label = words.iter().find(|word| word.contains(content)).unwrap();
     let bounds = ui.find(label.as_str()).unwrap().bounds();
     testing::click(&mut ui, bounds.x + 12.0, bounds.center_y());
+    destination(ui)
+}
+
+fn click_heading(app: &Canard, label: &str, size: (f32, f32)) -> Message {
+    let mut ui = testing::view(app.view(), size);
+    testing::wait(&mut ui);
+    // The filtered activity row follows the sidebar's channel of the same name.
+    testing::click_last(&mut ui, label);
+    destination(ui)
+}
+
+fn destination(ui: testing::View<'_, Message>) -> Message {
     let mut clicks = ui.into_messages().filter(|message| {
         matches!(
             message,
@@ -45,6 +57,47 @@ fn click_result(app: &Canard, content: &str) -> Message {
     let click = clicks.next().expect("a result or a link opens");
     assert!(clicks.next().is_none(), "only one destination opens");
     click
+}
+
+fn assert_opens(click: &Message, expected: Place, jump: Option<i64>) {
+    let Message::Org {
+        msg: org::Message::Panes(panes::Message::Activity(activity::Message::Open { place, id })),
+        ..
+    } = click
+    else {
+        panic!("expected a conversation to open");
+    };
+    assert_eq!(place, &expected);
+    assert_eq!(*id, jump);
+}
+
+#[tokio::test]
+async fn channel_and_topic_names_open_separate_destinations_in_recent_and_feed() {
+    let (_server, mut app) = session().await;
+    let words = "Check the blue pennant";
+    let id = message::send(&app.orgs[0].client, GENERAL, "skiffs", words)
+        .await
+        .unwrap();
+
+    for (view, compact, size, jump) in [
+        ("Recent", false, WINDOW, None),
+        ("Feed", true, (720.0, 680.0), Some(id)),
+    ] {
+        app.appearance.update(appearance::Message::Compact(compact));
+        press_on(&mut app, &[view]).await;
+        finish(&mut app, filter(words)).await;
+        let channel = click_heading(&app, "general", size);
+        assert_opens(&channel, Place::Channel(GENERAL), None);
+        finish(&mut app, channel).await;
+        assert_eq!(state(&app).place(), Some(Place::Channel(GENERAL)));
+
+        press_on(&mut app, &[view]).await;
+        let topic = click_heading(&app, "skiffs", size);
+        assert_opens(&topic, Place::topic(GENERAL, "skiffs"), jump);
+        finish(&mut app, topic).await;
+        assert_eq!(state(&app).place(), Some(Place::topic(GENERAL, "skiffs")));
+        assert!(state(&app).chat.message(id).is_some());
+    }
 }
 
 #[tokio::test]
@@ -181,7 +234,7 @@ async fn browsing_activity_receives_changes_without_reading_the_covered_chat() {
     say(&mut app, GENERAL, "", words).await;
     let id = app.orgs[0].newest.unwrap();
     assert!(app.orgs[0].unread.has(&Place::topic(GENERAL, ""), id));
-    let _ = click_result(&app, words);
+    assert_opens(&click_result(&app, words), Place::topic(GENERAL, ""), None);
     press_on(&mut app, &["Feed"]).await;
     finish(&mut app, Message::Shortcut(shortcut::Action::Search)).await;
     assert!(!state(&app).search.is_shown(window::Room::Over));
