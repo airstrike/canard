@@ -17,11 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Messages fade into the composer as you scroll. The background fills in when someone starts typing and fades back when they stop. [`c6be127`](https://github.com/airstrike/canard/commit/c6be1276d4dc315b746d0ae45c66857bda2abd59)
 - Selected text in messages, drafts and text fields now has a softer tint of the theme’s accent color. The highlight adjusts to the background to keep the text readable. [`09b733d`](https://github.com/airstrike/canard/commit/09b733de2f68292c0d16b3101e20266fb90a0714) [`b609c3c`](https://github.com/airstrike/canard/commit/b609c3cd10af4a42b12683ff4d0ab512ce197a9a)
 
 ### Fixed
 
-- The account bar now uses a solid color from the current theme, so the sidebar boundary no longer shows through it. [`f97276a`](https://github.com/airstrike/canard/commit/f97276a2c89fc9c2d08a06c178c1c5fde289c256)
+- The account bar and composer now share a solid color from the current theme, so the sidebar boundary no longer shows through the account bar. [`f97276a`](https://github.com/airstrike/canard/commit/f97276a2c89fc9c2d08a06c178c1c5fde289c256) [`f2c74f4`](https://github.com/airstrike/canard/commit/f2c74f4ea6c01ecde523b397aceb54983af405fb)
 
 ## [0.1.4] - 2026-12-27
 
