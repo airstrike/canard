@@ -3,9 +3,9 @@
 use icedcn::Weight;
 
 use super::{action, restore};
-use crate::component::{Tone, View, button, container, entry, glyph, row, text};
+use crate::component::{Tone, View, button, column, container, entry, glyph, row, text};
 use crate::font::typography::{Field, Settings};
-use crate::{Center, Element, Fill, icon, theme};
+use crate::{Center, Element, Fill, icon, padding, theme};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -13,6 +13,18 @@ pub enum Event {
     Done(Field),
     Set(Field, f32),
     Restore,
+}
+
+/// Give the example the full width of the settings page so the message
+/// wraps like a real conversation, independently of the short heading.
+pub fn preview<'a, Message: 'a>(example: Element<'a, Message>) -> Element<'a, Message> {
+    let content = column![text::label("Preview").width(Fill), example]
+        .width(Fill)
+        .spacing(8);
+    container(content)
+        .width(Fill)
+        .padding(padding::vertical(8))
+        .into()
 }
 
 /// Keep the group reset separate from the disclosure button.

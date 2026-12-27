@@ -271,7 +271,7 @@ fn advanced<'a>(
                 .map(super::Message::Typography)
                 .boxed()
         }));
-        group.push(settings::group("Preview", example(state, &sample.reading)));
+        group.push(typography::preview(example(state, &sample.reading)));
     }
     Some(row(query, settings::stacked(group)))
 }
@@ -546,6 +546,26 @@ mod tests {
         };
         let rows = rows(state, &opened, &sample, "").into_iter();
         rows.filter(|row| row.words.contains(words)).count()
+    }
+
+    #[test]
+    fn the_typography_preview_gives_the_message_room_for_its_two_lines() {
+        let mut state = appearance::State::load();
+        state.typography.set(Field::MessageSize, 17.0);
+        state.typography.set(Field::MessageHeight, 1.6);
+        let sample = Sample::default();
+        let group = state
+            .typography
+            .with(|| advanced(&state, &Opened::default(), &sample, "advanced").unwrap());
+        let mut ui = ui::testing::view(group.content, (600.0, 800.0));
+        let words = ui::testing::words(&mut ui);
+        let paragraph = words
+            .iter()
+            .find(|it| it.contains("The ducklings are back!"))
+            .unwrap();
+        let message = ui.find(paragraph.as_str()).unwrap().bounds();
+        let two_lines = 2.0 * state.typography.message().line();
+        assert!((message.height - two_lines).abs() < 1.0, "{message:?}");
     }
 
     #[test]
