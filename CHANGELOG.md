@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- When you select text in messages, drafts or text fields, the highlight picks up the background hue and adjusts its contrast to keep the text readable. [`09b733d`](https://github.com/airstrike/canard/commit/09b733de2f68292c0d16b3101e20266fb90a0714)
+- Selected text in messages, drafts and text fields now has a softer tint of the theme’s accent color. The highlight adjusts to the background to keep the text readable. [`09b733d`](https://github.com/airstrike/canard/commit/09b733de2f68292c0d16b3101e20266fb90a0714) [`b609c3c`](https://github.com/airstrike/canard/commit/b609c3cd10af4a42b12683ff4d0ab512ce197a9a)
 
 ## [0.1.4] - 2026-12-27
 
