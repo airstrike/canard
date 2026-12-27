@@ -119,14 +119,6 @@ pub(crate) fn mark(theme: &Theme) -> Color {
     }
 }
 
-/// The background of selected text in a field.
-pub(crate) fn selection(theme: &Theme) -> Color {
-    match theme.controls {
-        Some(controls) if theme.neutral.is_dark => controls.selection,
-        _ => theme.primary.base.alpha(0.45),
-    }
-}
-
 /// The semi-transparent color that a header bar puts over the page. The step
 /// looks equally large in every theme, except on black, where there is little
 /// room for one.

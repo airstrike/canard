@@ -12,6 +12,7 @@ pub fn title(theme: &Theme, status: Status) -> Style {
     Style {
         background: Color::TRANSPARENT.into(),
         border: Border::default(),
+        selection: selection(theme, theme.card.base.over(theme.neutral.base)),
         ..field(theme, status)
     }
 }
@@ -33,7 +34,14 @@ pub fn field(theme: &Theme, status: Status) -> Style {
         icon: theme.muted.foreground,
         placeholder: theme.muted.foreground.alpha(0.7),
         value: theme.neutral.foreground,
-        selection: theme::selection(theme),
+        selection: selection(theme, theme.neutral.base),
         ring: None,
     }
+}
+
+// icedcn turns its shared selection token into a solid primary fill and
+// changes the text color. Resolve the wash on the field's own background
+// so that the input keeps the same ink as the composer.
+fn selection(theme: &Theme, background: Color) -> Color {
+    Color::from_srgb(theme.selection()).over(background)
 }

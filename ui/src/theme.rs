@@ -20,7 +20,7 @@ mod tint;
 
 pub(crate) use palette::{
     DIM, bar, code_link, hover, mark, markdown, mention, peer, peer_fill, rank, rank_fill, reply,
-    ring, selection, soft, strip,
+    ring, soft, strip,
 };
 pub use scheme::Scheme;
 pub use size::*;
@@ -229,11 +229,6 @@ mod tests {
                 theme.accent.foreground,
                 &behind(theme.accent.base, &[panel]),
             );
-            let selected = selection(&theme).over(theme.neutral.base);
-            // The colors of a custom theme may be close to one another.
-            if scheme::find(&scheme.id).is_some() {
-                check("selected text", body, &[selected]);
-            }
             let code = behind(theme.code.base, &grounds.page);
             // The authors of a published theme chose the contrast of its code.
             if scheme.published().is_none() {
@@ -247,6 +242,65 @@ mod tests {
                     assert_readable(&scheme, "a dot", role.base, &grounds.page, 1.5);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn text_selection_stands_out_and_keeps_the_text_readable_in_every_theme() {
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            let body = theme.neutral.foreground;
+            let selection = iced::widget::text::Catalog::selection(&theme);
+            let wash = Color::from_srgb(selection);
+            let editor = text_editor::message(&theme, iced::widget::text_editor::Status::Active);
+            assert_eq!(editor.selection, selection);
+            assert_eq!(editor.value, iced::Color::from(body));
+
+            let page = theme.neutral.base;
+            let card = theme.card.base.over(page);
+            let focused = icedcn::theme::text_input::Status::Focused { is_hovered: true };
+            for (field, background) in [
+                (text_input::field(&theme, focused), page),
+                (text_input::title(&theme, focused), card),
+            ] {
+                // Passing the unmodified token would let icedcn recolor the glyphs.
+                assert_ne!(iced::Color::from(field.selection), selection);
+                assert_eq!(field.selection, wash.over(background));
+                assert_eq!(field.value, body);
+            }
+            for page in scheme.grounds().page {
+                for under in [page, theme.card.base.over(page), hover(&theme).over(page)] {
+                    let selected = wash.over(under);
+                    assert_eq!(selected.l > under.l, theme.neutral.is_dark, "{}", scheme.id);
+                    assert_readable(&scheme, "the selection", selected, &[under], 1.1);
+                    assert_readable(&scheme, "selected text", body, &[selected], contrast::TEXT);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn selection_stays_subtle_in_a_nearly_black_composer() {
+        let scheme = scheme::find("icedcn-darker").unwrap().with_gradient(true);
+        let theme = Theme::from(&scheme);
+        let background = theme.card.base.over(theme.neutral.base);
+        let selected = Color::from_srgb(theme.selection()).over(background);
+        let [r, g, b, _] = iced::Color::from(selected).into_rgba8();
+        assert_eq!([r, g, b], [r; 3]);
+        assert!((0x36..=0x42).contains(&r), "{}", hex(selected));
+    }
+
+    #[test]
+    fn selection_stands_out_on_light_paper_and_keeps_its_warm_hue() {
+        let scheme = scheme::find("paper-light").unwrap();
+        let theme = Theme::from(&scheme);
+        let wash = Color::from_srgb(theme.selection());
+        let page = theme.neutral.base;
+        for background in [page, theme.card.base.over(page), hover(&theme).over(page)] {
+            let selected = wash.over(background);
+            assert_readable(&scheme, "the selection", selected, &[background], 1.75);
+            assert!(selected.c > background.c);
+            assert!((selected.h - background.h).abs() < 10.0);
         }
     }
 
@@ -284,7 +338,7 @@ mod tests {
         assert_eq!(hex(theme.neutral.foreground), "#e3e1dd");
         assert_eq!(hex(theme.card.base), "#161616");
         assert_eq!(hex(theme.primary.base), "#dc1f3a");
-        let wash = selection(&theme);
+        let wash = theme.marks.color;
         assert_eq!(
             iced::Color::from(wash).into_rgba8(),
             [0xdc, 0x1f, 0x3a, 0x59]

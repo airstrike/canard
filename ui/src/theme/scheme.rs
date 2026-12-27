@@ -1104,14 +1104,19 @@ impl Scheme {
             .code
             .palette(&design, &roles.swatches, &grounds.page, self.mode);
 
-        // A light accent behind light text needs a low opacity.
-        let washes = (0..=9_u8)
-            .map(|step| accent.alpha(if is_dark { 0.45 } else { 0.25 } - 0.03 * f32::from(step)));
-        let selection = preferred
-            .into_iter()
-            .chain(washes)
-            .find(|wash| contrast::ratio(body, wash.over(page)) >= contrast::TEXT)
-            .unwrap_or(Color::TRANSPARENT);
+        // Search matches keep the accent. A light accent behind light text
+        // needs a low opacity.
+        design.marks.color = if is_dark {
+            let washes = (0..=9_u8).map(|step| accent.alpha(0.45 - 0.03 * f32::from(step)));
+            preferred
+                .into_iter()
+                .chain(washes)
+                .find(|wash| contrast::ratio(body, wash.over(page)) >= contrast::TEXT)
+                .unwrap_or(Color::TRANSPARENT)
+        } else {
+            accent.alpha(0.45)
+        };
+
         design.radii = Some(Radii {
             control: RADIUS,
             overlay: RADIUS,
@@ -1121,12 +1126,44 @@ impl Scheme {
             shadow: Color::BLACK.alpha(if is_dark { 0.35 } else { 0.16 }),
             // The overlay behind a dialog.
             scrim: Color::BLACK.alpha(if is_dark { 0.6 } else { 0.4 }),
-            selection,
+            selection: selection(&design, &grounds.all),
             on_action_hover: design.primary.foreground,
             edge: 1.0,
         });
         (design, palette)
     }
+}
+
+/// The wash behind selected text. Carry the page's hue through the change in
+/// lightness, leaving neutral pages neutral.
+fn selection(design: &Design, grounds: &[Color]) -> Color {
+    let page = design.neutral.base;
+    let card = design.card.base.over(page);
+    let text = design.neutral.foreground;
+    let (lightness, target) = if design.neutral.is_dark {
+        (0.93, 1.61)
+    } else {
+        (0.36, 1.9)
+    };
+    let ink = oklch(lightness, (page.c * 3.0).min(0.10), page.h);
+
+    // Aim for the target contrast on the composer while keeping the text
+    // readable across the whole gradient, including hovered messages.
+    let mut wash = ink.alpha(0.08);
+    let mut high = 0.5;
+    for _ in 0..8 {
+        let next = ink.alpha(wash.a.midpoint(high));
+        if contrast::ratio(card, next.over(card)) <= target
+            && grounds
+                .iter()
+                .all(|under| contrast::ratio(text, next.over(*under)) >= contrast::TEXT)
+        {
+            wash = next;
+        } else {
+            high = next.a;
+        }
+    }
+    wash
 }
 
 fn paint(role: &mut Palette, base: Color, foreground: Color, border: Color) {

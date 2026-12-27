@@ -346,7 +346,7 @@ pub fn target_edge(theme: &Theme) -> Style {
 pub(crate) fn matched(theme: &Theme) -> Style {
     Style {
         text_color: Some(theme.neutral.foreground),
-        ..fill(theme::selection(theme).scale_alpha(0.78), 3.0)
+        ..fill(theme.marks.color.scale_alpha(0.78), 3.0)
     }
 }
 

@@ -21,7 +21,7 @@ pub(in crate::theme) struct Colors {
     pub(super) muted: Color,
     /// The background of the main button, and the color of selected things.
     pub(super) accent: Color,
-    /// The overlay on a selected row or text, if the theme specifies one.
+    /// The overlay on a selected row or search match, if the theme specifies one.
     pub(super) selection: Option<Color>,
     pub(super) link: Color,
     /// The border of a focused control.
