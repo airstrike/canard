@@ -115,10 +115,14 @@ async fn the_direct_messages_open_from_an_organization_and_stay_open() {
 }
 
 #[tokio::test]
-async fn the_numbers_do_nothing_before_anyone_signs_in() {
+async fn organization_shortcuts_do_nothing_before_anyone_signs_in() {
     let mut canard = canard(Vec::new());
     canard.screen = Screen::Auth(auth::Auth::new());
-    for action in [shortcut::Action::Direct, shortcut::Action::Organization(1)] {
+    for action in [
+        shortcut::Action::Direct,
+        shortcut::Action::Organization(1),
+        shortcut::Action::ReadChannels,
+    ] {
         finish(&mut canard, press(action)).await;
         assert!(matches!(canard.screen, Screen::Auth(_)));
         assert!(!canard.home.is_shown());
@@ -455,6 +459,7 @@ async fn the_composer_does_not_use_escape_and_the_arrows_with_alt() {
     }
     assert_eq!(press(none, Named::ArrowUp), Status::Captured);
     assert_eq!(press(none, Named::Escape), Status::Ignored);
+    assert_eq!(press(Modifiers::SHIFT, Named::Escape), Status::Ignored);
 
     drop(ui);
     // Shortcuts don't type their letter into the composer.

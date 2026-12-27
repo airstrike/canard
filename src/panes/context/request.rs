@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use canard_client::error::Error;
 use canard_client::{Client, api, upload};
-use canard_model::topic::Name;
 use ui::runtime::clipboard;
 
 use crate::panes::chat::Place;
@@ -17,8 +16,10 @@ use crate::{directory, storage};
 /// A request to the server.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
-    /// Mark a place as read, or everything if it is `None`.
-    Read(Option<Place>),
+    /// Mark a single channel, topic or direct conversation as read.
+    Read(Place),
+    /// Mark all channel messages as read, leaving direct messages alone.
+    ReadChannels,
     /// Mark a message and all later ones in its topic or direct conversation as
     /// unread.
     Unread {
@@ -88,7 +89,7 @@ impl Request {
     /// The title of the dialog that reports a failure.
     pub fn failure(&self) -> &'static str {
         match self {
-            Self::Read(_) => "Couldn't mark as read",
+            Self::Read(_) | Self::ReadChannels => "Couldn't mark as read",
             Self::Unread { .. } => "Couldn't mark as unread",
             Self::Star {
                 is_starred: true, ..
@@ -112,15 +113,11 @@ impl Request {
     pub async fn perform(self, client: Client) -> Result<Option<clipboard::Image>, Failure> {
         let client = &client;
         match self {
-            Self::Read(place) => {
-                let place = place.as_ref();
-                if let Some(Place::Direct(people)) = place {
-                    api::flag::read_direct(client, people).await?;
-                } else {
-                    let id = place.and_then(Place::stream_id);
-                    let topic = place.and_then(Place::name).map(Name::as_str);
-                    api::flag::read(client, id, topic).await?;
-                }
+            Self::ReadChannels => api::flag::read_channels(client).await?,
+            Self::Read(Place::Direct(people)) => api::flag::read_direct(client, &people).await?,
+            Self::Read(Place::Channel(id)) => api::flag::read(client, Some(id), None).await?,
+            Self::Read(Place::Topic(Topic { stream_id, name })) => {
+                api::flag::read(client, Some(stream_id), Some(name.as_str())).await?;
             }
             Self::Unread { place, id } => match place {
                 Place::Direct(people) => {
@@ -224,8 +221,8 @@ mod tests {
                 place: place.clone(),
                 id,
             },
-            Request::Read(Some(place.clone())),
-            Request::Read(None),
+            Request::Read(place.clone()),
+            Request::ReadChannels,
             Request::Rename {
                 place: place.clone(),
                 name: "ships".into(),

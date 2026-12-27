@@ -20,8 +20,8 @@ pub enum Message {
     ShowAs(Fallback),
     /// Collapse every group of channels.
     CollapseGroups,
-    /// Mark every message as read.
-    ReadAll,
+    /// Ask before marking all channels as read.
+    ReadChannels,
     CopyAddress,
     OpenInBrowser,
     Settings,
@@ -70,8 +70,8 @@ pub fn groups<'a>(panes: &Panes, org: &org::Org) -> Vec<Vec<menu::Item<'a, Messa
     vec![
         vec![menu::item(
             icon::check_check,
-            "Mark All as Read",
-            Message::ReadAll,
+            "Mark All Channels as Read",
+            Message::ReadChannels,
         )],
         alerts::organization(org)
             .into_iter()

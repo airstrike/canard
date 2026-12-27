@@ -325,7 +325,7 @@ fn group<'a>(panes: &Panes, key: group::Key) -> Groups<'a> {
 
 fn channel<'a>(panes: &Panes, org: &Org, stream: &Stream) -> Groups<'a> {
     let place = Place::channel(stream.id);
-    let read = Message::Send(Request::Read(Some(place.clone())));
+    let read = Message::Send(Request::Read(place.clone()));
     let mut choices = Vec::new();
     if !stream.is_archived {
         choices.extend(alerts::channel(org, stream));
@@ -433,7 +433,7 @@ pub fn topic<'a>(panes: &Panes, org: &Org, place: &Place, now: i64) -> Option<Gr
         let full = sidebar::Message::SelectTopic { stream_id, topic };
         menu::item(icon::maximize, "Open in Full View", Message::Sidebar(full))
     };
-    let read = Message::Send(Request::Read(Some(place.clone())));
+    let read = Message::Send(Request::Read(place.clone()));
 
     let mut alerts = Vec::new();
     let mut changes = Vec::new();
@@ -634,7 +634,7 @@ fn picture<'a>(org: &Org, path: &upload::Path) -> Vec<Item<'a>> {
 /// The menu items of a direct conversation.
 fn direct<'a>(org: &Org, people: &People) -> Groups<'a> {
     let place = Place::Direct(people.clone());
-    let read = Message::Send(Request::Read(Some(place)));
+    let read = Message::Send(Request::Read(place));
     let mut names = vec![menu::item(
         icon::copy,
         if people.is_group() {

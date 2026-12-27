@@ -880,6 +880,25 @@ impl Canard {
                     }),
                     None => Task::none(),
                 },
+                shortcut::Action::ReadChannels => {
+                    // Home can have an active organization for its open DM,
+                    // but it never shows that organization's channels.
+                    let Some(org) = self.orgs.get(self.active_org) else {
+                        return Task::none();
+                    };
+                    if self.home.is_shown()
+                        || !org.is_connected
+                        || org.panes.as_ref().is_none_or(Panes::panel_is_over)
+                    {
+                        return Task::none();
+                    }
+                    let read = panes::context::Request::ReadChannels;
+                    let send = panes::context::Message::Send(read);
+                    self.handle(Message::Org {
+                        id: org.id,
+                        msg: org::Message::Panes(panes::Message::Context(send)),
+                    })
+                }
                 shortcut::Action::Search if self.home.is_people() => people::focus(),
                 shortcut::Action::Search => {
                     let Some(id) = self.orgs.get(self.active()).map(|org| org.id) else {

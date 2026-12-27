@@ -4,9 +4,12 @@ use std::path::PathBuf;
 
 use canard_client::api;
 use canard_client::event_queue::{Event, Signal, unread};
+use canard_model::people::People;
 
-use super::harness::{draw, finish, receive, session, signed_in, visit};
+use super::harness::{draw, finish, pair, receive, session, signed_in, visit};
+use super::views::{state, write};
 use super::*;
+use crate::panes::activity::View;
 use crate::panes::context;
 
 const GENERAL: i64 = 2;
@@ -248,28 +251,145 @@ async fn read_messages_are_reported_again_after_a_failure() {
     assert!(is_read(&canard, GENERAL, "").await);
 }
 
+/// All unread messages on the server, with the recipients for direct messages.
+async fn unread_on_server(org: &org::Org) -> Vec<(i64, Option<People>)> {
+    let narrow = r#"[{"operator":"is","operand":"unread"}]"#;
+    let range = api::message::Range::newest(narrow, 1000);
+    let page = api::message::get(&org.client, range).await.unwrap();
+    page.messages
+        .iter()
+        .map(|message| (message.id, message.conversation()))
+        .collect()
+}
+
+/// Both one-to-one and group DMs are unread on the first server.
+fn directs(unread: &[(i64, Option<People>)]) -> Vec<(i64, Option<People>)> {
+    let messages = unread.iter().filter(|(_, people)| people.is_some());
+    let direct: Vec<_> = messages.cloned().collect();
+    let mut people = direct.iter().filter_map(|(_, people)| people.as_ref());
+    assert!(people.clone().any(|it| it.ids().len() == 2));
+    assert!(people.any(People::is_group));
+    assert!(direct.len() < unread.len());
+    direct
+}
+
 #[tokio::test]
-async fn everything_is_marked_as_read_after_a_question() {
+async fn explicitly_marking_a_dm_as_read_only_changes_that_conversation() {
+    let (_server, mut app) = session().await;
+    let mut unread = unread_on_server(&app.orgs[0]).await;
+    let dm = People::new([8, 9]);
+    let read = context::Request::Read(chat::Place::Direct(dm.clone()));
+    let send = context::Message::Send(read);
+    finish(&mut app, panes(panes::Message::Context(send))).await;
+    let before = unread.len();
+    unread.retain(|(_, people)| people.as_ref() != Some(&dm));
+    assert!(unread.len() < before);
+    assert_eq!(unread_on_server(&app.orgs[0]).await, unread);
+}
+
+#[tokio::test]
+async fn the_server_menu_confirms_before_marking_only_channels_as_read() {
     let (_server, mut canard) = session().await;
-    choose(&mut canard, "Mark All as Read");
-    let question = "Are you sure you want to mark everything as read? \
-                    That includes your direct messages.";
+    let before = unread_on_server(&canard.orgs[0]).await;
+    choose(&mut canard, "Mark All Channels as Read");
+    let question = "Mark all channels on this server as read? \
+                    Your direct messages will stay unchanged.";
     assert!(shows(&canard, question));
     assert!(canard.orgs[0].total().is_unread);
     press(&mut canard, "Cancel");
     assert!(!shows(&canard, question));
+    assert_eq!(unread_on_server(&canard.orgs[0]).await, before);
 
-    choose(&mut canard, "Mark All as Read");
+    choose(&mut canard, "Mark All Channels as Read");
     let confirm = context::dialog::Message::Confirm;
     let confirm = context::Message::Dialog(confirm);
     finish(&mut canard, panes(panes::Message::Context(confirm))).await;
     assert!(!shows(&canard, question));
-    assert!(is_read(&canard, ENGINEERING, "Forecast API").await);
-    // The response doesn't contain the messages that were marked as read. They
-    // are reported in an event.
-    let read = Signal::Dispatch(Event::Unread(unread::Change::AllRead));
-    receive(&mut canard, read).await;
-    assert_eq!(canard.orgs[0].total(), org::unread::Tally::default());
+    assert_eq!(unread_on_server(&canard.orgs[0]).await, directs(&before));
+    // This harness doesn't poll events. Read the updated counts from a fresh
+    // registration, including both kinds of direct conversation.
+    let again = signed_in(&canard.orgs[0].client).await;
+    assert_eq!(again.orgs[0].total(), org::unread::Tally::default());
+    assert_eq!(
+        again.orgs[0].unread.direct(),
+        canard.orgs[0].unread.direct()
+    );
+}
+
+#[tokio::test]
+async fn shift_escape_reads_only_the_visible_servers_channels_from_activity() {
+    let (_servers, mut app) = pair().await;
+    let first = unread_on_server(&app.orgs[0]).await;
+    let second = unread_on_server(&app.orgs[1]).await;
+    assert!(second.iter().any(|(_, dm)| dm.is_none()));
+
+    for (index, view) in [(1, View::Recent), (0, View::Feed)] {
+        finish(&mut app, Message::SelectOrg(index)).await;
+        let open = panes::Message::Sidebar(sidebar::Message::Activity(view));
+        let id = app.orgs[index].id;
+        finish(
+            &mut app,
+            Message::Org {
+                id,
+                msg: org::Message::Panes(open),
+            },
+        )
+        .await;
+        finish(&mut app, Message::Shortcut(shortcut::Action::ReadChannels)).await;
+        let panes = app.orgs[index].panes.as_ref().unwrap();
+        assert_eq!(panes.sidebar.activity, Some(view));
+        assert!(panes.context.dialog().is_none());
+        if index == 1 {
+            assert_eq!(unread_on_server(&app.orgs[0]).await, first);
+            assert!(unread_on_server(&app.orgs[1]).await.is_empty());
+        }
+    }
+    assert_eq!(unread_on_server(&app.orgs[0]).await, directs(&first));
+}
+
+#[tokio::test]
+async fn shift_escape_leaves_home_overlays_and_disconnected_servers_alone() {
+    let (_server, mut app) = session().await;
+    let before = unread_on_server(&app.orgs[0]).await;
+    let read = || Message::Shortcut(shortcut::Action::ReadChannels);
+    finish(&mut app, Message::Home(home::Message::People)).await;
+    finish(&mut app, read()).await;
+    assert!(app.home.is_people());
+    let open = home::Conversation {
+        org: app.orgs[0].id,
+        people: People::new([8, 9]),
+    };
+    finish(&mut app, Message::Home(home::Message::Open(open.clone()))).await;
+    finish(&mut app, read()).await;
+    assert_eq!(app.home.shown(), Some(&open));
+    finish(&mut app, Message::SelectOrg(0)).await;
+    finish(&mut app, settings(settings::Message::Open)).await;
+    finish(&mut app, read()).await;
+    assert!(state(&app).settings.is_open());
+    finish(&mut app, settings(settings::Message::Close)).await;
+    let members = panes::header::Message::ToggleMembers(window::Room::Over);
+    finish(&mut app, panes(panes::Message::Header(members))).await;
+    finish(&mut app, read()).await;
+    assert!(state(&app).panel_is_over());
+    finish(&mut app, panes(panes::Message::LeaveMembers)).await;
+    receive(&mut app, Signal::Disconnected).await;
+    finish(&mut app, read()).await;
+    assert_eq!(unread_on_server(&app.orgs[0]).await, before);
+}
+
+#[tokio::test]
+async fn shift_escape_preserves_the_open_topic_and_draft() {
+    let (_server, mut app) = session().await;
+    visit(&mut app, GENERAL).await;
+    let open = chat::Message::SelectTopic("boats".into());
+    finish(&mut app, chat(open)).await;
+    let before = state(&app).spot().unwrap();
+    write(&mut app, before.pane, "Who has oars?").await;
+    finish(&mut app, Message::Shortcut(shortcut::Action::ReadChannels)).await;
+    assert_eq!(state(&app).spot().as_ref(), Some(&before));
+    let draft = state(&app).chat.composer.text(&before.place).text();
+    assert_eq!(draft.trim(), "Who has oars?");
+    assert!(is_read(&app, ENGINEERING, "Forecast API").await);
 }
 
 #[test]
@@ -352,7 +472,7 @@ async fn previews() {
     let _ = canard.update(chat(chat::Message::Detached(true)));
     save("pill", &canard, low);
     save("pill-narrow", &canard, (720.0, 520.0));
-    choose(&mut canard, "Mark All as Read");
+    choose(&mut canard, "Mark All Channels as Read");
     save("ask", &canard, low);
 }
 

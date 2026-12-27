@@ -343,11 +343,7 @@ impl Panes {
                 }
             },
             Message::Escape => {
-                let over = window::Room::Over;
-                if self.search.is_shown(over)
-                    || self.members.is_shown(over)
-                    || self.profile.is_shown(over)
-                {
+                if self.panel_is_over() {
                     self.close_panels();
                     return Action::none();
                 }
@@ -634,8 +630,8 @@ impl Panes {
             menu::Message::CollapseGroups => Action::instruction(Instruction::CollapseGroups),
             menu::Message::CopyAddress => Action::instruction(Instruction::CopyAddress),
             menu::Message::OpenInBrowser => Action::instruction(Instruction::OpenInBrowser),
-            menu::Message::ReadAll => {
-                let read = context::Request::Read(None);
+            menu::Message::ReadChannels => {
+                let read = context::Request::ReadChannels;
                 let action = self.context(context::Message::Ask(read), client);
                 action.with_instruction(Instruction::Switch)
             }
@@ -897,6 +893,12 @@ impl Panes {
         self.members.leave();
         self.profile.leave();
         self.search.put_away();
+    }
+
+    /// Whether a side panel is covering the conversation in a narrow window.
+    pub fn panel_is_over(&self) -> bool {
+        let over = window::Room::Over;
+        self.search.is_shown(over) || self.members.is_shown(over) || self.profile.is_shown(over)
     }
 
     /// The pane for a place that is opened from outside the sidebar. A thread

@@ -27,6 +27,8 @@ pub enum Action {
     Search,
     /// Mark the open conversation as read.
     Read,
+    /// Mark all channels of the visible organization as read.
+    ReadChannels,
     /// Go to the previous or next section of the settings.
     Section(Step),
 }
@@ -168,6 +170,14 @@ const ALL: &[(&str, &[Shortcut])] = &[
             Shortcut {
                 words: "Mark as read",
                 keys: &[Keys::new(NONE, Key::Escape, Action::Read)],
+            },
+            Shortcut {
+                words: "Mark all channels as read",
+                keys: &[Keys::new(
+                    Modifiers::SHIFT,
+                    Key::Escape,
+                    Action::ReadChannels,
+                )],
             },
         ],
     ),
@@ -433,11 +443,20 @@ mod tests {
     }
 
     #[test]
-    fn escape_counts_only_if_nothing_else_took_it() {
-        let escape = || ui::testing::press_named(NONE, Named::Escape);
-        assert_eq!(handled(escape()), None);
-        let free = handle(escape(), Status::Ignored, window::Id::unique());
-        assert_eq!(free, Some(Action::Read));
+    fn escape_and_shift_escape_count_only_if_nothing_else_took_them() {
+        for (modifiers, expected) in [
+            (NONE, Some(Action::Read)),
+            (Modifiers::SHIFT, Some(Action::ReadChannels)),
+            (Modifiers::ALT, None),
+            (ALT_SHIFT, None),
+            (CTRL_SHIFT, None),
+            (Modifiers::LOGO | Modifiers::SHIFT, None),
+        ] {
+            let escape = || ui::testing::press_named(modifiers, Named::Escape);
+            assert_eq!(handled(escape()), None);
+            let free = handle(escape(), Status::Ignored, window::Id::unique());
+            assert_eq!(free, expected, "{modifiers:?}");
+        }
     }
 
     #[test]

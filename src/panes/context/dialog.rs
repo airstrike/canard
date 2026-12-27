@@ -77,7 +77,7 @@ impl Dialog {
         if self.is_sending {
             return;
         }
-        if let Request::Rename { place, .. } | Request::Read(Some(place)) = &mut self.request {
+        if let Request::Rename { place, .. } | Request::Read(place) = &mut self.request {
             let is_typed = place.name().map(Name::as_str) != Some(&self.name);
             place.relocate(moves);
             if !is_typed {
@@ -178,14 +178,14 @@ pub fn view(dialog: &Dialog) -> Element<'_, Message> {
                 .on_press_maybe(on_confirm);
             modal::form(title, field, error, vec![cancel.into(), save.into()])
         }
-        Request::Read(None) => {
-            let words = "Are you sure you want to mark everything as read? \
-                         That includes your direct messages.";
+        Request::ReadChannels => {
+            let words = "Mark all channels on this server as read? \
+                         Your direct messages will stay unchanged.";
             let confirm = button::primary("Mark as Read")
                 .disabled(on_confirm.is_none())
                 .on_press_maybe(on_confirm);
             let actions = vec![cancel.into(), confirm.into()];
-            modal::question("Mark All as Read", words, error, actions)
+            modal::question("Mark All Channels as Read", words, error, actions)
         }
         request => {
             let close = button::secondary("Close").on_press(Message::Dismiss);

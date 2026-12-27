@@ -325,27 +325,25 @@ async fn marking_as_read_covers_what_is_hidden() {
         newcomer.server.set("old", old).unwrap();
         reconnect(&mut canard).await;
         let client = newcomer.client.clone();
-        let mark = |place| {
-            let read = context::Request::Read(place);
-            panes(panes::Message::Context(context::Message::Send(read)))
-        };
+        let mark = |read| panes(panes::Message::Context(context::Message::Send(read)));
         let thread = newcomer.early.iter().map(topic_of);
         let thread = thread.filter(|(_, it)| !it.is_empty()).min().unwrap();
         let place = chat::Place::topic(thread.0, thread.1.as_str());
-        finish(&mut canard, mark(Some(place))).await;
+        finish(&mut canard, mark(context::Request::Read(place))).await;
         let left = unread_there(&client, thread.0, Some(&thread.1)).await;
         assert!(left.is_empty(), "a thread, old: {old}");
 
         let before = unread_there(&client, id, None).await;
         assert!(before.is_superset(&hidden), "{topic} is not read yet");
-        finish(&mut canard, mark(Some(chat::Place::channel(id)))).await;
+        let read = context::Request::Read(chat::Place::channel(id));
+        finish(&mut canard, mark(read)).await;
         let left = unread_there(&client, id, None).await;
         assert!(left.is_empty(), "a channel, old: {old}");
 
-        finish(&mut canard, mark(None)).await;
+        finish(&mut canard, mark(context::Request::ReadChannels)).await;
         for stream in canard.orgs[0].streams.clone() {
             let left = unread_there(&client, stream.id, None).await;
-            assert!(left.is_empty(), "everything, old: {old}");
+            assert!(left.is_empty(), "all channels, old: {old}");
         }
     }
 }
