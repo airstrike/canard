@@ -330,7 +330,8 @@ impl Canard {
         known.unwrap_or(self.active_org)
     }
 
-    /// The open conversation with its organization. `None` on the People page.
+    /// The open conversation with its organization. People, Recent and Feed
+    /// have no open conversation.
     fn place(&self) -> Option<(&org::Org, chat::Place)> {
         if self.home.is_people() {
             return None;
@@ -1335,6 +1336,7 @@ enum Screen {
 #[cfg(test)]
 mod tests {
     mod about;
+    mod activity;
     mod alerts;
     mod capitals;
     mod channels;
@@ -1362,6 +1364,7 @@ mod tests {
     mod unrolled;
     mod updates;
     mod views;
+    mod visibility;
 
     use super::*;
     use crate::fixture;

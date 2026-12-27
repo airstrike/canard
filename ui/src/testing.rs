@@ -229,7 +229,12 @@ pub fn click_right<'a, Message: 'a>(view: &mut View<'a, Message>, words: &str) {
     };
     let last = found.iter().rev().find_map(|it| it.visible_bounds());
     let center = last.expect("the words are in sight").center();
-    hover(view, center.x, center.y);
+    click_right_at(view, center.x, center.y);
+}
+
+/// Right-click a point, including empty space that has no text to find.
+pub fn click_right_at<'a, Message: 'a>(view: &mut View<'a, Message>, x: f32, y: f32) {
+    hover(view, x, y);
     let _ = view.simulate([right_press()]);
 }
 

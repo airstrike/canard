@@ -345,6 +345,8 @@ mod tests {
             app: panes::Saved {
                 collapsed: collapsed.clone(),
                 hides_muted: true,
+                hides_recent: true,
+                hides_feed: true,
                 joined: joined.clone(),
                 ..panes::Saved::default()
             },
@@ -357,6 +359,8 @@ mod tests {
         assert_eq!(decoded.app.collapsed, collapsed);
         assert_eq!(decoded.app.joined, joined);
         assert!(decoded.app.hides_muted);
+        assert!(decoded.app.hides_recent);
+        assert!(decoded.app.hides_feed);
         assert_eq!(decoded.topic_counts.get(&42), Some(&5));
         assert_eq!(decoded.topic_counts.get(&7), Some(&1));
         assert_eq!(
@@ -394,6 +398,8 @@ mod tests {
         assert!(decoded.app.collapsed.contains(group::Key::Archived));
         assert!(decoded.folders.is_empty());
         assert!(!decoded.app.hides_muted);
+        assert!(!decoded.app.hides_recent);
+        assert!(!decoded.app.hides_feed);
         assert_eq!(decoded.app.joined, joined::Topics::default());
         assert_eq!(decoded.realm_topics_policy, None);
     }
