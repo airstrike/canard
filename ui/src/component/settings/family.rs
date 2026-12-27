@@ -3,26 +3,31 @@
 use iced::Length;
 use iced::widget::combo_box;
 
-use crate::component::{Tone, button, row, text};
-use crate::{Center, Element, Fill, Widget, font, theme};
+use crate::component::tooltip::{Side, tooltip};
+use crate::component::{Tone, button, glyph, row};
+use crate::{Center, Element, Fill, Widget, font, icon, layout, theme};
+
+const FIELD: f32 = 236.0;
+const RESET: f32 = 28.0;
 
 /// Choose an installed or Google family, or restore this setting's default.
-/// Restoring can also dismiss a failed change or cancel a pending one.
 pub fn family<'a, Message: Clone + 'static>(
     catalog: &'a font::Catalog,
     default: &'static str,
     chosen: Option<&str>,
-    failed: bool,
     on_pick: impl Fn(Option<String>) -> Message + 'a,
     on_close: Message,
 ) -> Element<'a, Message> {
     let current = chosen.unwrap_or(default);
     let selected = font::Item::Selected(current.into());
-    let restore = button::chip(text::label("Restore default").style(Tone::Inherit))
-        .height(34)
-        .style(theme::button::secondary)
-        .on_press(on_pick(None))
-        .disabled(current == default && !failed);
+    // Keep the fields aligned without an invisible click or focus target.
+    let restore = if current == default {
+        layout::space().width(RESET).height(RESET).boxed()
+    } else {
+        let cross = glyph(icon::x()).size(15.0).tone(Tone::Muted);
+        let reset = button::square(cross, RESET).on_press(on_pick(None));
+        tooltip(reset, Side::Left, "Restore default")
+    };
     // Both pickers share the catalog's entries. The menu only lays out the
     // visible rows and opens above the field if there is more room there.
     let field = combo_box::ComboBox::new(
@@ -44,10 +49,10 @@ pub fn family<'a, Message: Clone + 'static>(
     .padding([7, 10])
     .size(theme::TEXT_BASE)
     .boxed();
-    row![field, restore]
+    row![restore, field]
         .spacing(theme::MARGIN)
         .align_y(Center)
-        .width(Length::FillPortion(3).max(348))
+        .width(Length::FillPortion(3).max(RESET + theme::MARGIN + FIELD))
         .into()
 }
 
@@ -58,20 +63,27 @@ mod tests {
     use super::*;
     use crate::testing;
 
+    fn picker<'a>(
+        catalog: &'a font::Catalog,
+        default: &'static str,
+        chosen: Option<&str>,
+    ) -> Element<'a, Option<String>> {
+        family(
+            catalog,
+            default,
+            chosen,
+            |value| value,
+            Some("closed".to_owned()),
+        )
+    }
+
     #[tokio::test]
     async fn keyboard_search_only_offers_fonts_and_recognizes_the_default_family() {
         let catalog = testing::first(font::catalog()).await.unwrap();
         let choose = |chosen, query: &str| {
-            let field = family(
-                &catalog,
-                font::UI_FAMILY,
-                chosen,
-                false,
-                |value| value,
-                Some("closed".to_owned()),
-            );
+            let field = picker(&catalog, font::UI_FAMILY, chosen);
             let mut ui = testing::view(field, (400.0, 500.0));
-            testing::click(&mut ui, 20.0, 16.0);
+            testing::click(&mut ui, 60.0, 16.0);
             ui.typewrite(query);
             ui.tap_key(Named::Enter);
             ui.into_messages().collect::<Vec<_>>()
@@ -86,76 +98,89 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn restore_is_disabled_at_the_default_unless_a_change_failed() {
+    async fn the_default_has_no_reset_control() {
         let catalog = testing::first(font::catalog()).await.unwrap();
-        let restore = |chosen, failed| {
-            let field = family(
-                &catalog,
-                font::UI_FAMILY,
-                chosen,
-                failed,
-                |value| value,
-                Some("closed".to_owned()),
-            );
+        for chosen in [None, Some(font::UI_FAMILY)] {
+            let field = picker(&catalog, font::UI_FAMILY, chosen);
             let mut ui = testing::view(field, (400.0, 200.0));
-            ui.click("Restore default").unwrap();
-            ui.into_messages().collect::<Vec<_>>()
-        };
-        assert!(restore(None, false).is_empty());
-        assert!(restore(Some(font::UI_FAMILY), false).is_empty());
-        assert_eq!(restore(None, true), [None]);
-        assert_eq!(restore(Some(font::MONO_FAMILY), false), [None]);
+            assert!(ui.find(testing::symbol("x")).is_err());
+            testing::click(&mut ui, RESET / 2.0, 16.0);
+            testing::wait(&mut ui);
+            assert!(ui.find("Restore default").is_err());
+            assert_eq!(ui.into_messages().count(), 0);
+        }
     }
 
     #[tokio::test]
-    async fn both_controls_stay_usable_in_a_narrow_row() {
+    async fn the_cross_shows_its_tooltip_after_a_pause_and_restores_the_default() {
+        let catalog = testing::first(font::catalog()).await.unwrap();
+        let field = picker(&catalog, font::UI_FAMILY, Some(font::MONO_FAMILY));
+        let mut ui = testing::view(field, (400.0, 200.0));
+        let cross = testing::symbol("x");
+        let center = ui.find(cross).unwrap().bounds().center();
+        testing::hover(&mut ui, center.x, center.y);
+        assert!(ui.find("Restore default").is_err());
+        testing::rest(&mut ui, center.x, center.y);
+        ui.find("Restore default").unwrap();
+        ui.click(cross).unwrap();
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), [None]);
+    }
+
+    #[tokio::test]
+    async fn only_hovering_the_cross_fills_the_button() {
+        let catalog = testing::first(font::catalog()).await.unwrap();
+        let theme = testing::theme();
+        let draw = |pointer| {
+            let field = picker(&catalog, font::UI_FAMILY, Some(font::MONO_FAMILY));
+            testing::picture(field, (300.0, 64.0), pointer, &theme, 1.0).pixels
+        };
+        let idle = draw(None);
+        let hovered = draw(Some((RESET / 2.0, 16.0)));
+        // Sample inside the button but clear of the glyph, then in the gap.
+        let pixel = |x: usize| (300 * 16 + x) * 4..(300 * 16 + x + 1) * 4;
+        assert_eq!(idle[pixel(4)], idle[pixel(32)]);
+        assert_ne!(hovered[pixel(4)], idle[pixel(4)]);
+        assert_eq!(hovered[pixel(32)], idle[pixel(32)]);
+    }
+
+    #[tokio::test]
+    async fn the_field_stays_to_the_right_of_the_cross_even_in_a_narrow_row() {
         use crate::component::settings;
 
         let catalog = testing::first(font::catalog()).await.unwrap();
         for width in [340.0, 480.0, 592.0] {
-            let field = family(
-                &catalog,
-                font::MONO_FAMILY,
-                Some("Avenir Next"),
-                false,
-                |value| value,
-                Some("closed".to_owned()),
-            );
+            let field = picker(&catalog, font::MONO_FAMILY, Some("Avenir Next"));
             let row = settings::setting("Code Font").control(field);
             let mut ui = testing::view(row.into(), (width, 240.0));
             let label = ui.find("Code Font").unwrap().bounds();
-            let reset = ui.find("Restore default").unwrap().bounds();
-            assert!(reset.x + reset.width <= width, "{width} {reset:?}");
-            let x = reset.x - 40.0;
-            assert!(x > label.x + label.width);
-            testing::click(&mut ui, x, reset.center_y());
+            let reset = ui.find(testing::symbol("x")).unwrap().bounds();
+            assert!(reset.x > label.x + label.width);
+            if width >= 480.0 {
+                let expected = width - FIELD - theme::MARGIN - RESET / 2.0;
+                assert!(
+                    (reset.center_x() - expected).abs() < 1.0,
+                    "{width} {reset:?}"
+                );
+            }
+            testing::click(&mut ui, reset.center_x() + 40.0, reset.center_y());
             ui.typewrite("Hanken Grotesk");
             ui.tap_key(Named::Enter);
             assert_eq!(
-                ui.drain().collect::<Vec<_>>(),
+                ui.into_messages().collect::<Vec<_>>(),
                 [Some(font::UI_FAMILY.to_owned())]
             );
-            ui.click("Restore default").unwrap();
-            assert_eq!(ui.into_messages().collect::<Vec<_>>(), [None]);
         }
     }
 
     #[tokio::test]
     async fn the_list_opens_above_a_low_field_and_accepts_a_click() {
         let catalog = testing::first(font::catalog()).await.unwrap();
-        let field = family(
-            &catalog,
-            font::MONO_FAMILY,
-            None,
-            false,
-            |value| value,
-            Some("closed".to_owned()),
-        );
+        let field = picker(&catalog, font::MONO_FAMILY, None);
         let element = crate::component::container(field).padding(crate::padding::top(120));
         let mut ui = testing::view(element.into(), (300.0, 170.0));
-        testing::click(&mut ui, 20.0, 136.0);
+        testing::click(&mut ui, 60.0, 136.0);
         ui.typewrite("Hanken Grotesk");
-        testing::click(&mut ui, 20.0, 105.0);
+        testing::click(&mut ui, 60.0, 105.0);
         assert_eq!(
             ui.into_messages().collect::<Vec<_>>(),
             [Some(font::UI_FAMILY.to_owned())]
