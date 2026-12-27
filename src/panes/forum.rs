@@ -838,6 +838,7 @@ mod tests {
                 theme: &testing::theme(),
                 palette: &testing::palette(),
                 names: name::Style::Plain,
+                is_compact: false,
                 now: fixture::NOW,
                 several: false,
                 previews: true,

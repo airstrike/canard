@@ -111,14 +111,15 @@ impl<'a> Post<'a> {
         let post = if continues && quoted.is_none() {
             component::message::post(body)
         } else {
-            let avatar = avatar(message.sender_id, name)
-                .picture(panes::avatar::picture(&org.avatar_cache, message.sender_id));
-            let avatar = requested(message.sender_id, avatar.into());
-            let author = component::message::author(
-                name,
-                avatar,
-                time::moment(message.timestamp, settings.now),
-            )
+            let time = settings.time(message.timestamp);
+            let author = if settings.is_compact {
+                component::message::compact(name, time)
+            } else {
+                let avatar = avatar(message.sender_id, name)
+                    .picture(panes::avatar::picture(&org.avatar_cache, message.sender_id));
+                let avatar = requested(message.sender_id, avatar.into());
+                component::message::author(name, avatar, time)
+            }
             .tone(settings.names.tone(message.sender_id, sender))
             .app(sender.is_some_and(|sender| sender.is_bot))
             .on_press(|edges| Message::Profile {
@@ -300,12 +301,15 @@ fn quote<'a>(
     let user = author(&reply, answered, org);
     let sender = user.map_or(reply.sender, |user| user.full_name.clone());
     let quote = reply::quote(sender, reply.preview, settings.theme);
-    match user {
-        Some(user) => {
-            let picture = panes::avatar::picture(&org.avatar_cache, user.id);
-            quote.person(user.id, settings.names.tone(user.id, Some(user)), picture)
-        }
-        None => quote,
+    let Some(user) = user else {
+        return quote;
+    };
+    let tone = settings.names.tone(user.id, Some(user));
+    if settings.is_compact {
+        quote.tone(tone)
+    } else {
+        let picture = panes::avatar::picture(&org.avatar_cache, user.id);
+        quote.person(user.id, tone, picture)
     }
 }
 
@@ -316,6 +320,8 @@ pub struct Settings<'a> {
     /// The syntax colors of code.
     pub palette: &'a Palette,
     pub names: name::Style,
+    /// Show the time and sender beside each message, without avatars.
+    pub is_compact: bool,
     /// The current time, in Unix seconds.
     pub now: i64,
     /// Whether there are several organizations, so that a direct conversation
@@ -323,6 +329,17 @@ pub struct Settings<'a> {
     pub several: bool,
     /// Whether to load linked sites for a preview.
     pub previews: bool,
+}
+
+impl Settings<'_> {
+    /// Compact chat shows dates on dividers only.
+    pub fn time(self, timestamp: i64) -> String {
+        if self.is_compact {
+            time::compact(timestamp)
+        } else {
+            time::moment(timestamp, self.now)
+        }
+    }
 }
 
 #[cfg(test)]

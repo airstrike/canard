@@ -1076,6 +1076,7 @@ impl Canard {
             theme: self.appearance.theme(),
             palette: self.appearance.palette(),
             names: self.appearance.names,
+            is_compact: self.appearance.is_compact,
             now: self.now,
             several: self.orgs.len() > 1,
             previews: !self.appearance.hides_previews,
@@ -2189,6 +2190,11 @@ mod tests {
         assert!(!shows(&canard, "Dark Themes"));
         assert!(!shows(&canard, "Same as Device"));
         assert!(!shows(&canard, "Account"));
+        for keyword in ["compact", "IRC", "avatars"] {
+            let _ = canard.update(search(keyword));
+            assert!(shows(&canard, "Compact Chat"));
+            assert!(!shows(&canard, "Colorful Names"));
+        }
         // The search opens the only section with a match.
         let _ = canard.update(search("reveal"));
         assert!(!shows(&canard, "Dark Themes"));

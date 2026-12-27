@@ -1558,17 +1558,22 @@ fn transcript<'a>(
         let target = Target::Topic(Place::topic(whole, topic));
         context::target(line, Message::Context(target))
     };
-    // A thread shows the date above its first message too, to say when it
-    // began.
+    // A thread shows when it began. In compact chat dates only appear in
+    // dividers, so an older page also needs a date above its first message.
     let is_thread = channel.is_some_and(|it| it.thread(&place).is_some());
     let mut previous: Option<&message::Message> = None;
     let mut last_thread = None;
     let mut last_topic = None;
     for event in events {
         let message = event.message();
-        let is_new_day = previous.map_or(is_thread && has_oldest, |last| {
-            time::day(last.timestamp) != time::day(message.timestamp)
-        });
+        let is_new_day = match previous {
+            Some(last) => time::day(last.timestamp) != time::day(message.timestamp),
+            None => {
+                (is_thread && has_oldest)
+                    || (settings.is_compact
+                        && time::day(message.timestamp) != time::day(settings.now))
+            }
+        };
         let divider = start.filter(|(_, start)| *start == message.id);
         if let Some((line, _)) = divider {
             let date = is_new_day.then(|| time::date(message.timestamp, settings.now));
@@ -1602,7 +1607,8 @@ fn transcript<'a>(
             };
             items.push(conversation::item(key, heading(topic)));
         }
-        let continues = divider.is_none()
+        let continues = !settings.is_compact
+            && divider.is_none()
             && !is_other
             && last_thread != previous.map(|last| last.id)
             && previous.is_some_and(|last| {
@@ -1702,7 +1708,7 @@ fn card<'a>(
     let row = component::thread::start(
         sidebar::topic_name(name),
         thread::author(org, first, settings.names),
-        time::moment(first.timestamp, settings.now),
+        settings.time(first.timestamp),
         thread.count(),
         (
             thread::person(org, latest, settings.names),
@@ -1712,10 +1718,14 @@ fn card<'a>(
         Message::SelectTopic(name.clone()),
         Message::ShowThreads,
     )
+    .compact(settings.is_compact)
     .open(state.topic(Pane::Beside) == Some(name))
     .unread(tally.is_unread)
     .mentions(tally.mentions);
     let row = context::target(row, Message::Context(Target::Topic(place)));
+    if settings.is_compact {
+        return row.into();
+    }
     let sender = latest.sender_id;
     sensor(row)
         .key(sender)
@@ -1733,7 +1743,7 @@ fn welcome<'a>(
 ) -> Element<'a, Message> {
     let open = match open {
         Open::Channel(open) => open,
-        Open::Direct(open) => return direct::welcome(open),
+        Open::Direct(open) => return direct::welcome(open, settings.is_compact),
     };
     if let Some(title) = open.thread(place) {
         let author = first.map(|first| {
@@ -3052,6 +3062,10 @@ mod tests {
     }
 
     fn shown(org: &org::Org) -> testing::View<'_, Message> {
+        with_layout(org, false)
+    }
+
+    fn with_layout(org: &org::Org, is_compact: bool) -> testing::View<'_, Message> {
         let panes = org.panes.as_ref().unwrap();
         let channel = Open::Channel(open::Channel {
             stream: &org.streams[0],
@@ -3063,6 +3077,7 @@ mod tests {
             theme: &testing::theme(),
             palette: &testing::palette(),
             names: name::Style::Plain,
+            is_compact,
             now: fixture::NOW,
             several: false,
             previews: true,
@@ -3132,6 +3147,27 @@ mod tests {
         assert_eq!(headings(&org), 1);
         change(&mut org, history(1_000_000 + GROUP_SECONDS));
         assert_eq!(headings(&org), 2);
+    }
+
+    #[test]
+    fn compact_chat_repeats_the_sender_without_requesting_avatars() {
+        let org = fixture::org();
+        let mut ui = with_layout(&org, true);
+        testing::redraw(&mut ui);
+        let words = testing::words(&mut ui);
+        let messages = fixture::messages();
+        let sent = messages[0].timestamp;
+        assert!(words.contains(&time::date(sent, fixture::NOW)));
+        assert!(words.contains(&time::compact(sent)));
+        let by_imke = messages.iter().filter(|it| it.sender_id == 2).count();
+        assert_eq!(
+            words.iter().filter(|it| *it == "Imke Brandt").count(),
+            by_imke
+        );
+        assert!(
+            !ui.into_messages()
+                .any(|it| matches!(it, Message::RequestAvatar(_)))
+        );
     }
 
     #[test]

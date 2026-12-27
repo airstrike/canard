@@ -179,25 +179,23 @@ const ADD: f32 = 24.0;
 
 /// The start of a conversation, above its first message.
 pub fn welcome<'a, Message: 'a>(
-    avatar: Avatar<'a>,
+    avatar: Option<Avatar<'a>>,
     name: impl Into<Cow<'a, str>>,
     words: impl Into<Cow<'a, str>>,
 ) -> Element<'a, Message> {
     const AVATAR: f32 = 80.0;
 
     let (name, words): (Cow<'a, str>, Cow<'a, str>) = (name.into(), words.into());
-    container(
-        column![
-            avatar.size(AVATAR).alone(),
-            text::display(name),
-            text::body(words).style(Tone::Muted)
-        ]
-        .spacing(theme::MARGIN)
-        .width(Fill),
-    )
-    .width(Fill)
-    .padding(padding::all(theme::GUTTER_INSET).top(48))
-    .into()
+    let avatar = avatar.map(|it| View::from(it.size(AVATAR).alone()));
+    let lines = [
+        text::display(name).into(),
+        text::body(words).style(Tone::Muted).into(),
+    ];
+    let content = column(avatar.into_iter().chain(lines)).spacing(theme::MARGIN);
+    container(content.width(Fill))
+        .width(Fill)
+        .padding(padding::all(theme::GUTTER_INSET).top(48))
+        .into()
 }
 
 #[cfg(test)]

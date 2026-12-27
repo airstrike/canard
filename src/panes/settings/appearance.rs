@@ -90,6 +90,15 @@ pub(super) fn rows<'a>(
             },
         )),
     );
+    let compact = row(
+        "compact chat layout messages hide avatars time sender irc",
+        settings::setting("Compact Chat")
+            .description("Hide avatars and show the time and sender beside each message.")
+            .control(settings::switch(
+                state.is_compact,
+                appearance::Message::Compact,
+            )),
+    );
     let family = opened.family.unwrap_or_else(|| state.current().family());
     let themes = |family| themes(state, family).map(|row| row.map(super::Message::Appearance));
 
@@ -100,7 +109,8 @@ pub(super) fn rows<'a>(
             appearance::Message::Gradient,
         )),
     );
-    let mut rows = Vec::from([device, gradient].map(|row| row.map(super::Message::Appearance)));
+    let switches = [device, gradient, people, compact];
+    let mut rows = Vec::from(switches.map(|row| row.map(super::Message::Appearance)));
     if query.is_empty() {
         let tab = |it: Family| (it.name(), it == family, super::Message::Themes(it));
         rows.push(row("themes", tabs::tabs(Family::ALL.map(tab))));
@@ -122,7 +132,6 @@ pub(super) fn rows<'a>(
         "code theme syntax highlighting colors",
         code_theme(state, opened.picking, sample),
     ));
-    rows.push(people.map(super::Message::Appearance));
     rows
 }
 

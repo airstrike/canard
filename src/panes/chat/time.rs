@@ -13,6 +13,11 @@ pub fn day(unix: i64) -> Option<Date> {
     zoned(unix).map(|time| time.date())
 }
 
+/// A fixed-width time for the compact chat column.
+pub fn compact(unix: i64) -> String {
+    zoned(unix).map_or_else(String::new, |time| time.strftime("%H:%M").to_string())
+}
+
 /// The time in the heading of a message: only the time if it is from the same
 /// day as `now`, or else the day and the time.
 pub fn moment(unix: i64, now: i64) -> String {
@@ -124,6 +129,13 @@ mod tests {
     }
 
     #[test]
+    fn compact_times_use_two_digits_and_a_24_hour_clock() {
+        let midday = noon(2026, 3, 2);
+        assert_eq!(compact(midday - 3_600 * 3), "09:05");
+        assert_eq!(compact(midday + 3_600 * 7), "19:05");
+    }
+
+    #[test]
     fn an_older_message_says_which_day_it_is_from() {
         let now = noon(2026, 3, 2);
         let texts = |unix| [moment(unix, now), short(unix, now), date(unix, now)];
@@ -147,6 +159,7 @@ mod tests {
         let now = noon(2026, 3, 2);
         for unix in [i64::MIN, i64::MAX, 1_u64.rotate_right(9).cast_signed()] {
             assert_eq!(moment(unix, now), "");
+            assert_eq!(compact(unix), "");
             assert_eq!(short(unix, now), "");
             assert_eq!(date(unix, now), "");
             assert_eq!(day(unix), None);

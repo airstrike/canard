@@ -7,7 +7,7 @@ use super::open::Direct;
 use crate::panes::direct::avatar;
 
 /// The heading above the first message of a direct conversation.
-pub fn welcome<'a, Message: 'a>(open: Direct<'a>) -> Element<'a, Message> {
+pub fn welcome<'a, Message: 'a>(open: Direct<'a>, is_compact: bool) -> Element<'a, Message> {
     let Direct { people, org } = open;
     let title = org.title(people);
     let words = if org.is_alone(people) {
@@ -17,5 +17,5 @@ pub fn welcome<'a, Message: 'a>(open: Direct<'a>) -> Element<'a, Message> {
     } else {
         format!("This is the beginning of your direct message history with {title}.")
     };
-    direct::welcome(avatar(org, people), title, words)
+    direct::welcome((!is_compact).then(|| avatar(org, people)), title, words)
 }
