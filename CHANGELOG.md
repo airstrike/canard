@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Open **Recent** at the top of the channel list to see topics and direct conversations with the latest activity first. Filter by text, show only unread conversations or turn off **Include DMs**. [`674e675`](https://github.com/airstrike/canard/commit/674e675879c69abb8dfdd7e518d197c825b2b785)
 - **Feed** brings unmuted conversations together in chronological order. Click a message to open it in its original topic or DM. Browsing Recent or Feed leaves your unread counts alone. [`674e675`](https://github.com/airstrike/canard/commit/674e675879c69abb8dfdd7e518d197c825b2b785)
+- In **Recent** and **Feed**, click the channel name or its # to open the whole channel. Click the topic name to open just that conversation. [`e8d8cdc`](https://github.com/airstrike/canard/commit/e8d8cdc76c298939155cf89020ff662c634e6553)
 - Right-click empty space in the channel list to toggle **Hide Muted Channels**, **Hide Recent** or **Hide Feed** for that organization. You can also right-click Recent or Feed to hide it, then uncheck it in the channel list menu to bring it back. [`674e675`](https://github.com/airstrike/canard/commit/674e675879c69abb8dfdd7e518d197c825b2b785)
 
 ### Changed
