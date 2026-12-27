@@ -252,6 +252,7 @@ mod tests {
             let body = theme.neutral.foreground;
             let selection = iced::widget::text::Catalog::selection(&theme);
             let wash = Color::from_srgb(selection);
+            assert!(wash.a > 0.0 && wash.a < 0.5, "{}", scheme.id);
             let editor = text_editor::message(&theme, iced::widget::text_editor::Status::Active);
             assert_eq!(editor.selection, selection);
             assert_eq!(editor.value, iced::Color::from(body));
@@ -287,20 +288,35 @@ mod tests {
         let selected = Color::from_srgb(theme.selection()).over(background);
         let [r, g, b, _] = iced::Color::from(selected).into_rgba8();
         assert_eq!([r, g, b], [r; 3]);
-        assert!((0x36..=0x42).contains(&r), "{}", hex(selected));
+        assert!((0x2f..=0x33).contains(&r), "{}", hex(selected));
+        assert!((1.39..=1.47).contains(&contrast::ratio(selected, background)));
     }
 
     #[test]
-    fn selection_stands_out_on_light_paper_and_keeps_its_warm_hue() {
-        let scheme = scheme::find("paper-light").unwrap();
-        let theme = Theme::from(&scheme);
-        let wash = Color::from_srgb(theme.selection());
-        let page = theme.neutral.base;
-        for background in [page, theme.card.base.over(page), hover(&theme).over(page)] {
-            let selected = wash.over(background);
-            assert_readable(&scheme, "the selection", selected, &[background], 1.75);
-            assert!(selected.c > background.c);
-            assert!((selected.h - background.h).abs() < 10.0);
+    fn selection_keeps_the_accent_hue_with_soft_contrast_in_the_composer() {
+        for (id, expected) in [
+            ("canard", 1.39..=1.49),
+            ("blood", 1.39..=1.49),
+            ("paper-light", 1.69..=1.80),
+        ] {
+            for gradient in [false, true] {
+                let scheme = scheme::find(id).unwrap().with_gradient(gradient);
+                let theme = Theme::from(&scheme);
+                let wash = Color::from_srgb(theme.selection());
+                let card = theme.card.base.over(theme.neutral.base);
+                let selected = wash.over(card);
+                let ratio = contrast::ratio(selected, card);
+                assert!(expected.contains(&ratio), "{id} has {ratio}");
+                assert!(wash.c > 0.06, "{id}");
+                assert!((wash.h - theme.primary.base.h).abs() < 5.0, "{id}");
+                assert_readable(
+                    &scheme,
+                    "selected text",
+                    theme.neutral.foreground,
+                    &[selected],
+                    7.0,
+                );
+            }
         }
     }
 

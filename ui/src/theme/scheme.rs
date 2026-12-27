@@ -1134,21 +1134,23 @@ impl Scheme {
     }
 }
 
-/// The wash behind selected text. Carry the page's hue through the change in
-/// lightness, leaving neutral pages neutral.
+/// Keep the accent hue, easing strong colors and moving close accents away
+/// from the page enough to leave room for the background to show through.
 fn selection(design: &Design, grounds: &[Color]) -> Color {
     let page = design.neutral.base;
     let card = design.card.base.over(page);
     let text = design.neutral.foreground;
+    let accent = design.primary.base;
     let (lightness, target) = if design.neutral.is_dark {
-        (0.93, 1.61)
+        (accent.l.max(0.72), 1.61)
     } else {
-        (0.36, 1.9)
+        (accent.l.min(0.47), 1.9)
     };
-    let ink = oklch(lightness, (page.c * 3.0).min(0.10), page.h);
+    let chroma = accent.c / (1.0 + 2.0 * accent.c);
+    let ink = oklch(lightness, chroma.min(0.15), accent.h);
 
-    // Aim for the target contrast on the composer while keeping the text
-    // readable across the whole gradient, including hovered messages.
+    // Find the strongest wash within the composer's contrast ceiling that
+    // keeps text readable across the gradient, including hovered messages.
     let mut wash = ink.alpha(0.08);
     let mut high = 0.5;
     for _ in 0..8 {
@@ -1163,7 +1165,9 @@ fn selection(design: &Design, grounds: &[Color]) -> Color {
             high = next.a;
         }
     }
-    wash
+    // Ease back from that ceiling, especially on dark surfaces where a
+    // bright block behind several lines of text draws more attention.
+    wash.scale_alpha(if design.neutral.is_dark { 0.78 } else { 0.88 })
 }
 
 fn paint(role: &mut Palette, base: Color, foreground: Color, border: Color) {
