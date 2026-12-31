@@ -27,17 +27,9 @@ pub(super) fn readable(text: Color, grounds: &[Color], mode: Mode, needed: f32) 
     shifted(text, grounds, mode, needed, |part| 1.0 - part)
 }
 
-/// [`readable`] for an icon that is recognized by its color. It keeps all of its
-/// chroma at first, and only loses it on the second half of the way to white or
-/// black.
-pub(super) fn vivid(icon: Color, grounds: &[Color], mode: Mode, needed: f32) -> Color {
-    let chroma = |part: f32| (2.0 * (1.0 - part)).min(1.0);
-    shifted(icon, grounds, mode, needed, chroma)
-}
-
 /// `color`, moved towards white or black by just enough. `chroma` is how much of
 /// its chroma it keeps after a `part` of the way.
-fn shifted(
+pub(super) fn shifted(
     color: Color,
     grounds: &[Color],
     mode: Mode,

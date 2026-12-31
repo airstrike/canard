@@ -50,34 +50,13 @@ pub(crate) struct Fill {
 
 impl Fill {
     /// The same opacities for every channel: 13% at rest, 16% hovered and 24%
-    /// pressed. All three are lower, in the same proportion, if the topic would
-    /// be hard to read, or if the icon could only be seen without its color.
+    /// pressed.
     pub(crate) fn new(theme: &Theme, color: [u8; 3]) -> Self {
-        /// The parts of the opacities to try. With the last one, the fill has 8%
-        /// at rest, which can still be seen.
-        const PARTS: [f32; 5] = [1.0, 0.9, 0.8, 0.7, WEAKEST];
-        const WEAKEST: f32 = 0.6;
-        /// How much of its chroma the icon has to keep.
-        const KEPT: f32 = 0.75;
-        /// A color with less chroma is a gray, which has no color to lose.
-        const GRAY: f32 = 0.02;
+        const OPACITIES: [f32; 3] = [0.13, 0.16, 0.24];
+        /// The strongest highlight of the channel or the topic, when pressed.
+        const HIGHLIGHT: f32 = 0.09;
 
         let color = picked(color);
-        let fill = PARTS.into_iter().find_map(|part| {
-            let fill = Self::with_part(theme, color, part);
-            let topic = contrast::worst(theme.sidebar.foreground, &fill.grounds(theme));
-            let is_colored = color.c < GRAY || fill.icon.c >= color.c * KEPT;
-            (topic >= contrast::TEXT && is_colored).then_some(fill)
-        });
-        fill.unwrap_or_else(|| Self::with_part(theme, color, WEAKEST))
-    }
-
-    /// The fill with a `part` of its normal opacities.
-    fn with_part(theme: &Theme, color: Color, part: f32) -> Self {
-        const REST: f32 = 0.13;
-        const HOVERED: f32 = 0.16;
-        const PRESSED: f32 = 0.24;
-
         // With the same lightness and a similar chroma, no channel stands out
         // more than another, and a pale color doesn't look gray.
         let tint = Color {
@@ -85,43 +64,26 @@ impl Fill {
             c: (color.c * 1.6).min(0.14),
             ..color
         };
-        let mut fill = Self {
-            rest: tint.alpha(REST * part),
-            hovered: tint.alpha(HOVERED * part),
-            pressed: tint.alpha(PRESSED * part),
-            icon: color,
-            name: theme.muted.foreground,
-        };
+        let fills = OPACITIES.map(|opacity| tint.alpha(opacity));
+        let highlight = theme.neutral.foreground.alpha(HIGHLIGHT);
+        let plain = backdrop::page_ends(theme).map(|page| fills.map(|fill| fill.over(page)));
+        let highlighted = plain.map(|grounds| grounds.map(|ground| highlight.over(ground)));
+        let all = [plain, highlighted];
         let mode = mode(theme);
-        fill.icon = contrast::vivid(fill.icon, &fill.grounds(theme), mode, ICON);
-        fill.name = contrast::readable(fill.name, &fill.plain(theme), mode, contrast::TEXT);
-        fill
-    }
 
-    /// The three backgrounds, on the page.
-    fn plain(&self, theme: &Theme) -> [Color; 6] {
-        let [start, end] = backdrop::page_ends(theme);
-        [
-            self.rest.over(start),
-            self.rest.over(end),
-            self.hovered.over(start),
-            self.hovered.over(end),
-            self.pressed.over(start),
-            self.pressed.over(end),
-        ]
-    }
-
-    /// The same, and those of the channel and the topic under the pointer.
-    fn grounds(&self, theme: &Theme) -> [Color; 12] {
-        /// The strongest highlight of a part of the button, when it is pressed.
-        const PART: f32 = 0.09;
-
-        let plain = self.plain(theme);
-        let part = theme.neutral.foreground.alpha(PART);
-        std::array::from_fn(|at| match plain.get(at) {
-            Some(ground) => *ground,
-            None => part.over(plain[at - plain.len()]),
-        })
+        // The icon is recognized by its color, so it keeps all of its chroma on
+        // the first half of the way to white or black.
+        let chroma = |part: f32| (2.0 * (1.0 - part)).min(1.0);
+        let icon = contrast::shifted(color, all.as_flattened().as_flattened(), mode, ICON, chroma);
+        let name = theme.muted.foreground;
+        let [rest, hovered, pressed] = fills;
+        Self {
+            rest,
+            hovered,
+            pressed,
+            icon,
+            name: contrast::readable(name, plain.as_flattened(), mode, contrast::TEXT),
+        }
     }
 }
 

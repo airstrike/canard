@@ -150,16 +150,12 @@ pub(crate) fn source(color: [u8; 3]) -> impl Fn(&Theme, Status) -> Style {
 
 /// The link to the channel inside a [`source`] button.
 pub(crate) fn link(color: [u8; 3]) -> impl Fn(&Theme, Status) -> Style {
-    move |theme, status| {
-        let style = navigation(theme, status);
-        if is_hovered(status) {
-            return style;
-        }
-        let name = theme::channel::Fill::new(theme, color).name;
-        Style {
-            text_color: name.into(),
-            ..style
-        }
+    move |theme, status| match status {
+        Status::Hovered | Status::Pressed => navigation(theme, status),
+        Status::Active | Status::Disabled => Style {
+            text_color: theme::channel::Fill::new(theme, color).name.into(),
+            ..navigation(theme, status)
+        },
     }
 }
 
