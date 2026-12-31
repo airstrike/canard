@@ -634,6 +634,7 @@ dependencies = [
  "emojis",
  "fake",
  "image",
+ "iri-string",
  "jiff",
  "objc2",
  "objc2-app-kit",

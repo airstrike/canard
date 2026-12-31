@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use canard_model::linkifier::Linkifier;
 use canard_model::people::People;
 use canard_model::profile;
 use canard_model::{emoji, folder, stream, user};
@@ -48,6 +49,9 @@ pub struct Org {
     /// The custom emoji of the organization.
     #[serde(default)]
     pub custom_emoji: Vec<emoji::Custom>,
+    /// What turns text such as `#391` into links.
+    #[serde(default)]
+    pub linkifiers: Vec<Linkifier>,
     /// Deactivated users and system bots, who can still appear in messages.
     #[serde(default)]
     pub others: Vec<user::User>,
@@ -203,6 +207,7 @@ mod tests {
             realm_topics_policy: None,
             folders: Vec::new(),
             custom_emoji: Vec::new(),
+            linkifiers: Vec::new(),
             app: panes::Saved {
                 hides_muted,
                 ..panes::Saved::default()
@@ -342,6 +347,7 @@ mod tests {
             realm_topics_policy: Some(stream::topics::Policy::DisableEmptyTopic),
             folders: Vec::new(),
             custom_emoji: Vec::new(),
+            linkifiers: Vec::new(),
             app: panes::Saved {
                 collapsed: collapsed.clone(),
                 hides_muted: true,
@@ -397,6 +403,7 @@ mod tests {
         assert_eq!(decoded.self_user.role, user::Role::Member);
         assert!(decoded.app.collapsed.contains(group::Key::Archived));
         assert!(decoded.folders.is_empty());
+        assert!(decoded.linkifiers.is_empty());
         assert!(!decoded.app.hides_muted);
         assert!(!decoded.app.hides_recent);
         assert!(!decoded.app.hides_feed);

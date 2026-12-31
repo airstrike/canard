@@ -8,11 +8,13 @@ pub mod alerts;
 pub mod direct;
 pub mod disk;
 pub mod emoji;
+pub mod linkifier;
 pub mod muting;
 pub mod seen;
 pub mod unread;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use canard_client::Client;
 use canard_client::event_queue;
@@ -21,6 +23,7 @@ use canard_client::link::{self, Target};
 use canard_client::presence;
 use canard_model::folder;
 use canard_model::group;
+use canard_model::linkifier::Linkifier;
 use canard_model::message;
 use canard_model::people::People;
 use canard_model::profile;
@@ -143,6 +146,8 @@ pub struct Org {
     pub groups: Vec<group::Group>,
     /// The emoji for reactions and messages.
     pub emoji: emoji::State,
+    /// What turns text such as `#391` in messages into links.
+    linkifiers: Arc<linkifier::List>,
     /// The channels and topics that are muted.
     pub muting: muting::State,
     /// The notification settings.
@@ -207,6 +212,7 @@ impl Org {
             statuses: HashMap::new(),
             groups: Vec::new(),
             emoji: emoji::State::new(Vec::new()),
+            linkifiers: Arc::default(),
             muting: muting::State::default(),
             alerts,
             unread: unread::State::default(),
@@ -374,6 +380,8 @@ impl Org {
         self.realm_topics_policy = cached.realm_topics_policy;
         self.folders = cached.folders;
         self.emoji = emoji::State::new(cached.custom_emoji);
+        self.set_linkifiers(cached.linkifiers);
+        self.reread();
     }
 
     /// The name of the organization, or its address if the name is not known
@@ -420,15 +428,24 @@ impl Org {
     /// Store names or images of emoji that were loaded.
     fn update_emoji(&mut self, message: emoji::Message) {
         self.emoji.update(message);
-        self.emojify();
+        self.reread();
     }
 
-    /// Pass the emoji names of the server to the chat, which shows messages
-    /// with them.
-    fn emojify(&mut self) {
+    /// Use the linkifiers that the server sent. After most reconnects they are
+    /// still the same.
+    fn set_linkifiers(&mut self, linkifiers: Vec<Linkifier>) {
+        if self.linkifiers.source() != linkifiers {
+            self.linkifiers = Arc::new(linkifier::List::new(linkifiers));
+        }
+    }
+
+    /// Pass the emoji names and the linkifiers of the server to what shows
+    /// messages with them.
+    fn reread(&mut self) {
         if let Some(panes) = &mut self.panes {
-            panes.chat.emojify(&self.emoji.catalog.standard);
-            panes.activity.emojify(&self.emoji.catalog.standard);
+            let emoji = &self.emoji.catalog.standard;
+            panes.chat.reread(emoji, &self.linkifiers);
+            panes.activity.reread(emoji, &self.linkifiers);
         }
     }
 
@@ -601,7 +618,8 @@ impl Org {
         let resumed = panes.resume(&self.client, channels).map(Message::Panes);
         let revisited = self.revisit();
         self.knows_channels = true;
-        self.emojify();
+        self.set_linkifiers(initial.linkifiers);
+        self.reread();
 
         // Prefetch topic lists for every subscribed stream so the sidebar
         // can categorize Channels (<=1 topic) vs Forums (2+ topics)
@@ -728,6 +746,7 @@ impl Org {
                 realm_topics_policy: self.realm_topics_policy,
                 folders: self.folders.clone(),
                 custom_emoji: self.emoji.custom().to_vec(),
+                linkifiers: self.linkifiers.source().to_vec(),
                 app: self.panes.as_ref().map(Panes::saved).unwrap_or_default(),
             },
         );
@@ -900,6 +919,11 @@ impl Org {
                 let changed = self.emoji.change(custom, &self.client);
                 self.persist();
                 return changed.map(Message::Emoji);
+            }
+            event_queue::Event::Linkifiers(linkifiers) => {
+                self.set_linkifiers(linkifiers);
+                self.reread();
+                self.persist();
             }
             event_queue::Event::User(change) => {
                 self.change_people(change);
@@ -1293,6 +1317,27 @@ mod tests {
             ..event_queue::Initial::default()
         });
         assert_eq!(state(&org), "Some(Loading)");
+    }
+
+    #[test]
+    fn a_reconnect_with_the_same_linkifiers_keeps_the_compiled_ones() {
+        let mut org = fixture::org();
+        let ada = org.users[0].clone();
+        let mut connect = |id: &str| {
+            let _ = org.connect(event_queue::Initial {
+                realm_users: vec![ada.clone()],
+                self_user_id: ada.id,
+                linkifiers: vec![Linkifier {
+                    pattern: id.into(),
+                    template: "https://a.example".into(),
+                }],
+                ..event_queue::Initial::default()
+            });
+            Arc::clone(&org.linkifiers)
+        };
+        let first = connect("#1");
+        assert!(Arc::ptr_eq(&first, &connect("#1")));
+        assert!(!Arc::ptr_eq(&first, &connect("#2")));
     }
 
     #[test]

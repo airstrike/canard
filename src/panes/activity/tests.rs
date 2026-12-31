@@ -1,3 +1,4 @@
+use canard_model::linkifier::Linkifier;
 use canard_model::message;
 use canard_model::people::People;
 use canard_model::topic::Visibility;
@@ -181,6 +182,30 @@ fn activity_honors_current_subscriptions_and_muting_with_topic_exceptions() {
     assert!(!shows(&org, &dock));
     assert!(!shows(&org, &Place::Direct(People::new([2, 3]))));
     assert!(!shows(&org, &Place::Direct(People::new([1, 3]))));
+}
+
+#[test]
+fn messages_in_feed_get_links_when_the_linkifiers_arrive() {
+    let org = fixture::org();
+    let mut state = State::default();
+    let _ = state.enter(View::Feed, &org.client);
+    let _ = state.update(page(1, vec![channel(1, "Crew", "#12")]), &org.client);
+    let pressed = |state: &State| {
+        let mut ui = panel(state, &org, true);
+        let place = ui.find("#12").unwrap().bounds();
+        testing::click(&mut ui, place.x + 4.0, place.center_y());
+        ui.into_messages().find_map(|message| match message {
+            Message::Link(url) => Some(url),
+            _ => None,
+        })
+    };
+    assert_eq!(pressed(&state), None);
+    let numbers = linkifier::List::new(vec![Linkifier {
+        pattern: r"#(?P<id>\d+)".into(),
+        template: "https://a.example/{id}".into(),
+    }]);
+    state.reread(&Arc::default(), &Arc::new(numbers));
+    assert_eq!(pressed(&state), Some("https://a.example/12".into()));
 }
 
 fn visible(state: &State, org: &Org) -> String {

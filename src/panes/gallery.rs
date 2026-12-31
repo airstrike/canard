@@ -8,7 +8,7 @@ mod selection;
 
 use std::collections::{HashMap, VecDeque};
 
-use canard_client::address::Url;
+use canard_client::address::{self, Url};
 use canard_client::error::Error;
 use canard_client::preview::{self, Preview};
 use canard_client::site::{self, Page};
@@ -621,9 +621,7 @@ impl State {
 
 /// Open a link from a message in the browser, if it is a web or email address.
 pub fn browse(client: &Client, link: &str) {
-    let url = client
-        .resolve(link)
-        .filter(|url| matches!(url.scheme(), "http" | "https" | "mailto"));
+    let url = client.resolve(link).filter(address::is_openable);
     match url {
         Some(url) => {
             if let Err(error) = open::that(url.as_str()) {

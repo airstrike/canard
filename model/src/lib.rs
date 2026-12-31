@@ -3,6 +3,7 @@
 pub mod emoji;
 pub mod folder;
 pub mod group;
+pub mod linkifier;
 pub mod message;
 pub mod org;
 pub mod people;

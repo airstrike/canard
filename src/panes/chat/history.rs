@@ -20,6 +20,7 @@ use super::passage::{self, Part, Passage};
 use super::place::{Base, Place};
 use super::reactions;
 use crate::org::emoji::catalog::Standard;
+use crate::org::linkifier;
 use crate::panes::delivery::{self, To};
 use crate::panes::relocation::{Relocation, Topic};
 
@@ -39,10 +40,8 @@ pub enum Load {
 
 /// The loaded messages and the load state of each place.
 pub struct History {
-    /// The address of the server, to tell its own pictures from others.
-    server: String,
-    /// The emoji catalog, for shortcodes in messages.
-    emoji: Arc<Standard>,
+    /// Parses the content of messages.
+    reader: content::Reader,
     /// The messages of each channel and direct conversation, the oldest first.
     messages: HashMap<Base, Vec<message::Message>>,
     /// The parsed content of each message.
@@ -88,8 +87,7 @@ impl History {
     /// An empty history for this server.
     pub fn new(server: impl Into<String>) -> Self {
         Self {
-            server: server.into(),
-            emoji: Arc::default(),
+            reader: content::Reader::new(server),
             messages: HashMap::new(),
             contents: HashMap::new(),
             loads: HashMap::new(),
@@ -101,24 +99,23 @@ impl History {
         }
     }
 
-    /// Use this emoji catalog, and parse loaded messages again that may have
-    /// shortcodes.
-    pub fn emojify(&mut self, emoji: &Arc<Standard>) {
-        if Arc::ptr_eq(&self.emoji, emoji) {
-            return;
-        }
-        self.emoji = Arc::clone(emoji);
+    /// Use these emoji and linkifiers, and parse the loaded messages again that
+    /// may show them. Returns false if they are the current ones.
+    pub fn reread(&mut self, emoji: &Arc<Standard>, linkifiers: &Arc<linkifier::List>) -> bool {
+        let Some(is_outdated) = self.reader.update(emoji, linkifiers) else {
+            return false;
+        };
         let passage = self.passage.iter().flat_map(|it| &it.messages);
         let known = self.messages.values().flatten().chain(passage);
-        for message in known.filter(|it| it.content.contains(':')) {
-            let content = content::read(message, &self.server, emoji);
-            self.contents.insert(message.id, content);
+        for message in known.filter(|it| is_outdated(&it.content)) {
+            self.contents.insert(message.id, self.reader.read(message));
         }
+        true
     }
 
     /// The address of the server.
     pub fn server(&self) -> &str {
-        &self.server
+        &self.reader.server
     }
 
     /// The loaded messages of a channel or a direct conversation.
@@ -149,7 +146,7 @@ impl History {
     pub fn answered(&self, answer: &message::Message) -> Option<&message::Message> {
         let quote = content::Quote::parse(&answer.content)?;
         if let Some(link) = quote.link {
-            return self.message(Target::parse(&self.server, link)?.message()?);
+            return self.message(Target::parse(self.server(), link)?.message()?);
         }
         let known = self.messages(&Base::of(answer)?).iter().rev();
         // A message in the outbox has id 0.
@@ -159,7 +156,7 @@ impl History {
 
     /// Parse the content of a message.
     pub fn read(&self, content: &str) -> Content {
-        content::parse(content, &self.server, &self.emoji)
+        self.reader.parse(content)
     }
 
     /// The message that a request from this `sender` becomes when it arrives.
@@ -364,8 +361,7 @@ impl History {
         passage.finish(part, page);
         // The content parsed before can be from an older text.
         for message in passage.messages.iter().filter(|it| !known.contains(&it.id)) {
-            let content = content::read(message, &self.server, &self.emoji);
-            self.contents.insert(message.id, content);
+            self.contents.insert(message.id, self.reader.read(message));
         }
         if passage.is_complete() {
             let place = passage.place.clone();
@@ -417,10 +413,7 @@ impl History {
             let known = self.messages.entry(base).or_default();
             let old = known.iter_mut().find(|it| it.id == message.id);
             if old.as_ref().is_none_or(|it| it.content != message.content) {
-                self.contents.insert(
-                    message.id,
-                    content::read(&message, &self.server, &self.emoji),
-                );
+                self.contents.insert(message.id, self.reader.read(&message));
             }
             match old {
                 Some(old) => *old = message,
@@ -441,8 +434,7 @@ impl History {
         };
         let known = self.messages.entry(base).or_default();
         if !known.iter().any(|it| it.id == message.id) {
-            let content = content::read(&message, &self.server, &self.emoji);
-            self.contents.insert(message.id, content);
+            self.contents.insert(message.id, self.reader.read(&message));
             known.push(message);
         }
     }
@@ -459,8 +451,7 @@ impl History {
             edited = Some(message.clone());
         }
         if let Some(message) = edited {
-            let content = content::read(&message, &self.server, &self.emoji);
-            self.contents.insert(id, content);
+            self.contents.insert(id, self.reader.read(&message));
         }
     }
 

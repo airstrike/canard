@@ -18,6 +18,7 @@ use super::channel;
 use super::chat::{Place, Settings, time};
 use crate::org::Org;
 use crate::org::emoji::catalog::Standard;
+use crate::org::linkifier;
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -90,8 +91,8 @@ impl State {
         self.ask(client)
     }
 
-    pub fn emojify(&mut self, emoji: &Arc<Standard>) {
-        self.history.emojify(emoji);
+    pub fn reread(&mut self, emoji: &Arc<Standard>, linkifiers: &Arc<linkifier::List>) {
+        self.history.reread(emoji, linkifiers);
     }
 
     pub fn follow(&mut self, event: &Event) {
@@ -159,7 +160,7 @@ impl State {
         let request = self.asked;
         self.load = Load::Loading(request);
         self.pending.clear();
-        self.history.server = client.base_url().to_owned();
+        self.history.reader.server = client.base_url().to_owned();
         let anchor = self.oldest.map_or(Anchor::Newest, Anchor::Message);
         let client = client.clone();
         Task::perform(

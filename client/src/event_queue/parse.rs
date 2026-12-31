@@ -4,7 +4,8 @@ use canard_model::topic::Name;
 
 use super::registration::parse_subscriptions;
 use super::{
-    Event, channel, emoji, folder, reaction, setting, subscription, topic, typing, unread, user,
+    Event, channel, emoji, folder, linkifier, reaction, setting, subscription, topic, typing,
+    unread, user,
 };
 use crate::presence;
 
@@ -158,6 +159,7 @@ fn parse_event(event: &serde_json::Value, policy: &channel::Policy) -> Option<Ev
         }
         "user_topic" => topic::Preference::from_value(event).map(Event::Topic),
         "realm_emoji" => emoji::from_value(event).map(Event::CustomEmoji),
+        "realm_linkifiers" => linkifier::from_value(event).map(Event::Linkifiers),
         "channel_folder" => folder::Change::from_event(event).map(Event::Folder),
         "subscription" => {
             let op = subscription::Op::from_wire(event.get("op").and_then(|v| v.as_str())?)?;

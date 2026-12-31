@@ -8,6 +8,7 @@ mod connection;
 pub mod direct;
 mod emoji;
 pub mod folder;
+mod linkifier;
 mod parse;
 pub mod reaction;
 mod registration;
@@ -71,6 +72,9 @@ pub struct Initial {
     pub rights: rights::Rights,
     /// The custom emoji of the organization.
     pub custom_emoji: Vec<canard_model::emoji::Custom>,
+    /// The linkifiers of the organization, the first to apply first. Empty
+    /// before feature level 176.
+    pub linkifiers: Vec<canard_model::linkifier::Linkifier>,
     /// The address of the JSON file with the names of the Unicode emoji. `None`
     /// before feature level 140.
     pub emoji_names_url: Option<String>,
@@ -153,6 +157,9 @@ pub enum Event {
     /// A custom emoji was added or removed. This is the new list of all of
     /// them.
     CustomEmoji(Vec<canard_model::emoji::Custom>),
+    /// A linkifier was added, changed, moved or removed. This is the new list of
+    /// all of them.
+    Linkifiers(Vec<canard_model::linkifier::Linkifier>),
     /// A channel folder was added or changed, or the folders were reordered.
     Folder(folder::Change),
     /// Someone joined the organization, got another role, or had their account

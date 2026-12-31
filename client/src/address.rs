@@ -11,6 +11,12 @@ pub fn resolve(server: &str, link: &str) -> Option<Url> {
     Url::parse(server).ok()?.join(link).ok()
 }
 
+/// Whether Canard opens such a link from a message: web pages and email
+/// addresses.
+pub fn is_openable(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https" | "mailto")
+}
+
 /// The address of a server: scheme, host and port, without a path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Server(String);

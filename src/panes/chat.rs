@@ -48,6 +48,7 @@ use self::passage::Passage;
 use self::post::Post;
 use crate::org;
 use crate::org::emoji::catalog::Standard;
+use crate::org::linkifier;
 use crate::panes::context::Target;
 use crate::panes::delivery::{self, Failure, To};
 use crate::panes::gallery;
@@ -1231,10 +1232,11 @@ impl State {
         Task::batch([open, confirmed])
     }
 
-    /// Render emoji shortcodes in messages with this catalog.
-    pub fn emojify(&mut self, emoji: &Arc<Standard>) {
-        self.history.emojify(emoji);
-        self.outbox.read(|content| self.history.read(content));
+    /// Show messages with these emoji and linkifiers.
+    pub fn reread(&mut self, emoji: &Arc<Standard>, linkifiers: &Arc<linkifier::List>) {
+        if self.history.reread(emoji, linkifiers) {
+            self.outbox.read(|content| self.history.read(content));
+        }
     }
 
     /// The address of the server.
@@ -1830,6 +1832,7 @@ mod tests {
     use crate::fixture;
     use crate::panes::sidebar::Shape;
     use canard_model::emoji::{Emoji, Kind};
+    use canard_model::linkifier::Linkifier;
     use ui::content::text_editor::{self, Edit};
     use ui::interaction::Id;
     use ui::runtime::keyboard::key::Named;
@@ -3357,6 +3360,71 @@ mod tests {
         let named = org::emoji::Message::Named(named);
         let _ = org.update(org::Message::Emoji(named), fixture::NOW);
         assert!(shown(&org).find("By the :ocean:").is_err());
+    }
+
+    /// Turns `#12` into a link to this website.
+    fn linkifiers(website: &str) -> event_queue::Event {
+        event_queue::Event::Linkifiers(vec![Linkifier {
+            pattern: r"#(?P<id>\d+)".into(),
+            template: format!("{website}/{{id}}"),
+        }])
+    }
+
+    /// The link that opens when the text `#12` is pressed.
+    fn pressed(org: &org::Org) -> Option<String> {
+        let mut ui = shown(org);
+        let place = ui.find("#12").unwrap().bounds();
+        testing::click(&mut ui, place.x + 4.0, place.center_y());
+        published(ui).into_iter().find_map(|message| match message {
+            Message::LinkClicked(url) => Some(url),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn links_follow_the_linkifiers_and_are_there_after_a_restart() {
+        let message = message::Message {
+            stream_id: Some(fixture::OPEN),
+            ..fixture::message(99, 2, "", fixture::NOW, "#12")
+        };
+        let mut org = fixture::org();
+        let _ = org.handle_event(event_queue::Event::Message(message.clone()));
+        assert_eq!(pressed(&org), None);
+        for website in ["https://a.example", "https://b.example"] {
+            let _ = org.handle_event(linkifiers(website));
+            assert_eq!(pressed(&org), Some(format!("{website}/12")));
+        }
+
+        let mut restarted = org::Org::new(org::Id(0), fixture::account());
+        let open = Base::Channel(fixture::OPEN);
+        let panes = restarted.panes.as_mut().unwrap();
+        let _ = panes.chat.set_home(&open, Some(Name::UNNAMED), &org.client);
+        change(
+            &mut restarted,
+            Message::HistoryLoaded {
+                place: Place::topic(fixture::OPEN, ""),
+                page: Ok(Page {
+                    messages: vec![message],
+                    ..Page::default()
+                }),
+            },
+        );
+        assert_eq!(pressed(&restarted), Some("https://b.example/12".into()));
+
+        let _ = org.handle_event(event_queue::Event::Linkifiers(Vec::new()));
+        assert_eq!(pressed(&org), None);
+    }
+
+    #[test]
+    fn a_message_that_is_not_sent_yet_has_links() {
+        let mut org = fixture::org();
+        let _ = org.handle_event(linkifiers("https://a.example"));
+        change(&mut org, typed("#12"));
+        let place = Place::topic(fixture::OPEN, "");
+        change(&mut org, Message::Composer(composer::Message::Submit(place)));
+        assert_eq!(pressed(&org), Some("https://a.example/12".into()));
+        let _ = org.handle_event(linkifiers("https://b.example"));
+        assert_eq!(pressed(&org), Some("https://b.example/12".into()));
     }
 
     #[test]

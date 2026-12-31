@@ -2,7 +2,7 @@
 
 use canard_model::profile::Field;
 
-use super::{Initial, channel, direct, emoji, setting, topic, unread};
+use super::{Initial, channel, direct, emoji, linkifier, setting, topic, unread};
 use crate::{error, presence, response, timeout, zulip};
 
 /// The registered queue, with the state at that time.
@@ -21,13 +21,13 @@ pub(super) async fn register(client: &zulip::Client) -> error::Result<Registrati
         .form(&[
             (
                 "event_types",
-                r#"["message","update_message","update_message_flags","realm","delete_message","reaction","subscription","stream","user_topic","channel_folder","realm_user","realm_emoji","user_group","presence","user_status","typing","user_settings","heartbeat"]"#,
+                r#"["message","update_message","update_message_flags","realm","delete_message","reaction","subscription","stream","user_topic","channel_folder","realm_user","realm_emoji","realm_linkifiers","user_group","presence","user_status","typing","user_settings","heartbeat"]"#,
             ),
             // Unread messages are only sent if both of the first two types are
             // requested.
             (
                 "fetch_event_types",
-                r#"["message","update_message_flags","subscription","user_topic","realm_user","realm","realm_emoji","realm_user_groups","channel_folders","presence","user_status","recent_private_conversations","user_settings","custom_profile_fields"]"#,
+                r#"["message","update_message_flags","subscription","user_topic","realm_user","realm","realm_emoji","realm_linkifiers","realm_user_groups","channel_folders","presence","user_status","recent_private_conversations","user_settings","custom_profile_fields"]"#,
             ),
             ("apply_markdown", "false"),
             ("client_gravatar", "true"),
@@ -36,7 +36,7 @@ pub(super) async fn register(client: &zulip::Client) -> error::Result<Registrati
             // missing.
             (
                 "client_capabilities",
-                r#"{"notification_settings_null":true,"bulk_message_deletion":true,"archived_channels":true,"empty_topic_name":true,"stream_typing_notifications":true,"user_settings_object":true}"#,
+                r#"{"notification_settings_null":true,"bulk_message_deletion":true,"archived_channels":true,"empty_topic_name":true,"stream_typing_notifications":true,"user_settings_object":true,"linkifier_url_template":true}"#,
             ),
         ])
         ;
@@ -115,6 +115,7 @@ pub(super) async fn register(client: &zulip::Client) -> error::Result<Registrati
             topics: topic::Preference::from_register(&body),
             rights,
             custom_emoji: emoji::from_value(&body).unwrap_or_default(),
+            linkifiers: linkifier::from_value(&body).unwrap_or_default(),
             emoji_names_url: body
                 .get("server_emoji_data_url")
                 .and_then(|v| v.as_str())

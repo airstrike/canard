@@ -7,13 +7,13 @@ use canard_client::event_queue::Event;
 use canard_model::message::Message;
 
 use crate::org::emoji::catalog::Standard;
+use crate::org::linkifier;
 use crate::panes::chat::{Place, content};
 use crate::panes::relocation::Relocation;
 
 #[derive(Default)]
 pub(super) struct State {
-    pub server: String,
-    emoji: Option<Arc<Standard>>,
+    pub reader: content::Reader,
     pub messages: BTreeMap<i64, Entry>,
     pub recent: Vec<Conversation>,
 }
@@ -24,17 +24,14 @@ impl State {
         self.recent.clear();
     }
 
-    pub fn emojify(&mut self, emoji: &Arc<Standard>) {
-        if self
-            .emoji
-            .as_ref()
-            .is_some_and(|old| Arc::ptr_eq(old, emoji))
-        {
+    pub fn reread(&mut self, emoji: &Arc<Standard>, linkifiers: &Arc<linkifier::List>) {
+        let Some(is_outdated) = self.reader.update(emoji, linkifiers) else {
             return;
-        }
-        self.emoji = Some(emoji.clone());
+        };
         for entry in self.messages.values_mut() {
-            entry.text = Text::read(&entry.raw, &self.server, emoji);
+            if is_outdated(&entry.raw.content) {
+                entry.text = Text::read(&entry.raw, &self.reader);
+            }
         }
     }
 
@@ -89,10 +86,9 @@ impl State {
         else {
             return false;
         };
-        let emoji = self.emoji.get_or_insert_with(Arc::default);
         slot.insert(Entry {
             place: Place::topic(stream_id, message.topic.clone()),
-            text: Text::read(&message, &self.server, emoji),
+            text: Text::read(&message, &self.reader),
             raw: message,
         });
         true
@@ -126,8 +122,7 @@ impl State {
                     }
                     if let Some(text) = content {
                         entry.raw.content.clone_from(text);
-                        let emoji = self.emoji.get_or_insert_with(Arc::default);
-                        entry.text = Text::read(&entry.raw, &self.server, emoji);
+                        entry.text = Text::read(&entry.raw, &self.reader);
                         changed = true;
                     }
                 }
@@ -194,15 +189,15 @@ pub(super) struct Text {
 }
 
 impl Text {
-    fn read(raw: &Message, server: &str, emoji: &Standard) -> Self {
-        let mut summary = content::summary(&raw.content, server, emoji);
+    fn read(raw: &Message, reader: &content::Reader) -> Self {
+        let mut summary = content::summary(&raw.content, &reader.server, &reader.emoji);
         if let Some((at, _)) = summary.char_indices().nth(220) {
             summary.truncate(at);
             summary.push('…');
         }
         Self {
-            body: content::read(raw, server, emoji),
-            reply: content::Reply::parse(&raw.content, emoji),
+            body: reader.read(raw),
+            reply: content::Reply::parse(&raw.content, &reader.emoji),
             summary,
             words: raw.content.to_lowercase(),
         }

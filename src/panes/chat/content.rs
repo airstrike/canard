@@ -7,7 +7,7 @@ mod reference;
 
 use std::borrow::Cow;
 use std::ops::Range;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use canard_client::upload;
 use canard_model::message;
@@ -21,8 +21,8 @@ use ui::{Element, Theme};
 
 use self::links::Link;
 use self::reference::Reference;
-use crate::org::Org;
 use crate::org::emoji::catalog::Standard;
+use crate::org::{Org, linkifier};
 
 /// The parsed content of a message.
 pub struct Content {
@@ -235,38 +235,76 @@ impl Reply {
     }
 }
 
-/// Parse a message from `server`. A message of the GitHub integration can
-/// become a card.
-pub fn read(message: &message::Message, server: &str, emoji: &Standard) -> Content {
-    let Some(mut card) = github::parse(message) else {
-        return parse(&message.content, server, emoji);
-    };
-    card.person = emojify(&card.person, emoji).into_owned();
-    card.title = emojify(&card.title, emoji).into_owned();
-    card.note = card.note.map(|note| emojify(&note, emoji).into_owned());
-    let body = card.body.as_deref().unwrap_or_default();
-    let mut references = Vec::new();
-    let text = lines(body, emoji, &mut Names::Marked(&mut references)).join("\n");
-    Content {
-        markdown: markdown::parse(&text),
-        references,
-        pictures: Vec::new(),
-        links: Vec::new(),
-        card: Some(card),
-    }
+/// Parses the messages of an organization, with its emoji and linkifiers.
+#[derive(Default)]
+pub struct Reader {
+    /// The address of the server, to tell its own pictures from others.
+    pub server: String,
+    /// The emoji catalog, for shortcodes in messages.
+    pub emoji: Arc<Standard>,
+    linkifiers: Arc<linkifier::List>,
 }
 
-/// Parse the body of a message from `server`, without the quote it replies to.
-pub fn parse(content: &str, server: &str, emoji: &Standard) -> Content {
-    let (text, pictures) = split(content, server);
-    let mut references = Vec::new();
-    let text = standard(&text, emoji, &mut Names::Marked(&mut references));
-    Content {
-        markdown: markdown::parse(&text),
-        references,
-        pictures,
-        links: links::parse(content, server),
-        card: None,
+impl Reader {
+    /// A reader for this server. It has only the usual emoji and no linkifiers.
+    pub fn new(server: impl Into<String>) -> Self {
+        Self {
+            server: server.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Use these emoji and linkifiers. `None` if they are the current ones.
+    /// Otherwise returns which texts have to be parsed again.
+    pub fn update(
+        &mut self,
+        emoji: &Arc<Standard>,
+        linkifiers: &Arc<linkifier::List>,
+    ) -> Option<impl Fn(&str) -> bool + use<>> {
+        let has_emoji = !Arc::ptr_eq(&self.emoji, emoji);
+        let has_linkifiers = !Arc::ptr_eq(&self.linkifiers, linkifiers);
+        if !has_emoji && !has_linkifiers {
+            return None;
+        }
+        self.emoji = Arc::clone(emoji);
+        self.linkifiers = Arc::clone(linkifiers);
+        // Every shortcode has a colon.
+        Some(move |content: &str| has_linkifiers || content.contains(':'))
+    }
+
+    /// Parse a message. One of the GitHub integration can become a card.
+    pub fn read(&self, message: &message::Message) -> Content {
+        let Some(mut card) = github::parse(message) else {
+            return self.parse(&message.content);
+        };
+        let emoji = &self.emoji;
+        card.person = emojify(&card.person, emoji).into_owned();
+        card.title = emojify(&card.title, emoji).into_owned();
+        card.note = card.note.map(|note| emojify(&note, emoji).into_owned());
+        let body = card.body.as_deref().unwrap_or_default();
+        let mut references = Vec::new();
+        let text = lines(body, emoji, &mut Names::Marked(&mut references)).join("\n");
+        Content {
+            markdown: markdown::parse(&self.linkifiers.link(&text)),
+            references,
+            pictures: Vec::new(),
+            links: Vec::new(),
+            card: Some(card),
+        }
+    }
+
+    /// Parse the body of a message, without the quote it replies to.
+    pub fn parse(&self, content: &str) -> Content {
+        let (text, pictures) = split(content, &self.server);
+        let mut references = Vec::new();
+        let text = standard(&text, &self.emoji, &mut Names::Marked(&mut references));
+        Content {
+            markdown: markdown::parse(&self.linkifiers.link(&text)),
+            references,
+            pictures,
+            links: links::parse(content, &self.server),
+            card: None,
+        }
     }
 }
 
@@ -558,7 +596,11 @@ fn pattern(text: &str) -> Regex {
 
 #[cfg(test)]
 mod tests {
+    use canard_model::linkifier::Linkifier;
+    use ui::testing;
+
     use super::*;
+    use crate::fixture;
 
     const SERVER: &str = "https://harbor.example";
 
@@ -842,7 +884,7 @@ mod tests {
     #[test]
     fn names_are_marked_but_for_those_in_code_links_and_words() {
         let named = |content: &str| {
-            let found = parse(content, SERVER, &Standard::default()).references;
+            let found = Reader::new(SERVER).parse(content).references;
             found.iter().map(Reference::words).collect::<Vec<_>>()
         };
         assert_eq!(
@@ -880,5 +922,59 @@ mod tests {
             snippet(content, &Standard::default()),
             "Hi @Ada see the board or https://b.example let a = 1; old code"
         );
+    }
+
+    /// Turns `#12` into a link.
+    fn numbers() -> Arc<linkifier::List> {
+        Arc::new(linkifier::List::new(vec![Linkifier {
+            pattern: r"#(?P<id>\d+)".into(),
+            template: "https://a.example/{id}".into(),
+        }]))
+    }
+
+    /// The link that opens when the start of a text is pressed.
+    fn pressed(content: &Content, words: &str) -> Option<String> {
+        let (theme, palette) = (testing::theme(), testing::palette());
+        let org = fixture::org();
+        let view = content.view(&org, &theme, &palette, false, |url| url);
+        let mut ui = testing::view(view, (600.0, 800.0));
+        let place = ui.find(words).unwrap().bounds();
+        testing::click(&mut ui, place.x + 4.0, place.center_y());
+        ui.into_messages().next()
+    }
+
+    #[test]
+    fn a_reference_is_a_link_in_quotes_and_cards_but_not_in_code() {
+        let mut reader = Reader::new(SERVER);
+        let _ = reader.update(&Arc::default(), &numbers());
+        let link = Some("https://a.example/12".to_owned());
+        for content in ["#12", "> #12", "Look:\n```quote\n#12\n```\nYes", "- a\n- #12"] {
+            assert_eq!(pressed(&reader.parse(content), "#12"), link, "{content}");
+        }
+        for content in ["`#12`", "```\n#12\n```"] {
+            assert_eq!(pressed(&reader.parse(content), "#12"), None, "{content}");
+        }
+
+        let mut message = fixture::message(
+            1,
+            1,
+            "notifications",
+            fixture::NOW,
+            "ada [commented](https://github.com/a/b/pull/7#issuecomment-1) on \
+             [PR #7 Tides](https://github.com/a/b/pull/7):\n\n``` quote\n#12\n```",
+        );
+        message.client = "ZulipGitHubWebhook".into();
+        let card = reader.read(&message);
+        assert!(card.is_card());
+        assert_eq!(pressed(&card, "#12"), link);
+    }
+
+    #[test]
+    fn a_link_of_a_linkifier_has_no_preview() {
+        let mut reader = Reader::new(SERVER);
+        let _ = reader.update(&Arc::default(), &numbers());
+        let links = reader.parse("#12 https://b.example/").links;
+        let addresses: Vec<_> = links.iter().map(|it| it.url.as_str()).collect();
+        assert_eq!(addresses, ["https://b.example/"]);
     }
 }

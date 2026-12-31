@@ -1300,6 +1300,7 @@ impl Panes {
             | event_queue::Event::Direct(_)
             | event_queue::Event::Unread(_)
             | event_queue::Event::CustomEmoji(_)
+            | event_queue::Event::Linkifiers(_)
             | event_queue::Event::Folder(_)
             | event_queue::Event::User(_)
             | event_queue::Event::Presence(_)
