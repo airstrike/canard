@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn a_tile_with_mentions_counts_them_and_can_still_be_pressed() {
-        for (count, words) in [(3, "3"), (12, "12"), (100, "99+")] {
+        for (count, words) in [(3, "3"), (12, "12"), (100, "\u{221e}")] {
             let tile = tile("Zoo").unread(true).mentions(count).on_press(());
             let mut ui = simulator(Element::from(tile));
             ui.click(words).unwrap();

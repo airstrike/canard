@@ -1,17 +1,17 @@
 //! The markers for unread messages.
 
+mod badge;
+
 use iced::advanced::widget::{Meta, Tree};
 use iced::advanced::{Layout, Renderer as _, Widget, layout, renderer};
 use iced::{Background, Length, Rectangle, Size, border, mouse};
-use icedcn::Weight;
 
-use super::{Tone, View, container, text};
-use crate::{Element, Renderer, Theme, padding, theme};
+use super::View;
+use crate::{Element, Renderer, Theme, theme};
+use badge::Badge;
 
 /// The height of the bar beside an unread row or tile.
 pub(super) const DOT: f32 = 8.0;
-/// The height of a badge, and the width of one with a single digit.
-const BADGE: f32 = 16.0;
 
 /// The width of the bar.
 const BAR: f32 = 4.0;
@@ -70,28 +70,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Edge {
     }
 }
 
-/// A badge with a number, or `None` for 0. It counts the messages that mention
-/// the signed-in user, or the unread ones of a direct conversation.
+/// A red badge with a number, or `None` for 0. It counts the messages that
+/// mention the signed-in user, or the unread ones of a direct conversation.
 pub(super) fn badge<'a, Message: 'a>(count: usize) -> Option<View<'a, Message>> {
-    const MAX: usize = 99;
-
-    let words = match count {
-        0 => return None,
-        1..=MAX => count.to_string(),
-        _ => format!("{MAX}+"),
-    };
-    // A single digit gets a round badge, a longer number a pill.
-    let side = if count < 10 { 0.0 } else { 5.0 };
-    let words = text::role(words, theme::TEXT_TINY, Weight::Bold, Tone::Inherit);
-    let badge = container(words)
-        .padding(padding::horizontal(side))
-        .center_y(BADGE)
-        .style(theme::container::alert);
-    Some(if count < 10 {
-        badge.center_x(BADGE).into()
-    } else {
-        badge.into()
-    })
+    let badge = || crate::Widget::boxed(Badge::new(count, theme::container::alert));
+    (count > 0).then(|| badge().into())
 }
 
 #[cfg(test)]
