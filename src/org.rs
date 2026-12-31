@@ -856,6 +856,7 @@ impl Org {
                         event_queue::channel::Change::Archived(is) => stream.is_archived = is,
                         event_queue::channel::Change::Pinned(is) => stream.is_pinned = is,
                         event_queue::channel::Change::Closed(is) => stream.is_closed = is,
+                        event_queue::channel::Change::Color(color) => stream.color = Some(color),
                         event_queue::channel::Change::MentionsOfAll(value) => {
                             stream.notifies_mentions_of_all = value;
                         }

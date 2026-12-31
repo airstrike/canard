@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use canard_model::stream::Color;
 use canard_model::user::Role;
 use serde_json::Value;
 
@@ -21,6 +22,8 @@ pub enum Change {
     Pinned(bool),
     /// The current user muted or unmuted it.
     Muted(bool),
+    /// The current user picked another color for it.
+    Color(Color),
     /// Whether the current user is notified of every message in it, or only of
     /// mentions. `None` means their default for all channels.
     AllMessages(Option<bool>),
@@ -46,6 +49,7 @@ impl Change {
             // The opposite of `is_muted`, from servers that don't have that
             // yet.
             "in_home_view" => value.as_bool().map(|is_shown| Self::Muted(!is_shown)),
+            "color" => value.as_str().and_then(Color::from_hex).map(Self::Color),
             "desktop_notifications" => inheritable(value).map(Self::AllMessages),
             "wildcard_mentions_notify" => inheritable(value).map(Self::MentionsOfAll),
             _ => None,
@@ -521,7 +525,12 @@ mod tests {
             assert_eq!(mentions, Some(Change::MentionsOfAll(expected)));
         }
         assert_eq!(change("desktop_notifications", json!("odd")), None);
-        assert_eq!(change("color", json!("#fff")), None);
+        let color = Color::from_hex("#95a5fd").map(Change::Color);
+        assert!(color.is_some());
+        assert_eq!(change("color", json!("#95a5fd")), color);
+        assert_eq!(change("color", json!("odd")), None);
+        assert_eq!(change("color", Value::Null), None);
+        assert_eq!(change("description", json!("odd")), None);
         assert_eq!(change("is_archived", json!("odd")), None);
     }
 
