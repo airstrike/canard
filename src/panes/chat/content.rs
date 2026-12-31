@@ -970,7 +970,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_of_a_linkifier_has_no_preview() {
+    fn canard_makes_no_preview_for_a_link_of_a_linkifier() {
         let mut reader = Reader::new(SERVER);
         let _ = reader.update(&Arc::default(), &numbers());
         let links = reader.parse("#12 https://b.example/").links;
