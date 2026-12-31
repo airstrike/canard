@@ -206,7 +206,12 @@ pub fn minimize<Message: Send + 'static>() -> Task<Message> {
 pub fn present<Message: Send + 'static>() -> Task<Message> {
     window::latest()
         .and_then(|id| {
-            if is_wayland() {
+            // winit decides in the same way whether this is a Wayland desktop.
+            let is_wayland = cfg!(target_os = "linux")
+                && ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+                    .into_iter()
+                    .any(|name| std::env::var(name).is_ok_and(|it| !it.is_empty()));
+            if is_wayland {
                 let attention = window::UserAttention::Informational;
                 return window::request_user_attention::<()>(id, Some(attention));
             }
@@ -214,15 +219,6 @@ pub fn present<Message: Send + 'static>() -> Task<Message> {
             shown.chain(window::gain_focus(id))
         })
         .discard()
-}
-
-/// Whether the window is on a Wayland desktop. winit decides it the same way.
-fn is_wayland() -> bool {
-    let is_set = |name: &str| std::env::var(name).is_ok_and(|it| !it.is_empty());
-    cfg!(target_os = "linux")
-        && ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
-            .into_iter()
-            .any(is_set)
 }
 
 /// Maximize the window, or restore its previous size.

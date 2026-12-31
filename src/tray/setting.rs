@@ -17,13 +17,16 @@ pub struct Settings {
 impl Settings {
     /// Load the saved setting. If the file is missing or damaged, it is off.
     pub fn load() -> Self {
-        let Ok(text) = std::fs::read_to_string(path()) else {
-            return Self::default();
-        };
-        serde_json::from_str(&text).unwrap_or_else(|error| {
-            tracing::warn!("The setting of the menu bar icon can not be read: {error}");
-            Self::default()
-        })
+        std::fs::read_to_string(path())
+            .ok()
+            .and_then(|text| {
+                serde_json::from_str(&text)
+                    .inspect_err(|error| {
+                        tracing::warn!("The setting of the menu bar icon can not be read: {error}");
+                    })
+                    .ok()
+            })
+            .unwrap_or_default()
     }
 
     /// Save the setting.

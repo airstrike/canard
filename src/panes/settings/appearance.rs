@@ -14,6 +14,7 @@ use super::{Row, row};
 use crate::appearance::font::{self, Role};
 use crate::appearance::{self, Choice, Pick};
 use crate::panes::{channel, name};
+use crate::tray;
 
 /// A color that the user can change with a color picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,8 +162,10 @@ fn number(text: &str) -> Option<f32> {
     value.is_finite().then_some((value * 100.0).round() / 100.0)
 }
 
-/// How messages look in the chat.
-pub(super) fn chat(state: &appearance::State) -> Vec<Row<'_, super::Message>> {
+pub(super) fn app<'a>(
+    state: &'a appearance::State,
+    tray: &'a tray::State,
+) -> impl Iterator<Item = Row<'a, super::Message>> {
     let people = settings::setting("Colorful Names").control(settings::switch(
         state.names == name::Style::Colorful,
         |is_on| {
@@ -210,13 +213,15 @@ pub(super) fn chat(state: &appearance::State) -> Vec<Row<'_, super::Message>> {
                 appearance::Message::Timestamps,
             )),
     );
-    [people, channels, compact, timestamps]
-        .map(|row| row.map(super::Message::Appearance))
-        .into()
-}
-
-/// How the app is drawn.
-pub(super) fn rendering(state: &appearance::State) -> Row<'_, super::Message> {
+    let window = tray::HAS_ICON.then(|| {
+        let keep = settings::setting("Keep Running in Menu Bar")
+            .description("Canard stays open when you close its window.")
+            .control(settings::switch(tray.is_shown(), tray::Message::Show));
+        row(
+            "window keep running in menu bar tray icon background close quit",
+            settings::group("Window", keep.into()),
+        )
+    });
     let renderer = settings::setting("Use Software Rendering")
         .description(if state.renderer_failed {
             "Couldn't switch renderers. Canard kept the previous setting."
@@ -231,7 +236,11 @@ pub(super) fn rendering(state: &appearance::State) -> Row<'_, super::Message> {
         "use software rendering renderer cpu gpu graphics hardware acceleration",
         settings::group("Rendering", renderer.into()),
     );
-    software.map(super::Message::Appearance)
+    [people, channels, compact, timestamps]
+        .map(|row| row.map(super::Message::Appearance))
+        .into_iter()
+        .chain(window.map(|row| row.map(super::Message::Tray)))
+        .chain([software.map(super::Message::Appearance)])
 }
 
 /// Search both families of themes, even if the selected tab has no matches.
@@ -709,8 +718,8 @@ mod tests {
         use crate::panes::settings::Message::Appearance;
 
         let state = appearance::State::load();
-        let rows = chat(&state).into_iter().chain([rendering(&state)]);
-        let rows = rows.map(|row| row.content).collect();
+        let tray = tray::State::start().0;
+        let rows = app(&state, &tray).map(|row| row.content).collect();
         let width = 560.0;
         let mut page = ui::testing::view(settings::stacked(rows), (width, 520.0));
         for title in ["Chat", "Rendering"] {
@@ -920,11 +929,11 @@ mod tests {
             ("gpu", 1),
         ] {
             let (sample, opened) = (Sample::default(), Opened::default());
+            let tray = tray::State::start().0;
             let rows = theme(&state, &opened, &sample, words)
                 .into_iter()
                 .chain(fonts(&state, &opened, &sample, words))
-                .chain(chat(&state))
-                .chain([rendering(&state)]);
+                .chain(app(&state, &tray));
             let found = rows.filter(|row| row.words.contains(words)).count();
             assert_eq!(found, expected, "{words}");
         }

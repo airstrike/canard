@@ -85,11 +85,18 @@ impl State {
 
     /// Show or remove the icon, as the setting says.
     fn apply(&mut self) {
-        if !self.settings.is_on {
-            self.icon = None;
-        } else if self.icon.is_none() {
-            self.icon = system::Icon::show(self.sender.clone());
-        }
+        let shown = self.icon.take();
+        self.icon = self
+            .settings
+            .is_on
+            .then(|| {
+                shown.or_else(|| {
+                    system::Icon::show(self.sender.clone())
+                        .inspect_err(|error| tracing::error!("The icon was not added: {error}"))
+                        .ok()
+                })
+            })
+            .flatten();
     }
 }
 

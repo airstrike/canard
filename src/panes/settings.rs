@@ -6,7 +6,6 @@ pub mod account;
 mod appearance;
 mod notifications;
 pub mod previews;
-mod tray;
 pub mod updates;
 
 pub use appearance::Scope;
@@ -422,13 +421,7 @@ fn found<'a>(
             .into_iter()
             .map(|row| row.map(Message::Account))
             .collect(),
-        Section::App => {
-            let tray = tray::rows(shared.tray).into_iter();
-            let mut rows = appearance::chat(theme);
-            rows.extend(tray.map(|row| row.map(Message::Tray)));
-            rows.push(appearance::rendering(theme));
-            rows
-        }
+        Section::App => appearance::app(theme, shared.tray).collect(),
         Section::Notifications => notifications::rows(shared.notification)
             .into_iter()
             .map(|row| row.map(Message::Notification))
