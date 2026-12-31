@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::topics;
+use super::{Color, color, topics};
 
 /// A Zulip stream (analogous to a Discord channel).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -20,9 +20,10 @@ pub struct Stream {
     /// Whether the current user has muted this stream.
     #[serde(default)]
     pub is_muted: bool,
-    /// Stream color assigned by the server (hex string like "#c2c2c2").
-    #[serde(default)]
-    pub color: Option<String>,
+    /// The color that the current user picked for it. A new channel gets one
+    /// from the server.
+    #[serde(default, deserialize_with = "color::lenient")]
+    pub color: Option<Color>,
     /// Per-channel topics policy (Zulip FL 392+). `None` means the server
     /// didn't send the field, in which case callers should fall back to
     /// the realm-level `realm_topics_policy` (itself possibly `None` on
@@ -77,7 +78,10 @@ impl Stream {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
             is_muted: v.get("is_muted").and_then(|v| v.as_bool()).unwrap_or(false),
-            color: v.get("color").and_then(|v| v.as_str()).map(String::from),
+            color: v
+                .get("color")
+                .and_then(|v| v.as_str())
+                .and_then(Color::from_hex),
             topics_policy: parse_topics_policy(v.get("topics_policy")),
             folder_id: v.get("folder_id").and_then(|v| v.as_i64()),
             is_archived: v
@@ -117,7 +121,7 @@ mod tests {
             description: "General discussion".into(),
             invite_only: false,
             is_muted: true,
-            color: Some("#c2c2c2".into()),
+            color: Color::from_hex("#c2c2c2"),
             topics_policy: Some(topics::Policy::DisableEmptyTopic),
             folder_id: Some(3),
             is_archived: false,
@@ -140,6 +144,19 @@ mod tests {
         assert!(deserialized.is_pinned && deserialized.is_announcements);
         assert_eq!(deserialized.notifies_all, Some(true));
         assert_eq!(deserialized.notifies_mentions_of_all, None);
+    }
+
+    #[test]
+    fn a_saved_channel_with_an_unreadable_color_still_loads() {
+        for (saved, expected) in [
+            (r##""#76ce90""##, Color::from_hex("#76ce90")),
+            (r#""teal""#, None),
+            ("null", None),
+        ] {
+            let json = format!(r#"{{"id": 1, "name": "test", "color": {saved}}}"#);
+            let stream: Stream = serde_json::from_str(&json).unwrap();
+            assert_eq!(stream.color, expected, "{saved}");
+        }
     }
 
     #[test]
@@ -179,7 +196,7 @@ mod tests {
         assert_eq!(stream.description, "General discussion");
         assert!(stream.invite_only);
         assert!(stream.is_muted);
-        assert_eq!(stream.color.as_deref(), Some("#c2c2c2"));
+        assert_eq!(stream.color, Color::from_hex("#c2c2c2"));
         assert_eq!(stream.topics_policy, Some(topics::Policy::AllowEmptyTopic));
         assert_eq!(stream.folder_id, Some(4));
         assert!(stream.is_archived && stream.is_pinned);

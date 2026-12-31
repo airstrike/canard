@@ -44,7 +44,7 @@ impl From<Raw> for stream::Stream {
             description: entry.description,
             invite_only: entry.invite_only,
             is_muted: entry.is_muted,
-            color: entry.color,
+            color: entry.color.as_deref().and_then(stream::Color::from_hex),
             topics_policy: entry.topics_policy,
             folder_id: None,
             is_archived: false,
