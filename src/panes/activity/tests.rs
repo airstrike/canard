@@ -188,6 +188,14 @@ fn visible(state: &State, org: &Org) -> String {
 }
 
 fn panel<'a>(state: &'a State, org: &'a Org, is_compact: bool) -> testing::View<'a, Message> {
+    let mut ui = testing::view(content(state, org, is_compact), SIZE);
+    testing::wait(&mut ui);
+    ui
+}
+
+const SIZE: (f32, f32) = (640., 560.);
+
+fn content<'a>(state: &'a State, org: &'a Org, is_compact: bool) -> Element<'a, Message> {
     let settings = Settings {
         theme: &testing::theme(),
         palette: &testing::palette(),
@@ -199,12 +207,7 @@ fn panel<'a>(state: &'a State, org: &'a Org, is_compact: bool) -> testing::View<
         several: false,
         previews: false,
     };
-    let mut ui = testing::view(
-        view(state, state.active.unwrap(), org, settings),
-        (640., 560.),
-    );
-    testing::wait(&mut ui);
-    ui
+    view(state, state.active.unwrap(), org, settings)
 }
 
 #[test]
@@ -232,6 +235,38 @@ fn recent_filters_do_not_hide_feed_messages_or_mark_them_read() {
     assert!(filtered.contains("Blue sail"));
     assert!(!filtered.contains("Red sail"));
     assert!(org.unread.is_unread(1));
+}
+
+#[test]
+fn the_badge_in_recent_counts_all_unread_messages_and_is_red_while_one_is_a_mention() {
+    let mut org = fixture::org();
+    let mut state = State::default();
+    let _ = state.enter(View::Recent, &org.client);
+    let mention = message::Message {
+        flags: vec!["mentioned".into()],
+        ..channel(1, "Crew", "Are you there?")
+    };
+    let mut messages = vec![mention];
+    messages.extend((2..=4).map(|id| channel(id, "Crew", "Here")));
+    for message in &messages {
+        org.unread.receive(message, org.me(), false);
+    }
+    let _ = state.update(page(1, messages), &org.client);
+    let is_red = |org: &Org, count: &str| {
+        let bounds = panel(&state, org, true).find(count).unwrap().bounds();
+        let theme = testing::theme();
+        let picture = testing::picture(content(&state, org, true), SIZE, None, &theme, 1.0);
+        // The upper edge of the circle, above the number.
+        let (x, y) = (bounds.center_x() as u32, bounds.y as u32 + 1);
+        let start = (y * picture.width + x) as usize * 4;
+        let [red, green, _] = picture.pixels[start..start + 3] else {
+            unreachable!()
+        };
+        red > green.saturating_add(60)
+    };
+    assert!(is_red(&org, "4"));
+    let _ = org.read(&Place::topic(OPEN, "Crew"), 1);
+    assert!(!is_red(&org, "3"));
 }
 
 #[test]

@@ -82,22 +82,26 @@ pub fn empty<'a, Message: 'a>(title: &'static str) -> Element<'a, Message> {
 }
 
 /// A conversation and its latest message. The row opens it, except for the
-/// channel link in the title.
+/// channel link in the title. The badge with the number of `unread` messages is
+/// red if `is_mentioned`, when one of them mentions the user.
 pub fn recent<'a, Message: Clone + 'a>(
     source: Source<'a, Message>,
     summary: String,
     time: String,
     unread: usize,
+    is_mentioned: bool,
     people: Vec<Element<'a, Message>>,
     open: Message,
 ) -> Element<'a, Message> {
     let tone = if unread == 0 { Tone::Body } else { Tone::Title };
     let title = container(source.title(theme::TEXT_BODY, tone)).width(Fill);
+    let badge = if is_mentioned {
+        unread::badge(unread)
+    } else {
+        unread::quiet(unread)
+    };
     let time = (!time.is_empty()).then(|| View::from(text::caption(time)));
-    let head = [View::from(title)]
-        .into_iter()
-        .chain(unread::badge(unread))
-        .chain(time);
+    let head = [View::from(title)].into_iter().chain(badge).chain(time);
     let head = row(head).spacing(10).align_y(Center).width(Fill);
     let summary = text::mixed(
         summary.into(),
@@ -256,6 +260,7 @@ mod tests {
                 "Mina: Shall we get the canoe?".into(),
                 "10:15".into(),
                 4,
+                false,
                 people.collect(),
                 "open",
             );
@@ -315,6 +320,7 @@ mod tests {
                     "Summary".into(),
                     String::new(),
                     0,
+                    false,
                     vec![],
                     "topic",
                 ),
@@ -393,7 +399,15 @@ mod tests {
             topic: "",
             open_channel: "channel",
         };
-        let entry = recent(source, "Summary".into(), String::new(), 0, vec![], "topic");
+        let entry = recent(
+            source,
+            "Summary".into(),
+            String::new(),
+            0,
+            false,
+            vec![],
+            "topic",
+        );
         let mut ui = testing::view(entry, (383.0, 96.0));
         let name = ui.find("travel").unwrap().bounds();
         assert!(ui.find(testing::symbol("chevron_right")).is_err());
@@ -414,7 +428,15 @@ mod tests {
             topic: "By the river",
             open_channel: "channel",
         };
-        let entry = recent(source, "Summary".into(), String::new(), 0, vec![], "topic");
+        let entry = recent(
+            source,
+            "Summary".into(),
+            String::new(),
+            0,
+            false,
+            vec![],
+            "topic",
+        );
         let mut ui = testing::view(stack([entry, more("more")]), (383.0, 300.0));
         for _ in 0..3 {
             testing::focus_next(&mut ui);

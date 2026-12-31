@@ -5,6 +5,7 @@ mod badge;
 use iced::advanced::widget::{Meta, Tree};
 use iced::advanced::{Layout, Renderer as _, Widget, layout, renderer};
 use iced::{Background, Length, Rectangle, Size, border, mouse};
+use icedcn::theme::container::Style;
 
 use super::View;
 use crate::{Element, Renderer, Theme, theme};
@@ -73,8 +74,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Edge {
 /// A red badge with a number, or `None` for 0. It counts the messages that
 /// mention the signed-in user, or the unread ones of a direct conversation.
 pub(super) fn badge<'a, Message: 'a>(count: usize) -> Option<View<'a, Message>> {
-    let badge = || crate::Widget::boxed(Badge::new(count, theme::container::alert));
-    (count > 0).then(|| badge().into())
+    circle(count, theme::container::alert)
+}
+
+/// A gray badge with a number, or `None` for 0. It counts unread messages, none
+/// of which mentions the signed-in user.
+pub(super) fn quiet<'a, Message: 'a>(count: usize) -> Option<View<'a, Message>> {
+    circle(count, theme::container::count)
+}
+
+fn circle<'a, Message: 'a>(count: usize, style: fn(&Theme) -> Style) -> Option<View<'a, Message>> {
+    (count > 0).then(|| crate::Widget::boxed(Badge::new(count, style)).into())
 }
 
 #[cfg(test)]

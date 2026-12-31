@@ -292,6 +292,7 @@ fn recent<'a>(state: &'a State, org: &'a Org, settings: Settings<'_>) -> Element
             format!("{sender}: {}", entry.text.summary),
             time,
             unread,
+            org.unread.mentions(&entry.place) > 0,
             people,
             open,
         ));

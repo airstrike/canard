@@ -367,6 +367,16 @@ pub fn alert(theme: &Theme) -> Style {
     }
 }
 
+/// The gray badge with the number of unread messages, none of which mentions
+/// the user.
+pub fn count(theme: &Theme) -> Style {
+    let color = theme.neutral.foreground;
+    Style {
+        text_color: Some(color),
+        ..fill(color.alpha(0.14), PILL)
+    }
+}
+
 /// The round background of the icon at the start of a conversation, and of the
 /// "+N" after the avatars of a thread.
 pub fn emblem(theme: &Theme) -> Style {
