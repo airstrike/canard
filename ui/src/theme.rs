@@ -340,6 +340,17 @@ mod tests {
         }
     }
 
+    /// Colors of channels, some of them hard to see in a light or a dark theme.
+    const CHANNELS: [[u8; 3]; 7] = [
+        [0x00, 0x00, 0x00],
+        [0xff, 0xff, 0xff],
+        [0x80, 0x80, 0x80],
+        [0x0b, 0x1d, 0x8f],
+        [0xf5, 0xe6, 0x3d],
+        [0x76, 0xce, 0x90],
+        [0xc2, 0x3a, 0x3a],
+    ];
+
     #[test]
     fn a_channel_icon_of_any_color_can_be_seen_in_every_theme() {
         for scheme in schemes() {
@@ -358,17 +369,47 @@ mod tests {
             let mut behind = over(&grounds.sidebar, &row);
             behind.extend(over(&grounds.page, &page));
             behind.extend([popover, hover(&theme).over(popover)]);
-            for color in [
-                [0x00, 0x00, 0x00],
-                [0xff, 0xff, 0xff],
-                [0x80, 0x80, 0x80],
-                [0x0b, 0x1d, 0x8f],
-                [0xf5, 0xe6, 0x3d],
-                [0x76, 0xce, 0x90],
-                [0xc2, 0x3a, 0x3a],
-            ] {
-                let icon = channel(&theme, color);
+            for color in CHANNELS {
+                let icon = channel::icon(&theme, color);
                 assert_readable(&scheme, "a channel icon", icon, &behind, 3.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_channel_and_a_topic_can_be_read_on_their_fill_in_every_theme() {
+        let color_of = |background: Option<iced::Background>| match background {
+            Some(iced::Background::Color(color)) => Color::from_srgb(color),
+            _ => panic!("there is no plain background"),
+        };
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            let page = scheme.grounds().page;
+            let topic = color_of(container::chip(&theme).background.map(Into::into));
+            for color in CHANNELS {
+                let icon = channel::Fill::new(&theme, color).icon;
+                let name = button::link(color)(&theme, Status::Active).text_color;
+                for status in [Status::Active, Status::Hovered, Status::Pressed] {
+                    let fill = color_of(button::source(color)(&theme, status).background);
+                    let link = button::link(color)(&theme, status);
+                    let over = |part: Color| -> Vec<Color> {
+                        let grounds = page.iter().map(|page| fill.over(*page));
+                        grounds.map(|ground| part.over(ground)).collect()
+                    };
+                    let plain = over(Color::TRANSPARENT);
+                    let linked = over(color_of(link.background));
+                    let title = theme.sidebar.foreground;
+                    let check = |what, color, grounds: &[Color], needed| {
+                        assert_readable(&scheme, what, color, grounds, needed);
+                    };
+                    check("a channel's name", Color::from_srgb(name), &plain, 4.5);
+                    let hovered = Color::from_srgb(link.text_color);
+                    check("a channel under the pointer", hovered, &linked, 4.5);
+                    check("a topic", title, &plain, 4.5);
+                    check("a topic under the pointer", title, &over(topic), 4.5);
+                    check("a filled channel's icon", icon, &plain, 3.0);
+                    check("an icon under the pointer", icon, &linked, 3.0);
+                }
             }
         }
     }

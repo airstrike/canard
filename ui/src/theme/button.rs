@@ -134,6 +134,35 @@ pub(crate) fn navigation(theme: &Theme, status: Status) -> Style {
     }
 }
 
+/// The channel and topic above a group of messages in Feed, filled with the
+/// color of the channel.
+pub(crate) fn source(color: [u8; 3]) -> impl Fn(&Theme, Status) -> Style {
+    move |theme, status| {
+        let fill = theme::channel::Fill::new(theme, color);
+        let ground = match status {
+            Status::Active | Status::Disabled => fill.rest,
+            Status::Hovered => fill.hovered,
+            Status::Pressed => fill.pressed,
+        };
+        surface(ground, theme.neutral.foreground, theme::RADIUS)
+    }
+}
+
+/// The link to the channel inside a [`source`] button.
+pub(crate) fn link(color: [u8; 3]) -> impl Fn(&Theme, Status) -> Style {
+    move |theme, status| {
+        let style = navigation(theme, status);
+        if is_hovered(status) {
+            return style;
+        }
+        let name = theme::channel::Fill::new(theme, color).name;
+        Style {
+            text_color: name.into(),
+            ..style
+        }
+    }
+}
+
 /// A round button that only has a background on hover and press.
 pub fn disc(theme: &Theme, status: Status) -> Style {
     let style = quiet(theme, status);

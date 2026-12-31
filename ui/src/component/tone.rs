@@ -41,6 +41,8 @@ pub enum Tone {
         /// Whether it is dimmed, because the channel is muted.
         is_faint: bool,
     },
+    /// The same icon on a button that is filled with this color, in Feed.
+    Filled([u8; 3]),
 }
 
 /// The opacity of [`Tone::Faint`] and of the icon of a muted channel.
@@ -71,9 +73,10 @@ impl Tone {
             Self::Success => theme.success.base,
             Self::Peer(id) => theme::peer(theme, id),
             Self::Channel { color, is_faint } => {
-                let color = theme::channel(theme, color);
+                let color = theme::channel::icon(theme, color);
                 if is_faint { color.alpha(FAINT) } else { color }
             }
+            Self::Filled(color) => theme::channel::Fill::new(theme, color).icon,
         })
     }
 }

@@ -23,6 +23,27 @@ pub(crate) fn worst(text: Color, grounds: &[Color]) -> f32 {
 /// `text`, made lighter or darker by just enough to have a contrast of `needed`
 /// with all of `grounds`.
 pub(super) fn readable(text: Color, grounds: &[Color], mode: Mode, needed: f32) -> Color {
+    // Very light and very dark colors have little room for hue.
+    shifted(text, grounds, mode, needed, |part| 1.0 - part)
+}
+
+/// [`readable`] for an icon that is recognized by its color. It keeps all of its
+/// chroma at first, and only loses it on the second half of the way to white or
+/// black.
+pub(super) fn vivid(icon: Color, grounds: &[Color], mode: Mode, needed: f32) -> Color {
+    let chroma = |part: f32| (2.0 * (1.0 - part)).min(1.0);
+    shifted(icon, grounds, mode, needed, chroma)
+}
+
+/// `color`, moved towards white or black by just enough. `chroma` is how much of
+/// its chroma it keeps after a `part` of the way.
+fn shifted(
+    color: Color,
+    grounds: &[Color],
+    mode: Mode,
+    needed: f32,
+    chroma: impl Fn(f32) -> f32,
+) -> Color {
     const STEPS: u8 = 50;
 
     let end = match mode {
@@ -33,10 +54,9 @@ pub(super) fn readable(text: Color, grounds: &[Color], mode: Mode, needed: f32) 
         .map(|step| {
             let part = f32::from(step) / f32::from(STEPS);
             Color {
-                l: text.l + (end.l - text.l) * part,
-                // Very light and very dark colors have little room for hue.
-                c: text.c * (1.0 - part),
-                ..text
+                l: color.l + (end.l - color.l) * part,
+                c: color.c * chroma(part),
+                ..color
             }
         })
         .find(|color| worst(*color, grounds) >= needed)

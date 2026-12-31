@@ -1,11 +1,12 @@
-//! Colors that are computed from a theme: for code, mentions, people and ranks.
+//! Colors that are computed from a theme: for code, mentions, channels, people
+//! and ranks.
 
+pub(crate) mod channel;
 pub(crate) mod mention;
 
 use icedcn::{Color, Radii, Theme};
 
-use super::scheme::Mode;
-use super::{backdrop, button, contrast};
+use super::{backdrop, contrast};
 use crate::component::Rank;
 
 /// The theme that Markdown is drawn with. iced draws inline code with the
@@ -86,41 +87,6 @@ pub(crate) fn peer(theme: &Theme, id: i64) -> Color {
     } else {
         icedcn::oklch(0.48, 0.14, hue)
     }
-}
-
-/// The color of a channel's icon: the one that the user picked, given as red,
-/// green and blue, made lighter or darker by just enough to be seen. The icon
-/// can be on a row of the sidebar, on a page or in the quick switcher.
-pub(crate) fn channel(theme: &Theme, [red, green, blue]: [u8; 3]) -> Color {
-    /// The minimum contrast of an icon with its background (WCAG AA).
-    const ICON: f32 = 3.0;
-
-    let hover = hover(theme);
-    let selected = theme.sidebar.accent.base;
-    let [top, bottom] = backdrop::sidebar_ends(theme);
-    let [start, end] = backdrop::page_ends(theme);
-    let popover = theme.popover.base;
-    let grounds = [
-        top,
-        bottom,
-        hover.over(top),
-        hover.over(bottom),
-        selected.over(top),
-        selected.over(bottom),
-        start,
-        end,
-        hover.over(start),
-        hover.over(end),
-        popover,
-        button::section_fill(theme).over(popover),
-    ];
-    let mode = if theme.neutral.is_dark {
-        Mode::Dark
-    } else {
-        Mode::Light
-    };
-    let color = Color::from_srgb(iced::Color::from_rgb8(red, green, blue));
-    contrast::readable(color, &grounds, mode, ICON)
 }
 
 /// The name color of owners, administrators and moderators.

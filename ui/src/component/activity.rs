@@ -94,7 +94,7 @@ pub fn recent<'a, Message: Clone + 'a>(
     open: Message,
 ) -> Element<'a, Message> {
     let tone = if unread == 0 { Tone::Body } else { Tone::Title };
-    let title = container(source.title(theme::TEXT_BODY, tone)).width(Fill);
+    let title = container(source.title(theme::TEXT_BODY, tone, None)).width(Fill);
     let badge = if is_mentioned {
         unread::badge(unread)
     } else {
@@ -127,8 +127,9 @@ pub fn recent<'a, Message: Clone + 'a>(
 }
 
 impl<'a, Message: Clone + 'a> Source<'a, Message> {
-    /// Give a long channel and topic room to truncate independently.
-    fn title(self, size: f32, tone: Tone) -> View<'a, Message> {
+    /// Give a long channel and topic room to truncate independently. `fill` is
+    /// the color of the button around them, if it has one.
+    fn title(self, size: f32, tone: Tone, fill: Option<[u8; 3]>) -> View<'a, Message> {
         const ARROW: f32 = 14.0;
         const GAP: f32 = 1.0;
 
@@ -145,7 +146,7 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
         };
         let hash = glyph(icon::hash())
             .size(16.0)
-            .tone(Tone::Inherit.with_color(self.color));
+            .tone(fill.map_or(Tone::Inherit.with_color(self.color), Tone::Filled));
         let label = row![hash, channel]
             .spacing(4)
             .align_y(Center)
@@ -166,8 +167,11 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
         let channel = button::bare(label)
             .width(text::own())
             .padding(inset)
-            .style(theme::button::navigation)
             .on_press(self.open_channel);
+        let channel = match fill {
+            Some(color) => channel.style(theme::button::link(color)),
+            None => channel.style(theme::button::navigation),
+        };
         if self.topic.is_empty() {
             return channel.into();
         }
@@ -188,14 +192,20 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
     }
 }
 
-/// Open the conversation above a run of messages in Feed.
+/// Open the conversation above a run of messages in Feed. If the channel has a
+/// color, the button is filled with it.
 pub fn origin<'a, Message: Clone + 'a>(
     source: Source<'a, Message>,
     open: Message,
 ) -> Element<'a, Message> {
-    let path = source.title(theme::TEXT_BASE, Tone::Title);
+    let color = source.color;
+    let path = source.title(theme::TEXT_BASE, Tone::Title, color);
     // Measure the source first so a long title can use more than half the row.
     let link = button::chip(path).width(Shrink).on_press(open);
+    let link = match color {
+        Some(color) => link.style(theme::button::source(color)),
+        None => link,
+    };
     let line = row![link, container(divider::page()).width(Fill)]
         .align_y(Center)
         .spacing(theme::MARGIN)
