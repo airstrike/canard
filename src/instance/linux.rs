@@ -8,6 +8,7 @@ use std::sync::Arc;
 use tokio::sync::Notify;
 use zbus::blocking::Proxy;
 use zbus::blocking::connection::Builder;
+use zbus::fdo::RequestNameFlags;
 use zbus::zvariant::{OwnedValue, Value};
 
 use super::Claim;
@@ -25,8 +26,9 @@ fn claim_on(bus: Builder<'_>, id: &str, started: Arc<Notify>) -> zbus::Result<Cl
     let path = format!("/{}", id.replace('.', "/"));
     let application = Application { started };
     let connection = bus.serve_at(path.as_str(), application)?.build()?;
-    match connection.request_name(id) {
-        Ok(()) => {
+    // The default flags would take the name from the other process.
+    match connection.request_name_with_flags(id, RequestNameFlags::DoNotQueue.into()) {
+        Ok(_) => {
             // The name is free again when the connection closes, so it stays
             // open as long as the process runs.
             mem::forget(connection);
