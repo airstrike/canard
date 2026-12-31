@@ -161,7 +161,8 @@ fn number(text: &str) -> Option<f32> {
     value.is_finite().then_some((value * 100.0).round() / 100.0)
 }
 
-pub(super) fn app(state: &appearance::State) -> Vec<Row<'_, super::Message>> {
+/// How messages look in the chat.
+pub(super) fn chat(state: &appearance::State) -> Vec<Row<'_, super::Message>> {
     let people = settings::setting("Colorful Names").control(settings::switch(
         state.names == name::Style::Colorful,
         |is_on| {
@@ -209,6 +210,13 @@ pub(super) fn app(state: &appearance::State) -> Vec<Row<'_, super::Message>> {
                 appearance::Message::Timestamps,
             )),
     );
+    [people, channels, compact, timestamps]
+        .map(|row| row.map(super::Message::Appearance))
+        .into()
+}
+
+/// How the app is drawn.
+pub(super) fn rendering(state: &appearance::State) -> Row<'_, super::Message> {
     let renderer = settings::setting("Use Software Rendering")
         .description(if state.renderer_failed {
             "Couldn't switch renderers. Canard kept the previous setting."
@@ -223,9 +231,7 @@ pub(super) fn app(state: &appearance::State) -> Vec<Row<'_, super::Message>> {
         "use software rendering renderer cpu gpu graphics hardware acceleration",
         settings::group("Rendering", renderer.into()),
     );
-    [people, channels, compact, timestamps, software]
-        .map(|row| row.map(super::Message::Appearance))
-        .into()
+    software.map(super::Message::Appearance)
 }
 
 /// Search both families of themes, even if the selected tab has no matches.

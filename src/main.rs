@@ -22,6 +22,11 @@ mod session;
 mod shortcut;
 mod storage;
 mod switcher;
+#[cfg_attr(
+    not(any(test, target_os = "macos")),
+    allow(dead_code, reason = "Windows and Linux have no icon yet")
+)]
+mod tray;
 mod update;
 mod visit;
 

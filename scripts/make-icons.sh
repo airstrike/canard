@@ -97,3 +97,7 @@ magick "$WORK_DIR"/windows/{16,32,48,64,128,256}.png assets/windows/canard.ico
 
 # The icon of the window on Windows and Linux.
 draw 64 "$LOGO_DIR/window.png"
+
+# The icon in the menu bar of macOS, 16 points wide and high on a Retina display.
+# macOS uses only its shape.
+rsvg-convert --width 32 --height 32 --output assets/macos/tray.png "$LOGO_DIR/mark-small.svg"

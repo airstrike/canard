@@ -49,6 +49,24 @@ impl State {
         }
     }
 
+    /// Load the families again that were still loading when the window was
+    /// closed. Without a window, that never finishes.
+    pub(super) fn resume(&mut self) -> Task<Message> {
+        let roles = [Role::Interface, Role::Code];
+        let pending = roles.map(|role| {
+            let status = &mut self.choice_mut(role).status;
+            match std::mem::take(status) {
+                Status::Loading { name, .. } => Some(name),
+                other => {
+                    *status = other;
+                    None
+                }
+            }
+        });
+        let loads = roles.into_iter().zip(pending);
+        Task::batch(loads.map(|(role, name)| self.choose(role, name)))
+    }
+
     pub fn catalog(&self) -> Option<&font::Catalog> {
         self.catalog.as_ref()
     }

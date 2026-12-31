@@ -36,6 +36,7 @@ use crate::placement;
 use crate::session;
 use crate::shortcut;
 use crate::switcher;
+use crate::tray;
 use crate::update;
 use crate::update::installation::Obstacle;
 use crate::visit;
@@ -76,6 +77,8 @@ pub enum Message {
     /// A message of the updater.
     Update(update::Message),
     Menu(menubar::Message),
+    /// A message about the icon in the menu bar.
+    Tray(tray::Message),
     /// Bring the window to the front, because the user started Canard again.
     Present,
     /// A minute passed, or 2 seconds while a message is being sent.
@@ -123,6 +126,9 @@ pub struct Canard {
     update: update::State,
     /// The "Check for Updates" item in the macOS app menu.
     update_item: menubar::UpdateItem,
+    /// The icon in the menu bar. While it is shown, the app keeps running
+    /// without a window.
+    tray: tray::State,
     /// The target of a clicked notification whose organization is still
     /// connecting. It is opened after that.
     pending: Option<notification::target::Target>,
@@ -147,6 +153,7 @@ impl Canard {
         let (history, swipes) = navigation::History::start();
         let (update, waited) = update::State::start();
         let (update_item, listed) = menubar::UpdateItem::new();
+        let (tray, clicks) = tray::State::start();
         // If something else installs updates, such as a package manager, the
         // item stays hidden.
         let listed = match update.obstacle() {
@@ -161,6 +168,7 @@ impl Canard {
             swipes,
             waited.map(Message::Update),
             listed.map(Message::Menu),
+            clicks.map(Message::Tray),
             instance.starts().map(|()| Message::Present),
             markdown::load().map(|()| Message::HighlighterLoaded),
         ]);
@@ -183,6 +191,7 @@ impl Canard {
             notification,
             update,
             update_item,
+            tray,
             pending: None,
             error,
             removed: Vec::new(),
@@ -235,11 +244,14 @@ impl Canard {
             return runtime::window::present();
         }
         let opened = self.open();
+        let fonts = self.appearance.resume().map(Message::Appearance);
         let focus = match &self.screen {
             Screen::Auth(auth) => auth.focus().map(Message::Auth),
             Screen::Main => Task::none(),
         };
-        opened.chain(runtime::window::present()).chain(focus)
+        opened
+            .chain(runtime::window::present())
+            .chain(Task::batch([fonts, focus]))
     }
 
     /// Whether the window has to be shown for this message: the user asked for
@@ -247,6 +259,7 @@ impl Canard {
     fn needs_window(&self, message: &Message) -> bool {
         match message {
             Message::Present
+            | Message::Tray(tray::Message::Open)
             | Message::Notification(notification::Message::Delivery(delivery::Event::Opened(_))) => {
                 true
             }
@@ -518,8 +531,7 @@ impl Canard {
         }
         let next = self.orgs.get(self.active()).and_then(|org| {
             let state = &org.panes.as_ref()?.settings;
-            let (theme, notification) = (&self.appearance, &self.notification);
-            let next = settings::next(state, org, theme, notification, &self.update, step)?;
+            let next = settings::next(state, org, self.shared(), step)?;
             Some((org.id, next))
         });
         next.map_or_else(Task::none, |(id, next)| {
@@ -852,6 +864,7 @@ impl Canard {
                 target.map_or_else(Task::none, |target| self.open_target(target))
             }
             Message::Update(msg) => self.update.update(msg).map(Message::Update),
+            Message::Tray(msg) => self.tray.update(msg).map(Message::Tray),
             Message::Org { id, msg } => {
                 let Some(org) = self.orgs.iter_mut().find(|org| org.id == id) else {
                     return Task::none();
@@ -869,6 +882,7 @@ impl Canard {
                         Task::none()
                     }
                     org::Instruction::Update(msg) => self.update.update(msg).map(Message::Update),
+                    org::Instruction::Tray(msg) => self.tray.update(msg).map(Message::Tray),
                     org::Instruction::Appearance(change) => {
                         let task = self.appearance.change(change);
                         if self.appearance.hides_previews {
@@ -1075,7 +1089,11 @@ impl Canard {
                 }
                 self.window = None;
                 self.is_focused = false;
-                runtime::exit()
+                if self.tray.is_shown() {
+                    Task::none()
+                } else {
+                    runtime::exit()
+                }
             }
             Message::Focused(is_focused) => {
                 self.is_focused = is_focused;
@@ -1147,13 +1165,7 @@ impl Canard {
             } else {
                 panes::conversation(panes, org, settings).map(route).boxed()
             };
-            let user_bar = panes::user_bar(
-                panes,
-                org,
-                &self.appearance,
-                &self.notification,
-                &self.update,
-            )?;
+            let user_bar = panes::user_bar(panes, org, self.shared())?;
             let user_bar = self.with_question(user_bar.map(route).boxed(), org);
             Some(window::panes(
                 rail(),
@@ -1187,6 +1199,16 @@ impl Canard {
         let has_reactions = org.panes.as_ref().is_some_and(|it| it.reacted().is_some());
         let frame = self.with_card(frame, org, !has_reactions);
         self.with_menu(frame, org)
+    }
+
+    /// The settings that are the same for all organizations.
+    fn shared(&self) -> settings::Shared<'_> {
+        settings::Shared {
+            theme: &self.appearance,
+            notification: &self.notification,
+            update: &self.update,
+            tray: &self.tray,
+        }
     }
 
     /// The settings that decide how messages are drawn.
@@ -1515,6 +1537,7 @@ mod tests {
             notification: notification::State::start().0,
             update: update::State::start().0,
             update_item: menubar::UpdateItem::new().0,
+            tray: tray::State::start().0,
             pending: None,
             error: None,
             removed: Vec::new(),

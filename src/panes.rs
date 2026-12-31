@@ -46,6 +46,7 @@ use crate::appearance;
 use crate::notification;
 use crate::org;
 use crate::org::alerts::Change;
+use crate::tray;
 use crate::update;
 
 pub use saved::Saved;
@@ -110,6 +111,8 @@ pub enum Instruction {
     Update(update::Message),
     /// Change a notification setting of this computer.
     Notification(notification::setting::Change),
+    /// A message about the icon in the menu bar.
+    Tray(tray::Message),
     /// Drop the website previews that are in memory, in every organization.
     ForgetSites,
     /// Mute, unmute or follow a channel or topic. The org knows which are
@@ -392,6 +395,7 @@ impl Panes {
                             Instruction::Notification(change)
                         }
                         settings::Instruction::Update(msg) => Instruction::Update(msg),
+                        settings::Instruction::Tray(msg) => Instruction::Tray(msg),
                         settings::Instruction::Appearance(msg) => Instruction::Appearance(msg),
                         settings::Instruction::ForgetSites => Instruction::ForgetSites,
                         settings::Instruction::OpenInBrowser => Instruction::OpenInBrowser,
@@ -1474,12 +1478,10 @@ pub fn sidebar<'a>(
 pub fn user_bar<'a>(
     panes: &'a Panes,
     org: &'a org::Org,
-    appearance: &'a appearance::State,
-    notification: &'a notification::State,
-    update: &'a update::State,
+    shared: settings::Shared<'a>,
 ) -> Option<Element<'a, Message>> {
     let user = org.self_user.as_ref()?;
-    let bar = settings::view(&panes.settings, org, user, appearance, notification, update);
+    let bar = settings::view(&panes.settings, org, user, shared);
     Some(bar.map(Message::Settings).boxed())
 }
 

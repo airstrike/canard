@@ -45,6 +45,7 @@ use crate::panes::sidebar::joined::Author;
 use crate::panes::sidebar::layouts::Layouts;
 use crate::panes::{self, Panes};
 use crate::session;
+use crate::tray;
 use crate::update;
 
 /// Messages emitted by an [`Org`]'s own async work.
@@ -91,6 +92,8 @@ pub enum Instruction {
     ForgetSites,
     /// Change a notification setting of this computer.
     Notification(notification::setting::Change),
+    /// A message about the icon in the menu bar.
+    Tray(tray::Message),
     /// Remove this organization and its account.
     SignOut,
 }
@@ -324,6 +327,9 @@ impl Org {
                     panes::Instruction::Switch => Action::instruction(Instruction::Switch),
                     panes::Instruction::Update(message) => {
                         Action::instruction(Instruction::Update(message))
+                    }
+                    panes::Instruction::Tray(message) => {
+                        Action::instruction(Instruction::Tray(message))
                     }
                     panes::Instruction::Appearance(message) => {
                         Action::instruction(Instruction::Appearance(message))

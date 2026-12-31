@@ -6,6 +6,7 @@ pub mod account;
 mod appearance;
 mod notifications;
 pub mod previews;
+mod tray;
 pub mod updates;
 
 pub use appearance::Scope;
@@ -43,6 +44,8 @@ pub enum Message {
     About(about::Message),
     /// A message about updates of the app.
     Update(update::Message),
+    /// A message about the icon in the menu bar.
+    Tray(crate::tray::Message),
     /// Open the tab with the themes of a family.
     Themes(Family),
     /// Open or close the color picker for a color.
@@ -71,6 +74,8 @@ pub enum Instruction {
     Notification(Change),
     /// A message about updates of the app.
     Update(update::Message),
+    /// A message about the icon in the menu bar.
+    Tray(crate::tray::Message),
     /// Drop the website previews that are in memory.
     ForgetSites,
     /// Show the server in the browser.
@@ -302,6 +307,9 @@ impl State {
             Message::Update(message) => {
                 return Action::instruction(Instruction::Update(message));
             }
+            Message::Tray(message) => {
+                return Action::instruction(Instruction::Tray(message));
+            }
             Message::Themes(family) => self.appearance.family = Some(family),
             Message::Pick {
                 part,
@@ -341,23 +349,30 @@ impl State {
     }
 }
 
+/// The settings that are the same for all organizations.
+#[derive(Clone, Copy)]
+pub struct Shared<'a> {
+    pub theme: &'a crate::appearance::State,
+    pub notification: &'a notification::State,
+    pub update: &'a update::State,
+    pub tray: &'a crate::tray::State,
+}
+
 /// The bar with the signed-in user. Its button opens the settings.
 pub fn view<'a>(
     state: &'a State,
     org: &'a org::Org,
     user: &'a User,
-    theme: &'a crate::appearance::State,
-    notification: &'a notification::State,
-    update: &'a update::State,
+    shared: Shared<'a>,
 ) -> Element<'a, Message> {
     let gear = modal(
         modal::Size::Large,
         || button::round(icon::settings()),
         state.is_open,
         |open| if open { Message::Open } else { Message::Close },
-        move || window(state, org, user, theme, notification, update),
+        move || window(state, org, user, shared),
     );
-    let mark = updates::mark(update).map(|it| it.map(Message::Update).boxed());
+    let mark = updates::mark(shared.update).map(|it| it.map(Message::Update).boxed());
     let question = modal::floating(modal::Size::Small, state.is_asking, Message::Cancel, || {
         let who = text::small(format!("Signed in as {}", org.account.email));
         modal::form(
@@ -372,7 +387,7 @@ pub fn view<'a>(
     });
     let presence = members::presence(org, user.id);
     let controls = mark.into_iter().chain([gear, question]).collect();
-    if theme.is_compact {
+    if shared.theme.is_compact {
         return person::compact(presence, controls);
     }
     person::bar(
@@ -396,11 +411,10 @@ fn found<'a>(
     state: &'a State,
     org: &'a org::Org,
     user: &'a User,
-    theme: &'a crate::appearance::State,
-    notification: &'a notification::State,
-    update: &'a update::State,
+    shared: Shared<'a>,
     section: Section,
 ) -> Vec<Row<'a, Message>> {
+    let theme = shared.theme;
     let query = state.query.trim().to_lowercase();
     let query = section.filter(&query);
     let rows: Vec<Row<'a, Message>> = match section {
@@ -408,8 +422,14 @@ fn found<'a>(
             .into_iter()
             .map(|row| row.map(Message::Account))
             .collect(),
-        Section::App => appearance::app(theme),
-        Section::Notifications => notifications::rows(notification)
+        Section::App => {
+            let tray = tray::rows(shared.tray).into_iter();
+            let mut rows = appearance::chat(theme);
+            rows.extend(tray.map(|row| row.map(Message::Tray)));
+            rows.push(appearance::rendering(theme));
+            rows
+        }
+        Section::Notifications => notifications::rows(shared.notification)
             .into_iter()
             .map(|row| row.map(Message::Notification))
             .collect(),
@@ -420,7 +440,7 @@ fn found<'a>(
             .into_iter()
             .map(|row| row.map(Message::About))
             .chain(
-                updates::rows(update)
+                updates::rows(shared.update)
                     .into_iter()
                     .map(|row| row.map(Message::Update)),
             )
@@ -446,18 +466,9 @@ fn shown<'a>(state: &State, found: impl Fn(Section) -> Vec<Row<'a, Message>>) ->
 
 /// The message that opens the previous or next section of those that are shown.
 /// `None` if the settings are closed or there is no other section.
-pub fn next(
-    state: &State,
-    org: &org::Org,
-    theme: &crate::appearance::State,
-    notification: &notification::State,
-    update: &update::State,
-    step: Step,
-) -> Option<Message> {
+pub fn next(state: &State, org: &org::Org, shared: Shared<'_>, step: Step) -> Option<Message> {
     let user = org.self_user.as_ref().filter(|_| state.is_open)?;
-    let sections = shown(state, |it| {
-        found(state, org, user, theme, notification, update, it)
-    });
+    let sections = shown(state, |it| found(state, org, user, shared, it));
     let open = state.open_among(&sections);
     let at = sections.iter().position(|it| Some(*it) == open);
     let next = shortcut::next(&vec![true; sections.len()], at, step)?;
@@ -468,11 +479,9 @@ fn window<'a>(
     state: &'a State,
     org: &'a org::Org,
     user: &'a User,
-    theme: &'a crate::appearance::State,
-    notification: &'a notification::State,
-    update: &'a update::State,
+    shared: Shared<'a>,
 ) -> Element<'a, Message> {
-    let found = move |section| found(state, org, user, theme, notification, update, section);
+    let found = move |section| found(state, org, user, shared, section);
     let sections = shown(state, found);
     let open = state.open_among(&sections);
     let list = sections
