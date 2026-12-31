@@ -124,8 +124,8 @@ async fn events_that_mean_nothing_to_the_client_are_fetched_once() {
     let unhandled = [
         json!({"type": "stream", "op": "update", "stream_id": 5, "property": "description",
             "value": "Boats"}),
-        json!({"type": "subscription", "op": "update", "stream_id": 5, "property": "color",
-            "value": "#fff"}),
+        json!({"type": "subscription", "op": "update", "stream_id": 5, "property": "email_notifications",
+            "value": true}),
         json!({"type": "subscription", "op": "peer_add", "stream_ids": [5], "user_ids": [8]}),
         json!({"type": "invented_yesterday"}),
     ];
