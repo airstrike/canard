@@ -948,7 +948,12 @@ mod tests {
         let mut reader = Reader::new(SERVER);
         let _ = reader.update(&Arc::default(), &numbers());
         let link = Some("https://a.example/12".to_owned());
-        for content in ["#12", "> #12", "Look:\n```quote\n#12\n```\nYes", "- a\n- #12"] {
+        for content in [
+            "#12",
+            "> #12",
+            "Look:\n```quote\n#12\n```\nYes",
+            "- a\n- #12",
+        ] {
             assert_eq!(pressed(&reader.parse(content), "#12"), link, "{content}");
         }
         for content in ["`#12`", "```\n#12\n```"] {

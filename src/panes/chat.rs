@@ -3421,7 +3421,10 @@ mod tests {
         let _ = org.handle_event(linkifiers("https://a.example"));
         change(&mut org, typed("#12"));
         let place = Place::topic(fixture::OPEN, "");
-        change(&mut org, Message::Composer(composer::Message::Submit(place)));
+        change(
+            &mut org,
+            Message::Composer(composer::Message::Submit(place)),
+        );
         assert_eq!(pressed(&org), Some("https://a.example/12".into()));
         let _ = org.handle_event(linkifiers("https://b.example"));
         assert_eq!(pressed(&org), Some("https://b.example/12".into()));
