@@ -22,10 +22,6 @@ mod session;
 mod shortcut;
 mod storage;
 mod switcher;
-#[cfg_attr(
-    any(test, not(target_os = "macos")),
-    allow(dead_code, reason = "only the icon on macOS reports clicks")
-)]
 mod tray;
 mod update;
 mod visit;

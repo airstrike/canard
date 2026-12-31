@@ -421,7 +421,9 @@ fn found<'a>(
             .into_iter()
             .map(|row| row.map(Message::Account))
             .collect(),
-        Section::App => appearance::app(theme, shared.tray).collect(),
+        Section::App => {
+            appearance::app(theme, shared.tray, Message::Appearance, Message::Tray).collect()
+        }
         Section::Notifications => notifications::rows(shared.notification)
             .into_iter()
             .map(|row| row.map(Message::Notification))

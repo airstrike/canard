@@ -2,12 +2,16 @@
 
 use std::error::Error;
 
-use super::Sender;
+use tokio::sync::mpsc::UnboundedSender;
 
 pub struct Icon;
 
 impl Icon {
-    pub fn show(_sender: Sender) -> Result<Self, Box<dyn Error>> {
+    pub fn show<Message>(
+        _clicks: &UnboundedSender<Message>,
+        _open: Message,
+        _quit: Message,
+    ) -> Result<Self, Box<dyn Error>> {
         super::HAS_ICON
             .then_some(Self)
             .ok_or_else(|| "there is none on this system".into())

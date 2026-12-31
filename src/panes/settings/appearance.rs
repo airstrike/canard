@@ -162,10 +162,13 @@ fn number(text: &str) -> Option<f32> {
     value.is_finite().then_some((value * 100.0).round() / 100.0)
 }
 
-pub(super) fn app<'a>(
+/// The rows of the App page.
+pub(super) fn app<'a, Message: 'static>(
     state: &'a appearance::State,
     tray: &'a tray::State,
-) -> impl Iterator<Item = Row<'a, super::Message>> {
+    on_change: impl Fn(appearance::Message) -> Message + Copy + 'a,
+    on_tray: impl Fn(tray::Message) -> Message + 'a,
+) -> impl Iterator<Item = Row<'a, Message>> {
     let people = settings::setting("Colorful Names").control(settings::switch(
         state.names == name::Style::Colorful,
         |is_on| {
@@ -237,10 +240,10 @@ pub(super) fn app<'a>(
         settings::group("Rendering", renderer.into()),
     );
     [people, channels, compact, timestamps]
-        .map(|row| row.map(super::Message::Appearance))
+        .map(|row| row.map(on_change))
         .into_iter()
-        .chain(window.map(|row| row.map(super::Message::Tray)))
-        .chain([software.map(super::Message::Appearance)])
+        .chain(window.map(|row| row.map(on_tray)))
+        .chain([software.map(on_change)])
 }
 
 /// Search both families of themes, even if the selected tab has no matches.
@@ -715,11 +718,12 @@ mod tests {
 
     #[test]
     fn every_app_switch_uses_the_same_right_edge_under_both_headings() {
-        use crate::panes::settings::Message::Appearance;
+        use crate::panes::settings::Message::{Appearance, Tray};
 
         let state = appearance::State::load();
         let tray = tray::State::start().0;
-        let rows = app(&state, &tray).map(|row| row.content).collect();
+        let rows = app(&state, &tray, Appearance, Tray);
+        let rows = rows.map(|row| row.content).collect();
         let width = 560.0;
         let mut page = ui::testing::view(settings::stacked(rows), (width, 520.0));
         for title in ["Chat", "Rendering"] {
@@ -914,6 +918,8 @@ mod tests {
 
     #[test]
     fn a_search_goes_through_both_tabs() {
+        use crate::panes::settings::Message;
+
         let state = appearance::State::load();
         for (words, expected) in [
             ("dracula", 1),
@@ -933,7 +939,7 @@ mod tests {
             let rows = theme(&state, &opened, &sample, words)
                 .into_iter()
                 .chain(fonts(&state, &opened, &sample, words))
-                .chain(app(&state, &tray));
+                .chain(app(&state, &tray, Message::Appearance, Message::Tray));
             let found = rows.filter(|row| row.words.contains(words)).count();
             assert_eq!(found, expected, "{words}");
         }

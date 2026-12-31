@@ -7,10 +7,10 @@ use std::error::Error;
 use std::sync::{Arc, Once};
 
 use image::ImageFormat;
+use tokio::sync::mpsc::UnboundedSender;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use super::{Message, Sender};
 use crate::edition;
 
 /// The logo in black. macOS draws it in the color of the menu bar.
@@ -29,10 +29,14 @@ pub struct Icon {
 }
 
 impl Icon {
-    /// Add the icon to the menu bar, and send all clicks on it, on its menu and
-    /// on the icon in the Dock to the app. This only works on the main thread,
-    /// after the app has started.
-    pub fn show(sender: Sender) -> Result<Self, Box<dyn Error>> {
+    /// Add the icon to the menu bar. A click on it, on "Open" in its menu or on
+    /// the icon in the Dock sends `open`, and "Quit" in its menu sends `quit`.
+    /// This only works on the main thread, after the app has started.
+    pub fn show<Message: Clone + Send + Sync + 'static>(
+        clicks: &UnboundedSender<Message>,
+        open: Message,
+        quit: Message,
+    ) -> Result<Self, Box<dyn Error>> {
         static LISTENING: Once = Once::new();
 
         let menu = Menu::with_items(&[
@@ -50,8 +54,13 @@ impl Icon {
             .build()?;
         // The clicks of all icons go to the same place, so this is needed once.
         LISTENING.call_once(|| {
-            dock::listen(sender.clone());
-            let clicks = sender.clone();
+            // Sending fails when the app is quitting. That doesn't matter.
+            let sending = |message: Message| {
+                let clicks = clicks.clone();
+                move || drop(clicks.send(message.clone()))
+            };
+            dock::listen(sending(open.clone()));
+            let on_click = sending(open.clone());
             TrayIconEvent::set_event_handler(Some(move |event| {
                 if let TrayIconEvent::Click {
                     button: MouseButton::Left,
@@ -59,13 +68,14 @@ impl Icon {
                     ..
                 } = event
                 {
-                    clicks.send(Message::Open);
+                    on_click();
                 }
             }));
+            let (on_open, on_quit) = (sending(open), sending(quit));
             MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
                 match event.id.as_ref() {
-                    OPEN => sender.send(Message::Open),
-                    QUIT => sender.send(Message::Quit),
+                    OPEN => on_open(),
+                    QUIT => on_quit(),
                     _ => {}
                 }
             })));

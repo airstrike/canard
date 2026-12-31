@@ -7,8 +7,6 @@ use objc2::runtime::{AnyObject, NSObject};
 use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_foundation::NSAppleEventManager;
 
-use super::{Message, Sender};
-
 /// The class and the id of the event that macOS sends to a running app when the
 /// user opens it again, from the Dock, Finder or Spotlight. Apple calls them
 /// `kCoreEventClass` and `kAEReopenApplication`.
@@ -19,22 +17,22 @@ define_class!(
     // SAFETY: `NSObject` can be subclassed freely, and there is no `Drop`.
     #[unsafe(super(NSObject))]
     #[name = "CanardDock"]
-    #[ivars = Sender]
+    #[ivars = Box<dyn Fn()>]
     struct Target;
 
     impl Target {
         #[unsafe(method(reopen:withReply:))]
         fn reopen(&self, _event: Option<&AnyObject>, _reply: Option<&AnyObject>) {
-            self.ivars().send(Message::Open);
+            self.ivars()();
         }
     }
 );
 
-/// Send each click to the app from now on. AppKit has its own handler for this
-/// event, which can't be put back. It would only restore a minimized window,
-/// and [`Message::Open`] does that too.
-pub fn listen(sender: Sender) {
-    let target = Target::alloc().set_ivars(sender);
+/// Call `on_click` for each click from now on. This replaces AppKit's own
+/// handler for the event, which only restores a minimized window. It can't be
+/// put back.
+pub fn listen(on_click: impl Fn() + 'static) {
+    let target = Target::alloc().set_ivars(Box::new(on_click));
     // SAFETY: `init` is the initializer of `NSObject`.
     let target: Retained<Target> = unsafe { msg_send![super(target), init] };
     let manager = NSAppleEventManager::sharedAppleEventManager();

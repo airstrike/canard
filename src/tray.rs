@@ -38,7 +38,7 @@ pub enum Message {
 /// The setting for the icon, and the icon itself.
 pub struct State {
     settings: Settings,
-    sender: Sender,
+    clicks: mpsc::UnboundedSender<Message>,
     /// The icon, while it is shown.
     icon: Option<system::Icon>,
 }
@@ -47,18 +47,18 @@ impl State {
     /// Load the setting. The task runs as long as the app, and returns the
     /// clicks on the icon.
     pub fn start() -> (Self, Task<Message>) {
-        let (sender, mut receiver) = mpsc::unbounded_channel();
-        let clicks = Task::stream(sipper::sipper(async move |mut output| {
+        let (clicks, mut receiver) = mpsc::unbounded_channel();
+        let listened = Task::stream(sipper::sipper(async move |mut output| {
             while let Some(message) = receiver.recv().await {
                 output.send(message).await;
             }
         }));
         let state = Self {
             settings: Settings::load(),
-            sender: Sender(sender),
+            clicks,
             icon: None,
         };
-        (state, Task::done(Message::Started).chain(clicks))
+        (state, Task::done(Message::Started).chain(listened))
     }
 
     /// Whether the icon is shown. Only then does Canard keep running without a
@@ -90,23 +90,14 @@ impl State {
             .settings
             .is_on
             .then(|| {
-                shown.or_else(|| {
-                    system::Icon::show(self.sender.clone())
-                        .inspect_err(|error| tracing::error!("The icon was not added: {error}"))
-                        .ok()
-                })
+                shown.map_or_else(
+                    || system::Icon::show(&self.clicks, Message::Open, Message::Quit),
+                    Ok,
+                )
             })
-            .flatten();
-    }
-}
-
-/// Sends the clicks to the app. It can be used from any thread.
-#[derive(Debug, Clone)]
-struct Sender(mpsc::UnboundedSender<Message>);
-
-impl Sender {
-    fn send(&self, message: Message) {
-        // Sending fails when the app is quitting. That doesn't matter.
-        let _ = self.0.send(message);
+            .and_then(|icon| {
+                icon.inspect_err(|error| tracing::error!("The icon was not added: {error}"))
+                    .ok()
+            });
     }
 }
