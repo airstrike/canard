@@ -20,7 +20,7 @@ container run --rm --cpus 6 --memory 12G \
 export DEBIAN_FRONTEND=noninteractive PATH="/work/cargo/bin:$PATH"
 apt-get -qq update
 apt-get -qq install --no-install-recommends \
-    ca-certificates curl fonts-noto-color-emoji gcc git libc6-dev libssl-dev \
+    ca-certificates curl dbus-daemon fonts-noto-color-emoji gcc git libc6-dev libssl-dev \
     mesa-vulkan-drivers pkg-config rsync tzdata >/dev/null
 command -v rustup || curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
 

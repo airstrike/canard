@@ -40,7 +40,8 @@ semver = "1"
 # for updates with reqwest, and never uses it.
 velopack = { version = "=1.2.161", features = ["public-utils"] }
 
-# What shows notifications. All of these are in the tree of iced as well.
+# What shows notifications, and what finds a Canard that already runs. All of
+# these are in the tree of iced as well.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
@@ -58,7 +59,9 @@ windows = { version = "0.62", features = [
     "Foundation",
     "UI_Notifications",
     "Win32_Foundation",
+    "Win32_Security",
     "Win32_System_Registry",
+    "Win32_System_Threading",
 ] }
 
 # Puts the icon and the version in the program.

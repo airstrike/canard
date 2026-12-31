@@ -17,6 +17,15 @@ pub const NAME: &str = if IS_DEV { "Canard Dev" } else { "Canard" };
 /// own, so it never touches the data of the released app.
 pub const FOLDER: &str = if IS_DEV { "canard-dev" } else { "canard" };
 
+/// The id of the app for Windows and Linux. macOS uses the same one, from
+/// `assets/macos/Info.plist` and `scripts/build-macos.sh`.
+#[cfg(not(target_os = "macos"))]
+pub const ID: &str = if IS_DEV {
+    "fyi.airstrike.canard.dev"
+} else {
+    "fyi.airstrike.canard"
+};
+
 /// The version to show, such as "0.1.1" or "0.1.1 (dev 011e643)".
 pub fn version() -> String {
     describe(env!("CARGO_PKG_VERSION"), COMMIT)

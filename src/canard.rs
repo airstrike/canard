@@ -23,6 +23,7 @@ use crate::cache;
 use crate::edition;
 use crate::embeds;
 use crate::home;
+use crate::instance::Instance;
 use crate::logo;
 use crate::menubar;
 use crate::notification;
@@ -75,6 +76,8 @@ pub enum Message {
     /// A message of the updater.
     Update(update::Message),
     Menu(menubar::Message),
+    /// Bring the window to the front, because the user started Canard again.
+    Present,
     /// A minute passed, or 2 seconds while a message is being sent.
     Tick,
     /// The window got or lost the keyboard focus.
@@ -130,7 +133,7 @@ pub struct Canard {
 impl Canard {
     /// Start the app with the saved accounts, or with the login screen if there
     /// are none.
-    pub fn new(saved: appearance::Saved) -> (Self, Task<Message>) {
+    pub fn new(saved: appearance::Saved, instance: &Instance) -> (Self, Task<Message>) {
         let session::Saved { accounts, error } = session::open();
         let error = error.map(|error| match error {
             session::Error::Damaged => "Your saved accounts were damaged. Sign in again.",
@@ -154,6 +157,7 @@ impl Canard {
             swipes,
             waited.map(Message::Update),
             listed.map(Message::Menu),
+            instance.starts().map(|()| Message::Present),
             markdown::load().map(|()| Message::HighlighterLoaded),
         ]);
 
@@ -1005,6 +1009,7 @@ impl Canard {
                 }
                 action.task.map(Message::Menu)
             }
+            Message::Present => runtime::window::present(),
             Message::CloseError => {
                 self.error = None;
                 Task::none()
@@ -1498,7 +1503,7 @@ mod tests {
 
     /// Start the app again with the saved files.
     fn restart() -> Canard {
-        Canard::new(appearance::load()).0
+        Canard::new(appearance::load(), &Instance::start().unwrap()).0
     }
 
     /// Save an organization and its account, as if the app had run before.

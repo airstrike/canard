@@ -11,6 +11,7 @@ mod embeds;
 #[cfg(test)]
 mod fixture;
 mod home;
+mod instance;
 mod logo;
 mod menubar;
 mod notification;
@@ -25,6 +26,7 @@ mod update;
 mod visit;
 
 use canard::Canard;
+use instance::Instance;
 use ui::{font, runtime};
 
 fn main() -> runtime::Result {
@@ -32,10 +34,13 @@ fn main() -> runtime::Result {
     tracing_subscriber::fmt()
         .with_env_filter("canard=debug")
         .init();
+    let Some(instance) = Instance::start() else {
+        return Ok(());
+    };
 
     let saved = appearance::load();
     let backend = runtime::renderer::backend(saved.uses_software);
-    let start = move || Canard::new(saved.clone());
+    let start = move || Canard::new(saved.clone(), &instance);
     runtime::application(start, Canard::update, Canard::view)
         .backend(backend)
         .subscription(Canard::subscription)
