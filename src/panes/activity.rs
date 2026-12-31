@@ -12,7 +12,7 @@ use canard_client::{Client, api};
 use ui::component::{activity, avatar, conversation, message, search, text, window};
 use ui::content::markdown;
 use ui::runtime::Task;
-use ui::{Action, Element, icon};
+use ui::{Action, Element};
 
 use super::channel;
 use super::chat::{Place, Settings, time};
@@ -209,33 +209,39 @@ impl Filter {
     }
 }
 
+/// The field that filters Recent or Feed.
+pub fn field(state: &State, view: View) -> Element<'_, Message> {
+    let (hint, filter) = match view {
+        View::Recent => ("Filter conversations", &state.recent),
+        View::Feed => ("Filter messages", &state.feed),
+    };
+    let submit = Message::Filter(filter.words.clone());
+    search::field(hint, &filter.words, Message::Filter, submit)
+        .on_close(clear(state, view))
+        .into()
+}
+
+/// The message that clears the filter of Recent or Feed. `None` if nothing is
+/// filtered.
+pub fn clear(state: &State, view: View) -> Option<Message> {
+    let filter = match view {
+        View::Recent => &state.recent,
+        View::Feed => &state.feed,
+    };
+    (!filter.words.is_empty()).then(|| Message::Filter(String::new()))
+}
+
+/// The conversations of Recent or the messages of Feed, below the header.
 pub fn view<'a>(
     state: &'a State,
     view: View,
     org: &'a Org,
     settings: Settings<'_>,
 ) -> Element<'a, Message> {
-    let (mark, title, hint, words, body) = match view {
-        View::Recent => (
-            icon::history(),
-            "Recent",
-            "Filter conversations",
-            &state.recent.words,
-            recent(state, org, settings),
-        ),
-        View::Feed => (
-            icon::rss(),
-            "Feed",
-            "Filter messages",
-            &state.feed.words,
-            feed(state, org, settings),
-        ),
-    };
-    let close = (!words.is_empty()).then(|| Message::Filter(String::new()));
-    let field = search::field(hint, words, Message::Filter, Message::Filter(words.clone()))
-        .on_close(close.clone());
-    let content = window::with_header(activity::header(mark, title, field.into()), body);
-    search::closing(content, close)
+    match view {
+        View::Recent => recent(state, org, settings),
+        View::Feed => feed(state, org, settings),
+    }
 }
 
 fn recent<'a>(state: &'a State, org: &'a Org, settings: Settings<'_>) -> Element<'a, Message> {

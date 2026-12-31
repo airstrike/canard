@@ -7,7 +7,7 @@ use ui::{Element, Widget, icon};
 
 use super::chat::content;
 use super::direct::avatar;
-use super::{Panes, alerts, chat, context, search, thread};
+use super::{Panes, activity, alerts, chat, context, search, thread};
 use crate::org::Org;
 
 /// The messages of the header.
@@ -21,6 +21,8 @@ pub enum Message {
     ToggleMembers(window::Room),
     LinkClicked(markdown::Uri),
     Search(search::Message),
+    /// The filter field of Recent or Feed.
+    Filter(activity::Message),
     Threads(thread::Message),
     /// Open the menu of a channel, a thread or a post.
     Context(context::Target),
@@ -96,6 +98,23 @@ pub fn view<'a>(
         None => context::Target::Channel(stream.id),
     };
     component::context::target(header, Message::Context(target)).into()
+}
+
+/// The header of Recent or Feed. `room` is where the member list is shown.
+pub fn activity<'a>(
+    panes: &'a Panes,
+    view: activity::View,
+    room: window::Room,
+) -> Element<'a, Message> {
+    let (mark, title) = match view {
+        activity::View::Recent => (icon::history(), "Recent"),
+        activity::View::Feed => (icon::rss(), "Feed"),
+    };
+    let field = activity::field(&panes.activity, view).map(Message::Filter);
+    let header = component::header::activity(mark, title);
+    with_members(header, panes, room)
+        .search(field.boxed())
+        .into()
 }
 
 /// Map menu items to messages of the header.

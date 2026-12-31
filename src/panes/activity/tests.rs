@@ -243,7 +243,7 @@ fn markdown_links_keep_the_original_destination() {
 }
 
 #[test]
-fn headers_stay_above_full_width_rows_and_grouping_matches_the_chat() {
+fn rows_have_the_full_width_and_grouping_matches_the_chat() {
     let org = fixture::org();
     let mut state = State::default();
     let _ = state.enter(View::Recent, &org.client);
@@ -256,9 +256,7 @@ fn headers_stay_above_full_width_rows_and_grouping_matches_the_chat() {
     let _ = state.update(page(1, messages), &org.client);
     {
         let mut ui = panel(&state, &org, false);
-        let title = ui.find("Recent").unwrap().bounds();
         let filter = ui.find("Unread").unwrap().bounds();
-        assert!(title.y >= 0. && title.center_y() < filter.y);
         assert!(filter.center_x() > 480., "{filter:?}");
         let y = ui.find("Boat").unwrap().bounds().center_y();
         testing::click(&mut ui, 614., y);

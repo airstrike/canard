@@ -303,6 +303,7 @@ impl Panes {
                 header::Message::Threads(msg) => self.threads(msg, client),
                 header::Message::Context(target) => self.open_menu(target),
                 header::Message::Search(msg) => self.search(msg, client),
+                header::Message::Filter(msg) => self.activity(msg, client),
                 header::Message::Menu(msg) => self.context(msg, client),
                 header::Message::ToggleMembers(room) => {
                     let is_taken = self.has_beside() || self.search.is_shown(room);
@@ -1490,9 +1491,23 @@ pub fn conversation<'a>(
     settings: chat::Settings<'a>,
 ) -> Element<'a, Message> {
     if let Some(view) = panes.sidebar.activity {
-        return activity::view(&panes.activity, view, org, settings)
-            .map(Message::Activity)
-            .boxed();
+        let content = window::conversation(
+            move |room, _| {
+                header::activity(panes, view, room)
+                    .map(Message::Header)
+                    .boxed()
+            },
+            move || {
+                activity::view(&panes.activity, view, org, settings)
+                    .map(Message::Activity)
+                    .boxed()
+            },
+            move |room| panel(panes, org, settings, room),
+            Message::LeaveMembers,
+            None,
+        );
+        let clear = activity::clear(&panes.activity, view).map(Message::Activity);
+        return component::search::closing(content, clear);
     }
     let open = panes.opened(org);
     let channel = open.and_then(chat::Open::channel);
@@ -1564,32 +1579,7 @@ pub fn conversation<'a>(
             .map(Message::Chat)
             .boxed(),
         },
-        move |room| {
-            if panes.search.is_shown(room) {
-                let found = search::view(&panes.search, org, settings, room);
-                return Some(found.map(Message::Search).boxed());
-            }
-            let is_shown = panes.shows_members(room);
-            let on_menu = |id| {
-                let target = context::Target::Person(id);
-                Message::Context(context::Message::Open(target))
-            };
-            let on_press = |id, edges| Message::Profile(profile::Message::Open { id, edges });
-            is_shown.then(|| match panes.sidebar.people() {
-                Some(people) => match org.partner(people) {
-                    Some(id) => profile::view(org, id, settings.now),
-                    None => members::group(
-                        org,
-                        people,
-                        settings.names,
-                        settings.is_compact,
-                        on_press,
-                        on_menu,
-                    ),
-                },
-                None => members::view(org, settings.names, settings.is_compact, on_press, on_menu),
-            })
-        },
+        move |room| panel(panes, org, settings, room),
         Message::LeaveMembers,
         beside,
     );
@@ -1597,6 +1587,36 @@ pub fn conversation<'a>(
     let on_close = is_searching.then_some(Message::Search(search::Message::Close));
     let conversation = component::search::closing(conversation, on_close);
     panes.gallery.over(conversation, Message::Gallery)
+}
+
+/// The panel at the right of a conversation, Recent or Feed: the search, the
+/// member list or the user profile. `None` if it is hidden.
+fn panel<'a>(
+    panes: &'a Panes,
+    org: &'a org::Org,
+    settings: chat::Settings<'a>,
+    room: window::Room,
+) -> Option<Element<'a, Message>> {
+    if panes.search.is_shown(room) {
+        let found = search::view(&panes.search, org, settings, room);
+        return Some(found.map(Message::Search).boxed());
+    }
+    if !panes.shows_members(room) {
+        return None;
+    }
+    let on_menu = |id| {
+        let target = context::Target::Person(id);
+        Message::Context(context::Message::Open(target))
+    };
+    let on_press = |id, edges| Message::Profile(profile::Message::Open { id, edges });
+    let (names, is_compact) = (settings.names, settings.is_compact);
+    Some(match panes.sidebar.people() {
+        Some(people) => match org.partner(people) {
+            Some(id) => profile::view(org, id, settings.now),
+            None => members::group(org, people, names, is_compact, on_press, on_menu),
+        },
+        None => members::view(org, names, is_compact, on_press, on_menu),
+    })
 }
 
 /// What the main pane shows when a channel opens.

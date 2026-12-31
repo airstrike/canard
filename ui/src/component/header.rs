@@ -47,7 +47,11 @@ struct Topic<'a, Message> {
 enum Mark<'a> {
     Channel(Channel),
     Avatar(Avatar<'a>),
-    Beside { is_thread: bool },
+    /// The icon of Recent or Feed.
+    Icon(Text<'a, Theme>),
+    Beside {
+        is_thread: bool,
+    },
 }
 
 /// The description of a channel, and what a press on a link in it publishes.
@@ -68,6 +72,11 @@ pub fn direct<'a, Message>(
     name: impl Into<Cow<'a, str>>,
 ) -> Header<'a, Message> {
     Header::new(Mark::Avatar(avatar), name.into())
+}
+
+/// The header of Recent or Feed.
+pub fn activity<'a, Message>(icon: Text<'a, Theme>, title: &'static str) -> Header<'a, Message> {
+    Header::new(Mark::Icon(icon), title.into())
 }
 
 /// The header of a pane that is open beside a channel: a thread, or else a
@@ -209,7 +218,8 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
         self
     }
 
-    /// Put a search field at the end of the bar, above the member list.
+    /// Put a search or filter field at the end of the bar, above the member
+    /// list.
     pub fn search(mut self, field: impl Into<Element<'a, Message>>) -> Self {
         self.search = Some(field.into());
         self
@@ -287,6 +297,10 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
                 let words = [name].into_iter().chain(detail.map(View::from));
                 let words = column(words).width(Fill);
                 (avatar.size(AVATAR).into(), words.into(), Fill)
+            }
+            Mark::Icon(icon) => {
+                let name = text::line(text::heading(self.name));
+                (glyph(icon).tone(Tone::Muted).into(), name.into(), Fill)
             }
             Mark::Beside { is_thread } => {
                 let (size, weight) = (theme::TEXT_LARGE, Weight::Semibold);

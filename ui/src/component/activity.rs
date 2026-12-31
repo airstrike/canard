@@ -1,12 +1,11 @@
 //! Conversations and messages across channels.
 
-use iced::widget::Text;
 use icedcn::Weight;
 
 use super::{
     Tone, View, button, column, container, divider, glyph, row, scroll_area, text, unread,
 };
-use crate::{Center, Element, Fill, Shrink, Theme, icon, layout, padding, theme};
+use crate::{Center, Element, Fill, Shrink, icon, layout, padding, theme};
 
 /// Where to read and reply to an entry in Recent or Feed.
 pub struct Source<'a, Message> {
@@ -16,30 +15,6 @@ pub struct Source<'a, Message> {
     pub color: Option<[u8; 3]>,
     pub topic: &'a str,
     pub open_channel: Message,
-}
-
-/// The title and search field above an organization's activity.
-pub fn header<'a, Message: 'a>(
-    mark: Text<'a, Theme>,
-    title: &'static str,
-    field: Element<'a, Message>,
-) -> Element<'a, Message> {
-    let title = row![
-        glyph(mark).tone(Tone::Muted),
-        text::line(text::heading(title)),
-    ]
-    .spacing(theme::MARGIN)
-    .align_y(Center)
-    .width(Fill);
-    let title = container(title)
-        .padding(padding::left(theme::MARGIN))
-        .width(Fill);
-    super::header::page(
-        row![title, field]
-            .spacing(theme::MARGIN)
-            .align_y(Center)
-            .width(Fill),
-    )
 }
 
 /// The number of conversations that match and the option to limit them to unread ones.
@@ -255,7 +230,7 @@ mod tests {
     use iced::keyboard::key::Named;
 
     use super::*;
-    use crate::component::{avatar, message, search, window};
+    use crate::component::{avatar, header, message, search, window};
     use crate::font::typography::{Field, Settings};
     use crate::testing;
 
@@ -265,7 +240,9 @@ mod tests {
         settings.set(Field::InterfaceSize, 18.0);
         let panel = settings.with(|| {
             let field = search::field("Filter conversations", "", |_| "filter", "filter");
-            let title = header(icon::history(), "Recent", field.into());
+            let title = header::activity(icon::history(), "Recent")
+                .action(icon::users(), "Show Member List", false, "members")
+                .search(field);
             let controls = filters(1, true, "unread");
             let people = (1..=3).map(|id| avatar(id, "Mina").size(22.0).into());
             let topic = Source {
@@ -283,7 +260,7 @@ mod tests {
                 "open",
             );
             let rows = window::with_header(controls, list(vec![entry, more("more")]));
-            window::with_header(title, rows)
+            window::with_header(title.into(), rows)
         });
         let mut ui = testing::view(panel, (383.0, 330.0));
         let title = ui.find("Recent").unwrap().visible_bounds().unwrap();

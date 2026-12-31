@@ -9,6 +9,8 @@ use super::views::{press_on, say, state, write};
 use super::*;
 use crate::panes::activity::{self, View};
 use crate::panes::chat::{Pane, Place};
+use crate::panes::context::{self, Target};
+use crate::panes::profile;
 
 const GENERAL: i64 = 2;
 
@@ -128,6 +130,87 @@ async fn hiding_the_active_view_restores_the_same_pane_and_draft() {
     assert_eq!(panes.spot().as_ref(), Some(&spot));
     let text = panes.chat.composer.text(&spot.place).text();
     assert_eq!(text.trim(), "Just a minute");
+}
+
+/// A member of the organization in `fixture`, who has not written anything.
+const NOOR: &str = "Noor Haddad";
+
+#[test]
+fn recent_and_feed_share_the_member_list_with_the_channel_and_keep_its_topic_open() {
+    let mut app = canard(vec![fixture::org()]);
+    let _ = app.update(chat(chat::Message::SelectTopic("night shift".into())));
+    let spot = state(&app).spot();
+    assert_eq!(state(&app).chat.pane(), Pane::Beside);
+    assert!(!shows(&app, NOOR), "the topic is in the place of the list");
+
+    press(&mut app, "Recent");
+    assert!(shows(&app, NOOR));
+    press(&mut app, testing::symbol("users"));
+    assert!(!shows(&app, NOOR));
+    press(&mut app, "Feed");
+    assert!(!shows(&app, NOOR));
+    press(&mut app, testing::symbol("users"));
+    assert!(shows(&app, NOOR));
+    press(&mut app, testing::symbol("users"));
+
+    for view in [View::Recent, View::Feed] {
+        let _ = app.update(hide(view));
+    }
+    assert_eq!(state(&app).sidebar.activity, None);
+    assert_eq!(state(&app).spot(), spot, "the topic is still beside");
+    let leave = panes::header::Message::LeaveBeside;
+    let _ = app.update(panes(panes::Message::Header(leave)));
+    assert!(!shows(&app, NOOR), "the list was hidden in Feed");
+}
+
+#[test]
+fn members_over_recent_open_profiles_and_menus_and_escape_leaves_the_filter_alone() {
+    const NARROW: (f32, f32) = (900.0, 700.0);
+    let run = |app: &mut Canard, act: &dyn Fn(&mut testing::View<'_, Message>)| {
+        let mut ui = testing::view(app.view(), NARROW);
+        act(&mut ui);
+        let messages: Vec<_> = ui.into_messages().collect();
+        for message in messages {
+            let _ = app.update(message);
+        }
+        let mut ui = testing::view(app.view(), NARROW);
+        let is_filtered = ui.find(testing::symbol("x")).is_ok();
+        (ui.find(NOOR).is_ok(), is_filtered)
+    };
+    let mut app = canard(vec![fixture::org()]);
+    press(&mut app, "Recent");
+    let _ = app.update(filter("boats"));
+    let users = testing::symbol("users");
+    let toggled = run(&mut app, &|ui| drop(ui.click(users).unwrap()));
+    assert_eq!(toggled, (true, true));
+
+    let mut ui = testing::view(app.view(), NARROW);
+    ui.click(NOOR).unwrap();
+    testing::click_right(&mut ui, NOOR);
+    let sent: Vec<_> = ui
+        .into_messages()
+        .filter_map(|message| match message {
+            Message::Org {
+                msg: org::Message::Panes(message),
+                ..
+            } => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert!(sent.iter().any(|it| matches!(
+        it,
+        panes::Message::Profile(profile::Message::Open { id: 5, .. })
+    )));
+    assert!(sent.iter().any(|it| matches!(
+        it,
+        panes::Message::Context(context::Message::Open(Target::Person(5)))
+    )));
+
+    let escape = |ui: &mut testing::View<'_, Message>| {
+        let _ = ui.tap_key(keyboard::key::Named::Escape);
+    };
+    assert_eq!(run(&mut app, &escape), (false, true));
+    assert_eq!(run(&mut app, &escape), (false, false));
 }
 
 #[test]
