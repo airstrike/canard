@@ -1,12 +1,20 @@
 //! Choose the same graphics backend at startup and on a live switch.
 
-use iced::{Backend, Task, backend};
+use iced::{Backend, Settings, Task, backend};
 
 pub use iced::backend::Error;
 
+/// The settings to start the app with.
+pub fn settings(uses_software: bool) -> Settings {
+    Settings {
+        backend: backend(uses_software),
+        ..Settings::default()
+    }
+}
+
 /// Leave automatic selection (including any environment override) intact
 /// unless the user explicitly asks for software rendering.
-pub fn backend(uses_software: bool) -> Backend {
+fn backend(uses_software: bool) -> Backend {
     if uses_software {
         Backend::Software
     } else {

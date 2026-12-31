@@ -6,6 +6,4 @@ pub mod menu;
 pub mod renderer;
 pub mod window;
 
-pub use iced::{
-    Result, Subscription, Task, application, clipboard, event, exit, keyboard, task, time,
-};
+pub use iced::{Result, Subscription, Task, clipboard, daemon, event, exit, keyboard, task, time};

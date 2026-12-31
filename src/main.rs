@@ -27,7 +27,8 @@ mod visit;
 
 use canard::Canard;
 use instance::Instance;
-use ui::{font, runtime};
+use ui::runtime::window;
+use ui::{Element, font, runtime};
 
 fn main() -> runtime::Result {
     update::start();
@@ -39,16 +40,20 @@ fn main() -> runtime::Result {
     };
 
     let saved = appearance::load();
-    let backend = runtime::renderer::backend(saved.uses_software);
+    let settings = runtime::renderer::settings(saved.uses_software);
     let start = move || Canard::new(saved.clone(), &instance);
-    runtime::application(start, Canard::update, Canard::view)
-        .backend(backend)
+    runtime::daemon(start, Canard::update, view)
+        .settings(settings)
         .subscription(Canard::subscription)
         .title(edition::NAME)
-        .theme(Canard::theme)
+        .theme(|canard: &Canard, _: window::Id| canard.theme())
         .fonts(font::FILES)
         .font(font::BODY)
-        .window(runtime::window::settings(placement::State::load().last()))
-        .menu(Canard::menu)
+        .menu(|canard, _| canard.menu())
         .run()
+}
+
+/// Canard has a single window, so its id doesn't matter.
+fn view(canard: &Canard, _window: window::Id) -> Element<'_, canard::Message> {
+    canard.view()
 }

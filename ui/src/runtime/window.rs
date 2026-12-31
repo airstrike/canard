@@ -27,12 +27,21 @@ const MIN: Size = Size::new(720.0, 480.0);
 /// it.
 const STILL: Duration = Duration::from_millis(150);
 
-/// The settings of the app's window. It opens at the `last` placement, adjusted
-/// to the connected screens. Call [`arrange`] once it is open, and [`close`]
-/// when [`closing`] reports that the user wants to close it. On macOS the
-/// content extends under the title bar, below the window's own buttons.
-pub fn settings(last: Option<Placement>) -> Settings {
+/// Open the window of the app at the `last` placement, adjusted to the connected
+/// screens. The task ends when the window is there. Call [`close`] when
+/// [`closing`] reports that the user wants to close it.
+pub fn open<Message: Send + 'static>(last: Option<Placement>) -> (Id, Task<Message>) {
     let last = last.map(|it| it.fitted(MIN));
+    let (id, opened) = window::open(settings(last));
+    let arranged = opened
+        .then(window::scale_factor)
+        .then(move |scale| arrange(id, scale, last));
+    (id, arranged)
+}
+
+/// The settings of the app's window. On macOS the content extends under the
+/// title bar, below the window's own buttons.
+fn settings(last: Option<Placement>) -> Settings {
     let position = last.and_then(|it| it.point(it.scale));
     let is_maximized = last.is_some_and(|it| it.mode == Mode::Maximized);
     let settings = Settings {
@@ -78,11 +87,8 @@ fn icon() -> Option<Icon> {
 
 /// Apply the parts of the placement that [`settings`] can't, once the window is
 /// open. `scale` is the number of pixels per point in that window.
-pub fn arrange<Message: Send + 'static>(
-    Opened { id, scale }: Opened,
-    last: Option<Placement>,
-) -> Task<Message> {
-    let Some(last) = last.map(|it| it.fitted(MIN)) else {
+fn arrange<Message: Send + 'static>(id: Id, scale: f32, last: Option<Placement>) -> Task<Message> {
+    let Some(last) = last else {
         return Task::none();
     };
     // The window opened with the scale of another screen, so its position is
@@ -147,28 +153,14 @@ fn shown(id: Id) -> Task<Option<Placement>> {
     })
 }
 
-/// A window that has just opened.
-#[derive(Debug, Clone, Copy)]
-pub struct Opened {
-    id: Id,
-    /// The number of pixels per point in this window.
-    scale: f32,
-}
-
-/// Sends each window that opens.
-pub fn opened() -> Subscription<Opened> {
-    event::listen_with(|event, _status, id| match event {
-        Event::Window(window::Event::Opened { scale_factor, .. }) => Some(Opened {
-            id,
-            scale: scale_factor,
-        }),
-        _ => None,
-    })
-}
-
 /// Sends the id of a window when the user asks to close it.
 pub fn closing() -> Subscription<Id> {
     window::close_requests()
+}
+
+/// Sends the id of a window that has closed.
+pub fn closed() -> Subscription<Id> {
+    window::close_events()
 }
 
 /// Sends once a window was moved or resized and then stayed still for `STILL`.

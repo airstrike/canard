@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use ui::runtime::Task;
-use ui::runtime::window::{self, Id, Mode, Opened, Placement};
+use ui::runtime::window::{self, Id, Mode, Placement};
 
 use crate::storage;
 
@@ -14,8 +14,6 @@ const VERSION: u32 = 1;
 /// A message about the window.
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The window was opened.
-    Opened(Opened),
     /// The window was moved or resized, and the user has stopped.
     Moved,
     /// The current position and size. `None` if the window is not visible.
@@ -68,7 +66,6 @@ impl State {
     /// Handle a message.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Opened(opened) => window::arrange(opened, self.last),
             Message::Moved => window::placement().map(Message::Found),
             Message::Found(found) => {
                 if !self.record(found) {
@@ -80,7 +77,7 @@ impl State {
             }
             Message::Closing(id) => window::placement().map(move |it| Message::Left(id, it)),
             Message::Left(id, found) => {
-                // Save on this thread: the app ends with its window, and
+                // Save on this thread: the app can end with its window, and
                 // doesn't wait for other threads.
                 if self.record(found) {
                     save(self.last);

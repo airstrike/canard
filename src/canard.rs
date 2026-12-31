@@ -26,7 +26,7 @@ use crate::home;
 use crate::instance::Instance;
 use crate::logo;
 use crate::menubar;
-use crate::notification;
+use crate::notification::{self, delivery};
 use crate::org;
 use crate::panes::chat::{self, Base};
 use crate::panes::context::dialog;
@@ -82,8 +82,10 @@ pub enum Message {
     Tick,
     /// The window got or lost the keyboard focus.
     Focused(bool),
-    /// The window was opened, moved, resized or closed.
+    /// The window was moved or resized, or the user wants to close it.
     Placement(placement::Message),
+    /// The window has closed.
+    Closed(runtime::window::Id),
     /// Close the error about the saved accounts.
     CloseError,
     /// The highlighter for Rust has loaded, so the window is drawn again with
@@ -107,6 +109,8 @@ pub struct Canard {
     /// The current Unix time, updated every minute. Views use it for relative
     /// times.
     now: i64,
+    /// The open window, or the one that is about to open.
+    window: Option<runtime::window::Id>,
     /// Whether the window has the keyboard focus. New messages are only marked
     /// as read then.
     is_focused: bool,
@@ -170,6 +174,7 @@ impl Canard {
             is_listing: false,
             next_id: 0,
             now: panes::chat::time::now(),
+            window: None,
             is_focused: false,
             appearance,
             visits: visit::Visits::load(),
@@ -182,11 +187,14 @@ impl Canard {
             error,
             removed: Vec::new(),
         };
+        // Fonts and the focus need the window, so all other tasks run after it
+        // has opened.
+        let opened = canard.open();
         if accounts.is_empty() {
             let auth = auth::Auth::new();
             let focus = auth.focus().map(Message::Auth);
             canard.screen = Screen::Auth(auth);
-            return (canard, Task::batch([start, focus]));
+            return (canard, opened.chain(Task::batch([start, focus])));
         }
 
         let mut tasks: Vec<Task<Message>> = accounts
@@ -211,7 +219,46 @@ impl Canard {
         tasks.push(canard.align());
         canard.remember();
 
-        (canard, Task::batch(tasks))
+        (canard, opened.chain(Task::batch(tasks)))
+    }
+
+    /// Open the window where it was last.
+    fn open(&mut self) -> Task<Message> {
+        let (id, opened) = runtime::window::open(self.placement.last());
+        self.window = Some(id);
+        opened
+    }
+
+    /// Bring the window to the front. If it is closed, open it.
+    fn present(&mut self) -> Task<Message> {
+        if self.window.is_some() {
+            return runtime::window::present();
+        }
+        let opened = self.open();
+        let focus = match &self.screen {
+            Screen::Auth(auth) => auth.focus().map(Message::Auth),
+            Screen::Main => Task::none(),
+        };
+        opened.chain(runtime::window::present()).chain(focus)
+    }
+
+    /// Whether the window has to be shown for this message: the user asked for
+    /// it, or what the message opens can't be seen without a window.
+    fn needs_window(&self, message: &Message) -> bool {
+        match message {
+            Message::Present
+            | Message::Notification(notification::Message::Delivery(delivery::Event::Opened(_))) => {
+                true
+            }
+            Message::UrlReceived(_)
+            | Message::Menu(
+                menubar::Message::Settings
+                | menubar::Message::CheckForUpdates
+                | menubar::Message::AddOrganization
+                | menubar::Message::Shortcuts,
+            ) => self.window.is_none(),
+            _ => false,
+        }
     }
 
     /// Add the org of a saved account and start its event queue. If an org
@@ -545,6 +592,11 @@ impl Canard {
     /// Handle a message, and then update everything that depends on the open
     /// conversation: the read state, the notifications and the saved places.
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let presented = if self.needs_window(&message) {
+            self.present()
+        } else {
+            Task::none()
+        };
         let origin = self.departure(&message);
         let before: Vec<_> = self
             .orgs
@@ -568,7 +620,8 @@ impl Canard {
         self.remember();
         self.update_item.enable(self.organization().is_some());
         let left = self.leave();
-        Task::batch([task, went, aligned, arranged, read, left])
+        // Scrolling and the focus need the window.
+        presented.chain(Task::batch([task, went, aligned, arranged, read, left]))
     }
 
     /// Quit to install an update if the user asked for that, as soon as no
@@ -795,10 +848,8 @@ impl Canard {
                 Task::batch([handled, notified, opened])
             }
             Message::Notification(message) => {
-                let Some(target) = self.notification.update(message, &self.orgs) else {
-                    return Task::none();
-                };
-                Task::batch([runtime::window::present(), self.open_target(target)])
+                let target = self.notification.update(message, &self.orgs);
+                target.map_or_else(Task::none, |target| self.open_target(target))
             }
             Message::Update(msg) => self.update.update(msg).map(Message::Update),
             Message::Org { id, msg } => {
@@ -1009,7 +1060,8 @@ impl Canard {
                 }
                 action.task.map(Message::Menu)
             }
-            Message::Present => runtime::window::present(),
+            // `update` presents the window.
+            Message::Present => Task::none(),
             Message::CloseError => {
                 self.error = None;
                 Task::none()
@@ -1017,6 +1069,14 @@ impl Canard {
             // Every message makes the window draw again.
             Message::HighlighterLoaded => Task::none(),
             Message::Placement(message) => self.placement.update(message).map(Message::Placement),
+            Message::Closed(id) => {
+                if self.window != Some(id) {
+                    return Task::none();
+                }
+                self.window = None;
+                self.is_focused = false;
+                runtime::exit()
+            }
             Message::Focused(is_focused) => {
                 self.is_focused = is_focused;
                 Task::none()
@@ -1318,11 +1378,11 @@ impl Canard {
             device::mode_changes().map(device_mode),
             runtime::window::focus().map(Message::Focused),
             Subscription::batch([
-                runtime::window::opened().map(placement::Message::Opened),
                 runtime::window::moved().map(|()| placement::Message::Moved),
                 runtime::window::closing().map(placement::Message::Closing),
             ])
             .map(Message::Placement),
+            runtime::window::closed().map(Message::Closed),
             menu::settings_shortcut().map(|()| Message::Menu(menubar::Message::Settings)),
             shortcut::listen().map(Message::Shortcut),
             self.update.subscription().map(Message::Update),
@@ -1446,6 +1506,7 @@ mod tests {
             is_listing: false,
             next_id: 10,
             now: fixture::NOW,
+            window: Some(runtime::window::Id::unique()),
             is_focused: false,
             appearance: appearance::State::load(),
             visits: visit::Visits::load(),
