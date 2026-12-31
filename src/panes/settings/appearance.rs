@@ -709,7 +709,8 @@ mod tests {
         use crate::panes::settings::Message::Appearance;
 
         let state = appearance::State::load();
-        let rows = app(&state).into_iter().map(|row| row.content).collect();
+        let rows = chat(&state).into_iter().chain([rendering(&state)]);
+        let rows = rows.map(|row| row.content).collect();
         let width = 560.0;
         let mut page = ui::testing::view(settings::stacked(rows), (width, 520.0));
         for title in ["Chat", "Rendering"] {
@@ -922,7 +923,8 @@ mod tests {
             let rows = theme(&state, &opened, &sample, words)
                 .into_iter()
                 .chain(fonts(&state, &opened, &sample, words))
-                .chain(app(&state));
+                .chain(chat(&state))
+                .chain([rendering(&state)]);
             let found = rows.filter(|row| row.words.contains(words)).count();
             assert_eq!(found, expected, "{words}");
         }

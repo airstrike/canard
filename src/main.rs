@@ -23,8 +23,8 @@ mod shortcut;
 mod storage;
 mod switcher;
 #[cfg_attr(
-    not(any(test, target_os = "macos")),
-    allow(dead_code, reason = "Windows and Linux have no icon yet")
+    any(test, not(target_os = "macos")),
+    allow(dead_code, reason = "only the icon on macOS reports clicks")
 )]
 mod tray;
 mod update;

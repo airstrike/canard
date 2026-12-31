@@ -489,6 +489,19 @@ pub async fn finish<Message: 'static>(task: Task<Message>) -> Vec<Message> {
     messages
 }
 
+/// Run a task to its end. Returns whether it quits the app.
+pub async fn quits<Message: 'static>(task: Task<Message>) -> bool {
+    let Some(mut actions) = task::into_stream(task) else {
+        return false;
+    };
+    let mut has_quit = false;
+    while let Some(action) = actions.next().await {
+        has_quit |= matches!(action, Action::Exit);
+        let _ = output(action);
+    }
+    has_quit
+}
+
 /// Run a task and return the first message it publishes.
 pub async fn first<Message: 'static>(task: Task<Message>) -> Option<Message> {
     let mut actions = task::into_stream(task)?;

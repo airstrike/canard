@@ -296,6 +296,24 @@ mod tests {
         assert!(state.interface.failure().is_none());
     }
 
+    #[test]
+    fn what_was_loading_when_the_window_closed_is_loaded_again() {
+        let mut state = State::default();
+        let _ = state.update(Message::Listed(font::Catalog::default()));
+        let lost = choose(&mut state, Role::Interface, "Lato");
+        assert_eq!(lost, choose(&mut state, Role::Code, "Lato"));
+        let _ = state.resume();
+        let Status::Loading { request, .. } = state.interface.status else {
+            panic!("expected a pending font");
+        };
+        assert_ne!(request, lost);
+        let _ = state.update(Message::Loaded(request, Ok(())));
+        assert_eq!(state.interface.active(), Some("Lato"));
+        assert_eq!(state.code.active(), Some("Lato"));
+        let _ = state.resume();
+        assert!(!state.interface.is_loading());
+    }
+
     #[tokio::test]
     async fn a_missing_saved_family_uses_the_default_until_a_retry_or_reset() {
         let mut state = State::from(Saved {

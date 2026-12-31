@@ -1475,6 +1475,7 @@ mod tests {
     mod alerts;
     mod capitals;
     mod channels;
+    mod closing;
     mod directs;
     mod embeds;
     mod galleries;
