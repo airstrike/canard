@@ -457,19 +457,10 @@ fn chain(first: Box<dyn Operation>, mut operate: impl FnMut(&mut dyn Operation))
     }
 }
 
-/// Handle registrations as a window would, so a downloaded font can also be
-/// used in headless views and the load task can finish.
+/// The message that this action publishes, if it is not one for the runtime.
 fn output<Message>(action: Action<Message>) -> Option<Message> {
     match action {
         Action::Output(message) => Some(message),
-        Action::Font(iced::font::Action::Load { bytes, channel }) => {
-            font_system()
-                .write()
-                .expect("the fonts are not poisoned")
-                .load_font(bytes);
-            let _ = channel.send(Ok(()));
-            None
-        }
         _ => None,
     }
 }

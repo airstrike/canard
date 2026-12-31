@@ -196,8 +196,8 @@ impl Canard {
             error,
             removed: Vec::new(),
         };
-        // Fonts and the focus need the window, so all other tasks run after it
-        // has opened.
+        // The focus needs the window, so all other tasks run after it has
+        // opened.
         let opened = canard.open();
         if accounts.is_empty() {
             let auth = auth::Auth::new();
@@ -236,42 +236,6 @@ impl Canard {
         let (id, opened) = runtime::window::open(self.placement.last());
         self.window = Some(id);
         opened
-    }
-
-    /// Bring the window to the front. If it is closed, open it.
-    fn present(&mut self) -> Task<Message> {
-        if self.window.is_some() {
-            return runtime::window::present();
-        }
-        let opened = self.open();
-        let fonts = self.appearance.resume().map(Message::Appearance);
-        let focus = match &self.screen {
-            Screen::Auth(auth) => auth.focus().map(Message::Auth),
-            Screen::Main => Task::none(),
-        };
-        opened
-            .chain(runtime::window::present())
-            .chain(Task::batch([fonts, focus]))
-    }
-
-    /// Whether the window has to be shown for this message: the user asked for
-    /// it, or what the message opens can't be seen without a window.
-    fn needs_window(&self, message: &Message) -> bool {
-        match message {
-            Message::Present
-            | Message::Tray(tray::Message::Open)
-            | Message::Notification(notification::Message::Delivery(delivery::Event::Opened(_))) => {
-                true
-            }
-            Message::UrlReceived(_)
-            | Message::Menu(
-                menubar::Message::Settings
-                | menubar::Message::CheckForUpdates
-                | menubar::Message::AddOrganization
-                | menubar::Message::Shortcuts,
-            ) => self.window.is_none(),
-            _ => false,
-        }
     }
 
     /// Add the org of a saved account and start its event queue. If an org
@@ -604,10 +568,36 @@ impl Canard {
     /// Handle a message, and then update everything that depends on the open
     /// conversation: the read state, the notifications and the saved places.
     pub fn update(&mut self, message: Message) -> Task<Message> {
-        let presented = if self.needs_window(&message) {
-            self.present()
-        } else {
-            Task::none()
+        // The user asked for the window with these.
+        let is_asked = matches!(
+            message,
+            Message::Present
+                | Message::Tray(tray::Message::Open)
+                | Message::Notification(notification::Message::Delivery(delivery::Event::Opened(
+                    _
+                )))
+        );
+        // What these open can't be seen without a window.
+        let needs_window = matches!(
+            message,
+            Message::UrlReceived(_)
+                | Message::Menu(
+                    menubar::Message::Settings
+                        | menubar::Message::CheckForUpdates
+                        | menubar::Message::AddOrganization
+                        | menubar::Message::Shortcuts
+                )
+        );
+        let presented = match self.window {
+            Some(_) if is_asked => runtime::window::present(),
+            None if is_asked || needs_window => {
+                let focus = match &self.screen {
+                    Screen::Auth(auth) => auth.focus().map(Message::Auth),
+                    Screen::Main => Task::none(),
+                };
+                self.open().chain(runtime::window::present()).chain(focus)
+            }
+            _ => Task::none(),
         };
         let origin = self.departure(&message);
         let before: Vec<_> = self
@@ -1074,7 +1064,7 @@ impl Canard {
                 }
                 action.task.map(Message::Menu)
             }
-            // `update` presents the window.
+            // `update` shows the window.
             Message::Present => Task::none(),
             Message::CloseError => {
                 self.error = None;
@@ -1084,16 +1074,11 @@ impl Canard {
             Message::HighlighterLoaded => Task::none(),
             Message::Placement(message) => self.placement.update(message).map(Message::Placement),
             Message::Closed(id) => {
-                if self.window != Some(id) {
-                    return Task::none();
-                }
-                self.window = None;
-                self.is_focused = false;
-                if self.tray.is_shown() {
-                    Task::none()
-                } else {
-                    runtime::exit()
-                }
+                let closed = self.window.take_if(|open| *open == id);
+                // No event says that a closed window lost the focus.
+                self.is_focused &= closed.is_none();
+                let left = closed.filter(|_| !self.tray.is_shown());
+                Task::batch(left.map(|_| runtime::exit()))
             }
             Message::Focused(is_focused) => {
                 self.is_focused = is_focused;

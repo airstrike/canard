@@ -118,25 +118,19 @@ impl Catalog {
             let files = tokio::time::timeout(Duration::from_secs(45), download)
                 .await
                 .ok()
-                .and_then(Result::ok);
-            (name, files)
-        })
-        .then(|(name, files)| {
-            let Some(files) = files else {
-                return Task::done(Err(format!(
-                    "Could not download {name}. Check your connection and try again."
-                )));
-            };
-            Task::batch(files.into_iter().map(iced::font::load))
-                .collect()
-                .map(move |results| {
-                    // iced can accept a file without finding the expected family.
-                    if results.iter().all(Result::is_ok) && registered(&name) {
-                        Ok(())
-                    } else {
-                        Err(format!("Could not load {name}."))
-                    }
-                })
+                .and_then(Result::ok)
+                .ok_or_else(|| {
+                    format!("Could not download {name}. Check your connection and try again.")
+                })?;
+            // `iced::font::load` drops them while no window is open.
+            font_system()
+                .write()
+                .map(|mut fonts| files.into_iter().for_each(|it| fonts.load_font(it.into())))
+                .expect("the fonts are not poisoned");
+            // iced can accept a file without finding the expected family.
+            registered(&name)
+                .then_some(())
+                .ok_or_else(|| format!("Could not load {name}."))
         })
     }
 }
@@ -244,10 +238,10 @@ mod tests {
             assert_eq!(files.len(), keys.len());
             let cached = google::load_variants(&Offline, name, &keys).await.unwrap();
             assert_eq!(cached.len(), files.len());
-            for file in cached {
-                assert!(files.contains(&file));
-                assert_eq!(testing::first(iced::font::load(file)).await, Some(Ok(())));
-            }
+            assert!(cached.iter().all(|file| files.contains(file)));
+            let mut fonts = font_system().write().unwrap();
+            cached.into_iter().for_each(|it| fonts.load_font(it.into()));
+            drop(fonts);
             assert!(registered(name));
         }
     }

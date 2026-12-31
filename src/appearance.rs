@@ -135,11 +135,6 @@ impl State {
         }
     }
 
-    /// Continue loading the chosen fonts after the window was opened again.
-    pub fn resume(&mut self) -> Task<Message> {
-        self.fonts.resume().map(Message::Font)
-    }
-
     #[cfg(test)]
     pub fn load() -> Self {
         file::load().into()

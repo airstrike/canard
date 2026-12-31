@@ -49,24 +49,6 @@ impl State {
         }
     }
 
-    /// Load the families again that were still loading when the window was
-    /// closed. Without a window, that never finishes.
-    pub(super) fn resume(&mut self) -> Task<Message> {
-        let roles = [Role::Interface, Role::Code];
-        let pending = roles.map(|role| {
-            let status = &mut self.choice_mut(role).status;
-            match std::mem::take(status) {
-                Status::Loading { name, .. } => Some(name),
-                other => {
-                    *status = other;
-                    None
-                }
-            }
-        });
-        let loads = roles.into_iter().zip(pending);
-        Task::batch(loads.map(|(role, name)| self.choose(role, name)))
-    }
-
     pub fn catalog(&self) -> Option<&font::Catalog> {
         self.catalog.as_ref()
     }
@@ -294,24 +276,6 @@ mod tests {
         let _ = state.update(Message::Loaded(retry, Ok(())));
         assert_eq!(state.interface.active(), Some("Public Sans"));
         assert!(state.interface.failure().is_none());
-    }
-
-    #[test]
-    fn what_was_loading_when_the_window_closed_is_loaded_again() {
-        let mut state = State::default();
-        let _ = state.update(Message::Listed(font::Catalog::default()));
-        let lost = choose(&mut state, Role::Interface, "Lato");
-        assert_eq!(lost, choose(&mut state, Role::Code, "Lato"));
-        let _ = state.resume();
-        let Status::Loading { request, .. } = state.interface.status else {
-            panic!("expected a pending font");
-        };
-        assert_ne!(request, lost);
-        let _ = state.update(Message::Loaded(request, Ok(())));
-        assert_eq!(state.interface.active(), Some("Lato"));
-        assert_eq!(state.code.active(), Some("Lato"));
-        let _ = state.resume();
-        assert!(!state.interface.is_loading());
     }
 
     #[tokio::test]
