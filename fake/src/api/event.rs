@@ -143,6 +143,13 @@ pub async fn register(
         if wants("realm_emoji") {
             state["realm_emoji"] = organization.custom_emoji();
         }
+        if wants("realm_linkifiers") {
+            state["realm_linkifiers"] = if capabilities.url_templates {
+                organization.linkifiers()
+            } else {
+                json!([])
+            };
+        }
         if wants("subscription") {
             state["subscriptions"] = organization
                 .channels

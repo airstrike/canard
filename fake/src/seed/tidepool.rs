@@ -2,6 +2,7 @@
 
 use super::outline;
 use super::talk::{Talk, direct, topic};
+use crate::organization::Linkifier;
 use crate::organization::channel::{Channel, Folder, Topics};
 use crate::organization::person::{Person, Presence, Role};
 
@@ -67,6 +68,28 @@ pub fn folders() -> Vec<Folder> {
     ]
     .into_iter()
     .map(|(id, name, order)| Folder { id, name, order })
+    .collect()
+}
+
+/// The linkifiers. An issue without a repository is one of the firmware.
+pub fn linkifiers() -> Vec<Linkifier> {
+    [
+        (
+            r"(?P<repository>gauge-firmware|forecast|kiosk)#(?P<id>\d+)",
+            "https://github.com/tidepool-workshop/{repository}/issues/{id}",
+        ),
+        (
+            r"#(?P<id>\d+)",
+            "https://github.com/tidepool-workshop/gauge-firmware/issues/{id}",
+        ),
+    ]
+    .into_iter()
+    .zip(1..)
+    .map(|((pattern, template), id)| Linkifier {
+        id,
+        pattern: pattern.to_owned(),
+        template: template.to_owned(),
+    })
     .collect()
 }
 
@@ -273,7 +296,7 @@ pub fn talks() -> Vec<Talk> {
             .say("priya", 0, "Caching is on for all harbours. p95 went from `840 ms` to `62 ms`.")
             .react("zap", &["wren", "zofia", "tomasz", "bram"])
             .unread()
-            .say("zofia", 35, "I see old answers for about a minute after each new gauge reading. Expected?")
+            .say("zofia", 35, "I see old answers for about a minute after each new gauge reading, as in forecast#112 and kiosk#17. Expected?")
             .say("priya", 6, "Expected, but not nice. @**Wren Halloway** are you fine with a minute, or should readings clear the cache?"),
         topic("engineering", "✔ Flaky harbour test", 3, 90)
             .say("sunniva", 0, "`harbour_opens_at_dawn` fails about one time in twenty on the build machine.")
@@ -315,7 +338,7 @@ pub fn talks() -> Vec<Talk> {
             .react("heart", &["anneliese"]),
         topic("help", "Kiosk shows a white screen", 9, 0)
             .say("rafferty", 0, "After a power cut the kiosk starts to a white page. Turning it off and on brings it back.")
-            .say("teodor", 180, "It starts faster than the network does. A fix is in tonight's build."),
+            .say("teodor", 180, "It starts faster than the network does. That is kiosk#17, and the fix is in tonight's build."),
         topic("proposals", "Solar lid for the mark 3", 7, 300)
             .say("明里", 0, "## Why\nBatteries are the reason for two of every three visits.\n\n## What\nA 1 W panel laminated into the lid, and a smaller cell under it.\n\n## Cost\n| Part | Now | Then |\n|---|---|---|\n| Battery | €14 | €6 |\n| Panel | – | €9 |\n| Visits per year | 2 | 0 or 1 |\n\n## Open questions\n- Gulls\n- What do we do north of 60°?")
             .react("sunny", &["wren", "tomasz", "ines", "yuki"])

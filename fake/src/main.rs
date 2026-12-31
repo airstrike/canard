@@ -85,6 +85,16 @@
 //! | `POST /fake/deactivate?from=ines` | Deactivate an account |
 //! | `POST /fake/setting?from=wren&name=send_private_typing_notifications&value=false` | Change one of someone's own settings |
 //!
+//! Some changes have no control, because the API of Zulip has a request for
+//! them. This adds a linkifier, and a `DELETE` of `realm/filters/3` removes it:
+//!
+//! ```bash
+//! curl -u wren@tidepool.test:fa4e0000000000000000000000000008 \
+//!   http://127.0.0.1:9991/api/v1/realm/filters \
+//!   --data-urlencode 'pattern=TG-(?P<id>\d+)' \
+//!   --data-urlencode 'url_template=https://example.com/gauges/{id}'
+//! ```
+//!
 //! # Where it is strict
 //!
 //! Like the real server, it holds back what a client doesn't say it can
@@ -94,6 +104,7 @@
 //!   has no `message_ids`.
 //! - Without `stream_typing_notifications`, typing in channels isn't reported.
 //! - Without `empty_topic_name`, the unnamed topic is called "general chat".
+//! - Without `linkifier_url_template`, there are no linkifiers.
 //! - `unread_msgs` needs `update_message_flags` among the fetched event types.
 //! - Files need the caller's credentials, or `api_key` in the address.
 //! - Presence says when someone was last active, however long ago. Whether

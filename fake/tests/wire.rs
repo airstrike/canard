@@ -324,6 +324,20 @@ async fn typing_in_channels_needs_the_capability() {
 }
 
 #[tokio::test]
+async fn linkifiers_need_the_capability() {
+    let (_server, wren, _) = pair().await;
+    let old = wren.register(ALL).await;
+    let declared = r#"{"notification_settings_null": true, "linkifier_url_template": true}"#;
+    let new = wren.register(declared).await;
+    assert_eq!(old["realm_linkifiers"], json!([]));
+    assert_eq!(new["realm_linkifiers"][0]["id"], 1);
+    wren.call(Method::DELETE, "/realm/filters/1", &[]).await;
+    assert!(wren.events(&old, "realm_linkifiers").await.is_empty());
+    let events = wren.events(&new, "realm_linkifiers").await;
+    assert_eq!(events[0]["realm_linkifiers"][0]["id"], 2);
+}
+
+#[tokio::test]
 async fn the_unnamed_topic_has_a_name_for_older_clients() {
     let (_server, wren, _) = pair().await;
     let names = async |empty: &str| {

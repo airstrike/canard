@@ -5,6 +5,7 @@ mod caller;
 mod channel;
 mod event;
 mod fault;
+mod linkifier;
 mod message;
 mod page;
 mod request;

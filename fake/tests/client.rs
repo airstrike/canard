@@ -9,6 +9,7 @@ use canard_client::event_queue::{
 };
 use canard_client::{Client, api};
 use canard_model::emoji::{Custom, Emoji, Kind};
+use canard_model::linkifier::Linkifier;
 use canard_model::message;
 use canard_model::people::People;
 use canard_model::place::Place;
@@ -554,6 +555,41 @@ async fn the_emoji_come_with_their_names_and_pictures() {
         _ => None,
     });
     assert!(find(&emoji.await).unwrap().deactivated);
+}
+
+#[tokio::test]
+async fn the_linkifiers_come_in_their_order_and_after_each_change() {
+    let server = server().await;
+    let client = sign_in(&server, "wren").await;
+    let mut signals = connect(client.clone()).pin();
+    let mut linkifiers = connected(&mut signals).await.linkifiers;
+    assert_eq!(linkifiers.len(), 2);
+    assert!(linkifiers[0].pattern.contains("gauge-firmware"));
+
+    let url = format!("{}/api/v1/realm/filters", server.url());
+    let key = Some("fa4e0000000000000000000000000008");
+    let change = async |request: reqwest::RequestBuilder| {
+        let answer = request.basic_auth("wren@tidepool.test", key).send().await;
+        answer.unwrap().error_for_status().unwrap();
+    };
+    let pick = |event| match event {
+        Event::Linkifiers(linkifiers) => Some(linkifiers),
+        _ => None,
+    };
+    let http = reqwest::Client::new();
+    let added = Linkifier {
+        pattern: r"TG-(?P<id>\d+)".into(),
+        template: "https://a.example/{id}".into(),
+    };
+    let fields = [
+        ("pattern", &added.pattern),
+        ("url_template", &added.template),
+    ];
+    change(http.post(&url).form(&fields)).await;
+    linkifiers.push(added);
+    assert_eq!(event(&mut signals, pick).await, linkifiers);
+    change(http.delete(format!("{url}/1"))).await;
+    assert_eq!(event(&mut signals, pick).await, linkifiers[1..]);
 }
 
 #[tokio::test]

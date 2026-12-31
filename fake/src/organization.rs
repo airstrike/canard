@@ -4,6 +4,7 @@ pub mod channel;
 pub mod direct;
 mod emoji;
 mod flags;
+mod linkifier;
 mod lookup;
 pub mod markup;
 mod membership;
@@ -24,6 +25,7 @@ use serde_json::{Value, json};
 
 pub use channel::Channel;
 pub use emoji::{Emoji, unicode_names};
+pub use linkifier::Linkifier;
 pub use markup::hash_encode;
 pub use membership::Setting;
 pub use message::{Change, Edit, Place, Reach, Reaction};
@@ -59,6 +61,8 @@ pub struct Organization {
     pub topic_policies: Vec<(i64, String, i64)>,
     /// The ids of the custom emoji that are deactivated.
     pub retired_emoji: Vec<&'static str>,
+    /// The first one applies first.
+    pub linkifiers: Vec<Linkifier>,
     /// Who may send direct messages.
     pub direct: direct::Policy,
     /// The settings that differ from their default, as the id of the person and

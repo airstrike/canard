@@ -5,7 +5,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{delete, get, patch, post};
 
-use super::{account, channel, event, fault, message, page, upload, user};
+use super::{account, channel, event, fault, linkifier, message, page, upload, user};
 use crate::Error;
 use crate::server::Shared;
 
@@ -25,6 +25,8 @@ pub fn router(shared: Shared) -> Router {
         .route("/realm/presence", get(user::presences))
         .route("/realm/emoji", get(user::emoji))
         .route("/realm/emoji/{name}", delete(user::retire_emoji))
+        .route("/realm/filters", post(linkifier::add))
+        .route("/realm/filters/{id}", delete(linkifier::remove))
         .route(
             "/users/me/subscriptions",
             get(channel::subscriptions).delete(channel::leave),

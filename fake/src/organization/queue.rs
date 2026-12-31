@@ -29,6 +29,9 @@ pub struct Capabilities {
     pub empty_topics: bool,
     /// The client receives archived channels.
     pub archived_channels: bool,
+    /// The client fills in the address templates of linkifiers. Without this,
+    /// it receives no linkifiers.
+    pub url_templates: bool,
 }
 
 impl Capabilities {
@@ -45,6 +48,7 @@ impl Capabilities {
             channel_typing: has("stream_typing_notifications"),
             empty_topics: has("empty_topic_name"),
             archived_channels: has("archived_channels"),
+            url_templates: has("linkifier_url_template"),
         }
     }
 }

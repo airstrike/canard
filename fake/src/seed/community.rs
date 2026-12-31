@@ -53,6 +53,10 @@ impl Community {
             files: files(),
             links: Vec::new(),
             retired_emoji: Vec::new(),
+            linkifiers: match self {
+                Self::Tidepool => tidepool::linkifiers(),
+                Self::Allotment => Vec::new(),
+            },
             direct: Default::default(),
             switched: Default::default(),
             topic_policies: muted_topics
