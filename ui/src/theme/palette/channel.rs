@@ -1,8 +1,6 @@
 //! The colors that show which channel something belongs to. They come from the
 //! color that the user picked for the channel, given as red, green and blue.
 
-use std::ops::RangeInclusive;
-
 use icedcn::{Color, Theme};
 
 use super::hover;
@@ -51,31 +49,34 @@ pub(crate) struct Fill {
 }
 
 impl Fill {
-    /// The same strength for every channel, or less if the topic would be hard
-    /// to read, or if the icon could only be seen without its color.
+    /// The same opacities for every channel: 13% at rest, 16% hovered and 24%
+    /// pressed. All three are lower, in the same proportion, if the topic would
+    /// be hard to read, or if the icon could only be seen without its color.
     pub(crate) fn new(theme: &Theme, color: [u8; 3]) -> Self {
-        /// The opacity of the hovered background, in percent.
-        const STRENGTHS: RangeInclusive<u8> = 12..=24;
+        /// The parts of the opacities to try. With the last one, the fill has 8%
+        /// at rest, which can still be seen.
+        const PARTS: [f32; 5] = [1.0, 0.9, 0.8, 0.7, WEAKEST];
+        const WEAKEST: f32 = 0.6;
         /// How much of its chroma the icon has to keep.
         const KEPT: f32 = 0.75;
         /// A color with less chroma is a gray, which has no color to lose.
         const GRAY: f32 = 0.02;
 
         let color = picked(color);
-        let mut strengths = STRENGTHS.rev().step_by(3);
-        let fill = strengths.find_map(|strength| {
-            let fill = Self::with_strength(theme, color, strength);
+        let fill = PARTS.into_iter().find_map(|part| {
+            let fill = Self::with_part(theme, color, part);
             let topic = contrast::worst(theme.sidebar.foreground, &fill.grounds(theme));
             let is_colored = color.c < GRAY || fill.icon.c >= color.c * KEPT;
             (topic >= contrast::TEXT && is_colored).then_some(fill)
         });
-        fill.unwrap_or_else(|| Self::with_strength(theme, color, *STRENGTHS.start()))
+        fill.unwrap_or_else(|| Self::with_part(theme, color, WEAKEST))
     }
 
-    fn with_strength(theme: &Theme, color: Color, percent: u8) -> Self {
-        /// The opacity of the other backgrounds, compared with the hovered one.
-        const REST: f32 = 2.0 / 3.0;
-        const PRESSED: f32 = 7.0 / 6.0;
+    /// The fill with a `part` of its normal opacities.
+    fn with_part(theme: &Theme, color: Color, part: f32) -> Self {
+        const REST: f32 = 0.13;
+        const HOVERED: f32 = 0.16;
+        const PRESSED: f32 = 0.24;
 
         // With the same lightness and a similar chroma, no channel stands out
         // more than another, and a pale color doesn't look gray.
@@ -84,11 +85,10 @@ impl Fill {
             c: (color.c * 1.6).min(0.14),
             ..color
         };
-        let hovered = f32::from(percent) / 100.0;
         let mut fill = Self {
-            rest: tint.alpha(hovered * REST),
-            hovered: tint.alpha(hovered),
-            pressed: tint.alpha(hovered * PRESSED),
+            rest: tint.alpha(REST * part),
+            hovered: tint.alpha(HOVERED * part),
+            pressed: tint.alpha(PRESSED * part),
             icon: color,
             name: theme.muted.foreground,
         };
