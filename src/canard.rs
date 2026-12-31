@@ -1072,7 +1072,9 @@ impl Canard {
                 let sidebar = home::sidebar(&self.home, &self.orgs);
                 sidebar.map(Message::Home).boxed()
             } else {
-                panes::sidebar(panes, org, self.now).map(route).boxed()
+                panes::sidebar(panes, org, settings.channels, self.now)
+                    .map(route)
+                    .boxed()
             };
             let page = if self.home.is_people() {
                 let page = home::page(&self.home, &self.orgs);
@@ -1128,6 +1130,7 @@ impl Canard {
             theme: self.appearance.theme(),
             palette: self.appearance.palette(),
             names: self.appearance.names,
+            channels: self.appearance.channels,
             is_compact: self.appearance.is_compact,
             hides_timestamps: self.appearance.hides_timestamps,
             now: self.now,
@@ -1192,7 +1195,7 @@ impl Canard {
     fn with_dialogs<'a>(&'a self, content: Element<'a, Message>) -> Element<'a, Message> {
         let view = self.switcher.as_ref().map(|state| {
             move || {
-                let view = switcher::view(state, &self.orgs);
+                let view = switcher::view(state, &self.orgs, self.appearance.channels);
                 view.map(Message::Switcher).boxed()
             }
         });
@@ -1902,7 +1905,8 @@ mod tests {
         // don't count.
         let listed = |canard: &Canard| {
             let org = &canard.orgs[0];
-            let rows = panes::sidebar(org.panes.as_ref().unwrap(), org, fixture::NOW);
+            let (panes, plain) = (org.panes.as_ref().unwrap(), panes::channel::Style::Plain);
+            let rows = panes::sidebar(panes, org, plain, fixture::NOW);
             testing::words(&mut testing::view(rows, (264.0, 1000.0)))
         };
         let count =

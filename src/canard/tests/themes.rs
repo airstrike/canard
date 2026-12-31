@@ -36,6 +36,7 @@ fn app_theme_and_font_settings_have_separate_pages() {
     open(&mut canard, Section::App);
     let chat = [
         "Colorful Names",
+        "Colorful Channels",
         "Compact Chat",
         "Show Timestamps",
         "Use Software Rendering",
@@ -45,12 +46,16 @@ fn app_theme_and_font_settings_have_separate_pages() {
     let check = |canard: &Canard, page: Section| {
         let mut ui = testing::view(canard.view(), WINDOW);
         for (section, labels) in [
-            (Section::App, chat),
-            (Section::Theme, theme),
-            (Section::Fonts, fonts),
+            (Section::App, chat.as_slice()),
+            (Section::Theme, &theme),
+            (Section::Fonts, &fonts),
         ] {
             for label in labels {
-                assert_eq!(ui.find(label).is_ok(), section == page, "{page:?}: {label}");
+                assert_eq!(
+                    ui.find(*label).is_ok(),
+                    section == page,
+                    "{page:?}: {label}"
+                );
             }
         }
         assert_eq!(ui.find("Font families").is_ok(), page == Section::Fonts);

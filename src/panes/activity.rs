@@ -14,6 +14,7 @@ use ui::content::markdown;
 use ui::runtime::Task;
 use ui::{Action, Element, icon};
 
+use super::channel;
 use super::chat::{Place, Settings, time};
 use crate::org::Org;
 use crate::org::emoji::catalog::Standard;
@@ -241,7 +242,7 @@ fn recent<'a>(state: &'a State, org: &'a Org, settings: Settings<'_>) -> Element
     let mut rows = Vec::new();
     for group in &state.history.recent {
         let entry = &state.history.messages[&group.last];
-        let Some(source) = source(org, &entry.place) else {
+        let Some(source) = source(org, settings.channels, &entry.place) else {
             continue;
         };
         let unread = org.unread.count_in(&entry.place);
@@ -311,7 +312,7 @@ fn feed<'a>(state: &'a State, org: &'a Org, settings: Settings<'_>) -> Element<'
     let mut items = Vec::new();
     let mut previous: Option<&history::Entry> = None;
     let entries = state.history.messages.values().filter_map(|entry| {
-        let source = source(org, &entry.place)?;
+        let source = source(org, settings.channels, &entry.place)?;
         let raw = &entry.raw;
         let sender = org.person(raw.sender_id);
         let name = sender.map_or(&raw.sender_full_name, |user| &user.full_name);
@@ -399,7 +400,13 @@ fn feed<'a>(state: &'a State, org: &'a Org, settings: Settings<'_>) -> Element<'
     )
 }
 
-fn source<'a>(org: &'a Org, place: &'a Place) -> Option<activity::Source<'a, Message>> {
+/// The channel and topic of a message in Recent or Feed. `None` if it is a
+/// direct message, or if the topic is muted or the channel is gone.
+fn source<'a>(
+    org: &'a Org,
+    channels: channel::Style,
+    place: &'a Place,
+) -> Option<activity::Source<'a, Message>> {
     let topic = place.as_topic()?;
     if org.is_muted(place) {
         return None;
@@ -407,7 +414,7 @@ fn source<'a>(org: &'a Org, place: &'a Place) -> Option<activity::Source<'a, Mes
     let stream = org.streams.iter().find(|it| it.id == topic.stream_id)?;
     Some(activity::Source {
         channel: &stream.name,
-        color: None,
+        color: channels.color(stream),
         topic: org.spelled(topic.stream_id, &topic.name).as_str(),
         open_channel: Message::Open {
             place: Place::channel(topic.stream_id),

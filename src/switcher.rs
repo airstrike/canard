@@ -14,6 +14,7 @@ use ui::runtime::Task;
 use ui::{Action, Element, Widget};
 
 use crate::org::{self, Org};
+use crate::panes::channel;
 use crate::panes::chat::{Base, Place};
 use crate::panes::context::RESOLVED;
 use crate::panes::direct::avatar;
@@ -196,8 +197,12 @@ impl State {
     }
 }
 
-/// Draw the dialog.
-pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
+/// Draw the dialog. `channels` is whether the icons of channels have a color.
+pub fn view<'a>(
+    state: &'a State,
+    orgs: &'a [Org],
+    channels: channel::Style,
+) -> Element<'a, Message> {
     let hint = |kind: Kind, words| (kind.prefix(), words);
     Switcher {
         query: &state.query,
@@ -205,7 +210,7 @@ pub fn view<'a>(state: &'a State, orgs: &'a [Org]) -> Element<'a, Message> {
         on_enter: Message::Enter,
         on_step: Message::Step,
         count: state.found.len(),
-        row: Box::new(move |index| row(state, orgs, index)),
+        row: Box::new(move |index| row(state, orgs, channels, index)),
         scrolled: state.scrolled,
         on_scroll: Message::Scrolled,
         nothing: if state.query.trim().is_empty() {
@@ -417,7 +422,12 @@ fn describe(org: &Org, target: Target) -> Option<Found> {
     })
 }
 
-fn row<'a>(state: &'a State, orgs: &'a [Org], index: usize) -> Element<'a, Message> {
+fn row<'a>(
+    state: &'a State,
+    orgs: &'a [Org],
+    channels: channel::Style,
+    index: usize,
+) -> Element<'a, Message> {
     let found = &state.found[index];
     let Some(org) = orgs.iter().find(|org| org.id == found.target.org) else {
         return ui::component::column::<Element<'a, Message>>([]).into();
@@ -445,6 +455,7 @@ fn row<'a>(state: &'a State, orgs: &'a [Org], index: usize) -> Element<'a, Messa
                     let kind = org.panes.as_ref().zip(channel);
                     let kind = kind.map(|(panes, it)| sidebar::kind(&panes.sidebar, org, it));
                     switcher::channel(kind.unwrap_or_default(), title, go)
+                        .color(channel.and_then(|it| channels.color(it)))
                 }
             };
             let tally = org.tally(place);

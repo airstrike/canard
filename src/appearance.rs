@@ -12,7 +12,7 @@ use ui::runtime::{Task, renderer};
 use ui::theme::code::Palette;
 use ui::theme::scheme::{self, Custom, Mode, Part, Scheme, Tint};
 
-use crate::panes::name;
+use crate::panes::{channel, name};
 
 pub use file::{Saved, load};
 pub use pair::{Pair, Pick};
@@ -43,6 +43,8 @@ pub enum Message {
     Customize(Pick),
     /// Set how the names of senders are colored.
     Names(name::Style),
+    /// Set whether the icons of channels have a color.
+    Channels(channel::Style),
     /// Show the sender beside each message, without avatars.
     Compact(bool),
     /// Show message times without having to hover.
@@ -70,6 +72,7 @@ pub struct State {
     pub pair: Pair,
     pub custom: custom::Themes,
     pub names: name::Style,
+    pub channels: channel::Style,
     pub is_compact: bool,
     pub hides_timestamps: bool,
     pub uses_software: bool,
@@ -100,6 +103,7 @@ impl From<Saved> for State {
             pair: saved.pair,
             custom: saved.custom,
             names: saved.names,
+            channels: saved.channels,
             is_compact: saved.is_compact,
             hides_timestamps: saved.hides_timestamps,
             uses_software: saved.uses_software,
@@ -286,6 +290,7 @@ impl State {
                 }
             }
             Message::Names(names) => self.names = names,
+            Message::Channels(channels) => self.channels = channels,
             Message::Compact(is_compact) => self.is_compact = is_compact,
             Message::Timestamps(are_shown) => self.hides_timestamps = !are_shown,
             Message::Software(enabled) => {
@@ -321,6 +326,7 @@ impl State {
             pair: self.pair.clone(),
             custom: self.custom,
             names: self.names,
+            channels: self.channels,
             is_compact: self.is_compact,
             hides_timestamps: self.hides_timestamps,
             uses_software: self.uses_software,
@@ -428,19 +434,23 @@ mod tests {
     }
 
     #[test]
-    fn compact_chat_and_name_colors_are_saved_independently() {
+    fn compact_chat_and_the_colors_of_names_and_channels_are_saved_independently() {
         let mut state = State::load();
         assert!(!state.is_compact);
         state.update(Message::Compact(true));
         assert!(state.is_compact);
         assert_eq!(state.names, name::Style::Plain);
         state.update(Message::Names(name::Style::Colorful));
+        assert_eq!(state.channels, channel::Style::Plain);
+        state.update(Message::Channels(channel::Style::Colorful));
         let mut restarted = State::load();
         assert!(restarted.is_compact);
         restarted.update(Message::Compact(false));
+        restarted.update(Message::Names(name::Style::Plain));
         let restored = State::load();
         assert!(!restored.is_compact);
-        assert_eq!(restored.names, name::Style::Colorful);
+        assert_eq!(restored.names, name::Style::Plain);
+        assert_eq!(restored.channels, channel::Style::Colorful);
     }
 
     #[test]

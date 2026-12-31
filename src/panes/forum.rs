@@ -801,7 +801,7 @@ type Posts<'a> = Result<Vec<Element<'a, Message>>, Element<'a, Message>>;
 mod tests {
     use super::*;
     use crate::fixture;
-    use crate::panes::name;
+    use crate::panes::{channel, name};
     use ui::content::text_editor::Edit;
     use ui::testing;
 
@@ -838,6 +838,7 @@ mod tests {
                 theme: &testing::theme(),
                 palette: &testing::palette(),
                 names: name::Style::Plain,
+                channels: channel::Style::Plain,
                 is_compact: false,
                 hides_timestamps: false,
                 now: fixture::NOW,

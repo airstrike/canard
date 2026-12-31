@@ -22,6 +22,7 @@ use ui::runtime::Task;
 
 use super::activity;
 use crate::org;
+use crate::panes::channel;
 use crate::panes::chat::{self, Base, Pane, Place, Spot, time};
 use crate::panes::context::Target;
 use crate::panes::relocation::Relocation;
@@ -491,12 +492,14 @@ fn mark(
 /// The organization views and channels, each with the topics below it that the
 /// signed-in user takes part in, at the time `now`. The `open` topic and topics
 /// with a draft in the `chat` always have a row. The row of the open topic is
-/// selected only if the topic is in the main pane.
+/// selected only if the topic is in the main pane. `channels` is whether the
+/// icons of channels have a color.
 pub fn rows<'a>(
     state: &'a State,
     chat: &'a chat::State,
     org: &'a org::Org,
     open: Option<(&'a topic::Name, Pane)>,
+    channels: channel::Style,
     now: i64,
 ) -> Vec<Element<'a, Message>> {
     let mut rows: Vec<Element<'a, Message>> = Vec::new();
@@ -532,6 +535,7 @@ pub fn rows<'a>(
             };
             let tally = mark(org, stream.id, shape.home(), &listed);
             let row = navigation::channel(kind(state, org, stream), &stream.name)
+                .color(channels.color(stream))
                 .active(is_selected && !is_left)
                 .muted(stream.is_muted)
                 .unread(tally.is_unread)
@@ -728,7 +732,8 @@ mod tests {
     ) -> testing::View<'a, Message> {
         let panes = org.panes.as_ref().unwrap();
         let open = open.map(|topic| (topic, Pane::Main));
-        let rows = rows(&panes.sidebar, &panes.chat, org, open, fixture::NOW);
+        let plain = channel::Style::Plain;
+        let rows = rows(&panes.sidebar, &panes.chat, org, open, plain, fixture::NOW);
         let background = Message::Context(Target::Sidebar);
         testing::view(
             window::sidebar(section::top(), rows, background),

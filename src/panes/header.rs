@@ -45,11 +45,13 @@ pub fn view<'a>(
     };
     let chat::open::Channel { stream, kind, .. } = open;
     let topic = panes.chat.topic(chat::Pane::Main);
-    let mut header = component::header(kind, &stream.name).description(
-        &content::prepare(&stream.description, &org.emoji.catalog.standard),
-        settings.theme,
-        Message::LinkClicked,
-    );
+    let mut header = component::header(kind, &stream.name)
+        .color(settings.channels.color(stream))
+        .description(
+            &content::prepare(&stream.description, &org.emoji.catalog.standard),
+            settings.theme,
+            Message::LinkClicked,
+        );
     if let Some(topic) = topic {
         let title = open.title(topic).to_owned();
         header = if open.shape.is_threaded() {
@@ -172,14 +174,14 @@ fn with_search<'a>(
     }
 }
 
-/// The header of the topic beside the channel, at the time `now`. If the topic
-/// fills the window, `is_alone`, it has a button that goes back to the channel.
+/// The header of the topic beside the channel. If the topic fills the window,
+/// `is_alone`, it has a button that goes back to the channel.
 pub fn beside<'a>(
     panes: &Panes,
     open: chat::open::Channel<'a>,
     org: &Org,
     is_alone: bool,
-    now: i64,
+    settings: chat::Settings<'_>,
 ) -> Element<'a, Message> {
     let stream = open.stream;
     let name = panes.chat.topic(chat::Pane::Beside);
@@ -188,7 +190,8 @@ pub fn beside<'a>(
     let place = chat::Place::topic(stream.id, name);
     let is_thread = open.shape.is_threaded();
     let header = if is_alone {
-        let header = component::header(open.kind, &stream.name);
+        let color = settings.channels.color(stream);
+        let header = component::header(open.kind, &stream.name).color(color);
         if is_thread {
             header.thread(title, Message::LeaveBeside)
         } else {
@@ -208,7 +211,7 @@ pub fn beside<'a>(
     } else {
         header
     };
-    let groups = context::topic(panes, org, &place, now);
+    let groups = context::topic(panes, org, &place, settings.now);
     let header = header.menu(in_menu(groups.unwrap_or_default()));
     let header = if is_alone {
         header

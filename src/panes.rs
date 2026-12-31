@@ -4,6 +4,7 @@
 pub mod activity;
 mod alerts;
 pub mod avatar;
+pub mod channel;
 pub mod chat;
 pub mod context;
 pub mod delivery;
@@ -1448,10 +1449,15 @@ pub fn route(pane: chat::Pane) -> fn(chat::Message) -> Message {
 
 /// The sidebar of the open organization: its name with the menu, and its
 /// channels.
-pub fn sidebar<'a>(panes: &'a Panes, org: &'a org::Org, now: i64) -> Element<'a, Message> {
+pub fn sidebar<'a>(
+    panes: &'a Panes,
+    org: &'a org::Org,
+    channels: channel::Style,
+    now: i64,
+) -> Element<'a, Message> {
     let topic = panes.chat.selected_topic.as_ref();
     let open = topic.map(|topic| (topic, panes.chat.pane()));
-    let rows = sidebar::rows(&panes.sidebar, &panes.chat, org, open, now)
+    let rows = sidebar::rows(&panes.sidebar, &panes.chat, org, open, channels, now)
         .into_iter()
         .map(|row| row.map(Message::Sidebar).boxed())
         .collect();
@@ -1514,7 +1520,7 @@ pub fn conversation<'a>(
             {
                 return form.map(Message::Threads).boxed();
             }
-            let header = header::beside(panes, open, org, is_alone, settings.now);
+            let header = header::beside(panes, open, org, is_alone, settings);
             let pane = chat::Pane::Beside;
             let messages = chat::view(
                 &panes.chat,
@@ -1743,6 +1749,7 @@ mod tests {
             theme: &testing::theme(),
             palette: &testing::palette(),
             names: name::Style::Colorful,
+            channels: channel::Style::Plain,
             is_compact: false,
             hides_timestamps: false,
             now: fixture::NOW,
@@ -1953,6 +1960,7 @@ mod tests {
             theme: &testing::theme(),
             palette: &testing::palette(),
             names: name::Style::Plain,
+            channels: channel::Style::Plain,
             is_compact: false,
             hides_timestamps: false,
             now: fixture::NOW,

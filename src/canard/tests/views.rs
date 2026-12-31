@@ -388,7 +388,8 @@ async fn the_switcher_opens_a_channel_in_its_current_layout() {
             &canard.visits,
             open.as_ref(),
         );
-        let mut ui = testing::view(switcher::view(&state, &canard.orgs), WINDOW);
+        let view = switcher::view(&state, &canard.orgs, panes::channel::Style::Plain);
+        let mut ui = testing::view(view, WINDOW);
         testing::words(&mut ui).iter().any(|it| it == CHAT)
     };
     assert!(found(&canard, "") && found(&canard, CHAT));

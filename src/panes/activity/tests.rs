@@ -164,22 +164,23 @@ fn retries_preserve_the_cursor_and_reconnect_rejects_stale_pages() {
 
 #[test]
 fn activity_honors_current_subscriptions_and_muting_with_topic_exceptions() {
+    let shows = |org: &Org, place: &Place| source(org, channel::Style::Plain, place).is_some();
     let mut org = fixture::org();
     let dock = Place::topic(OPEN, "Dock");
     let boat = Place::topic(OPEN, "Boat");
     org.receive_mute(&dock, Visibility::Muted);
-    assert!(source(&org, &dock).is_none());
-    assert!(source(&org, &boat).is_some());
+    assert!(!shows(&org, &dock));
+    assert!(shows(&org, &boat));
 
     org.receive_mute(&Place::Channel(OPEN), Visibility::Muted);
     org.receive_mute(&dock, Visibility::Unmuted);
-    assert!(source(&org, &dock).is_some());
-    assert!(source(&org, &boat).is_none());
+    assert!(shows(&org, &dock));
+    assert!(!shows(&org, &boat));
 
     org.streams.retain(|it| it.id != OPEN);
-    assert!(source(&org, &dock).is_none());
-    assert!(source(&org, &Place::Direct(People::new([2, 3]))).is_none());
-    assert!(source(&org, &Place::Direct(People::new([1, 3]))).is_none());
+    assert!(!shows(&org, &dock));
+    assert!(!shows(&org, &Place::Direct(People::new([2, 3]))));
+    assert!(!shows(&org, &Place::Direct(People::new([1, 3]))));
 }
 
 fn visible(state: &State, org: &Org) -> String {
@@ -191,6 +192,7 @@ fn panel<'a>(state: &'a State, org: &'a Org, is_compact: bool) -> testing::View<
         theme: &testing::theme(),
         palette: &testing::palette(),
         names: Default::default(),
+        channels: Default::default(),
         is_compact,
         hides_timestamps: true,
         now: NOW,

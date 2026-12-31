@@ -18,6 +18,7 @@ use super::place::Pane;
 use super::{content, reactions, time};
 use crate::org;
 use crate::panes;
+use crate::panes::channel;
 use crate::panes::context::{Part, Target};
 use crate::panes::gallery;
 use crate::panes::name;
@@ -323,6 +324,7 @@ pub struct Settings<'a> {
     /// The syntax colors of code.
     pub palette: &'a Palette,
     pub names: name::Style,
+    pub channels: channel::Style,
     /// Show the sender beside each message, without avatars.
     pub is_compact: bool,
     /// Show the time only when hovering over a message.

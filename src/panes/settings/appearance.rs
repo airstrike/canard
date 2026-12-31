@@ -13,7 +13,7 @@ use ui::{Element, Widget};
 use super::{Row, row};
 use crate::appearance::font::{self, Role};
 use crate::appearance::{self, Choice, Pick};
-use crate::panes::name;
+use crate::panes::{channel, name};
 
 /// A color that the user can change with a color picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,6 +177,20 @@ pub(super) fn app(state: &appearance::State) -> Vec<Row<'_, super::Message>> {
         "chat colorful names people color role",
         settings::group("Chat", people.into()),
     );
+    let channels = row(
+        "chat colorful channels icons color",
+        settings::setting("Colorful Channels").control(settings::switch(
+            state.channels == channel::Style::Colorful,
+            |is_on| {
+                let channels = if is_on {
+                    channel::Style::Colorful
+                } else {
+                    channel::Style::Plain
+                };
+                appearance::Message::Channels(channels)
+            },
+        )),
+    );
     let compact = row(
         "compact chat layout messages hide avatars sender irc",
         settings::setting("Compact Chat")
@@ -209,7 +223,7 @@ pub(super) fn app(state: &appearance::State) -> Vec<Row<'_, super::Message>> {
         "use software rendering renderer cpu gpu graphics hardware acceleration",
         settings::group("Rendering", renderer.into()),
     );
-    [people, compact, timestamps, software]
+    [people, channels, compact, timestamps, software]
         .map(|row| row.map(super::Message::Appearance))
         .into()
 }
@@ -697,6 +711,7 @@ mod tests {
         }
         for (label, description) in [
             ("Colorful Names", None),
+            ("Colorful Channels", None),
             (
                 "Compact Chat",
                 Some("Hide avatars and put the sender beside each message."),
@@ -723,6 +738,7 @@ mod tests {
                 changes.as_slice(),
                 [
                     Appearance(appearance::Message::Names(name::Style::Colorful)),
+                    Appearance(appearance::Message::Channels(channel::Style::Colorful)),
                     Appearance(appearance::Message::Compact(true)),
                     Appearance(appearance::Message::Timestamps(false)),
                     Appearance(appearance::Message::Software(true)),

@@ -1761,7 +1761,7 @@ fn welcome<'a>(
     let name = &open.stream.name;
     conversation::welcome(
         open.kind,
-        None,
+        settings.channels.color(open.stream),
         format!("Welcome to #{name}!"),
         format!("This is the start of the #{name} channel."),
     )
@@ -1836,7 +1836,7 @@ mod tests {
     use ui::testing;
 
     use crate::panes::gallery::Bitmap;
-    use crate::panes::name;
+    use crate::panes::{channel, name};
 
     /// A channel of the fake server.
     const GENERAL: i64 = 2;
@@ -3140,6 +3140,7 @@ mod tests {
             theme: &testing::theme(),
             palette: &testing::palette(),
             names: name::Style::Plain,
+            channels: channel::Style::Plain,
             is_compact,
             hides_timestamps,
             now: fixture::NOW,

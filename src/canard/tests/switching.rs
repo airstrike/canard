@@ -33,7 +33,8 @@ fn step(step: Step) -> Message {
 /// The texts in the dialog, without the window behind it.
 fn listed(canard: &Canard) -> Vec<String> {
     let state = canard.switcher.as_ref().unwrap();
-    let mut ui = testing::view(switcher::view(state, &canard.orgs), (600.0, 9000.0));
+    let view = switcher::view(state, &canard.orgs, panes::channel::Style::Plain);
+    let mut ui = testing::view(view, (600.0, 9000.0));
     testing::words(&mut ui)
 }
 

@@ -9,7 +9,7 @@ use ui::theme;
 use ui::theme::scheme::{self, Mode, Part, Tint};
 
 use super::{Choice, Pair, Pick, code, custom, font};
-use crate::panes::name;
+use crate::panes::{channel, name};
 use crate::storage;
 
 /// The version of the format. In version 1, colors had no lightness, and their
@@ -23,6 +23,7 @@ pub struct Saved {
     pub pair: Pair,
     pub custom: custom::Themes,
     pub names: name::Style,
+    pub channels: channel::Style,
     pub is_compact: bool,
     pub hides_timestamps: bool,
     pub uses_software: bool,
@@ -40,6 +41,7 @@ impl Default for Saved {
             pair: Pair::default(),
             custom: custom::Themes::default(),
             names: name::Style::default(),
+            channels: channel::Style::default(),
             is_compact: false,
             hides_timestamps: false,
             uses_software: false,
@@ -73,6 +75,7 @@ struct File {
     #[serde(skip_serializing)]
     custom: Option<Custom>,
     colorful_names: bool,
+    colorful_channels: bool,
     compact_chat: bool,
     hides_timestamps: bool,
     software_rendering: bool,
@@ -319,6 +322,11 @@ pub fn load() -> Saved {
         } else {
             name::Style::Plain
         },
+        channels: if file.colorful_channels {
+            channel::Style::Colorful
+        } else {
+            channel::Style::Plain
+        },
         is_compact: file.compact_chat,
         hides_timestamps: file.hides_timestamps,
         uses_software: file.software_rendering,
@@ -382,6 +390,7 @@ pub fn save(saved: &Saved) {
         custom_light: Some(saved.custom.get(Mode::Light).into()),
         custom: None,
         colorful_names: saved.names == name::Style::Colorful,
+        colorful_channels: saved.channels == channel::Style::Colorful,
         compact_chat: saved.is_compact,
         hides_timestamps: saved.hides_timestamps,
         software_rendering: saved.uses_software,
@@ -667,6 +676,8 @@ mod tests {
                 "hides_previews": false}}"#
         ));
         assert_eq!(saved.choice, Choice::Device);
+        assert_eq!(saved.names, name::Style::Colorful);
+        assert_eq!(saved.channels, channel::Style::Plain);
         assert!(!saved.is_compact);
         assert!(!saved.hides_timestamps && !saved.uses_software);
         assert_eq!(saved.pair.get(Mode::Light), &Pick::Custom(Mode::Light));
