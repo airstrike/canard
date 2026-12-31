@@ -76,7 +76,7 @@ members = ["client", "fake", "model", "ui"]
 exclude = ["vendor/unicode-linebreak"]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 license = "MIT"
 
