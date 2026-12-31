@@ -54,8 +54,8 @@ impl Fill {
     /// The same strength for every channel, or less if the topic would be hard
     /// to read, or if the icon could only be seen without its color.
     pub(crate) fn new(theme: &Theme, color: [u8; 3]) -> Self {
-        /// The opacity of the background, in percent.
-        const STRENGTHS: RangeInclusive<u8> = 6..=24;
+        /// The opacity of the hovered background, in percent.
+        const STRENGTHS: RangeInclusive<u8> = 12..=24;
         /// How much of its chroma the icon has to keep.
         const KEPT: f32 = 0.75;
         /// A color with less chroma is a gray, which has no color to lose.
@@ -73,6 +73,10 @@ impl Fill {
     }
 
     fn with_strength(theme: &Theme, color: Color, percent: u8) -> Self {
+        /// The opacity of the other backgrounds, compared with the hovered one.
+        const REST: f32 = 2.0 / 3.0;
+        const PRESSED: f32 = 7.0 / 6.0;
+
         // With the same lightness and a similar chroma, no channel stands out
         // more than another, and a pale color doesn't look gray.
         let tint = Color {
@@ -80,11 +84,11 @@ impl Fill {
             c: (color.c * 1.6).min(0.14),
             ..color
         };
-        let shade = |times: f32| tint.alpha(f32::from(percent) / 100.0 * times);
+        let hovered = f32::from(percent) / 100.0;
         let mut fill = Self {
-            rest: shade(1.0),
-            hovered: shade(1.4),
-            pressed: shade(1.6),
+            rest: tint.alpha(hovered * REST),
+            hovered: tint.alpha(hovered),
+            pressed: tint.alpha(hovered * PRESSED),
             icon: color,
             name: theme.muted.foreground,
         };
