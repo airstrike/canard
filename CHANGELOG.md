@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- You can now update the Linux AppImage with a tool like AppImageUpdate and download only the changed parts. If you’re on 0.1.5 or earlier, you’ll need to download the next AppImage by hand once. [`ae3ef79`](https://github.com/airstrike/canard/commit/ae3ef79c941ffd006fb554cbb6ca390dd4baadc6)
+- You can now update the Linux AppImage with a tool like AppImageUpdate. If you’re on 0.1.5 or earlier, you’ll need to download the next AppImage by hand once. [`ae3ef79`](https://github.com/airstrike/canard/commit/ae3ef79c941ffd006fb554cbb6ca390dd4baadc6)
 
 ## [0.1.5] - 2026-12-27
 
