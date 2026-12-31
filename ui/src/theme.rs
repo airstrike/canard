@@ -19,8 +19,8 @@ pub mod text_input;
 mod tint;
 
 pub(crate) use palette::{
-    DIM, bar, code_link, hover, mark, markdown, mention, peer, peer_fill, rank, rank_fill, reply,
-    ring, soft, strip,
+    DIM, bar, channel, code_link, hover, mark, markdown, mention, peer, peer_fill, rank, rank_fill,
+    reply, ring, soft, strip,
 };
 pub use scheme::Scheme;
 pub use size::*;
@@ -336,6 +336,39 @@ mod tests {
             for rank in Rank::ALL {
                 let color = super::rank(&theme, rank);
                 assert_readable(&scheme, rank.label(), color, &behind, 3.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_channel_icon_of_any_color_can_be_seen_in_every_theme() {
+        for scheme in schemes() {
+            let theme = Theme::from(&scheme);
+            let grounds = scheme.grounds();
+            let popover = theme.popover.base;
+            let clear = Color::TRANSPARENT;
+            let row = [clear, hover(&theme), theme.sidebar.accent.base];
+            let page = [clear, hover(&theme), theme.muted.base, bar(&theme)];
+            let over = |under: &[Color], fills: &[Color]| -> Vec<Color> {
+                let fills = fills.iter();
+                fills
+                    .flat_map(|fill| under.iter().map(|under| fill.over(*under)))
+                    .collect()
+            };
+            let mut behind = over(&grounds.sidebar, &row);
+            behind.extend(over(&grounds.page, &page));
+            behind.extend([popover, hover(&theme).over(popover)]);
+            for color in [
+                [0x00, 0x00, 0x00],
+                [0xff, 0xff, 0xff],
+                [0x80, 0x80, 0x80],
+                [0x0b, 0x1d, 0x8f],
+                [0xf5, 0xe6, 0x3d],
+                [0x76, 0xce, 0x90],
+                [0xc2, 0x3a, 0x3a],
+            ] {
+                let icon = channel(&theme, color);
+                assert_readable(&scheme, "a channel icon", icon, &behind, 3.0);
             }
         }
     }

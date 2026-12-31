@@ -363,9 +363,11 @@ pub fn problem<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// The start of a channel, above its first message.
+/// The start of a channel, above its first message. `color` is the color of the
+/// icon, as red, green and blue.
 pub fn welcome<'a, Message: 'a>(
     channel: Channel,
+    color: Option<[u8; 3]>,
     title: impl Into<Cow<'a, str>>,
     description: impl Into<Cow<'a, str>>,
 ) -> Element<'a, Message> {
@@ -373,7 +375,7 @@ pub fn welcome<'a, Message: 'a>(
     let description: Cow<'a, str> = description.into();
     container(
         column![
-            emblem(channel.glyph()),
+            emblem(channel.glyph().tone(Tone::Body.with_color(color))),
             text::display(title),
             text::body(description).style(Tone::Muted)
         ]

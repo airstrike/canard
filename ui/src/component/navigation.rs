@@ -19,6 +19,7 @@ enum Kind {
 /// A destination in the channel sidebar.
 pub struct Row<'a, Message> {
     kind: Kind,
+    color: Option<[u8; 3]>,
     name: Cow<'a, str>,
     active: bool,
     open: bool,
@@ -72,6 +73,7 @@ impl<'a, Message> Row<'a, Message> {
     fn new(kind: Kind, name: Cow<'a, str>) -> Self {
         Self {
             kind,
+            color: None,
             name,
             active: false,
             open: false,
@@ -81,6 +83,13 @@ impl<'a, Message> Row<'a, Message> {
             on_press: None,
             on_context: None,
         }
+    }
+
+    /// Set the color of a channel's icon, as red, green and blue. Without one,
+    /// the icon looks like the name.
+    pub fn color(mut self, color: Option<[u8; 3]>) -> Self {
+        self.color = color;
+        self
     }
 
     /// Whether this conversation is open, which highlights its row.
@@ -166,6 +175,7 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
         } else {
             Tone::Muted
         };
+        let mark_tone = mark_tone.with_color(self.color);
         let name = match unread::badge(self.mentions) {
             Some(count) => row![name, count]
                 .spacing(theme::MARGIN)

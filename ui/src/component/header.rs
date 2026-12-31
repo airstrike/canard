@@ -27,6 +27,7 @@ const SPACING: f32 = 4.0;
 /// The bar above a conversation.
 pub struct Header<'a, Message> {
     mark: Mark<'a>,
+    color: Option<[u8; 3]>,
     name: Cow<'a, str>,
     detail: Option<Cow<'a, str>>,
     description: Option<Description<'a, Message>>,
@@ -118,6 +119,7 @@ impl<'a, Message> Header<'a, Message> {
     fn new(mark: Mark<'a>, name: Cow<'a, str>) -> Self {
         Self {
             mark,
+            color: None,
             name,
             detail: None,
             description: None,
@@ -125,6 +127,13 @@ impl<'a, Message> Header<'a, Message> {
             actions: Vec::new(),
             search: None,
         }
+    }
+
+    /// Set the color of the channel's icon, as red, green and blue. Without one,
+    /// the icon is gray.
+    pub fn color(mut self, color: Option<[u8; 3]>) -> Self {
+        self.color = color;
+        self
     }
 
     /// Set a second line below the name of a direct conversation, for telling
@@ -268,11 +277,8 @@ impl<'a, Message: Clone + 'static> Header<'a, Message> {
                     None => Tone::Title,
                 };
                 let name = text::heading(self.name).style(tone);
-                (
-                    channel.glyph().tone(Tone::Muted).into(),
-                    name.into(),
-                    Shrink,
-                )
+                let mark = channel.glyph().tone(Tone::Muted.with_color(self.color));
+                (mark.into(), name.into(), Shrink)
             }
             Mark::Avatar(avatar) => {
                 let (size, weight) = (theme::TEXT_LARGE, Weight::Semibold);

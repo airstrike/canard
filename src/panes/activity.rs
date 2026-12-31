@@ -407,6 +407,7 @@ fn source<'a>(org: &'a Org, place: &'a Place) -> Option<activity::Source<'a, Mes
     let stream = org.streams.iter().find(|it| it.id == topic.stream_id)?;
     Some(activity::Source {
         channel: &stream.name,
+        color: None,
         topic: org.spelled(topic.stream_id, &topic.name).as_str(),
         open_channel: Message::Open {
             place: Place::channel(topic.stream_id),

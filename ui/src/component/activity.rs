@@ -11,6 +11,9 @@ use crate::{Center, Element, Fill, Shrink, Theme, icon, layout, padding, theme};
 /// Where to read and reply to an entry in Recent or Feed.
 pub struct Source<'a, Message> {
     pub channel: &'a str,
+    /// The color of the channel's icon, as red, green and blue. Without one, the
+    /// icon looks like the name.
+    pub color: Option<[u8; 3]>,
     pub topic: &'a str,
     pub open_channel: Message,
 }
@@ -161,7 +164,9 @@ impl<'a, Message: Clone + 'a> Source<'a, Message> {
                 Tone::Inherit,
             )
         };
-        let hash = glyph(icon::hash()).size(16.0).tone(Tone::Inherit);
+        let hash = glyph(icon::hash())
+            .size(16.0)
+            .tone(Tone::Inherit.with_color(self.color));
         let label = row![hash, channel]
             .spacing(4)
             .align_y(Center)
@@ -265,6 +270,7 @@ mod tests {
             let people = (1..=3).map(|id| avatar(id, "Mina").size(22.0).into());
             let topic = Source {
                 channel: "travel",
+                color: None,
                 topic: "By the river",
                 open_channel: "channel",
             };
@@ -321,6 +327,7 @@ mod tests {
         let topic = "🦆 Planning a very long trip to the duck pond";
         let source = || Source {
             channel,
+            color: None,
             topic,
             open_channel: "channel",
         };
@@ -366,6 +373,7 @@ mod tests {
         let entry = || {
             let source = Source {
                 channel: "travel",
+                color: None,
                 topic: "By the river",
                 open_channel: (),
             };
@@ -404,6 +412,7 @@ mod tests {
     fn the_row_still_opens_an_unnamed_topic_beside_its_channel_link() {
         let source = Source {
             channel: "travel",
+            color: None,
             topic: "",
             open_channel: "channel",
         };
@@ -424,6 +433,7 @@ mod tests {
     fn a_topic_and_its_channel_each_have_one_keyboard_stop() {
         let source = Source {
             channel: "travel",
+            color: None,
             topic: "By the river",
             open_channel: "channel",
         };
@@ -443,6 +453,7 @@ mod tests {
     fn feed_opens_both_the_source_and_the_individual_message() {
         let source = Source {
             channel: "travel",
+            color: None,
             topic: "Boating",
             open_channel: "channel",
         };
@@ -465,6 +476,7 @@ mod tests {
         let name = "Planning the expedition along the northern shore";
         let source = Source {
             channel: name,
+            color: None,
             topic: "",
             open_channel: (),
         };

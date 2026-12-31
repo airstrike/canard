@@ -169,17 +169,22 @@ pub fn row(active: bool) -> impl Fn(&Theme, Status) -> Style {
 pub fn section(active: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         if active {
-            let color = theme.neutral.foreground;
-            // A strong accent, once blended in, could be as light as the panel.
-            let wash = Color {
-                c: color.c.min(0.05),
-                ..color
-            };
-            surface(wash.alpha(SELECTED), color, theme::RADIUS)
+            surface(section_fill(theme), theme.neutral.foreground, theme::RADIUS)
         } else {
             quiet(theme, status)
         }
     }
+}
+
+/// The semi-transparent background of the selected [`section`].
+pub(super) fn section_fill(theme: &Theme) -> Color {
+    let color = theme.neutral.foreground;
+    Color {
+        // A strong accent, once blended in, could be as light as the panel.
+        c: color.c.min(0.05),
+        ..color
+    }
+    .alpha(SELECTED)
 }
 
 /// An item of a menu. Selecting it with the keyboard looks like hovering it.

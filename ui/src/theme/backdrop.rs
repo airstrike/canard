@@ -83,7 +83,16 @@ pub(crate) fn page_overlay(theme: &Theme) -> Color {
 
 /// The first and the last color of the background of a conversation.
 pub(super) fn page_ends(theme: &Theme) -> [Color; 2] {
-    [theme.info.base, theme.info.border].map(|end| page_overlay(theme).over(end))
+    ends(theme, page_overlay(theme))
+}
+
+/// The first and the last color of the background of the sidebar.
+pub(super) fn sidebar_ends(theme: &Theme) -> [Color; 2] {
+    ends(theme, sidebar_overlay(theme))
+}
+
+fn ends(theme: &Theme, overlay: Color) -> [Color; 2] {
+    [theme.info.base, theme.info.border].map(|end| overlay.over(end))
 }
 
 /// The surface just behind the composer. A vertical gradient ends here.

@@ -38,6 +38,7 @@ const MARK: f32 = 24.0;
 /// A channel, topic, direct conversation or organization in the list.
 pub struct Row<'a, Message> {
     mark: Mark<'a>,
+    color: Option<[u8; 3]>,
     name: Cow<'a, str>,
     detail: Option<Cow<'a, str>>,
     organization: Option<Cow<'a, str>>,
@@ -60,6 +61,7 @@ impl<'a, Message> Row<'a, Message> {
     fn new(mark: Mark<'a>, name: Cow<'a, str>, on_press: Message) -> Self {
         Self {
             mark,
+            color: None,
             name,
             detail: None,
             organization: None,
@@ -69,6 +71,13 @@ impl<'a, Message> Row<'a, Message> {
             mentions: 0,
             on_press,
         }
+    }
+
+    /// Set the color of a channel's icon, as red, green and blue. Without one,
+    /// the icon is gray.
+    pub fn color(mut self, color: Option<[u8; 3]>) -> Self {
+        self.color = color;
+        self
     }
 
     /// Show a detail beside the name, such as the channel of a topic.
@@ -156,7 +165,10 @@ impl<'a, Message: Clone + 'static> Row<'a, Message> {
             Tone::Muted
         };
         let mark: View<'a, Message> = match self.mark {
-            Mark::Channel(kind) => kind.glyph().size(20.0).tone(quiet).into(),
+            Mark::Channel(kind) => {
+                let mark = kind.glyph().size(20.0);
+                mark.tone(quiet.with_color(self.color)).into()
+            }
             Mark::Topic => glyph(icon::message_square()).size(18.0).tone(quiet).into(),
             Mark::Avatar(avatar) => avatar.size(MARK).on_card().into(),
             Mark::Organization(Some(picture)) => image(picture.clone())

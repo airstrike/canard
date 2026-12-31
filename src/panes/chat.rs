@@ -1761,6 +1761,7 @@ fn welcome<'a>(
     let name = &open.stream.name;
     conversation::welcome(
         open.kind,
+        None,
         format!("Welcome to #{name}!"),
         format!("This is the start of the #{name} channel."),
     )
