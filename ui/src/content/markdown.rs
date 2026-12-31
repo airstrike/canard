@@ -69,17 +69,11 @@ pub fn load() -> Task<()> {
 /// are. Blocks of Rust get a language name that iced doesn't know, or it would
 /// highlight them as well.
 fn prepared(source: &str) -> String {
-    use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
+    use pulldown_cmark::{CodeBlockKind, Event, Tag};
 
-    // The same options as in iced.
-    let options = Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
-        | Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS
-        | Options::ENABLE_TABLES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS;
     let mut written = String::with_capacity(source.len());
     let mut last = 0;
-    for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
+    for (event, range) in events(source) {
         match event {
             Event::SoftBreak => {
                 written.push_str(&source[last..range.start]);
@@ -99,6 +93,62 @@ fn prepared(source: &str) -> String {
     }
     written.push_str(&source[last..]);
     written
+}
+
+/// Read Markdown with the same options as iced.
+fn events(source: &str) -> pulldown_cmark::OffsetIter<'_> {
+    use pulldown_cmark::{Options, Parser};
+
+    let options = Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+        | Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS
+        | Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS;
+    Parser::new_ext(source, options).into_offset_iter()
+}
+
+/// The ranges of a source where no link can be added: code, links, pictures and
+/// HTML. A range can be inside the one before it, such as a picture in a link.
+pub fn closed(source: &str) -> impl Iterator<Item = Range<usize>> {
+    use pulldown_cmark::{Event, Tag};
+
+    let closed = events(source).filter(|(event, _)| {
+        matches!(
+            event,
+            Event::Code(_)
+                | Event::Html(_)
+                | Event::InlineHtml(_)
+                | Event::Start(
+                    Tag::CodeBlock(_)
+                        | Tag::Link { .. }
+                        | Tag::Image { .. }
+                        | Tag::HtmlBlock
+                        | Tag::MetadataBlock(_)
+                )
+        )
+    });
+    closed.map(|(_, range)| range)
+}
+
+/// Write the Markdown for a link to `written`. `words` and `address` are plain
+/// text, so characters such as `*` show as they are.
+pub fn link(words: &str, address: &str, written: &mut String) {
+    written.push('[');
+    escape(words, written);
+    written.push_str("](<");
+    escape(address, written);
+    written.push_str(">)");
+}
+
+/// Write plain text with a backslash before each character that has a meaning
+/// in Markdown.
+fn escape(text: &str, written: &mut String) {
+    for character in text.chars() {
+        if "\\`*_[]<>&~|".contains(character) {
+            written.push('\\');
+        }
+        written.push(character);
+    }
 }
 
 /// A mention of a person, a group, a channel or a topic in a message.
@@ -238,6 +288,16 @@ fn is_only_emoji(content: &markdown::Content, settings: markdown::Settings) -> b
     (1..=MAX).contains(&found)
 }
 
+/// Whether two spans are parts of one link that differ only in their text.
+fn is_same_link(span: &Span<'_, Uri>, next: &Span<'_, Uri>) -> bool {
+    span.link.is_some()
+        && span.link == next.link
+        && span.font == next.font
+        && span.strikethrough == next.strikethrough
+        && span.highlight.is_none()
+        && next.highlight.is_none()
+}
+
 impl Viewer<'_> {
     /// Dim the colors of a span if the message `is_dim`.
     fn shaded<'a>(&self, mut span: Span<'a, Uri>) -> Span<'a, Uri> {
@@ -352,13 +412,19 @@ impl Viewer<'_> {
         let spans = text.spans(plain, &self.theme, &common::mark);
         let mut parts = Vec::with_capacity(spans.len());
         let mut names = Vec::new();
-        for span in spans.iter() {
+        let mut spans = spans.iter().peekable();
+        while let Some(span) = spans.next() {
             let start = parts.len();
             let is_name = matches!(self.mention(span), Some(Mention::Known { .. }));
             // Inline code has a background before we decorate mentions.
             // The code and interface families can be the same.
             let is_code = span.highlight.is_some();
             let mut span = span.clone();
+            // The parser splits the text of a link at characters such as `_`,
+            // but the whole link is underlined under the pointer.
+            while let Some(next) = spans.next_if(|next| is_same_link(&span, next)) {
+                span.text.to_mut().push_str(&next.text);
+            }
             if let Some(font) = &mut span.font
                 && font.weight != Weight::Bold
             {
@@ -696,6 +762,45 @@ mod tests {
             (600.0, 800.0),
         );
         testing::words(&mut ui)
+    }
+
+    #[test]
+    fn a_link_shows_its_text_and_address_as_they_were_written() {
+        for (words, address) in [
+            ("fearless_simd#391", "https://a.example/fearless_simd/391"),
+            ("[a_b*c] *d* `e`", "https://a.example/?a=1&b=(2)&copy;"),
+            ("a\\b <c> ~~d~~ &amp;", "https://a.example/[a]_*b*~c~"),
+        ] {
+            let mut link = String::new();
+            super::link(words, address, &mut link);
+            let parts = parts(&link, &testing::theme());
+            let [part] = parts.as_slice() else {
+                panic!("one span for {link}");
+            };
+            assert_eq!((&*part.text, part.link.as_deref()), (words, Some(address)));
+        }
+        // A bar would end the cell.
+        let mut link = String::new();
+        super::link("a|b", "https://a.example/a|b", &mut link);
+        let table = format!("| a |\n|---|\n| {link} |");
+        assert_eq!(words(&table), ["a", "a|b"]);
+    }
+
+    #[test]
+    fn no_link_can_be_added_in_code_links_pictures_and_html() {
+        for (source, expected) in [
+            ("a `b` c", vec!["`b`"]),
+            ("`a\nb` c", vec!["`a\nb`"]),
+            ("a\n\n    b\n\nc", vec!["b\n"]),
+            ("> ```\n> a\n> ```\n\nb", vec!["```\n> a\n> ```"]),
+            ("[[a] b](c) d", vec!["[[a] b](c)"]),
+            ("<https://a.example> a", vec!["<https://a.example>"]),
+            ("![a](b) <i>c</i>", vec!["![a](b)", "<i>", "</i>"]),
+            ("**a** *b* _c_ a < b > c <#d>", vec![]),
+        ] {
+            let closed: Vec<_> = closed(source).map(|it| &source[it]).collect();
+            assert_eq!(closed, expected, "{source}");
+        }
     }
 
     #[test]
