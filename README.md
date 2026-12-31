@@ -12,17 +12,25 @@ A native desktop app for Zulip, written in Rust.
 - Sign in to several Zulip servers at once.
 - Read direct messages from all your servers in one inbox.
 - Choose a view for each channel or for the whole server. Try Chat, Unrolled, List or Gallery.
+- Try Compact Chat for an IRC-like layout with names beside messages and no avatars.
 - Open any topic as a thread beside the chat.
-- Press <kbd>Cmd</kbd> <kbd>K</kbd> to jump to a channel or a person.
-- Pick your own colors and choose a separate theme for code.
+- Browse Recent and Feed without marking messages as read. In Recent, see the latest topics first or show only unread ones. In Feed, read messages in order across unmuted channels.
+- Press <kbd>Cmd</kbd> <kbd>K</kbd> on macOS or <kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and Linux to jump to a channel or a person.
+- Use Back and Forward to revisit conversations.
+- Pick a font from your computer or Google Fonts. Set the size and weight for the interface, messages and code separately.
+- Try one of Canard’s original themes or choose from 22 classics including Dracula, Nord and Gruvbox. Pick your own colors and choose a separate theme for code.
 
 ## Download
 
 [Download Canard](https://canard.airstrike.fyi) for macOS, Windows or Linux.
 
-On macOS, you need a Mac with Apple silicon.
+- **macOS:** You need a Mac with Apple silicon.
+- **Windows:** Download the unsigned ZIP for 64-bit Intel or AMD processors.
+- **Linux:** Download the AppImage or tar.gz for 64-bit Intel, AMD or ARM processors.
 
-You can also [get the latest release on GitHub](https://github.com/airstrike/canard/releases/latest) or build Canard from source.
+Update from inside the app on macOS or with AppImageUpdate on Linux. On Windows, download the latest version manually.
+
+You can also [get the latest release on GitHub](https://github.com/airstrike/canard/releases/latest) or [build Canard from source](#build-and-run).
 
 ## Build and run
 
