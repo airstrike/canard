@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.7] - 2027-01-01
+## [0.1.7] - 2027-01-02
 
 ### Added
 
@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - In **Recent**, you now see the total unread count in one badge to the right of each topic. It’s red if someone mentioned you in an unread message and gray otherwise. [`b3c2fef`](https://github.com/airstrike/canard/commit/b3c2fef2540fbadaac67b86bb5fba101b10129f9)
 - All unread badges are now round and have ∞ in place of counts above 99. [`779ad8a`](https://github.com/airstrike/canard/commit/779ad8a5911d103cbeb235ff8b5f2df3ac4a4f6b)
+- Right-click a thread or post in the sidebar and choose **Open in Split View** to read it beside its channel. You only see **Open in Full View** when you already have it open beside its channel. [`743b530`](https://github.com/airstrike/canard/commit/743b53045f0b2a8a4570d50fbf84d289880aca74)
 - On Windows and Linux, if you start Canard again, you get the existing window instead of a second copy of Canard. [`2120ac8`](https://github.com/airstrike/canard/commit/2120ac8b23fa5bf6e4370c24b8327f5d942a4e66)
 
 ### Fixed
