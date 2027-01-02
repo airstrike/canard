@@ -26,13 +26,12 @@ open.workspace = true
 jiff.workspace = true
 reqwest.workspace = true
 regex = "1"
-# Fills in the addresses of linkifiers. reqwest has it too.
+# Fills in the addresses of linkifiers.
 iri-string = "0.7"
 image = { version = "0.25", features = ["gif", "jpeg", "png", "webp"] }
 emojis = "0.9.1"
 unicode-normalization = "0.1"
 sipper.workspace = true
-# Velopack has both too.
 semver = "1"
 sha2 = "0.11"
 # Replaces the app with a new version. `vpk`, which packs the releases, has to
@@ -41,8 +40,7 @@ sha2 = "0.11"
 # for updates with reqwest, and never uses it.
 velopack = { version = "=1.2.161", features = ["public-utils"] }
 
-# What shows notifications, and what finds a Canard that already runs. All of
-# these are in the tree of iced as well.
+# What shows notifications, and what finds a Canard that already runs.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
@@ -50,10 +48,11 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSAppleEventManager", "NSArray", "NSBundle", "NSError", "NSNotification", "NSOperation", "NSString"] }
 objc2-user-notifications = "0.3"
 rustix = { version = "1", default-features = false, features = ["fs", "std"] }
-# The icon in the menu bar. Not in the tree of iced.
+# The icon in the menu bar.
 tray-icon = { version = "0.29", default-features = false }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# Version 6 can only be used from async code.
 zbus = "5"
 
 [target.'cfg(windows)'.dependencies]

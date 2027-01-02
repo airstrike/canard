@@ -19,9 +19,7 @@ base64.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 getrandom.workspace = true
-# reqwest has it too.
 encoding_rs = "0.8"
-# hyper has it too.
 httpdate = "1"
 
 [dev-dependencies]

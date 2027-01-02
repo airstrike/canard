@@ -27,7 +27,7 @@ pulldown-cmark = { version = "0.12", default-features = false }
 tokio = { workspace = true, features = ["time"] }
 unicode-segmentation = "1.12"
 
-# What tells where the screens are. All of these are in the tree of iced as well.
+# What tells where the screens are.
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.24"
 
