@@ -38,8 +38,14 @@ version="${package##*[#@]}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || fail "no version in '$package'"
 
 # As in release-macos.sh: panic messages name no folders of whoever builds.
+# For openssl-sys, a flag of rustc does that. With trim-paths, the flags that it
+# compiles OpenSSL with name the folders, and OpenSSL keeps its flags in the
+# library.
 CARGO_PROFILE_RELEASE_TRIM_PATHS="all" \
-  cargo build --release --locked -p canard --features vendored-openssl
+  cargo build --release --locked -p canard --features vendored-openssl \
+  -Zprofile-rustflags \
+  --config "profile.release.package.openssl-sys.trim-paths='none'" \
+  --config "profile.release.package.openssl-sys.rustflags=['--remap-path-prefix=$HOME=/home']"
 
 target="${CARGO_TARGET_DIR:-target}/release"
 binary="$target/canard"
