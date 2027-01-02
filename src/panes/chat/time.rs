@@ -2,7 +2,7 @@
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 
 /// The number of seconds in a day.
 pub const DAY: i64 = 24 * 60 * 60;
@@ -106,9 +106,9 @@ pub fn now() -> i64 {
     Timestamp::now().as_second()
 }
 
-fn zoned(unix: i64) -> Option<Zoned> {
+fn zoned(unix: i64) -> Option<ZonedDateTime> {
     let time = Timestamp::from_second(unix).ok()?;
-    Some(time.to_zoned(TimeZone::system()))
+    Some(time.to_zoned_datetime(TimeZone::system()))
 }
 
 /// The time of day, such as "3:04 PM".
@@ -124,7 +124,7 @@ mod tests {
     /// Midday on a day in the system's time zone.
     fn noon(year: i16, month: i8, day: i8) -> i64 {
         let noon = jiff::civil::date(year, month, day).at(12, 5, 0, 0);
-        let noon = noon.to_zoned(TimeZone::system()).unwrap();
+        let noon = noon.to_zoned_datetime(TimeZone::system()).unwrap();
         noon.timestamp().as_second()
     }
 

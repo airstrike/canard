@@ -216,7 +216,7 @@ fn role(role: Role) -> &'static str {
 /// The day of an RFC 3339 time. Older servers leave out the time zone.
 fn joined(time: &str) -> Option<String> {
     let day = match time.parse::<Timestamp>() {
-        Ok(time) => time.to_zoned(TimeZone::system()).date(),
+        Ok(time) => time.to_zoned_datetime(TimeZone::system()).date(),
         Err(_) => time.get(..10)?.parse().ok()?,
     };
     Some(day.strftime("%b %-d, %Y").to_string())
@@ -225,7 +225,7 @@ fn joined(time: &str) -> Option<String> {
 /// The time of day in a time zone at the time `now`.
 fn clock(zone: &str, now: i64) -> Option<String> {
     let zone = TimeZone::get(zone).ok()?;
-    let now = Timestamp::from_second(now).ok()?.to_zoned(zone);
+    let now = Timestamp::from_second(now).ok()?.to_zoned_datetime(zone);
     Some(now.strftime("%-I:%M %p").to_string())
 }
 
