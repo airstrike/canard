@@ -112,7 +112,7 @@ fn margins_and_group_spacing_get_the_background_menu_but_buttons_keep_their_own(
     for (row, item) in [
         (group, "Collapse"),
         (channel, "Copy Channel ID"),
-        (topic, "Open in Full View"),
+        (topic, "Open in Split View"),
     ] {
         right_click(&mut app, x, row.center_y());
         assert!(shows(&app, item), "{item}");

@@ -2,10 +2,12 @@
 
 use canard_client::event_queue::rights::{Right, Rights};
 use canard_client::event_queue::{Event, subscription};
+use canard_model::people::People;
 use canard_model::topic::Visibility;
 
 use super::*;
 use crate::panes::context::{self, Part, Request, Target};
+use crate::panes::{activity, search};
 
 /// The rights of a user who is allowed to do everything.
 fn rights() -> Rights {
@@ -468,7 +470,7 @@ fn a_person_is_mentioned_where_one_writes() {
 }
 
 #[test]
-fn a_topic_is_followed_and_opened_in_full() {
+fn a_topic_is_muted_and_followed() {
     let mut canard = harbor();
     let place = chat::Place::topic(fixture::OPEN, "night shift");
     open(&mut canard, Target::Topic(place.clone()));
@@ -477,12 +479,50 @@ fn a_topic_is_followed_and_opened_in_full() {
     let mute = context::Message::Mute(place.clone(), Visibility::Followed);
     let _ = canard.update(context(mute));
     assert_eq!(canard.orgs[0].chosen(&place), Visibility::Followed);
-    open(&mut canard, Target::Topic(place));
-    choose_last(&mut canard, "Open in Full View");
-    assert_eq!(
-        super::place(&canard),
-        Some((fixture::OPEN, Some("night shift".into())))
-    );
+}
+
+#[test]
+fn a_thread_or_a_post_opens_beside_its_channel_from_any_place() {
+    let recent = sidebar::Message::Activity(activity::View::Recent);
+    let feed = sidebar::Message::Activity(activity::View::Feed);
+    let direct = sidebar::Message::Direct(People::new([5]));
+    let places = [
+        sidebar::Message::Select(fixture::OPEN),
+        sidebar::Message::Select(fixture::FORUM),
+        recent,
+        feed,
+        direct,
+    ];
+    let search = search::Message::Open(window::Room::Beside);
+    let places = places.map(panes::Message::Sidebar).into_iter();
+    let places = places.chain([panes::Message::Search(search)]);
+    let mut canard = harbor();
+    for message in places {
+        for (channel, name) in [
+            (fixture::OPEN, "night shift"),
+            (fixture::FORUM, "Spare propeller"),
+        ] {
+            let place = chat::Place::topic(channel, name);
+            let beside = chat::Spot {
+                place: place.clone(),
+                pane: chat::Pane::Beside,
+            };
+            // It was beside its channel before the user went elsewhere.
+            let split = sidebar::Message::Split {
+                stream_id: channel,
+                topic: name.into(),
+            };
+            let _ = canard.update(panes(panes::Message::Sidebar(split)));
+            open(&mut canard, Target::Topic(place.clone()));
+            assert!(items(&canard).contains(&"Open in Full View".to_owned()));
+            let _ = canard.update(panes(message.clone()));
+            open(&mut canard, Target::Topic(place));
+            assert!(!items(&canard).contains(&"Open in Full View".to_owned()));
+            choose_last(&mut canard, "Open in Split View");
+            let spot = canard.orgs[0].panes.as_ref().unwrap().spot();
+            assert_eq!(spot, Some(beside), "after {message:?}");
+        }
+    }
 }
 
 #[test]

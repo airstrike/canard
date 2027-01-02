@@ -423,15 +423,15 @@ pub fn topic<'a>(panes: &Panes, org: &Org, place: &Place, now: i64) -> Option<Gr
     let name = panes.sidebar.listing(id).spelled(name);
     let stream = org.streams.iter().find(|stream| stream.id == id)?;
     let shape = sidebar::Shape::of(&panes.sidebar, org, stream);
-    let is_in_full =
-        panes.sidebar.channel() == Some(id) && panes.chat.topic(Pane::Main) == Some(name);
+    let is_beside =
+        panes.sidebar.channel() == Some(id) && panes.chat.topic(Pane::Beside) == Some(name);
     let (stream_id, topic) = (id, name.clone());
-    let view = if is_in_full {
-        let split = sidebar::Message::Split { stream_id, topic };
-        menu::item(icon::columns, "Open in Split View", Message::Sidebar(split))
-    } else {
+    let view = if is_beside {
         let full = sidebar::Message::SelectTopic { stream_id, topic };
         menu::item(icon::maximize, "Open in Full View", Message::Sidebar(full))
+    } else {
+        let split = sidebar::Message::Split { stream_id, topic };
+        menu::item(icon::columns, "Open in Split View", Message::Sidebar(split))
     };
     let read = Message::Send(Request::Read(place.clone()));
 
