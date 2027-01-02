@@ -28,8 +28,11 @@ pub enum Message {
     Started,
     /// Show the icon, or remove it.
     Show(bool),
-    /// Bring the window to the front, or open it. The user clicked the icon,
-    /// "Open" in its menu, or the icon of Canard in the Dock.
+    /// Close the window if it has the focus or was just asked for. Otherwise do
+    /// the same as `Open`. The user clicked the icon.
+    Toggle,
+    /// Bring the window to the front, or open it. The user clicked "Open" in
+    /// the menu of the icon, or the icon of Canard in the Dock.
     Open,
     /// Quit, even if a window is open.
     Quit,
@@ -76,8 +79,8 @@ impl State {
                 self.settings.save();
                 self.apply();
             }
-            // The app opens the window.
-            Message::Open => {}
+            // The app opens and closes the window.
+            Message::Toggle | Message::Open => {}
             Message::Quit => return runtime::exit(),
         }
         Task::none()
@@ -91,7 +94,10 @@ impl State {
             .is_on
             .then(|| {
                 shown.map_or_else(
-                    || system::Icon::show(&self.clicks, Message::Open, Message::Quit),
+                    || {
+                        let (toggle, open) = (Message::Toggle, Message::Open);
+                        system::Icon::show(&self.clicks, toggle, open, Message::Quit)
+                    },
                     Ok,
                 )
             })

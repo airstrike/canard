@@ -248,7 +248,7 @@ async fn every_unread_direct_message_counts_until_it_is_seen() {
         (2, 1)
     );
     let before = total(&canard);
-    canard.is_focused = true;
+    canard.focus = Focus::Held;
     talk(&mut canard, &[INES]).await;
     draw(&mut canard, WINDOW).await;
     assert_eq!(count(&canard, &[INES]), 0);
@@ -618,7 +618,7 @@ async fn what_is_seen_is_read_in_its_own_organization() {
     let id = org::Id(1);
     finish(&mut canard, Message::EventQueue { id, signal }).await;
     assert_eq!(canard.orgs[1].unread.direct(), unread[1] + 1);
-    canard.is_focused = true;
+    canard.focus = Focus::Held;
     // The People page doesn't mark anything as read.
     finish(&mut canard, Message::Home(home::Message::People)).await;
     draw(&mut canard, WINDOW).await;

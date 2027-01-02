@@ -66,7 +66,9 @@ impl State {
     /// Handle a message.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Moved => window::placement().map(Message::Found),
+            Message::Moved => window::latest()
+                .and_then(window::placement)
+                .map(Message::Found),
             Message::Found(found) => {
                 if !self.record(found) {
                     return Task::none();
@@ -75,7 +77,7 @@ impl State {
                 let saved = async move { tokio::task::spawn_blocking(move || save(last)).await };
                 Task::future(saved).discard()
             }
-            Message::Closing(id) => window::placement().map(move |it| Message::Left(id, it)),
+            Message::Closing(id) => window::placement(id).map(move |it| Message::Left(id, it)),
             Message::Left(id, found) => {
                 // Save on this thread: the app can end with its window, and
                 // doesn't wait for other threads.

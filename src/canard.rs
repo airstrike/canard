@@ -1,6 +1,8 @@
 //! The root of the app: its state, updates and view, with all organizations and
 //! the open screen.
 
+#[cfg(target_os = "macos")]
+mod minimizing;
 mod navigation;
 
 use std::time::Duration;
@@ -87,8 +89,12 @@ pub enum Message {
     Focused(bool),
     /// The window was moved or resized, or the user wants to close it.
     Placement(placement::Message),
-    /// The window has closed.
-    Closed(runtime::window::Id),
+    /// A new window is there.
+    Opened(runtime::window::Id),
+    /// macOS starts to minimize the window, or has minimized it.
+    Minimizing(bool),
+    /// A window has closed.
+    Closed,
     /// Close the error about the saved accounts.
     CloseError,
     /// The highlighter for Rust has loaded, so the window is drawn again with
@@ -112,11 +118,15 @@ pub struct Canard {
     /// The current Unix time, updated every minute. Views use it for relative
     /// times.
     now: i64,
-    /// The open window, or the one that is about to open.
+    /// The open window, or the one that is about to open. `None` as soon as the
+    /// user closes it, even if it is still there for a moment.
     window: Option<runtime::window::Id>,
-    /// Whether the window has the keyboard focus. New messages are only marked
-    /// as read then.
-    is_focused: bool,
+    /// Whether the window has the keyboard focus, or was asked for. New messages
+    /// are only marked as read while it has the focus.
+    focus: Focus,
+    /// Whether macOS is minimizing the window. It can't be restored before that
+    /// has ended.
+    is_minimizing: bool,
     appearance: appearance::State,
     visits: visit::Visits,
     history: navigation::History,
@@ -154,6 +164,10 @@ impl Canard {
         let (update, waited) = update::State::start();
         let (update_item, listed) = menubar::UpdateItem::new();
         let (tray, clicks) = tray::State::start();
+        #[cfg(target_os = "macos")]
+        let minimizing = minimizing::changes();
+        #[cfg(not(target_os = "macos"))]
+        let minimizing = Task::none();
         // If something else installs updates, such as a package manager, the
         // item stays hidden.
         let listed = match update.obstacle() {
@@ -169,6 +183,7 @@ impl Canard {
             waited.map(Message::Update),
             listed.map(Message::Menu),
             clicks.map(Message::Tray),
+            minimizing.map(Message::Minimizing),
             instance.starts().map(|()| Message::Present),
             markdown::load().map(|()| Message::HighlighterLoaded),
         ]);
@@ -183,7 +198,8 @@ impl Canard {
             next_id: 0,
             now: panes::chat::time::now(),
             window: None,
-            is_focused: false,
+            focus: Focus::Lost,
+            is_minimizing: false,
             appearance,
             visits: visit::Visits::load(),
             history,
@@ -198,7 +214,7 @@ impl Canard {
         };
         // The focus needs the window, so all other tasks run after it has
         // opened.
-        let opened = canard.open();
+        let (_, opened) = canard.open();
         if accounts.is_empty() {
             let auth = auth::Auth::new();
             let focus = auth.focus().map(Message::Auth);
@@ -232,10 +248,11 @@ impl Canard {
     }
 
     /// Open the window where it was last.
-    fn open(&mut self) -> Task<Message> {
+    fn open(&mut self) -> (runtime::window::Id, Task<Message>) {
         let (id, opened) = runtime::window::open(self.placement.last());
         self.window = Some(id);
-        opened
+        self.is_minimizing = false;
+        (id, opened.chain(Task::done(Message::Opened(id))))
     }
 
     /// Add the org of a saved account and start its event queue. If an org
@@ -568,11 +585,19 @@ impl Canard {
     /// Handle a message, and then update everything that depends on the open
     /// conversation: the read state, the notifications and the saved places.
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        // A click on the icon in the menu bar does the same as the red button if
+        // the window has the focus or was asked for.
+        let message = match (message, self.window) {
+            (Message::Tray(tray::Message::Toggle), Some(id)) if self.focus != Focus::Lost => {
+                Message::Placement(placement::Message::Closing(id))
+            }
+            (message, _) => message,
+        };
         // The user asked for the window with these.
         let is_asked = matches!(
             message,
             Message::Present
-                | Message::Tray(tray::Message::Open)
+                | Message::Tray(tray::Message::Toggle | tray::Message::Open)
                 | Message::Notification(notification::Message::Delivery(delivery::Event::Opened(
                     _
                 )))
@@ -588,14 +613,19 @@ impl Canard {
                         | menubar::Message::Shortcuts
                 )
         );
+        let is_wanted = is_asked || (needs_window && self.window.is_none());
+        if is_wanted && self.focus == Focus::Lost {
+            self.focus = Focus::Requested;
+        }
         let presented = match self.window {
-            Some(_) if is_asked => runtime::window::present(),
-            None if is_asked || needs_window => {
+            Some(id) if is_wanted && !self.is_minimizing => runtime::window::present(id),
+            None if is_wanted => {
                 let focus = match &self.screen {
                     Screen::Auth(auth) => auth.focus().map(Message::Auth),
                     Screen::Main => Task::none(),
                 };
-                self.open().chain(runtime::window::present()).chain(focus)
+                let (id, opened) = self.open();
+                opened.chain(runtime::window::present(id)).chain(focus)
             }
             _ => Task::none(),
         };
@@ -709,7 +739,7 @@ impl Canard {
     /// window doesn't have the focus, and on pages that show no messages: the
     /// login screen and the People page.
     fn watched(&self) -> Option<org::Id> {
-        let is_looking = self.is_focused && matches!(self.screen, Screen::Main);
+        let is_looking = self.focus == Focus::Held && matches!(self.screen, Screen::Main);
         if !is_looking || self.home.is_people() {
             return None;
         }
@@ -1072,16 +1102,40 @@ impl Canard {
             }
             // Every message makes the window draw again.
             Message::HighlighterLoaded => Task::none(),
-            Message::Placement(message) => self.placement.update(message).map(Message::Placement),
-            Message::Closed(id) => {
-                let closed = self.window.take_if(|open| *open == id);
-                // No event says that a closed window lost the focus.
-                self.is_focused &= closed.is_none();
-                let left = closed.filter(|_| !self.tray.is_shown());
-                Task::batch(left.map(|_| runtime::exit()))
+            Message::Placement(message) => {
+                // From here on, a click on the icon opens a new window, even if
+                // this one is still there.
+                if let placement::Message::Closing(id) = message
+                    && self.window == Some(id)
+                {
+                    self.window = None;
+                    self.focus = Focus::Lost;
+                }
+                self.placement.update(message).map(Message::Placement)
             }
+            // The user closed this window before it was there, which had no
+            // effect.
+            Message::Opened(id) if self.window != Some(id) => runtime::window::close(id),
+            Message::Opened(_) => Task::none(),
+            Message::Minimizing(is_minimizing) => {
+                self.is_minimizing = is_minimizing;
+                if is_minimizing {
+                    self.focus = Focus::Lost;
+                }
+                // The user asked for the window while it was being minimized.
+                let asked = self.window.filter(|_| self.focus != Focus::Lost);
+                asked.map_or_else(Task::none, runtime::window::present)
+            }
+            Message::Closed if self.window.is_none() && !self.tray.is_shown() => runtime::exit(),
+            Message::Closed => Task::none(),
             Message::Focused(is_focused) => {
-                self.is_focused = is_focused;
+                self.focus = match self.focus {
+                    // A window that is closing can still get the focus.
+                    _ if is_focused && self.window.is_some() => Focus::Held,
+                    Focus::Held => Focus::Lost,
+                    // A new window reports that it has no focus before it gets it.
+                    focus => focus,
+                };
                 Task::none()
             }
             Message::Tick => {
@@ -1389,7 +1443,7 @@ impl Canard {
                 runtime::window::closing().map(placement::Message::Closing),
             ])
             .map(Message::Placement),
-            runtime::window::closed().map(Message::Closed),
+            runtime::window::closed().map(|_| Message::Closed),
             menu::settings_shortcut().map(|()| Message::Menu(menubar::Message::Settings)),
             shortcut::listen().map(Message::Shortcut),
             self.update.subscription().map(Message::Update),
@@ -1451,6 +1505,17 @@ enum Screen {
     Auth(auth::Auth),
     /// One or more orgs are loading or loaded.
     Main,
+}
+
+/// The keyboard focus of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    /// The window is closed, minimized or behind another app.
+    Lost,
+    /// The user asked for the window, and it doesn't have the focus yet.
+    Requested,
+    /// The window has the focus.
+    Held,
 }
 
 #[cfg(test)]
@@ -1515,7 +1580,8 @@ mod tests {
             next_id: 10,
             now: fixture::NOW,
             window: Some(runtime::window::Id::unique()),
-            is_focused: false,
+            focus: Focus::Lost,
+            is_minimizing: false,
             appearance: appearance::State::load(),
             visits: visit::Visits::load(),
             history: Default::default(),

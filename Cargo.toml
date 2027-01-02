@@ -48,7 +48,7 @@ velopack = { version = "=1.2.161", features = ["public-utils"] }
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSApplication", "NSDockTile", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSAppleEventManager", "NSArray", "NSBundle", "NSError", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSAppleEventManager", "NSArray", "NSBundle", "NSError", "NSNotification", "NSOperation", "NSString"] }
 objc2-user-notifications = "0.3"
 rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 # The icon in the menu bar. Not in the tree of iced.

@@ -9,6 +9,7 @@ pub struct Icon;
 impl Icon {
     pub fn show<Message>(
         _clicks: &UnboundedSender<Message>,
+        _toggle: Message,
         _open: Message,
         _quit: Message,
     ) -> Result<Self, Box<dyn Error>> {

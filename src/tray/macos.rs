@@ -1,5 +1,5 @@
-//! The icon in the menu bar of macOS. A click opens the window, and a right
-//! click shows a menu.
+//! The icon in the menu bar of macOS. A click opens or closes the window, and a
+//! right click shows a menu.
 
 mod dock;
 
@@ -29,11 +29,13 @@ pub struct Icon {
 }
 
 impl Icon {
-    /// Add the icon to the menu bar. A click on it, on "Open" in its menu or on
-    /// the icon in the Dock sends `open`, and "Quit" in its menu sends `quit`.
-    /// This only works on the main thread, after the app has started.
+    /// Add the icon to the menu bar. A click on it sends `toggle`. "Open" in its
+    /// menu and a click on the icon in the Dock send `open`, and "Quit" in its
+    /// menu sends `quit`. This only works on the main thread, after the app has
+    /// started.
     pub fn show<Message: Clone + Send + Sync + 'static>(
         clicks: &UnboundedSender<Message>,
+        toggle: Message,
         open: Message,
         quit: Message,
     ) -> Result<Self, Box<dyn Error>> {
@@ -60,7 +62,7 @@ impl Icon {
                 move || drop(clicks.send(message.clone()))
             };
             dock::listen(sending(open.clone()));
-            let on_click = sending(open.clone());
+            let on_click = sending(toggle);
             TrayIconEvent::set_event_handler(Some(move |event| {
                 if let TrayIconEvent::Click {
                     button: MouseButton::Left,

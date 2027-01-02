@@ -12,7 +12,7 @@ use iced::keyboard::{self, Key, Modifiers};
 use iced::window::{self, Icon, Position, Settings};
 use iced::{Event, Size, Subscription, Task, event, mouse};
 
-pub use iced::window::{Id, close};
+pub use iced::window::{Id, close, latest};
 pub use placement::{Mode, Placement};
 
 /// The logo, shown as the window icon on Windows and Linux.
@@ -109,17 +109,14 @@ fn arrange<Message: Send + 'static>(id: Id, scale: f32, last: Option<Placement>)
     moved.chain(filled)
 }
 
-/// Get the current placement of the window. `None` while it is minimized or
-/// hidden.
-pub fn placement() -> Task<Option<Placement>> {
-    window::latest().then(|id| match id {
-        Some(id) => window::is_minimized(id).then(move |is_minimized| {
-            if is_minimized == Some(true) {
-                return Task::done(None);
-            }
-            shown(id)
-        }),
-        None => Task::done(None),
+/// Get the current placement of a window. `None` while it is minimized or
+/// hidden. The task returns nothing if the window isn't there.
+pub fn placement(id: Id) -> Task<Option<Placement>> {
+    window::is_minimized(id).then(move |is_minimized| {
+        if is_minimized == Some(true) {
+            return Task::done(None);
+        }
+        shown(id)
     })
 }
 
@@ -201,24 +198,20 @@ pub fn minimize<Message: Send + 'static>() -> Task<Message> {
         .discard()
 }
 
-/// Restore the window if it is minimized, and give it the focus. On Wayland, an
+/// Restore a window if it is minimized, and give it the focus. On Wayland, an
 /// app can do neither, so the desktop is asked to point the user to the window.
-pub fn present<Message: Send + 'static>() -> Task<Message> {
-    window::latest()
-        .and_then(|id| {
-            // winit decides in the same way whether this is a Wayland desktop.
-            let is_wayland = cfg!(target_os = "linux")
-                && ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
-                    .into_iter()
-                    .any(|name| std::env::var(name).is_ok_and(|it| !it.is_empty()));
-            if is_wayland {
-                let attention = window::UserAttention::Informational;
-                return window::request_user_attention::<()>(id, Some(attention));
-            }
-            let shown = window::minimize::<()>(id, false);
-            shown.chain(window::gain_focus(id))
-        })
-        .discard()
+/// This does nothing if the window isn't there.
+pub fn present<Message: Send + 'static>(id: Id) -> Task<Message> {
+    // winit decides in the same way whether this is a Wayland desktop.
+    let is_wayland = cfg!(target_os = "linux")
+        && ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+            .into_iter()
+            .any(|name| std::env::var(name).is_ok_and(|it| !it.is_empty()));
+    if is_wayland {
+        let attention = window::UserAttention::Informational;
+        return window::request_user_attention(id, Some(attention));
+    }
+    window::minimize(id, false).chain(window::gain_focus(id))
 }
 
 /// Maximize the window, or restore its previous size.

@@ -12,9 +12,9 @@ use iced::advanced::widget::Id;
 use iced::advanced::widget::operation::{self, Operation, Outcome};
 use iced::theme::Base as _;
 use iced::{Event, Font, Point, Rectangle, Size, Task, edit, keyboard, mouse, window};
-use iced_test::futures::futures::{StreamExt, executor};
+use iced_test::futures::futures::{StreamExt, executor, stream};
 use iced_test::runtime::user_interface::{Cache, State, UserInterface};
-use iced_test::runtime::{Action, task};
+use iced_test::runtime::{self, Action, task};
 use iced_test::{Selector, core};
 
 use crate::component::window::HAS_TITLE_BAR;
@@ -491,6 +491,28 @@ pub async fn quits<Message: 'static>(task: Task<Message>) -> bool {
         let _ = output(action);
     }
     has_quit
+}
+
+/// What a task asks the system to do with a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// Bring it to the front.
+    Present(window::Id),
+    Close(window::Id),
+}
+
+/// Run a task to its end and collect what it asks for.
+pub async fn requests<Message: 'static>(task: Task<Message>) -> Vec<Request> {
+    let request = async |action| match action {
+        Action::Window(
+            runtime::window::Action::GainFocus(id)
+            | runtime::window::Action::RequestUserAttention(id, Some(_)),
+        ) => Some(Request::Present(id)),
+        Action::Window(runtime::window::Action::Close(id)) => Some(Request::Close(id)),
+        _ => None,
+    };
+    let actions = stream::iter(task::into_stream(task)).flatten();
+    actions.filter_map(request).collect().await
 }
 
 /// Run a task and return the first message it publishes.
