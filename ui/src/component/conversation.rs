@@ -329,27 +329,24 @@ pub fn unread<'a, Message: Clone + 'static>(
 }
 
 /// The "NEW" line above the first new message. If a new day starts at that
-/// message too, pass the `date`: this line then replaces the one of [`day`].
+/// message too, pass the `date`: this line then replaces the one of [`day`],
+/// and has the date in the same place.
 pub fn divider<'a, Message: 'a>(date: Option<String>) -> Element<'a, Message> {
-    let line = || container(divider::unread()).width(Fill);
-    let date = date.map(|date| {
-        text::caption(date)
-            .weight(text::weight(Weight::Semibold))
-            .style(Tone::Danger)
-    });
     let tag = text::role("NEW", theme::TEXT_TINY, Weight::Bold, Tone::Inherit);
     let tag = container(tag)
         .padding(padding::horizontal(5))
         .center_y(16)
         .style(theme::container::alert);
-    let parts = match date {
-        Some(date) => row![line(), date, line(), tag].spacing(theme::MARGIN),
-        None => row![line(), tag],
-    };
-    container(parts.align_y(Center).width(Fill))
-        .padding(padding::horizontal(theme::GUTTER_INSET).top(12).bottom(2))
-        .width(Fill)
-        .into()
+    match date {
+        Some(date) => dated(divider::unread, date, Tone::Danger, Some(tag.into())),
+        None => {
+            let line = container(divider::unread()).width(Fill);
+            container(row![line, tag].align_y(Center).width(Fill))
+                .padding(padding::horizontal(theme::GUTTER_INSET).top(12).bottom(2))
+                .width(Fill)
+                .into()
+        }
+    }
 }
 
 /// An error above the messages, with a button to retry.
@@ -427,14 +424,30 @@ pub(super) fn emblem<'a, Message: 'a>(mark: super::Glyph<'a>) -> View<'a, Messag
 
 /// The line with the date between the messages of two days.
 pub fn day<'a, Message: 'a>(date: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
+    dated(divider::page, date, Tone::Muted, None)
+}
+
+/// A `line` with the date in its middle, and with a `tag` over its right end.
+/// The tag doesn't change the layout.
+fn dated<'a, Message: 'a>(
+    line: fn() -> Element<'a, Message>,
+    date: impl Into<Cow<'a, str>>,
+    tone: Tone,
+    tag: Option<View<'a, Message>>,
+) -> Element<'a, Message> {
     let date: Cow<'a, str> = date.into();
-    container(divider::labeled(
-        divider::page,
-        text::caption(date).weight(text::weight(Weight::Semibold)),
-    ))
-    .padding(padding::horizontal(theme::GUTTER_INSET).top(20).bottom(4))
-    .width(Fill)
-    .into()
+    let date = text::caption(date)
+        .weight(text::weight(Weight::Semibold))
+        .style(tone);
+    // The space above and below is room for a tag that is higher than the date.
+    let line = container(divider::labeled(line, date))
+        .padding(padding::vertical(4))
+        .width(Fill);
+    let tag = tag.map(|tag| layout::right(tag).center_y(Fill).into());
+    container(layout::stack![line].extend(tag).width(Fill))
+        .padding(padding::horizontal(theme::GUTTER_INSET).top(16))
+        .width(Fill)
+        .into()
 }
 
 /// The name of a topic above its messages, in a chat that mixes several topics.

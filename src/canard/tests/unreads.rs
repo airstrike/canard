@@ -472,6 +472,15 @@ async fn previews() {
     let _ = canard.update(chat(chat::Message::Detached(true)));
     save("pill", &canard, low);
     save("pill-narrow", &canard, (720.0, 520.0));
+    finish(&mut canard, panes(panes::Message::Escape)).await;
+    canard.now += 24 * 60 * 60;
+    for (id, words) in (LATER + 20..).zip(["Morning! Ferry is on time.", "Good to know."]) {
+        arrive(&mut canard, id, GENERAL, "", words).await;
+    }
+    draw(&mut canard, low).await;
+    save("new-day", &canard, low);
+    finish(&mut canard, panes(panes::Message::Escape)).await;
+    save("day", &canard, low);
     choose(&mut canard, "Mark All Channels as Read");
     save("ask", &canard, low);
 }
@@ -519,4 +528,47 @@ async fn the_line_above_new_messages_has_the_date_when_a_new_day_starts_there() 
     finish(&mut canard, panes(panes::Message::Escape)).await;
     assert_eq!(height(&canard, "NEW"), None);
     assert!(height(&canard, "Today").is_some());
+}
+
+#[tokio::test]
+async fn nothing_moves_when_the_plain_date_replaces_the_red_one() {
+    use ui::font::typography::Field;
+
+    const LOW: (f32, f32) = (1280.0, 520.0);
+    const SIZE: Field = Field::InterfaceSize;
+
+    let (_server, mut canard) = session().await;
+    visit(&mut canard, GENERAL).await;
+    let usual = canard.appearance.typography.get(SIZE);
+    let sizes = [SIZE.min(), usual, SIZE.max()];
+    let looks = sizes.map(|size| [(size, false), (size, true)]);
+    for ((size, is_compact), id) in looks.into_iter().flatten().zip((LATER..).step_by(10)) {
+        canard.appearance.typography.set(SIZE, size);
+        canard.appearance.is_compact = is_compact;
+        arrive(&mut canard, id, GENERAL, "", "ebb").await;
+        finish(&mut canard, panes(panes::Message::Escape)).await;
+        canard.now += 24 * 60 * 60;
+        for (id, words) in (id + 1..).zip(["flood", "ahoy", "ahoy", "ahoy", "ahoy"]) {
+            arrive(&mut canard, id, GENERAL, "", words).await;
+        }
+        // One window is at the end of the messages, the other is scrolled up.
+        let mut windows = [0.0, 2.0].map(|lines| {
+            let mut frames = testing::Frames::new(LOW);
+            let _ = frames.show(canard.view(), 0.0, "");
+            let _ = frames.show(canard.view(), lines, "");
+            frames
+        });
+        let mut places = |canard: &Canard, words: &str| {
+            let windows = windows.each_mut();
+            windows.map(|frames| frames.find(canard.view(), words))
+        };
+        let words = ["ebb", "Today", "flood"];
+        let before = words.map(|it| places(&canard, it));
+        assert!(before.iter().flatten().all(Option::is_some), "{before:?}");
+        assert!(places(&canard, "NEW").iter().all(Option::is_some));
+        finish(&mut canard, panes(panes::Message::Escape)).await;
+        assert_eq!(places(&canard, "NEW"), [None; 2]);
+        let after = words.map(|it| places(&canard, it));
+        assert_eq!(after, before, "{size} {is_compact}");
+    }
 }
