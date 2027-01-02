@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7] - 2027-01-01
+
 ### Added
 
 - Turn on **Colorful Channels** in **General → App** to see channel icons in the colors you chose in Zulip. In **Feed**, the channel and topic above each message have a light tint of that color. [`34e3694`](https://github.com/airstrike/canard/commit/34e36942e8d5f5cd3aa3b6c2cdcf1c74e2831e9a) [`2baafce`](https://github.com/airstrike/canard/commit/2baafcee246404cfb63faf549011c8872169b69b) [`aecdeed`](https://github.com/airstrike/canard/commit/aecdeed3a66814eb8ea9f6305773a83bd92297f9)
@@ -163,7 +165,8 @@ First public release.
 - Pick your own colors and choose a separate theme for code.
 - Download Canard for macOS on Apple silicon, Windows or Linux. You can get automatic updates on macOS only.
 
-[unreleased]: https://github.com/airstrike/canard/compare/v0.1.6...HEAD
+[unreleased]: https://github.com/airstrike/canard/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/airstrike/canard/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/airstrike/canard/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/airstrike/canard/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/airstrike/canard/compare/v0.1.3...v0.1.4
