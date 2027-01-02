@@ -316,7 +316,7 @@ pub(super) fn words(content: &str, size: f32, font: Font) -> Text {
         shaping: text::Shaping::Advanced,
         wrapping: text::Wrapping::None,
         ellipsis: text::Ellipsis::None,
-        letter_spacing: iced::Em::ZERO,
+        letter_spacing: iced::LetterSpacing::ZERO,
         font_features: Vec::new(),
         font_variations: Vec::new(),
         weight: None,

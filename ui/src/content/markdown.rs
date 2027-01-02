@@ -12,7 +12,7 @@ use iced::advanced::text::{Highlight, Span};
 use iced::font::Weight;
 use iced::widget::text::{Highlighter, LineHeight, Wrapping, highlighter};
 use iced::widget::{checkbox, column, container, markdown, rich_text, row, rule, span};
-use iced::{Code, Em, Right, Task};
+use iced::{Code, LetterSpacing, Right, Task};
 use icedcn::widget;
 
 use named::Named;
@@ -440,7 +440,7 @@ impl Viewer<'_> {
             // A very large inline code font may need more room than the
             // surrounding paragraph, even at its tightest line height.
             if is_code {
-                span.letter_spacing = Some(code.spacing);
+                span.letter_spacing = Some(code.spacing.into());
                 let minimum = settings.inline_code_size * 1.2;
                 if minimum > line.to_absolute(settings.text_size) {
                     span.line_height = Some(LineHeight::Absolute(minimum));
@@ -461,7 +461,7 @@ impl Viewer<'_> {
                     font: Some(face),
                     size: Some(size.into()),
                     line_height: Some(line),
-                    letter_spacing: Some(Em::ZERO),
+                    letter_spacing: Some(LetterSpacing::ZERO),
                     ..span.clone()
                 },
             }));
@@ -835,7 +835,7 @@ mod tests {
             assert_eq!(spans[0].letter_spacing, None);
             assert_eq!(spans[1].font.unwrap().family, iced::Font::new(code).family);
             assert_eq!(spans[1].font.unwrap().weight, Weight::Normal);
-            assert_eq!(spans[1].letter_spacing, Some(Em::ZERO));
+            assert_eq!(spans[1].letter_spacing, Some(LetterSpacing::ZERO));
             assert_eq!(settings.code_block_font, iced::Font::new(code));
             assert_eq!(spans.last().unwrap().font, Some(font::EMOJI));
         }
@@ -941,12 +941,12 @@ mod tests {
         let spans = metrics.with(|| viewer.spans(settings(&viewer.theme), text, viewer.line()).0);
         let code = spans.iter().find(|it| it.text == "gauge").unwrap();
         assert_eq!(code.size, Some(metrics.code().size.into()));
-        assert_eq!(code.letter_spacing, Some(metrics.code().spacing));
+        assert_eq!(code.letter_spacing, Some(metrics.code().spacing.into()));
         let height = code.line_height.unwrap().to_absolute(code.size.unwrap());
         assert!(height.0 >= metrics.code().size);
         let duck = spans.last().unwrap();
         assert_eq!(duck.font, Some(font::EMOJI));
-        assert_eq!(duck.letter_spacing, Some(Em::ZERO));
+        assert_eq!(duck.letter_spacing, Some(LetterSpacing::ZERO));
         assert_eq!(
             duck.line_height,
             Some(LineHeight::Absolute(metrics.message().line().into()))
@@ -968,7 +968,7 @@ mod tests {
             assert_eq!(span.font, Some(face));
             assert_eq!(span.link.as_deref(), Some("https://a.example"));
             assert_eq!(span.line_height, Some(line));
-            assert_eq!(span.letter_spacing, Some(Em::ZERO));
+            assert_eq!(span.letter_spacing, Some(LetterSpacing::ZERO));
         }
     }
 

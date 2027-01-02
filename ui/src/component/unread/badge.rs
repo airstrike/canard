@@ -61,7 +61,7 @@ impl Badge {
                 shaping: text::Shaping::Basic,
                 wrapping: text::Wrapping::None,
                 ellipsis: text::Ellipsis::None,
-                letter_spacing: theme::TRACKING,
+                letter_spacing: theme::TRACKING.into(),
                 font_features: Vec::new(),
                 font_variations: Vec::new(),
                 weight: None,

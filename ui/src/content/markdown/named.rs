@@ -60,7 +60,7 @@ impl Named<'_> {
             shaping: Shaping::Advanced,
             wrapping: Wrapping::default(),
             ellipsis: Ellipsis::default(),
-            letter_spacing: self.spacing,
+            letter_spacing: self.spacing.into(),
             font_features: Vec::new(),
             font_variations: Vec::new(),
             weight: None,
