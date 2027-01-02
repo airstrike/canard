@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Turn on **Colorful Channels** in **General → App** to see channel icons in the colors you chose in Zulip. In **Feed**, the channel and topic above each message have a light tint of that color. [`34e3694`](https://github.com/airstrike/canard/commit/34e36942e8d5f5cd3aa3b6c2cdcf1c74e2831e9a) [`2baafce`](https://github.com/airstrike/canard/commit/2baafcee246404cfb63faf549011c8872169b69b) [`aecdeed`](https://github.com/airstrike/canard/commit/aecdeed3a66814eb8ea9f6305773a83bd92297f9)
+- Open the member list in **Recent** and **Feed** with the same button at the top as in channels. [`430e60b`](https://github.com/airstrike/canard/commit/430e60bea995979e8f31fb94dd79ee183f948bda)
+- You can now follow links like #391 to an issue if your organization’s admins set them up in Zulip. [`70e79fa`](https://github.com/airstrike/canard/commit/70e79fa055549839e63db5b0cd9939e3dab339b5)
+- On macOS, turn on **Keep Running in Menu Bar** in **General → App → Window** to close the window without quitting Canard. Click the menu bar icon to hide or show the window or right-click it to open or quit Canard. [`c979876`](https://github.com/airstrike/canard/commit/c979876baa4d192be9a6923e00ee0500c9dd320a) [`cb245b8`](https://github.com/airstrike/canard/commit/cb245b89c6bd2b43df4ca48b50a17e609a50e45c)
+
+### Changed
+
+- In **Recent**, you now see the total unread count in one badge to the right of each topic. It’s red if someone mentioned you in an unread message and gray otherwise. [`b3c2fef`](https://github.com/airstrike/canard/commit/b3c2fef2540fbadaac67b86bb5fba101b10129f9)
+- All unread badges are now round and have ∞ in place of counts above 99. [`779ad8a`](https://github.com/airstrike/canard/commit/779ad8a5911d103cbeb235ff8b5f2df3ac4a4f6b)
+- On Windows and Linux, if you start Canard again, you get the existing window instead of a second copy of Canard. [`2120ac8`](https://github.com/airstrike/canard/commit/2120ac8b23fa5bf6e4370c24b8327f5d942a4e66)
+
+### Fixed
+
+- You no longer see the messages and date shift when you clear the red **NEW** marker on the first message of the day. [`de6553b`](https://github.com/airstrike/canard/commit/de6553b8be86cedb7a32e365a168bcbd398c1c1d)
+
 ## [0.1.6] - 2026-12-30
 
 ### Added
