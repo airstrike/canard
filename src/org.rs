@@ -313,7 +313,7 @@ impl Org {
                         Action::task(runtime::clipboard::write(address).discard())
                     }
                     panes::Instruction::OpenInBrowser => {
-                        if let Err(err) = open::that(&self.account.server_url) {
+                        if let Err(err) = open::that_detached(&self.account.server_url) {
                             tracing::warn!("Failed to open the server in the browser: {err}");
                         }
                         Action::none()

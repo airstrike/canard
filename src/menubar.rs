@@ -120,7 +120,7 @@ pub fn update(message: Message) -> ui::Action<Instruction, Message> {
         Message::Minimize => Action::task(window::minimize()),
         Message::Zoom => Action::task(window::zoom()),
         Message::Project => {
-            if let Err(err) = open::that(PROJECT) {
+            if let Err(err) = open::that_detached(PROJECT) {
                 tracing::warn!("Failed to open the project page: {err}");
             }
             Action::task(Task::none())

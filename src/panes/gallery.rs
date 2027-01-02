@@ -624,7 +624,7 @@ pub fn browse(client: &Client, link: &str) {
     let url = client.resolve(link).filter(address::is_openable);
     match url {
         Some(url) => {
-            if let Err(error) = open::that(url.as_str()) {
+            if let Err(error) = open::that_detached(url.as_str()) {
                 tracing::warn!("Failed to open a link: {error}");
             }
         }

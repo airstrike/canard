@@ -47,7 +47,7 @@ impl Website {
             releases: releases.to_owned(),
             current: Version::parse(current).map_err(|_| Error::Unexpected)?,
             is_released: cfg!(not(debug_assertions)),
-            shows: |address| open::that(address),
+            shows: |address| open::that_detached(address),
         })
     }
 

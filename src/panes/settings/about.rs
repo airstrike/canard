@@ -44,7 +44,7 @@ impl State {
     pub fn update<I>(&mut self, message: Message, now: Instant) -> Action<I, Message> {
         match message {
             Message::Open(address) => {
-                if let Err(err) = open::that(address) {
+                if let Err(err) = open::that_detached(address) {
                     tracing::warn!("Failed to open {address}: {err}");
                 }
             }

@@ -171,7 +171,7 @@ fn browse(page: &str) -> bool {
     if cfg!(test) {
         return true;
     }
-    open::that(page)
+    open::that_detached(page)
         .inspect_err(|err| tracing::warn!("Failed to open the browser: {:?}", err.kind()))
         .is_ok()
 }

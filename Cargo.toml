@@ -94,7 +94,7 @@ base64 = "0.23"
 directories = "6"
 getrandom = "0.4"
 jiff = "1"
-open = "5"
+open = { version = "5", features = ["shellexecute-on-windows"] }
 # With the TLS of the system. reqwest's own default is rustls, which has to build
 # AWS-LC. Without ALPN, so that all requests use HTTP/1.1.
 reqwest = { version = "0.13", default-features = false, features = [
