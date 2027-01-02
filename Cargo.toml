@@ -32,10 +32,9 @@ image = { version = "0.25", features = ["gif", "jpeg", "png", "webp"] }
 emojis = "0.9.1"
 unicode-normalization = "0.1"
 sipper.workspace = true
-# icedcn has it too.
-sha2 = "0.10"
-# Velopack has it too.
+# Velopack has both too.
 semver = "1"
+sha2 = "0.11"
 # Replaces the app with a new version. `vpk`, which packs the releases, has to
 # have the same version: scripts/release-macos.sh compares them.
 # Its ureq stays at 3.5 in Cargo.lock, as 3.6 has to build AWS-LC. Canard asks
@@ -94,7 +93,7 @@ ui = { path = "ui" }
 
 base64 = "0.23"
 directories = "6"
-getrandom = "0.3"
+getrandom = "0.4"
 jiff = "0.2"
 open = "5"
 # With the TLS of the system. reqwest's own default is rustls, which has to build
